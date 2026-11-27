@@ -2010,3 +2010,17 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: revert dokumentasi kontrak bila evidence upstream membantah; revisi alias perlu versi/fixture baru sebelum runtime rollout. Tidak ada runtime/schema/database rollback.
 - Langkah berikutnya: lanjutkan kontrak metadata/version dan pagination berbasis bukti dokumentasi yang tersedia; jangan melakukan live request sampai runbook budget disetujui.
 - Pesan commit: `docs(phase-0c): align NOSSA normalization contracts`.
+
+## 2026-11-27 — Reconcile Phase 3A readiness with owner decisions
+
+- Phase: Phase 0C/3A — migration readiness documentation review.
+- Tindakan: memperbarui status gate Phase 3A agar keputusan pemilik terbaru tidak diminta ulang: MySQL `dompis_db` adalah sumber logis; seluruh history ticket disimpan tanpa auto-expiry; hierarchy mengikuti mapping tabel/level yang sudah ditentukan; Workzone unmatched/blank dipertahankan tanpa tebak; role policy sudah dicatat. Memisahkan keputusan tersebut dari blocker teknis berupa snapshot konsisten, transform 84 field, privilege least-privilege, archive reader deny-by-default, restore dan effective-scope parity.
+- File berubah: `docs/Phase-3A-Migration-Readiness.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses; tidak ada endpoint dipanggil; tidak ada data ticket dibaca/disalin.
+- SQL/command tersanitasi: `rg`/`sed` read-only untuk meninjau status dan gate; `git diff --check`.
+- Hasil pengujian aktual: pencarian pasca-perubahan memastikan no-expiry retention, unmatched Workzone handling, serta source/role gates tercatat; `git diff --check` lulus. Tidak ada test/build/DB/API.
+- Keputusan teknis: retensi history dan pemetaan organisasi yang sudah diputuskan bukan lagi owner blockers. ETL tetap belum siap sampai snapshot dan validasi teknis/keamanan selesai.
+- Risiko/kendala: source snapshot/restore, enam tipe drift, 84 field transform, reader authorization, per-user scope parity, dan importer checkpoint/resume masih belum dibuktikan.
+- Rollback: revert readiness wording jika evidence baru membuktikan gate state berbeda; tidak ada runtime/schema/database rollback.
+- Langkah berikutnya: lanjutkan audit cross-document migration accounting agar setiap source ticket row berakhir sebagai ticket atau retained archive/quarantine dengan alasan; jangan memulai ETL.
+- Pesan commit: `docs(migration): reconcile readiness with owner decisions`.
