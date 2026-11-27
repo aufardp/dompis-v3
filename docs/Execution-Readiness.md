@@ -11,7 +11,7 @@ The documentation set is consolidated and suitable as the reference for the next
 | Phase 0D design | Static review complete; final design/data-readiness gate open | Reconcile candidate schema and migration plan against approved contracts; keep unresolved fields explicitly nullable/quarantined |
 | Phase 1 foundation | Local gate complete | Use existing foundation; production/staging readiness is not implied |
 | Phase 2 organization/auth | Implementation gate complete locally | Do not infer operational grants for deferred/equivalent roles |
-| Phase 3A historical migration | Not ready | Do not start ETL until snapshot, retention, least-privilege, and restore gates pass |
+| Phase 3A historical migration | Not ready | Do not start ETL until snapshot, field mapping/access, least-privilege, and restore gates pass |
 
 ## Confirmed owner decisions — do not ask again
 
@@ -25,13 +25,13 @@ The documentation set is consolidated and suitable as the reference for the next
 
 Details and history remain in [Decision Log](Decision-Log.md), [Business Rules](Business-Rules.md), and [PRD](PRD.md).
 
-The remaining owner choice is archive access and retention for sensitive legacy fields; its examples and two simple options are in [Phase 0C Owner Decision Packet](Phase-0C-Owner-Decision-Packet.md). The owner has identified MySQL `dompis_db` in phpMyAdmin as the intended migration source. Technical gates remain for a consistent immutable snapshot, least-privilege read/migration roles, and isolated restore evidence.
+The owner requires all historical ticket values, including sensitive legacy fields, to remain archived without automatic expiry. The remaining owner access choice is whether Superadmin may read those fields through a dedicated restricted screen or they remain unavailable through the app; default is deny. Details are in [Phase 0C Owner Decision Packet](Phase-0C-Owner-Decision-Packet.md). The owner has identified MySQL `dompis_db` in phpMyAdmin as the intended migration source. Technical gates remain for field transforms, a consistent immutable snapshot, least-privilege read/migration roles, and isolated restore evidence.
 
 ## Remaining gates, in execution order
 
 1. **NOSSA contract evidence:** obtain an approved sanitized same-incident closed→open example or authoritative version/order contract; verify pagination stability, equal-timestamp ordering, closed-window boundaries/completeness, and timestamp fields without offsets. Until then, do not claim replay can safely determine the latest incident state.
 2. **Semesta/report contract:** the initial range is 30 days and GAUL is deferred. Define membership/denominator only for KPI metrics not already defined in PRD before displaying them. GAUL-specific decisions are not a blocker while the feature remains deferred.
-3. **Historical field and retention policy:** complete the 84-field source/transform eligibility review, archive allowlist, PII/free-text access, retention duration, and deletion/expiry mechanism. Current 38/8/38 disposition counts are draft inventory groupings, not permission to copy or discard fields.
+3. **Historical field policy:** validate eligibility and source transforms for all 84 fields. Preserve historical values without automatic expiry, including restricted fields. Keep sensitive archive reads denied from ordinary UI/API/export until an explicit reader permission is approved. Current 38/8/38 disposition counts are draft groupings, not proof that field transforms are valid.
 4. **Migration source and safe rehearsal:** MySQL `dompis_db` in the owner's phpMyAdmin is the selected source. Register a consistent immutable snapshot and least-privilege read role; create/verify a separate least-privilege PostgreSQL migration role; perform schema/data restore rehearsal only on isolated disposable targets and record checksums/reconciliation. Never use the current PostgreSQL superuser for application or ETL runtime.
 5. **Phase 0C/0D exit review:** update evidence, run the documented migration validation matrix on synthetic/approved snapshot data, reconcile all eligible old IDs, scopes and tickets, and review rollback. Then record explicit phase exit; only after that schedule Phase 3A.
 
@@ -39,7 +39,7 @@ The remaining owner choice is archive access and retention for sensitive legacy 
 
 - Static implementation design, API/schema contract reconciliation, synthetic fixture authoring from sanitized examples, and migration tooling design without connecting to external endpoints or copying customer data.
 - Phase 1/2 maintenance using disposable/synthetic data and documented local safeguards.
-- Candidate schema and index review using query shapes and synthetic plans; do not freeze fields whose business/retention semantics are open.
+- Candidate schema and index review using query shapes and synthetic plans; do not freeze fields whose transform, access, or business semantics are open. Ticket-history retention without automatic expiry is already owner-approved.
 
 ## Prohibited until gates are evidenced
 

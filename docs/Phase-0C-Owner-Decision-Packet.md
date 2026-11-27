@@ -8,31 +8,32 @@ Paket ini mengonsolidasikan input yang masih kurang setelah discovery statis. Ni
 
 - Default Semesta **30 hari**; ringkasan dan grafik memakai rentang yang sama dan tanggal acuannya tetap `reported_date`.
 - GAUL/recurring **ditunda dari rilis awal** sampai definisinya disepakati. Ini bukan blocker untuk menu lain.
+- Semua data ticket historis, termasuk field lama yang sensitif dan field yang tidak tampil di menu, **tetap disimpan sebagai history tanpa penghapusan otomatis**. Ini bukan berarti semua field boleh tampil atau diekspor oleh pengguna.
 - Lifecycle/status, rumus compliance, daftar maksimum TTR, countdown Reguler, MTTR yang ditunda, role, struktur organisasi, nama Indibiz, serta kamus `source_vlookup` juga sudah dicatat dan tidak ditanyakan ulang.
 
-## Yang masih perlu Anda putuskan — versi sederhana
+## Batas akses yang tetap perlu dijaga
 
 | Topik | Pilihan yang perlu ditentukan | Rekomendasi untuk v3 | Dampak |
 |---|---|---|---|
-| Penyimpanan field historis sensitif | Yang dimaksud hanya field tertentu, bukan seluruh isi ticket: nama/telepon pelanggan (`customer_name`, `contact_name`, `contact_phone`), alamat (`alamat`), nomor seri perangkat (`sn_ont`), identitas teknisi/pembuat ticket manual (`teknisi_user_id`, `technician`, `manual_created_by`), serta free-text jika terbukti berisi data pribadi. Pilih: **hanya backup arsip terenkripsi di luar aplikasi** (tidak bisa dicari di DOMPIS), atau **arsip terbatas di PostgreSQL dan hanya Superadmin yang dapat melihatnya**. Tetapkan berapa lama disimpan, misalnya `N tahun` atau nama kebijakan retensi kantor. | Jangan salin field sensitif ke database aplikasi sampai pilihan akses dan masa simpan ditetapkan. | Menentukan apakah detail sensitif bisa dibuka di aplikasi dan kapan salinannya harus dihapus. Ticket historisnya tetap dihitung/dipertahankan sesuai kebijakan migrasi; ini hanya tentang field sensitifnya. |
+| Akses ke field historis sensitif | Contohnya nama/telepon pelanggan (`customer_name`, `contact_name`, `contact_phone`), alamat (`alamat`), nomor seri perangkat (`sn_ont`), identitas teknisi/pembuat ticket manual (`teknisi_user_id`, `technician`, `manual_created_by`), serta free-text yang berisi data pribadi. Semua tetap disimpan dalam archive history sesuai keputusan Anda. Tentukan apakah Superadmin boleh membuka field tersebut lewat layar khusus, atau field hanya tersedia untuk pemulihan arsip oleh operator database yang berwenang. | Default aman: simpan di archive terbatas; jangan tampilkan melalui UI/API/export sampai akses khusus disetujui. | Mengatur siapa yang dapat membaca data, bukan apakah history-nya disimpan. Tidak ada masa hapus otomatis untuk data ticket history. |
 
-Pemeriksaan source lama menemukan sebagian field ini ikut dipilih dalam file export ticket. Itu bukti pernah dipakai aplikasi lama, bukan persetujuan agar v3 mengekspor atau menyimpan semuanya. Di v3 field sensitif tidak boleh masuk export/API umum secara otomatis; keputusan di atas mengatur tempat simpan dan aksesnya.
+Pemeriksaan source lama menemukan sebagian field ini ikut dipilih dalam file export ticket. Itu bukti pernah dipakai aplikasi lama, bukan persetujuan agar v3 mengekspornya. Anda sudah menetapkan seluruh nilai historis tetap disimpan tanpa auto-expiry; keputusan yang tersisa hanya izin baca. Field sensitif tidak boleh masuk export/API umum secara otomatis.
 
 Sumber migrasi sudah Anda tunjuk: database MySQL bernama `dompis_db` yang Anda lihat melalui phpMyAdmin. Yang belum ada adalah snapshot konsisten dan pemeriksaan restore; itu pekerjaan teknis berikutnya, bukan pertanyaan sumber yang perlu Anda jawab ulang.
 
-Untuk menutup keputusan retensi, cukup jawab misalnya: `field sensitif hanya di backup terenkripsi, simpan N tahun` atau `arsip PostgreSQL hanya Superadmin, simpan N tahun`. `N tahun` hanya format jawaban, bukan rekomendasi masa simpan.
+Keputusan retensi history sudah jelas: tidak ada penghapusan otomatis. Pilihan tersisa hanya siapa yang boleh membuka field sensitif di aplikasi. Sampai disetujui, simpan di archive terbatas tanpa reader UI/API/export.
 
 Catatan: closed/open endpoint pair sudah diterima. Tidak perlu mengirim contoh itu lagi. Bukti pagination, closed-window completeness, closed→open ordering, dan timezone pada timestamp tanpa offset adalah bukti teknis upstream; pilihan di atas tidak menggantikan bukti tersebut.
 
 ## Ringkasan schema lama dengan bahasa sederhana
 
-- **Ticket:** tabel lama punya 84 kolom bercampur: fakta ticket, hasil hitung/report lama, catatan manual, data pelanggan, dan kolom teknisi. Di v3, kolom yang dipakai empat menu menjadi kolom ticket; nilai historis lain disimpan di archive terbatas sesuai retensi. Assignment teknisi tidak menjadi fitur operasional.
+- **Ticket:** tabel lama punya 84 kolom bercampur: fakta ticket, hasil hitung/report lama, catatan manual, data pelanggan, dan kolom teknisi. Di v3, kolom yang dipakai empat menu menjadi kolom ticket; nilai historis lain disimpan di archive terbatas tanpa penghapusan otomatis. Assignment teknisi tidak menjadi fitur operasional.
 - **Optimasi:** schema lama juga memiliki jalur raw/staging/projection dan banyak index ticket. v3 memakai satu tabel ticket kanonik dan hanya menambah index yang terbukti dibutuhkan query. Data historis tidak dibuang; tabel/worker raw permanen dan assignment teknisi tidak dibawa sebagai runtime dependency.
 - **Wilayah:** ikuti mapping nama tabel/level yang sudah Anda berikan: `region → region`, `branch → branch`, `area lama → service_area`, `service_area lama → workzone`. Tidak ada permintaan crosswalk Area–Region per baris; jika perbedaan schema muncul, itu temuan teknis untuk diperiksa.
 - **Hak akses:** schema lama menyimpan scope di kolom langsung `users` dan empat tabel grant. Migrasi akan menghitung Workzone yang boleh dilihat tiap user, menggabungkan grant tumpang tindih tanpa duplikasi, lalu membandingkannya. Ini bukan pekerjaan manual satu per satu; jika hasil tidak bisa dibuktikan, akun tetap nonaktif/tanpa akses.
 - **Jenis tiket:** tabel live `source_vlookup` adalah kamus classifier dan sumber resmi yang Anda tetapkan; hasil `jenis_tiket_1/2` disimpan pada ticket sebagai snapshot supaya perubahan kamus tidak mengubah sejarah diam-diam.
 
-Klarifikasi pemilik: struktur master mengikuti pemetaan tabel yang sudah diberikan; tabel/level yang ada dipetakan dengan mengganti nama sesuai mapping, bukan meminta crosswalk Area–Region per baris. Pemilik juga menetapkan Semesta default 30 hari, GAUL ditunda dari rilis awal, dan MySQL `dompis_db` yang terlihat di phpMyAdmin sebagai sumber migrasi. Yang masih memerlukan keputusan pemilik adalah akses dan masa simpan field sensitif; snapshot konsisten, role terbatas, dan restore adalah pekerjaan teknis. Ticket Workzone yang tidak cocok tetap disimpan tanpa scope biasa sampai mapping tepat tersedia.
+Klarifikasi pemilik: struktur master mengikuti pemetaan tabel yang sudah diberikan; tabel/level yang ada dipetakan dengan mengganti nama sesuai mapping, bukan meminta crosswalk Area–Region per baris. Pemilik juga menetapkan Semesta default 30 hari, GAUL ditunda dari rilis awal, MySQL `dompis_db` yang terlihat di phpMyAdmin sebagai sumber migrasi, dan history seluruh data ticket tanpa penghapusan otomatis. Yang masih perlu ditentukan adalah siapa yang boleh membaca field sensitif dalam aplikasi; snapshot konsisten, role terbatas, dan restore adalah pekerjaan teknis. Ticket Workzone yang tidak cocok tetap disimpan tanpa scope biasa sampai mapping tepat tersedia.
 
 ## A. NOSSA dan lifecycle — C0C-01 / C0C-02
 
@@ -149,13 +150,13 @@ Rekomendasi sederhana: jangan buang ticket eligible. Simpan field yang dibutuhka
 
 Daftar kandidat pada mapping saat ini belum merupakan izin untuk menyimpan atau membuang field. Periksa khusus PII, free text, user/technician references, local/manual annotations, validation, pending, SLA/TTR historis, dan generated fields. Tidak boleh menghapus field/data eligible tanpa alasan dan disposition yang disetujui.
 
-Interpretasi draft untuk initial v3 kini ditulis di `Legacy-Field-Mapping.md`: field legacy yang hanya ditandai optional typed promotion menjadi archive-only pada scope awal; field restricted tidak masuk runtime/API; belum ada field yang diberi disposition `exclude`. Ini belum menyetujui akses/masa simpan archive. Masih perlu divalidasi: kelayakan tiap field terhadap PRD/actual DDL dan masa simpan/akses archive PII serta free text.
+Interpretasi draft untuk initial v3 kini ditulis di `Legacy-Field-Mapping.md`: field legacy yang hanya ditandai optional typed promotion menjadi archive-only pada scope awal; nilai sensitif tetap disimpan dalam history tanpa auto-expiry, tetapi tidak masuk runtime/API/export umum; belum ada field yang diberi disposition `exclude`. Masih perlu divalidasi: kelayakan dan transformasi tiap field terhadap PRD/actual DDL serta izin membaca archive sensitif.
 
 Ringkasan audit inventory (bukan approval): ada 84 field; draft mapping menunjuk 38 field ke kolom typed ticket, 8 field sensitif ke restricted/offline, dan 38 field lain ke archive/metadata/transform/review. Delapan field sensitif yang ditandai saat ini: `contact_phone`, `contact_name`, `customer_name`, `sn_ont`, `alamat`, `teknisi_user_id`, `technician`, `manual_created_by`. Draft dapat berubah setelah pemakaian menu dan actual DDL divalidasi.
 
 | Keputusan umum | Keputusan pemilik |
 |---|---|
-| Archive legacy dan PII | **Usulan:** semua ticket historis eligible tetap tercatat; delapan field sensitif di atas tidak masuk API umum. Pilih akses archive PII (Superadmin-only atau restricted offline saja) dan sebut masa simpan archive/backup atau nama kebijakan internal. Tanpa keputusan ini, saya tidak bisa menyetujui penyimpanan online PII/free-text. |
+| Archive legacy dan PII | **Ditetapkan:** seluruh data ticket historis dan original field values tetap disimpan tanpa penghapusan otomatis. Field sensitif tidak masuk API/export umum. Yang belum ditetapkan hanya apakah Superadmin boleh membukanya lewat reader khusus atau aksesnya tetap terbatas pada pemulihan arsip; default deny sampai ada keputusan akses. |
 | Ticket manual/incident invalid | Jangan hapus diam-diam; valid masuk `tickets`, invalid/collision tetap dihitung dalam archive/quarantine dengan alasan. |
 | Authoritative source mapping | **Ditetapkan pemilik:** tabel live `source_vlookup` legacy; bukan checked-in seed bila berbeda. Output `RESELLER` menjadi `INDIBIZ`. |
 | Approver dan tanggal keputusan |  |
@@ -181,7 +182,7 @@ Acceptance: source snapshot immutable dan dapat diidentifikasi; metadata/credent
 - [ ] C0C-02: owner rules for lifecycle, compliance (`reported_date + threshold` vs `resolve_date`), maximum hours, countdown Reguler=24h, MTTR deferral, Semesta 30-day shared default and GAUL deferral are recorded; PRD defines menu date/population defaults and SLA denominator. Still need membership/denominators only for KPIs not defined in PRD and source evidence for offsetless timestamps. Raw NOSSA TTR units are not a compliance blocker. Legacy Semesta/Rekap status counting does not override owner lifecycle groups or unknown handling.
 - [ ] C0C-03: implement and verify the owner-provided master table mapping; unmatched/blank Workzones preserved as NULL/out-of-scope. Optional dictionary may repair the 74 unmatched keys later. No per-Region owner crosswalk is required.
 - [x] C0C-04: current role policy decided (Superadmin only operational/global grants; equal middle-role cohort has zero grants; Helpdesk/Technician deferred; imported users inactive until validated). Per-user scope parity remains migration QA.
-- [ ] C0C-05: 84/84 field disposition and historical eligibility validated; archive/PII access and retention policy approved.
+- [ ] C0C-05: 84/84 field eligibility/source transforms validated; historical values retained without automatic expiry; sensitive archive reader authorization remains deny-by-default until approved.
 - [ ] C0C-06: owner-selected MySQL `dompis_db` is captured as a consistent registered snapshot with least-privilege source role; isolated PostgreSQL target/restore and least-privilege migration role terdaftar.
 - [ ] Security, rollback, test results, unresolved risks dan implementation plan diperbarui; pemilik menyetujui exit gate.
 

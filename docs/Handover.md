@@ -1954,3 +1954,17 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: revert catatan source audit/owner packet dan entry handover; tidak ada runtime/schema/database rollback.
 - Langkah berikutnya: tunggu pilihan pemilik tentang lokasi akses dan masa simpan field sensitif, sambil melanjutkan hanya discovery atau desain yang tidak menyalin data.
 - Pesan commit: `docs(phase-0c): trace legacy sensitive export fields`.
+
+## 2026-11-27 — Record owner requirement to retain all ticket history
+
+- Phase: Phase 0C — C0C-05 historical retention policy update.
+- Tindakan: mencatat keputusan pemilik bahwa seluruh data ticket lama harus tetap tersimpan sebagai history tanpa penghapusan otomatis, termasuk field sensitif dan field yang tidak tampil di menu. Memisahkan keputusan retensi tersebut dari otorisasi pembacaan: field sensitif tetap ditolak dari UI/API/export umum sampai reader permission disetujui. Menyelaraskan Legacy Field Mapping, owner packet, Execution Readiness, PRD, migration guide, discovery matrix, dan ADR-054.
+- File berubah: `docs/Legacy-Field-Mapping.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Execution-Readiness.md`, `docs/PRD.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Migration.md`, `docs/Decision-Log.md`, `docs/Handover.md`.
+- Database target: tidak ada DB diakses/diubah; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: pemeriksaan statis semua klaim `retention`, `expiry`, dan `exclude`; `git diff --check`.
+- Hasil pengujian aktual: konsistensi dokumentasi diperiksa; tidak ada test/build/DB/API.
+- Keputusan teknis: no auto-expiry adalah requirement data history. Ini tidak mengizinkan akses umum ke PII atau copy sebelum snapshot/runbook; archive reader permission default deny.
+- Risiko/kendala: 84 source transforms/eligibility, archive representation/PII protection, reader authorization/audit, snapshot consistency/restore, dan NOSSA order/window evidence masih terbuka. Phase 0C/0D belum selesai dan ETL tetap belum aman.
+- Rollback: revert documentation/ADR recording only if owner supersedes it; do not delete any historical database data. No DB/runtime rollback.
+- Langkah berikutnya: lanjutkan field transform/eligibility audit dan technical snapshot/restore readiness without copying ticket rows; keep sensitive reader denied until its capability is established.
+- Pesan commit: `docs(phase-0c): retain ticket history without auto-expiry`.

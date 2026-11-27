@@ -503,3 +503,12 @@ Append ID/date/status/context/evidence/alternatives/decision/consequences/test/r
 - Consequences: no all-time headline vs bounded trend mismatch; GAUL is not an active implementation/KPI gate; no need to ask again whether this named database is the logical source. The source still needs an immutable consistent snapshot, provenance/restore evidence, least-privilege read role, PostgreSQL migration role, and isolated rehearsal before ETL.
 - Evidence: owner message on 2026-11-27. No database or endpoint was accessed for this decision.
 - Rollback: a future product change must supersede this ADR with an explicit owner decision and update PRD, Business Rules, and reports; source selection can only be changed before migration by registering the replacement source and a new snapshot. No runtime/schema/database change in this ADR.
+
+## ADR-054 — Retain all ticket history without automatic expiry (2026-11-27)
+
+- Status: owner-approved historical data-retention requirement; sensitive archive read permission remains deny-by-default pending explicit capability review.
+- Context: the legacy ticket has 84 scalar fields across canonical facts, historical calculations, local/manual metadata, and sensitive customer/technician values. The owner clarified that ticket data must continue to be stored as history.
+- Decision: retain all historical ticket records and original field values, including legacy-only and sensitive fields, without automatic expiry/deletion. No field is dropped solely because it is not shown in the four current menus. Invalid or colliding records retain their source values in a quarantine/archive record with a reason. Keep sensitive values out of ordinary UI/API/export and fixtures/logs; do not enable an archive reader until its explicit authorization and audit behavior are reviewed.
+- Consequences: archive retention duration is no longer an open owner question. Migration/ETL must preserve source values and report exact ID accounting. `ticket_legacy_archive`/archive representation and the restricted read path still need source-field validation, least privilege, backup/restore, and capacity/security review. This decision does not authorize a data copy or production operation.
+- Evidence: owner clarification on 2026-11-27. No database was accessed for this decision.
+- Rollback: do not silently shorten or purge history; a future retention exception requires an explicit owner decision, impact inventory, backup and audited migration plan. No runtime/schema/database change in this ADR.
