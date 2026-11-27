@@ -8,11 +8,13 @@ Each row is mapped explicitly. `detail.<key>` denotes allowlisted non-sensitive 
 
 Scope reconciliation with PRD: `service_no` is a typed exact-search key because F01 explicitly requires exact incident/service-number search; resolve the result through the normal scope predicate and do not log the input. `GAUL` is not stored as a typed live fact in the initial release because Semesta recurring/GAUL is deferred; legacy MySQL `gaul` remains in its historical archive. PII, internal actor references, and unclassified free-text fields below have no initial product need and are not copied into the hot `detail` JSONB object. These are candidate field dispositions and still require fixture tests before an adapter is implemented.
 
+A typed storage candidate is not automatically API output approval. In particular, `summary`, `Symptom`, `Actual_Solution`, and solution/diagnostic text can contain incidental personal or infrastructure identifiers. Keep them out of list/export DTOs and logs until a field-level output allowlist and handling rule is reviewed; do not copy their raw values into `detail` as a workaround.
+
 | Source key | Target | Handling | Non-null sample rows* |
 |---|---|---|---:|
 | `Incident` | `incident` | typed column | 100 |
 | `Customer_Name` | — | restricted; do not store in initial v3 | 0 |
-| `summary` | `summary` | restricted; omit unless approved | 100 |
+| `summary` | `summary` | typed candidate; free-text output requires field-level review and explicit DTO allowlist | 100 |
 | `Last_Work_Log_Date` | `last_work_log_at` | typed column | 79 |
 | `last_updated_work_log` | — | free-text work log; do not store in initial v3 | 79 |
 | `Source` | `source_ticket` | typed column | 100 |
@@ -63,7 +65,7 @@ Scope reconciliation with PRD: `service_no` is a typed exact-search key because 
 | `TKNODE` | `detail.TKNODE` | allowlist only if needed | 0 |
 | `HOSTNAME` | — | internal host identifier; no initial PRD use | 81 |
 | `CUSTOMER_TYPE` | `customer_type` | typed column | 70 |
-| `EXTERNALSYSTEM_TICKETID` | `detail.EXTERNALSYSTEM_TICKETID` | restricted; omit unless approved | 90 |
+| `EXTERNALSYSTEM_TICKETID` | — | external identifier; no initial PRD use | 90 |
 | `ROOTCAUSE` | `detail.ROOTCAUSE` | allowlist only if needed | 0 |
 | `RESOLUTION` | `detail.RESOLUTION` | allowlist only if needed | 0 |
 | `GAUL` | — | deferred feature; do not store as a live typed fact in initial v3 | 100 |

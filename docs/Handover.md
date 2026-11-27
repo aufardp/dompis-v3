@@ -2332,3 +2332,31 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: revisi mapping hanya bila PRD atau persetujuan field exposure berubah; tidak ada runtime/schema/data rollback.
 - Langkah berikutnya: validasi seluruh output field yang hendak ditampilkan/export terhadap field allowlist PRD dan review free-text sensitivity; pertahankan gate pagination/reopen upstream dan snapshot/archive. Phase 0C tetap open.
 - Pesan commit: `docs(phase-0c): reconcile NOSSA fields with product scope`.
+
+## 2026-11-27 — Add free-text and service-number output safeguards
+
+- Phase: Phase 0C/0D — NOSSA DTO/export and field privacy contract.
+- Tindakan: menelusuri kembali seluruh row NOSSA yang masih menargetkan field `detail.*` atau membawa restricted handling. Memindahkan `EXTERNALSYSTEM_TICKETID` dari detail karena tidak memiliki kebutuhan PRD awal; membedakan penyimpanan typed candidate `summary` dari izin menampilkannya; mencatat bahwa summary/symptom/solution/diagnostic free text harus menunggu field-level output allowlist dan sensitivity review. Menambahkan aturan logging bahwa nilai `service_no` untuk exact lookup tidak dicatat.
+- File berubah: `docs/Field-Mapping.md`, `docs/Phase-0D-Design-Readiness.md`, `docs/Security.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: `rg` atas handling/target rows `Field-Mapping.md`; pembacaan Security/PRD; `git diff --check`.
+- Hasil pengujian aktual: static consistency review menemukan tidak ada lagi restricted omit row yang menunjuk `detail.*` pada subset yang diperiksa. Tidak ada test/build/API/DB dijalankan.
+- Keputusan teknis: penyimpanan field kandidat terpisah dari persetujuan API/export; no raw free-text exposure by default. Pencarian service number hanya melalui query ter-scope dan log tanpa nilai pencarian.
+- Risiko/kendala: kebijakan khusus untuk menampilkan summary/symptom/solution belum disetujui; initial DTO harus tetap minimal sampai field allowlist final ditulis. No live contract call or data migration.
+- Rollback: sesuaikan output allowlist hanya setelah keputusan produk/privacy terdokumentasi; tidak ada runtime/schema/data rollback.
+- Langkah berikutnya: audit complete NOSSA-to-ticket mapping against candidate target and verify all normal DTO/export fields are approved by PRD; then continue remaining Phase 0C evidence gates.
+- Pesan commit: `docs(security): constrain ticket text and identifier output`.
+
+## 2026-11-27 — Identify unmapped source-only columns in candidate schema
+
+- Phase: Phase 0C/0D — NOSSA field mapping and schema alignment review.
+- Tindakan: menelusuri typed targets dan perubahan terakhir di NOSSA Field Mapping ke `packages/db/src/schema.ts` dan candidate SQL. Ditemukan `tickets.reported_by` masih ada di candidate schema, padahal NOSSA `ReportedBy` sekarang dikecualikan karena tidak punya kebutuhan PRD awal; `gaul_count` juga stale karena GAUL ditunda. Menambahkan keduanya sebagai schema-reconciliation gates, bukan melakukan DDL. Mengonfirmasi `service_no` tersedia sebagai typed field untuk F01 exact search.
+- File berubah: `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Phase-0D-Design-Readiness.md`, `docs/Execution-Readiness.md`, `docs/Database.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; hanya source schema file diperiksa.
+- SQL/command tersanitasi: `rg` pada Field-Mapping, Drizzle schema, candidate SQL dan readiness docs; `git diff --check`.
+- Hasil pengujian aktual: static schema/mapping comparison menemukan dua kolom kandidat tanpa mapping initial ticket—`gaul_count` dan `reported_by`; tidak ada database dependency atau affected row diukur pada audit ini. Tidak ada test/build/API/DB dijalankan.
+- Keputusan teknis: source-only field tanpa kebutuhan PRD tidak diisi lewat raw JSON atau alternate path. Pertahankan legacy history di archive sesuai kebijakan; keluarkan candidate column yang tidak dipakai melalui reviewed migration sebelum DDL freeze, setelah dependency/target/rollback diverifikasi.
+- Risiko/kendala: Drizzle dan migration snapshot masih memuat kedua kolom, dan local target tidak diasumsikan kosong. Belum ada bukti bahwa keduanya bebas dari runtime references atau data pada target.
+- Rollback: bila kelak disetujui kebutuhan bisnis, pulihkan typed mapping lewat migration non-destructive yang mempertahankan archive/source provenance; tidak ada rollback DB sekarang.
+- Langkah berikutnya: Phase 0D harus memeriksa repository references serta target schema/data sebelum menyiapkan migration penyesuaian; lanjutkan review field-level output dan remaining contract gates.
+- Pesan commit: `docs(phase-0c): align NOSSA field targets with candidate schema`.
