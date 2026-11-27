@@ -1,8 +1,8 @@
 # Phase 0C — Paket Bukti dan Keputusan Pemilik
 
-Status: **belum disetujui; lembar kerja untuk menutup gate Phase 0C**. Jangan isi dengan credential, payload pelanggan asli, nama pengguna, atau data pribadi. Lampirkan artefak sanitasi secara terpisah dan batasi field yang tidak relevan.
+Status: **keputusan pemilik yang sudah diberikan telah dicatat; lembar ini hanya memuat validasi bisnis yang masih terbuka dan bukti teknis yang belum tersedia.** Jangan isi dengan credential, payload pelanggan asli, nama pengguna, atau data pribadi. Lampirkan artefak sanitasi secara terpisah dan batasi field yang tidak relevan.
 
-Paket ini mengonsolidasikan input yang masih kurang setelah discovery statis. Nilai yang kosong berarti belum diputuskan; agent tidak boleh mengisinya dengan asumsi. Keputusan bisnis dicatat pemilik aplikasi, sedangkan kontrak teknis harus didukung artefak upstream atau bukti dari snapshot yang terdaftar.
+Paket ini mengonsolidasikan input yang masih kurang setelah discovery statis. Keputusan bisnis yang sudah diberikan tidak ditanyakan ulang. Keputusan bisnis yang masih kosong tidak boleh diisi dengan asumsi; kontrak teknis harus didukung artefak upstream atau bukti dari snapshot yang terdaftar.
 
 ## Keputusan yang sudah Anda tetapkan
 
@@ -15,13 +15,13 @@ Paket ini mengonsolidasikan input yang masih kurang setelah discovery statis. Ni
 
 | Topik | Pilihan yang perlu ditentukan | Rekomendasi untuk v3 | Dampak |
 |---|---|---|---|
-| Akses ke field historis sensitif | Contohnya nama/telepon pelanggan (`customer_name`, `contact_name`, `contact_phone`), alamat (`alamat`), nomor seri perangkat (`sn_ont`), identitas teknisi/pembuat ticket manual (`teknisi_user_id`, `technician`, `manual_created_by`), serta free-text yang berisi data pribadi. Semua tetap disimpan dalam archive history sesuai keputusan Anda. Tentukan apakah Superadmin boleh membuka field tersebut lewat layar khusus, atau field hanya tersedia untuk pemulihan arsip oleh operator database yang berwenang. | Default aman: simpan di archive terbatas; jangan tampilkan melalui UI/API/export sampai akses khusus disetujui. | Mengatur siapa yang dapat membaca data, bukan apakah history-nya disimpan. Tidak ada masa hapus otomatis untuk data ticket history. |
+| Akses ke field historis sensitif | Contohnya nama/telepon pelanggan (`customer_name`, `contact_name`, `contact_phone`), alamat (`alamat`), nomor seri perangkat (`sn_ont`), identitas teknisi/pembuat ticket manual (`teknisi_user_id`, `technician`, `manual_created_by`), serta free-text yang berisi data pribadi. Semua tetap disimpan dalam archive history sesuai keputusan Anda. | **Default untuk rilis awal:** tidak ada layar/API/export pembaca archive; akses langsung dibatasi ke operator backup/pemulihan yang berwenang dan diaudit. Membuka akses aplikasi kelak memerlukan capability, field allowlist, audit, dan persetujuan perubahan scope. | Akses baca dipisahkan dari kewajiban menyimpan history. Tidak ada masa hapus otomatis untuk data ticket history. |
 
-Pemeriksaan source lama menemukan sebagian field ini ikut dipilih dalam file export ticket. Itu bukti pernah dipakai aplikasi lama, bukan persetujuan agar v3 mengekspornya. Anda sudah menetapkan seluruh nilai historis tetap disimpan tanpa auto-expiry; keputusan yang tersisa hanya izin baca. Field sensitif tidak boleh masuk export/API umum secara otomatis.
+Pemeriksaan source lama menemukan sebagian field ini ikut dipilih dalam file export ticket. Itu bukti pernah dipakai aplikasi lama, bukan persetujuan agar v3 mengekspornya. Anda sudah menetapkan seluruh nilai historis tetap disimpan tanpa auto-expiry. Tidak ada akses aplikasi ke archive pada rilis awal; field sensitif tidak boleh masuk export/API umum.
 
 Sumber migrasi sudah Anda tunjuk: database MySQL bernama `dompis_db` yang Anda lihat melalui phpMyAdmin. Yang belum ada adalah snapshot konsisten dan pemeriksaan restore; itu pekerjaan teknis berikutnya, bukan pertanyaan sumber yang perlu Anda jawab ulang.
 
-Keputusan retensi history sudah jelas: tidak ada penghapusan otomatis. Pilihan tersisa hanya siapa yang boleh membuka field sensitif di aplikasi. Sampai disetujui, simpan di archive terbatas tanpa reader UI/API/export.
+Keputusan history sudah jelas: tidak ada penghapusan otomatis. Untuk rilis awal, archive tidak memiliki reader UI/API/export; operator backup/pemulihan yang berwenang mengikuti kontrol infrastruktur dan audit. Ini kebijakan deny-by-default, bukan gate keputusan pemilik yang menghalangi discovery.
 
 Catatan: closed/open endpoint pair sudah diterima. Tidak perlu mengirim contoh itu lagi. Bukti pagination, closed-window completeness, closed→open ordering, dan timezone pada timestamp tanpa offset adalah bukti teknis upstream; pilihan di atas tidak menggantikan bukti tersebut.
 
@@ -33,7 +33,7 @@ Catatan: closed/open endpoint pair sudah diterima. Tidak perlu mengirim contoh i
 - **Hak akses:** schema lama menyimpan scope di kolom langsung `users` dan empat tabel grant. Migrasi akan menghitung Workzone yang boleh dilihat tiap user, menggabungkan grant tumpang tindih tanpa duplikasi, lalu membandingkannya. Ini bukan pekerjaan manual satu per satu; jika hasil tidak bisa dibuktikan, akun tetap nonaktif/tanpa akses.
 - **Jenis tiket:** tabel live `source_vlookup` adalah kamus classifier dan sumber resmi yang Anda tetapkan; hasil `jenis_tiket_1/2` disimpan pada ticket sebagai snapshot supaya perubahan kamus tidak mengubah sejarah diam-diam.
 
-Klarifikasi pemilik: struktur master mengikuti pemetaan tabel yang sudah diberikan; tabel/level yang ada dipetakan dengan mengganti nama sesuai mapping, bukan meminta crosswalk Area–Region per baris. Pemilik juga menetapkan Semesta default 30 hari, GAUL ditunda dari rilis awal, MySQL `dompis_db` yang terlihat di phpMyAdmin sebagai sumber migrasi, dan history seluruh data ticket tanpa penghapusan otomatis. Yang masih perlu ditentukan adalah siapa yang boleh membaca field sensitif dalam aplikasi; snapshot konsisten, role terbatas, dan restore adalah pekerjaan teknis. Ticket Workzone yang tidak cocok tetap disimpan tanpa scope biasa sampai mapping tepat tersedia.
+Klarifikasi pemilik: struktur master mengikuti pemetaan tabel yang sudah diberikan; tabel/level yang ada dipetakan dengan mengganti nama sesuai mapping, bukan meminta crosswalk Area–Region per baris. Pemilik juga menetapkan Semesta default 30 hari, GAUL ditunda dari rilis awal, MySQL `dompis_db` yang terlihat di phpMyAdmin sebagai sumber migrasi, dan history seluruh data ticket tanpa penghapusan otomatis. Field sensitif tidak memiliki reader aplikasi pada rilis awal. Snapshot konsisten, role terbatas, dan restore adalah pekerjaan teknis. Ticket Workzone yang tidak cocok tetap disimpan tanpa scope biasa sampai mapping tepat tersedia.
 
 ## A. NOSSA dan lifecycle — C0C-01 / C0C-02
 
@@ -88,9 +88,21 @@ Anda telah menetapkan semua kategori/kriteria lama bernama Reseller digabung men
 | Compliance TTR v3 | **Ditetapkan pemilik:** deadline = `reported_date + batas maksimum yang berlaku`; bandingkan `resolve_date` terhadap deadline, `<=` berarti comply. Ticket open/unknown, tanpa threshold yang berlaku, atau timestamp invalid tidak dinilai (NULL). `TTR_Customer`/`TTR_END_TO_END` bukan input hitung compliance. |
 | Default tanggal menu | **Ditetapkan:** Semesta memakai basis `reported_date` dan default 30 hari untuk summary/trend; Rekap Workorder dan Detail WO HI default active + closed hari ini; hourly close menggunakan `closed_at` WIB. Definisi metric/denominator yang belum diatur PRD tetap perlu bukti/validasi sebelum KPI ditampilkan. |
 | `TTR_Customer` dan `TTR_END_TO_END` dari NOSSA | Contoh menunjukkan nilai berjalan `4.056`/`4.06` dan tipe `number`/`string`. Unit, pembulatan, dan clock basis belum diketahui. Ini hanya perlu diputuskan jika angka upstream tersebut akan ditampilkan/dipakai; tidak menghalangi compliance yang sudah memakai timestamp dan threshold. |
-| Timestamp NOSSA tanpa offset dan ordering | Contoh `Reported_Date`/`C_RESOLVE_DATE` memuat `+07:00`; `C_BOOKING_DATE` tidak. Aplikasi lama mengartikan string waktu tanpa offset sebagai WIB. Untuk ingest, explicit offset wajib dihormati; semantik source untuk field offsetless perlu fixture/contract. Authoritative version/tie ordering, pagination dan closed-window completeness masih perlu bukti upstream. |
+| Timestamp NOSSA tanpa offset dan ordering | Contoh `Reported_Date`/`C_RESOLVE_DATE` memuat `+07:00`; `C_BOOKING_DATE` tidak. Aplikasi lama mengartikan string waktu tanpa offset sebagai WIB, tetapi source timezone resmi belum dikonfirmasi. Explicit offset wajib dihormati; pertahankan raw `C_BOOKING_DATE` dan jangan konversi sebagai instant hingga ada source evidence. Authoritative version/tie ordering, pagination dan closed-window completeness masih perlu bukti upstream. |
 
 Jangan menyetujui KPI berdasarkan nama field atau perilaku implementasi lama saja. Sampel golden input/output sintetis wajib dibuat setelah definisi disetujui.
+
+### Bucket Ticket Management dan Rekap Workorder yang masih perlu validasi pemilik
+
+Ini pertanyaan klasifikasi operasional, bukan pertanyaan lifecycle, SLA, `source_vlookup`, atau masa simpan history. Saya menelusuri deskripsi rule `app/config/operational-buckets.ts`, generated SQL migration, classifier Rekap `lib/rekap/rekap-classify.ts`, dan ekspresi STORED GENERATED aktual dari `information_schema` MySQL lokal `dompis_db` (read-only, 2026-11-27). Perilakunya tidak seragam sehingga tidak aman memilih salah satu diam-diam. Metadata aktual mengonfirmasi bahwa ekspresi DDL memang dijalankan oleh schema lokal, tetapi belum menjadikannya definisi bisnis v3.
+
+| Contoh sintetis | Deskripsi config | Generated SQL migration | Generated DDL aktif di MySQL lokal | Classifier Rekap lama |
+|---|---|---|---|---|
+| PROACTIVE, channel 28, flag TECHNICAL, jenis 1=UNSPEC, jenis 2=REGULER | Unspec | Tidak masuk Unspec (SQL memeriksa jenis 2); dapat jatuh tanpa bucket | Tidak masuk Unspec (ekspresi aktif memeriksa jenis 2); mungkin jatuh tanpa bucket | Unspec (memeriksa jenis 1; tidak memeriksa channel) |
+| PROACTIVE, channel 28, flag TECHNICAL, jenis 1=SQM, jenis 2=SQM, tanpa SQM reason | Tidak masuk Proactive (config mensyaratkan channel 50/83) | Proactive | Proactive (ekspresi aktif memeriksa source/type/reason, tidak channel) | Proactive (channel tidak diperiksa) |
+| CUSTOMER, jenis 1=REGULER, classification flag kosong | Tidak masuk Customer (config mensyaratkan TECHNICAL) | Customer | Customer (flag kosong tidak termasuk exclusion; ekspresi aktif tidak mewajibkan TECHNICAL) | Customer (flag tidak diwajibkan) |
+
+**Usulan untuk v3:** jadikan deskripsi config sebagai pernyataan niat bisnis yang perlu Anda konfirmasi, lalu tulis satu aturan bersama dengan bucket saling eksklusif dan Unknown terpisah. Ini tidak berarti menyalin implementasi lama. Mohon konfirmasi apakah tiga syarat pada kolom config memang yang Anda maksud: Unspec memakai `jenis_tiket_1` bersama channel 28; Proactive mensyaratkan channel 50/83; Customer mensyaratkan `classification_flag=TECHNICAL`. Jika ya, saya lanjutkan menyusun precedence eksplisit untuk overlap seperti Obsolete, Non Technical, SQM Update, dan Unspec sebelum golden fixture. Jika tidak, sebutkan syarat yang berbeda. Bukti DDL aktual memperkuat bahwa perilaku SQL lama memang masih aktif di database lokal, bukan bahwa perilakunya adalah keputusan bisnis v3. Tanpa keputusan ini, bucket dan KPI bucket F01/F03 tetap tidak boleh dipublikasikan sebagai angka final.
 
 ## C. Master wilayah dan Workzone — C0C-03
 
@@ -146,7 +158,7 @@ Ini adalah jejak pemakaian/requirement candidate dari `PRD.md` dan `Phase-0B-Dis
 | Rekap Workorder | daily population; workzone/master; status; bucket/segment dan filter/drilldown dimensions | PRD menetapkan default active + closed hari ini; close-hour memakai `closed_at` WIB. Legacy menerima status unknown sebagai open di beberapa jalur. v3 harus memisahkan bucket count dari compliance, mempertahankan unknown, dan mengeluarkan technician metrics. |
 | Detail WO HI | incident/status/workzone; reported, booking, resolved, closed timestamps; ticket type; age dan effective Max TTR | PRD menetapkan default active + closed hari ini; `reported_date` menjadi basis usia dan legacy date filter. Summary/list/export harus berbagi predicate. Jangan samakan Max TTR tampilan dengan compliance. Raw NOSSA TTR measure hanya perlu kontrak jika ditampilkan/dipakai. |
 
-Rekomendasi sederhana: jangan buang nilai historis ticket. Simpan field yang dibutuhkan empat menu sebagai data ticket v3; simpan old-only/local/manual fields di `ticket_legacy_archive`; batasi PII/free-text dari API umum dan biarkan archive reader deny-by-default sampai role pembacanya disepakati. Assignment teknisi dan tabel assignment lama tidak diaktifkan sebagai fitur.
+Rekomendasi sederhana: jangan buang nilai historis ticket. Simpan field yang dibutuhkan empat menu sebagai data ticket v3; simpan old-only/local/manual fields di `ticket_legacy_archive`; tidak sediakan archive reader UI/API/export pada rilis awal. Assignment teknisi dan tabel assignment lama tidak diaktifkan sebagai fitur.
 
 Daftar kandidat pada mapping saat ini belum merupakan izin untuk mengekspos atau mempromosikan field ke runtime. Nilai historis ticket tetap disimpan; periksa khusus PII, free text, user/technician references, local/manual annotations, validation, pending, SLA/TTR historis, dan generated fields untuk menentukan transformasi serta pembatasan akses. Jangan menghapus atau mengubah nilai sumber saat proses normalisasi.
 
@@ -156,7 +168,7 @@ Ringkasan audit inventory (bukan approval): ada 84 field; draft mapping menunjuk
 
 | Keputusan umum | Keputusan pemilik |
 |---|---|
-| Archive legacy dan PII | **Ditetapkan:** seluruh data ticket historis dan original field values tetap disimpan tanpa penghapusan otomatis. Field sensitif tidak masuk API/export umum. Yang belum ditetapkan hanya apakah Superadmin boleh membukanya lewat reader khusus atau aksesnya tetap terbatas pada pemulihan arsip; default deny sampai ada keputusan akses. |
+| Archive legacy dan PII | **Ditetapkan:** seluruh data ticket historis dan original field values tetap disimpan tanpa penghapusan otomatis. Rilis awal tidak menyediakan archive reader UI/API/export; akses aplikasi tetap tertutup dan recovery mengikuti kontrol operator infrastruktur. Perubahan berikutnya yang membuka akses aplikasi memerlukan perubahan scope eksplisit. |
 | Ticket manual/incident invalid | Jangan hapus diam-diam; valid masuk `tickets`, invalid/collision tetap dihitung dalam archive/quarantine dengan alasan. |
 | Authoritative source mapping | **Ditetapkan pemilik:** tabel live `source_vlookup` legacy; bukan checked-in seed bila berbeda. Output `RESELLER` menjadi `INDIBIZ`. |
 | Approver dan tanggal keputusan |  |
@@ -179,10 +191,10 @@ Acceptance: source snapshot immutable dan dapat diidentifikasi; metadata/credent
 ## Exit checklist Phase 0C
 
 - [ ] C0C-01: sanitized `/nossa` open and `/nossa-closed` closed response pair recorded; still need closed→open evidence and pagination/window ordering/completeness contract. Owner lifecycle rule is already decided.
-- [ ] C0C-02: owner rules for lifecycle, compliance (`reported_date + threshold` vs `resolve_date`), maximum hours, countdown Reguler=24h, MTTR deferral, Semesta 30-day shared default and GAUL deferral are recorded; PRD defines menu date/population defaults and SLA denominator. Still need membership/denominators only for KPIs not defined in PRD and source evidence for offsetless timestamps. Raw NOSSA TTR units are not a compliance blocker. Legacy Semesta/Rekap status counting does not override owner lifecycle groups or unknown handling.
+- [ ] C0C-02: owner rules for lifecycle, compliance (`reported_date + threshold` vs `resolve_date`), maximum hours, countdown Reguler=24h, MTTR deferral, Semesta 30-day shared default and GAUL deferral are recorded; PRD defines menu date/population defaults and SLA denominator. Still need membership/denominators only for KPIs not defined in PRD and source evidence for `C_BOOKING_DATE` timezone if consumed as an instant. Raw NOSSA TTR units are not a compliance blocker. Legacy Semesta/Rekap status counting does not override owner lifecycle groups or unknown handling.
 - [ ] C0C-03: implement and verify the owner-provided master table mapping; unmatched/blank Workzones preserved as NULL/out-of-scope. Optional dictionary may repair the 74 unmatched keys later. No per-Region owner crosswalk is required.
 - [x] C0C-04: current role policy decided (Superadmin only operational/global grants; equal middle-role cohort has zero grants; Helpdesk/Technician deferred; imported users inactive until validated). Per-user scope parity remains migration QA.
-- [ ] C0C-05: 84/84 field eligibility/source transforms validated; historical values retained without automatic expiry; sensitive archive reader authorization remains deny-by-default until approved.
+- [ ] C0C-05: 84/84 field eligibility/source transforms validated; historical values retained without automatic expiry; protected archive storage verified; no application archive reader in initial release.
 - [ ] C0C-06: owner-selected MySQL `dompis_db` is captured as a consistent registered snapshot with least-privilege source role; isolated PostgreSQL target/restore and least-privilege migration role terdaftar.
 - [ ] Security, rollback, test results, unresolved risks dan implementation plan diperbarui; pemilik menyetujui exit gate.
 

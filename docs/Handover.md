@@ -2024,3 +2024,255 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: revert readiness wording jika evidence baru membuktikan gate state berbeda; tidak ada runtime/schema/database rollback.
 - Langkah berikutnya: lanjutkan audit cross-document migration accounting agar setiap source ticket row berakhir sebagai ticket atau retained archive/quarantine dengan alasan; jangan memulai ETL.
 - Pesan commit: `docs(migration): reconcile readiness with owner decisions`.
+
+## 2026-11-27 — Prepare concrete Ticket Management bucket decision
+
+- Phase: Phase 0C — C0C-02/F01/F03 classification and KPI evidence.
+- Tindakan: menelusuri read-only config bucket lama, generated-column SQL, dan classifier Rekap. Membuat tiga contoh sintetis yang menunjukkan output berbeda untuk Unspec (jenis 1 vs jenis 2), Proactive (wajib channel 50/83 atau tidak), dan Customer (wajib flag TECHNICAL atau tidak). Menambahkan rekomendasi jelas untuk mengonfirmasi deskripsi config sebagai niat bisnis v3 serta menandai keputusan bucket/precedence sebagai outstanding di discovery.
+- File berubah: `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Handover.md`.
+- Database target: tidak ada DB diakses; tidak ada ticket row atau payload pelanggan dibaca; hanya source code legacy dibaca statis.
+- SQL/command tersanitasi: `sed`/`rg` pada `dompis_v2/app/config/operational-buckets.ts`, `app/libs/services/kpi-bucket-sql.ts`, `prisma/migrations/20260913070000_add_operational_bucket/migration.sql`, `lib/rekap/rekap-classify.ts`; `git diff --check`.
+- Hasil pengujian aktual: tiga kondisi sintetis ditelusuri secara statis; belum ada classifier v3 atau test dijalankan. `git diff --check` dijalankan setelah edit.
+- Keputusan teknis: lifecycle groups, TTR, source_vlookup, dan history retention tidak diminta ulang. Bucket report tidak boleh dianggap SLA compliance dan tidak boleh diterbitkan sebelum rule intent/precedence jelas.
+- Risiko/kendala: hasil config, generated SQL, dan Rekap memang berbeda pada contoh sintetis; pilihan rule adalah keputusan bisnis pemilik. Phase 0C tetap terbuka.
+- Rollback: revert hanya catatan decision packet/discovery jika bukti source disalahpahami; tidak ada runtime/schema/database rollback.
+- Langkah berikutnya: terapkan jawaban pemilik atas tiga syarat bucket; lanjutkan source snapshot/restore, 84-field transform, scope parity, dan NOSSA ordering/window evidence setelah seluruh phase gates siap.
+- Pesan commit: `docs(phase-0c): document bucket rule conflicts`.
+
+## 2026-11-27 — Reconcile ticket-history retention across migration/security docs
+
+- Phase: Phase 0C — C0C-05 retention decision consistency.
+- Tindakan: menyelaraskan dokumen desain Database, Security, Migration Validation, Phase 0D readiness, lifecycle fixture, dan README dengan keputusan pemilik bahwa seluruh nilai historis ticket disimpan tanpa penghapusan otomatis. Memperjelas bahwa eksklusi dari ticket runtime tidak boleh menghilangkan nilai dari archive; masa simpan dump/manifest sementara terpisah dari archive kanonik. Akses baca archive tetap deny-by-default. Wording ini adalah kebijakan/desain, bukan klaim bahwa enkripsi, archive, atau reader sudah diimplementasikan.
+- File berubah: `docs/Database.md`, `docs/Security.md`, `docs/Migration-Validation.md`, `docs/Phase-0D-Design-Readiness.md`, `docs/Phase-0C-Lifecycle-Golden-Fixture.md`, `docs/README.md`, `docs/Handover.md`.
+- Database target: tidak ada DB diakses/diubah; sesuai `Database-Access.md`, tidak ada snapshot/ekspor; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: `rg` pada dokumen gate; `git diff --check`; inspeksi diff dokumentasi.
+- Hasil pengujian aktual: pemeriksaan menemukan README dan readiness sebelumnya masih menyebut retensi sebagai terbuka; wording terkini telah membedakan keputusan no-auto-expiry dari implementasi archive yang belum terbukti. `git diff --check` lulus. Tidak ada test/build/DB/API.
+- Keputusan teknis: data history kanonik tidak punya expiry otomatis; storage protection, transform 84 field, restore, dan izin pembacaan tetap harus dibuktikan sebelum migrasi. Dump/manifest sementara mengikuti lifecycle terpisah dan tidak boleh memicu purge archive.
+- Risiko/kendala: backup terenkripsi, restricted archive, privilege least-privilege, dan reader authorization masih belum diverifikasi secara operasional. Phase 0C tetap terbuka.
+- Rollback: revert wording dokumentasi jika pemilik mengubah keputusan retention; jangan menghapus data historis. Tidak ada runtime/schema/database rollback.
+- Langkah berikutnya: tutup konflik bucket setelah keputusan pemilik; audit sisa kontrak/field/migrasi dan bukti source ordering serta lanjutkan gate snapshot/restore sesuai runbook terdaftar.
+- Pesan commit: `docs(phase-0c): align ticket history retention policy`.
+
+## 2026-11-27 — Close archive-reader ambiguity with deny-by-default release scope
+
+- Phase: Phase 0C — C0C-05 archive access boundary.
+- Tindakan: memperjelas owner packet bahwa rilis awal tidak menyediakan layar/API/export pembaca `ticket_legacy_archive`; akses operator hanya untuk backup/pemulihan dengan kontrol infrastruktur dan audit. Ini menerapkan deny-by-default yang telah diwajibkan Security.md, tanpa membuka akses Superadmin atau mengurangi retensi history. Memperbarui status paket agar keputusan owner yang sudah diberikan tidak tampil sebagai belum disetujui.
+- File berubah: `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Handover.md`.
+- Database target: tidak ada DB diakses/diubah; tidak ada source copy atau endpoint dipanggil.
+- SQL/command tersanitasi: `rg` untuk status decision packet dan reader archive; `git diff --check`.
+- Hasil pengujian aktual: dokumen menyatakan explicit no-reader untuk rilis awal dan no-auto-expiry; pemeriksaan konsistensi akhir masih dijalankan. Tidak ada test/build/DB/API.
+- Keputusan teknis: pemeliharaan sejarah adalah requirement terpisah dari izin baca; akses aplikasi tetap tertutup sampai ada perubahan scope yang disetujui, allowlist field, capability dan audit.
+- Risiko/kendala: implementasi enkripsi/restricted storage, operator grants, source snapshot dan restore belum dibuktikan. Phase 0C tetap terbuka pada bucket rule serta bukti source/migration.
+- Rollback: ubah hanya melalui keputusan perubahan scope yang eksplisit; tidak ada runtime/schema/database rollback.
+- Langkah berikutnya: periksa sisa gate dan sinkronkan status owner packet dengan Phase 0C discovery; hentikan sebelum operasi snapshot yang tidak diizinkan oleh runbook aktif.
+- Pesan commit: `docs(phase-0c): defer archive reader in initial release`.
+
+## 2026-11-27 — Align archive access gates with initial-release deny policy
+
+- Phase: Phase 0C — C0C-05 access-policy consistency.
+- Tindakan: memperbarui readiness/discovery/checklist agar tidak lagi meminta keputusan reader Superadmin. Rilis awal tidak menyediakan pembaca archive melalui aplikasi; perlindungan storage dan akses operator backup/pemulihan tetap harus dibuktikan. Memisahkan hal tersebut dari validasi transform 84 field dan keputusan history no-auto-expiry.
+- File berubah: `docs/Execution-Readiness.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Handover.md`.
+- Database target: tidak ada DB diakses/diubah; tidak ada snapshot/ekspor atau endpoint.
+- SQL/command tersanitasi: `rg` untuk istilah reader/retention; `git diff --check`.
+- Hasil pengujian aktual: wording gate kini menyebut protected archive storage dan no application reader pada initial release; belum menjalankan aplikasi/test/build/DB/API.
+- Keputusan teknis: deny-by-default adalah implementasi aman untuk rilis awal. Jika app reader diminta kelak, itu memerlukan perubahan scope eksplisit berikut allowlist, capability, dan audit.
+- Risiko/kendala: penyimpanan terenkripsi, operator privilege/audit, field transforms, snapshot/restore, dan NOSSA pagination/reopen evidence masih belum ada.
+- Rollback: revisi dokumentasi dan scope bila pemilik mengubah kebutuhan akses; tidak ada runtime/schema/database rollback.
+- Langkah berikutnya: validasi keseluruhan diff dan gate tersisa; menunggu keputusan F01/F03 yang sudah diminta serta artefak teknis yang dibatasi runbook.
+- Pesan commit: `docs(phase-0c): align archive access readiness gates`.
+
+## 2026-11-27 — Propagate initial-release archive policy to field and migration references
+
+- Phase: Phase 0C — C0C-05 cross-document contract consistency.
+- Tindakan: menghapus sisa wording yang membuat akses Superadmin ke archive tampak masih perlu diputuskan; field mapping kini tegas menyatakan tidak ada app reader pada rilis awal. Discovery Phase 0A dan readiness Phase 3A diselaraskan dengan no-auto-expiry yang sudah disetujui dan transform yang masih harus divalidasi.
+- File berubah: `docs/Legacy-Field-Mapping.md`, `docs/Phase-0A-Discovery.md`, `docs/Phase-3A-Migration-Readiness.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah dan tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: pencarian wording pada seluruh docs; `git diff --check`.
+- Hasil pengujian aktual: pencarian menemukan stale statements pada tiga dokumen, kini telah diperbarui; validasi akhir belum dijalankan. Tidak ada test/build/DB/API.
+- Keputusan teknis: seluruh history tetap disimpan tanpa auto-expiry; source transforms dan protected archive implementation masih merupakan gate; interactive app reader tidak termasuk rilis awal.
+- Risiko/kendala: snapshot konsisten dan evidence restore belum diotorisasi/terdaftar di runbook; archive security belum dibangun atau diuji.
+- Rollback: revert wording jika ada keputusan perubahan akses; tidak ada runtime/schema/database rollback.
+- Langkah berikutnya: jalankan pemeriksaan kontradiksi dan diff; lanjutkan hanya evidence yang dapat diperoleh dalam batas Database-Access.md dan tanpa live NOSSA.
+- Pesan commit: `docs(migration): align archive policy across readiness docs`.
+
+## 2026-11-27 — Revalidate actual legacy ticket metadata and generated bucket expressions
+
+- Phase: Phase 0A/0C — C0C-02 bucket evidence and C0C-05 field inventory.
+- Tindakan: menjalankan bounded read-only metadata audit pada MySQL lokal `dompis_db`, menggunakan target guard, session timeout, dan transaksi read-only. Membandingkan `information_schema.COLUMNS` dengan 84 source fields di Legacy-Field-Mapping; membaca primary/unique/index metadata dan ekspresi dua generated columns. Menyelaraskan mapping tipe, owner packet bucket examples, discovery, dan source audit.
+- File berubah: `docs/Legacy-Field-Mapping.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Source-Audit.md`, `docs/Handover.md`.
+- Database target: MySQL lokal `dompis_db`, 127.0.0.1:3306, server 8.0.46; sesi efektif `root@%` (terlalu luas untuk migration/runtime, hanya digunakan dalam transaksi read-only sesuai registration). Tidak ada credential dicetak.
+- SQL/command tersanitasi: `information_schema.COLUMNS` untuk nama/tipe/nullability/generated expression, `information_schema.STATISTICS` untuk PK/unique/index, `WHERE TABLE_NAME = ?`; timeout 5–6 detik; `START TRANSACTION READ ONLY` lalu `ROLLBACK`. Tidak ada SELECT kolom bisnis/baris ticket.
+- Hasil pengujian aktual: 84 kolom aktual dan 84 nama source mapping; tidak ada missing/extra names; incident memiliki unique index; PK `id_ticket`; 36 nama index; `operational_bucket` dan `kpi_seg` STORED GENERATED; empat kolom NOT NULL. Enam type drift dari Prisma sesuai Phase-0A (`reported_date_dt`, `classification_flag`, `onu_rx`, `status_manja`, `validation_flagged_at`, `ttr_deadline_at`). Ekspresi aktual: Customer tidak mensyaratkan flag `TECHNICAL`, Proactive SQM tidak mensyaratkan channel 50/83, dan Unspec memeriksa `jenis_tiket_2`; ini mereproduksi tiga contoh konflik di owner packet. Data rows terdampak: 0. `git diff --check` belum dijalankan setelah perubahan ini; tidak ada app tests/build.
+- Keputusan teknis: actual local DDL menambah bukti teknis bahwa SQL rule masih aktif, tetapi tidak menjadikannya keputusan bisnis untuk v3. Blueprint kini membedakan Prisma type dari actual local MySQL type dan tetap menandai transform/value semantics belum tervalidasi.
+- Risiko/kendala: local source provenance unclassified; query metadata tidak membuktikan source values, collation consequences, production parity, snapshot consistency, atau business intent. Bucket F01/F03 tetap pending owner validation. Tidak ada DML/DDL atau snapshot.
+- Rollback: revert dokumentasi/metadata observations jika schema target registered berubah; tidak ada DB rollback karena query read-only.
+- Langkah berikutnya: final `git diff --check` dan review dokumentasi; lanjutkan Phase 0C hanya pada bukti yang diperoleh secara sah. Source snapshot, live NOSSA, dan restore tetap menunggu registered runbook/artefak.
+- Pesan commit: `docs(phase-0c): verify live legacy field and bucket metadata`.
+
+## 2026-11-27 — Align migration documents with verified source metadata and archive scope
+
+- Phase: Phase 0C — C0C-02/C0C-05 evidence normalization.
+- Tindakan: mencatat six type drifts pada mapping 84 fields, memperjelas bahwa `reported_date_dt` adalah DATETIME tanpa timezone, menghubungkan bukti actual generated expressions pada keputusan bucket, dan menghapus sisa wording yang meminta keputusan Superadmin archive-reader. Rilis awal tetap tanpa archive reader aplikasi.
+- File berubah: `docs/Legacy-Field-Mapping.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Source-Audit.md`, `docs/PRD.md`, `docs/Database.md`, `docs/Handover.md`.
+- Database target: metadata lokal MySQL `dompis_db` saja; tidak ada data baris ticket, sumber nonlokal, atau credential dalam output dokumentasi.
+- SQL/command tersanitasi: parameterized `information_schema` metadata query untuk `ticket` columns, unique indexes, generated columns/expressions; sesi read-only dan rollback. Tidak ada query `SELECT` atas kolom fakta ticket.
+- Hasil pengujian aktual: nama source field dan mapping sama-sama 84 tanpa missing/extra; MySQL `incident` unique; 36 index names; dua STORED GENERATED; 6 tipe berbeda dari Prisma. Actual generated logic cocok dengan contoh konflik config vs SQL vs Rekap pada tiga skenario sintetis. `git diff --check` lulus setelah sinkronisasi final. Tidak ada ticket record terdampak (0); tidak ada app tests/build.
+- Keputusan teknis: bukti local DDL adalah perilaku aplikasi aktif saat ini, bukan persetujuan semantik bisnis v3. Field type transforms dan nilai masih harus diverifikasi terhadap snapshot yang sah. Archive tetap disimpan tanpa expiry, tanpa pembaca aplikasi pada initial release.
+- Risiko/kendala: row provenance lokal tidak diklasifikasikan; generated expressions memberi bukti konflik, tetapi F01/F03 intent/precedence masih memerlukan konfirmasi pemilik. NOSSA order/window evidence dan registered snapshot/restore/least-privilege belum tersedia.
+- Rollback: revert only documentation observations if registered metadata target changes; no database/runtime rollback required.
+- Langkah berikutnya: jangan ulangi pertanyaan yang sudah dijawab. Menunggu jawaban spesifik bucket yang sudah diminta sebelumnya; sambil itu lanjutkan review sisa field transforms serta gate technical yang dapat diperiksa tanpa source copy atau live endpoint.
+- Pesan commit: `docs(phase-0c): align discovery with verified ticket metadata`.
+
+## 2026-11-27 — Record type-conversion and JSONB contract risks
+
+- Phase: Phase 0C/0D — C0C-05 field transform and candidate schema safety.
+- Tindakan: membandingkan candidate Drizzle `tickets` dengan tipe source aktual dan menambahkan gate yang mencegah truncation atau konversi kehilangan makna. String typed projections menggunakan PostgreSQL `text`; conversion berisiko utama adalah date/time tanpa timezone, `gaul` string→integer, boolean semantics, bucket nullability/constraint, dan archive JSONB yang saat ini memakai `Record<string, unknown>`. Menambahkan bukti bahwa generated operational bucket dapat menghasilkan NULL dan memisahkan ia dari `kpi_seg`.
+- File berubah: `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Phase-0D-Design-Readiness.md`, `docs/README.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses pada tindakan ini; penilaian memakai metadata read-only dan Drizzle schema dalam repository yang telah diperiksa sebelumnya.
+- SQL/command tersanitasi: tidak ada SQL baru; inspeksi `packages/db/src/schema.ts` dan docs; `git diff --check`.
+- Hasil pengujian aktual: tidak menjalankan app tests/build; hasilnya static schema review. `git diff --check` dijalankan setelah edit.
+- Keputusan teknis: jangan menormalisasi source invalid/missing jadi nilai default. Payload history harus memiliki tipe konkrit yang meliputi 84 source fields saat importer dibuat; generated bucket null tidak dapat dimasukkan ke NOT NULL tanpa keputusan classifier/disposition.
+- Risiko/kendala: belum ada snapshot/value distribution yang disetujui untuk menguji parser/casts; business intent F01/F03 masih belum dijawab.
+- Rollback: revert catatan jika schema candidate berubah setelah ADR/review; tidak ada database/runtime rollback.
+- Langkah berikutnya: tetap di safe boundary, sinkronkan sisa dokumentasi dan tunggu keputusan bucket yang sudah diminta; jangan mulai ETL sebelum snapshot/restore terdaftar.
+- Pesan commit: `docs(phase-0c): record field conversion and archive type gates`.
+
+## 2026-11-27 — Reconcile Phase 0B summary with owner decisions
+
+- Phase: Phase 0C — cross-phase decision consistency.
+- Tindakan: memperbarui ringkasan Phase 0B yang masih menyebut default Semesta/granularity dan GAUL sebagai keputusan terbuka, serta Workzone dictionary/crosswalk dan owner privilege mapping sebagai prasyarat yang perlu diminta ulang. Menyelaraskan Implementation Plan dengan gate Phase 0C aktual.
+- File berubah: `docs/Phase-0B-Discovery.md`, `docs/Implementation-Plan.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada endpoint.
+- SQL/command tersanitasi: `rg` untuk keputusan stale; `sed` pada Phase 0B/Implementation Plan; `git diff --check`.
+- Hasil pengujian aktual: static cross-doc audit menemukan tiga stale gates; seluruhnya kini menunjuk keputusan 30 hari, GAUL deferral, dan preserve-unmapped Workzone policy. `git diff --check` lulus. Tidak ada test/build/DB/API.
+- Keputusan teknis: latest owner decisions override older discovery candidates; Phase 0B remains complete as discovery, while Phase 0C owns unresolved evidence/contract gates. No crosswalk or access expansion is inferred.
+- Risiko/kendala: F01/F03 bucket intent, non-PRD KPI metrics, NOSSA pagination/reopen evidence, offsetless fields, and registered migration snapshot/restore remain unresolved.
+- Rollback: restore prior wording only if owner changes the recorded product decisions; no runtime/schema/database rollback.
+- Langkah berikutnya: audit remaining active docs for stale blockers and contradictions; continue safe discovery until a genuine owner/source-policy blocker prevents further progress.
+- Pesan commit: `docs(phase-0c): reconcile discovery with owner decisions`.
+
+## 2026-11-27 — Narrow offsetless timestamp gate to the observed booking field
+
+- Phase: Phase 0C — C0C-01/C0C-02 timestamp contract.
+- Tindakan: menyamakan Phase 0C TTR matrix dan Data Contract: report/resolve/status ISO timestamps dalam sampel memuat `+07:00`; hanya `C_BOOKING_DATE` yang teramati offsetless. Kode lama menafsirkan input tanpa offset sebagai WIB, dan sampel kompatibel dengan WIB, tetapi itu belum menjadi bukti otoritatif timezone upstream. Gate kini khusus pada `C_BOOKING_DATE` jika dikonsumsi sebagai instant; raw string wajib dipertahankan.
+- File berubah: `docs/Phase-0C-TTR-Legacy-Path-Matrix.md`, `docs/Data-Contract.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: inspeksi fixture JSON tersanitasi dan docs; `git diff --check`.
+- Hasil pengujian aktual: perbedaan kata “semua offsetless fields” vs satu field teramati ditemukan dan dibatasi; tidak ada test/build/DB/API.
+- Keputusan teknis: explicit offsets selalu digunakan. `C_BOOKING_DATE` WIB tetap compatibility candidate, bukan fakta upstream; jangan hitung booking-based Max TTR dari instant yang ditebak.
+- Risiko/kendala: belum ada authoritative source timezone contract; booking-based Max TTR tetap belum aman untuk importer jika upstream tidak mengonfirmasi semantics.
+- Rollback: revert wording bila source contract yang sah menunjukkan timezone berbeda; tidak ada runtime/schema/database rollback.
+- Langkah berikutnya: audit sisa cross-phase stale wording; source proof tetap menunggu artifact yang disanitasi dan disetujui.
+- Pesan commit: `docs(phase-0c): narrow offsetless timestamp contract gap`.
+
+## 2026-11-27 — Clarify structural Area parent without reopening owner mapping
+
+- Phase: Phase 0C/0D — C0C-03 organization hierarchy interpretation.
+- Tindakan: mengoreksi ringkasan discovery/readiness yang masih mengesankan crosswalk Area–Region per baris harus diminta dari pemilik. Mencatat fakta teknis bahwa legacy `region` tidak punya `area_id`, sedangkan target tetap memiliki Area sebagai parent Region. Area baru ditetapkan sebagai structural level, bukan grouping yang ditebak dari label Region; migration design harus mencatat representasinya dan tidak boleh memberi Area scope luas ke user biasa.
+- File berubah: `docs/Phase-0A-Discovery.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Phase-0D-Design-Readiness.md`, `docs/Phase-3A-Migration-Readiness.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; menggunakan schema evidence yang sudah tercatat di Phase 0A.
+- SQL/command tersanitasi: tidak ada SQL baru; inspeksi schema/mapping docs; `git diff --check`.
+- Hasil pengujian aktual: static consistency check atas legacy parent chain vs target 5-level hierarchy; belum ada importer atau data migration. Tidak ada test/build/DB/API.
+- Keputusan teknis: jangan menanyakan ulang crosswalk yang sudah ditolak sebagai kebutuhan; jangan mengarang kategori Area dari nama Region. Parent structural harus eksplisit di manifest/migration design dan bukan sumber automatic global authorization.
+- Risiko/kendala: nama/code/implementasi structural node belum dimasukkan ke importer karena Phase 0C/3A belum memberi izin atau menjalankan migrasi; seluruh akun legacy tetap inactive sampai scope parity.
+- Rollback: revisi dokumentasi dan candidate mapping bila owner memberi struktur baru; tidak ada database/runtime rollback.
+- Langkah berikutnya: audit remaining cross-phase contradictions; lanjutkan hanya discovery dan fixture work yang tidak memerlukan business inference atau source copy.
+- Pesan commit: `docs(migration): clarify structural area parent mapping`.
+
+## 2026-11-27 — Narrow all active timezone gates to C_BOOKING_DATE
+
+- Phase: Phase 0C — C0C-01/C0C-02 source timestamp semantics.
+- Tindakan: menghapus wording luas “semua timestamp offsetless” yang tidak sesuai bukti sampel; hanya `C_BOOKING_DATE` teramati tanpa offset. Menyamakan Data Contract, owner packet, migration readiness, Phase 0A/TTR reference dengan syarat bahwa raw booking value dipertahankan dan tidak dikonversi sebagai instant tanpa bukti timezone.
+- File berubah: `docs/Execution-Readiness.md`, `docs/Phase-0A-Discovery.md`, `docs/Data-Contract.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Phase-0C-Legacy-Classification-TTR-Reference.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: pencarian wording di dokumen, inspeksi sanitized fixtures; `git diff --check`.
+- Hasil pengujian aktual: docs gates now name only the observed field; no app/test/build/DB/API ran.
+- Keputusan teknis: timestamp ISO offsets are preserved; `C_BOOKING_DATE` remains raw until a source-backed timezone contract confirms safe conversion for display Max TTR.
+- Risiko/kendala: no upstream timezone evidence and closed→open/order/pagination still unavailable.
+- Rollback: restore generalized wording only if new fields without offsets are observed; no runtime/schema/database rollback.
+- Langkah berikutnya: continue cross-document audit, then report external gates still requiring artifact or authority.
+- Pesan commit: `docs(phase-0c): scope timezone evidence to booking field`.
+
+## 2026-11-27 — Document inclusive NOSSA window boundary conflict
+
+- Phase: Phase 0C — C0C-01 pagination/window completeness.
+- Tindakan: membandingkan OAS summary yang supplied dengan planner dan iterator window legacy. Menemukan kontrak OAS menyebut `date_from`/`date_to` inclusive, sedangkan client mengasumsikan half-open; adjacent windows dan bisect mengulang midpoint. Planner comment juga menyebut probe count padahal caller menggunakan full page pagination dan deteksi overflow di offset ceiling. Menambahkan technical debt dan menghubungkan ke gate C0C-01.
+- File berubah: `docs/Technical-Debt-Audit.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada live endpoint dipanggil. Hanya dokumentasi supplied dan source legacy lokal dibaca statis.
+- SQL/command tersanitasi: `sed`/`nl -ba` pada `dompis_v2/lib/external-db/qosmic-bridge/{window-planner.ts,nossa.ts}`; inspeksi `docs/Data-Contract.md`; `git diff --check`.
+- Hasil pengujian aktual: static line-level comparison menemukan overlap pada adjacency/midpoint windows dan full-window reread after overflow under inclusive semantics; not a live behavior test. Tidak ada test/build/DB/API.
+- Keputusan teknis: v3 harus memakai interval yang sesuai inclusive server contract atau reconciliation window overlap secara teruji; exact-payload hash saja bukan conflict resolver untuk versi ticket berubah.
+- Risiko/kendala: supplied OAS summary belum dibuktikan dengan endpoint fixture boundary; closed-window completeness, tie order dan closed→open precedence tetap unresolved.
+- Rollback: revert only if authoritative OAS revision contradicts the recorded inclusive semantics; no runtime/schema/database rollback.
+- Langkah berikutnya: lengkapi bukti upstream/fixture boundary tanpa live request; teruskan audit static contract sampai seluruh gap yang dapat ditutup dari repository selesai.
+- Pesan commit: `docs(phase-0c): record inclusive window boundary risk`.
+
+## 2026-11-27 — Record shallow legacy NOSSA response validation
+
+- Phase: Phase 0C — C0C-01 response contract validation.
+- Tindakan: membaca runtime validator legacy versus declared response type dan sanitized endpoint envelopes. Validator hanya memeriksa `ok`, array `data`, serta row object; metadata pagination, resource/request correlation, `matched_by`, dan incident yang dikembalikan tidak divalidasi.
+- File berubah: `docs/Technical-Debt-Audit.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Handover.md`.
+- Database target: tidak ada DB diakses; tidak ada API live dipanggil; source project lama dibaca read-only.
+- SQL/command tersanitasi: `sed`/`rg` pada `nossa.ts`/`types.ts`; inspeksi fixture synthetic tersanitasi; `git diff --check`.
+- Hasil pengujian aktual: static source comparison only; no malformed response was requested or observed. Tidak ada test/build/DB/API.
+- Keputusan teknis: v3 adapter harus menganggap respons network sebagai `unknown`, memvalidasi envelope/resource/incident/page metadata sebelum menerima data atau memajukan coverage.
+- Risiko/kendala: fixture belum mencakup metadata invalid, mismatch resource/incident, atau malformed pagination; source ordering, offset semantics dan completeness tetap belum divalidasi upstream.
+- Rollback: revise audit note if a newer legacy client path disproves it; no runtime/schema/database rollback.
+- Langkah berikutnya: lanjutkan audit kontrak/bukti source yang tersedia; jangan port validator legacy atau membuat live request tanpa runbook.
+- Pesan commit: `docs(phase-0c): document NOSSA validation gaps`.
+
+## 2026-11-27 — Add explicit NOSSA transport and pagination acceptance cases
+
+- Phase: Phase 0C — C0C-01 fixture/quality-gate preparation.
+- Tindakan: memperluas golden fixture plan dengan kasus sintetis untuk resource mismatch, incident mismatch, envelope/meta malformed, page-count semantics, inclusive date boundaries, dense same-second pages, dan mutation selama overflow rescan. Seluruhnya ditandai sebagai expected tests yang belum dijalankan, bukan klaim kontrak live.
+- File berubah: `docs/Phase-0C-Lifecycle-Golden-Fixture.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses; tidak ada endpoint dipanggil; tidak ada payload pelanggan asli digunakan.
+- SQL/command tersanitasi: tidak ada SQL/API command; inspeksi `Data-Contract.md`, sanitized fixture dan legacy source observations; `git diff --check`.
+- Hasil pengujian aktual: hanya dokumentasi test/acceptance plan; tidak ada test/build/DB/API yang dijalankan.
+- Keputusan teknis: pagination metadata bukan jaminan total-window completeness; inclusive boundaries plus offset overflow require exact duplicate reconciliation and explicit version conflict rules; malformed pages cannot advance coverage.
+- Risiko/kendala: v3 adapter belum diimplementasikan; upstream order/reopen/window guarantee tetap tanpa authoritative evidence.
+- Rollback: hapus/revise test-case expectations bila versi OAS resmi yang sah bertentangan; no runtime/schema/database rollback.
+- Langkah berikutnya: selesaikan audit blueprint/contract evidence yang tersedia, lalu tetap pada safe boundary ketika hanya external evidence atau owner decision yang dapat menutup gate.
+- Pesan commit: `docs(phase-0c): specify NOSSA transport acceptance cases`.
+
+## 2026-11-27 — Record missing versioned NOSSA API specification artifact
+
+- Phase: Phase 0C — C0C-01 API contract provenance.
+- Tindakan: mencari file OpenAPI/Swagger versi asli di dokumentasi workspace dan checkout legacy. Ditemukan hanya ringkasan OAS yang telah ditulis ke Data Contract dan legacy client source; tidak ada file OAS versioned sehingga full schema/revision/hash tidak dapat diverifikasi ulang secara lokal.
+- File berubah: `docs/Data-Contract.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: `rg --files` terfilter untuk `openapi`, `swagger`, `qosmic`, `nossa`, API YAML/JSON; tidak menampilkan credential atau payload pelanggan.
+- Hasil pengujian aktual: local file inventory menemukan docs contract/fixture dan source adapter, tetapi tidak menemukan versioned OAS file. Tidak ada test/build/DB/API.
+- Keputusan teknis: ringkasan owner tetap berguna sebagai supplied evidence, tetapi tidak boleh dilabeli independently verified OpenAPI contract sampai artefak versi/hash tersedia.
+- Risiko/kendala: exact parameter schema, endpoint response schema, and contract changes cannot be diffed against authoritative artifact; live call remains prohibited without approved budget/credentials.
+- Rollback: update provenance if the owner supplies the versioned OAS artifact; no runtime/schema/database rollback.
+- Langkah berikutnya: proceed with documented/sanitized evidence; request the original API spec only if the owner wants exact upstream contract confirmation before implementation.
+- Pesan commit: `docs(phase-0c): record NOSSA contract artifact gap`.
+
+## 2026-11-27 — Reconcile Phase 0C exit status across readiness documents
+
+- Phase: Phase 0C — final documentation consistency review for this pass.
+- Tindakan: memeriksa konsistensi status/gate antara `Phase-0C-Contract-Access-Discovery.md`, `Execution-Readiness.md`, `Implementation-Plan.md`, `Phase-3A-Migration-Readiness.md`, `Data-Contract.md`, owner decision packet, dan catatan kontrak NOSSA terbaru. Seluruhnya sepakat bahwa keputusan owner yang sudah diberikan dicatat, tetapi Phase 0C masih terbuka; tidak ada dasar aman untuk menandainya selesai.
+- File berubah: `docs/Handover.md`.
+- Database target: tidak ada database diakses atau diubah; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: `rg`/`sed` pada readiness dan contract docs; `git diff --check`; pemeriksaan `git status --short` dan diff dokumen.
+- Hasil pengujian aktual: `git diff --check` lulus. Tidak ada test/build, koneksi database, migrasi, atau API call pada pemeriksaan ini.
+- Keputusan teknis: Phase 0C tetap open karena gate faktual yang tidak dapat disimpulkan dari source code lama: bukti replay closed→open dan pagination/window upstream; konfirmasi F01/F03 bucket; definisi membership/denominator KPI yang belum ada di PRD; kontrak timezone `C_BOOKING_DATE` jika digunakan; validasi transform 84 field dan kontrol arsip; snapshot MySQL konsisten/role least-privilege; serta bukti restore PostgreSQL terisolasi. Default report, lifecycle, role, mapping organisasi, Semesta 30 hari, GAUL/MTTR deferral, sumber `source_vlookup`, retensi tanpa expiry, dan sumber logis `dompis_db` tidak diminta ulang.
+- Risiko/kendala: menutup phase atau memulai ETL sekarang akan mengubah asumsi yang belum terbukti menjadi data/access/business behavior. Database Access saat ini belum mendaftarkan snapshot atau restore rehearsal; kontrak live NOSSA tetap tidak boleh dipanggil.
+- Rollback: catatan audit ini dapat direvisi bila ada artefak atau keputusan yang bertentangan; tidak ada runtime/schema/data rollback.
+- Langkah berikutnya: sediakan hanya bukti eksternal yang disebut pada Owner Decision Packet dan Database-Access runbook; setelah itu perbarui checklist dan lakukan exit review. Pekerjaan static yang tidak bergantung pada gate dapat dilanjutkan, tetapi Phase 0C belum selesai dan Phase 3A belum boleh dimulai.
+- Pesan commit: `docs(phase-0c): reconcile exit gates and readiness status`.
+
+## 2026-11-27 — Trace legacy Detail WO HI payload against v3 product scope
+
+- Phase: Phase 0C — C0C-05 field disposition and F04 contract discovery.
+- Tindakan: menginspeksi route Detail WO HI lama dan membandingkan field yang dipilih/dikembalikan dengan F04 PRD serta mapping 84 field. Menambahkan pemisahan eksplisit antara data yang pernah dipaparkan legacy dengan field yang boleh masuk output v3: kontak/alamat tetap restricted archive, atribusi dan assignment teknisi tidak dibangun, `status_update` bukan lifecycle NOSSA, serta nilai status TTR lama tidak menggantikan aturan Max-TTR v3.
+- File berubah: `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Legacy-Field-Mapping.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; checkout legacy dibaca read-only; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: pembacaan `dompis_v2/app/api/tickets/daily/detail-wo-hi/route.ts`; pencarian field usage pada source ticket/report legacy; inspeksi F04 PRD dan mapping; `git diff --check`.
+- Hasil pengujian aktual: static field/payload comparison saja. Tidak ada customer value dicatat; tidak ada test/build/DB/API dijalankan.
+- Keputusan teknis: legacy output bukan allowlist v3. F04 menentukan output awal; archive retention tidak otomatis memberi hak baca aplikasi. Untuk list/summary/export baru, gunakan satu predicate scope/domain dan keyset sesuai kontrak v3, bukan offset/dua jalur filter legacy.
+- Risiko/kendala: field tambahan yang mungkin dibutuhkan pengguna di luar F04 memerlukan perubahan scope produk; 84 field transforms dan perlindungan archive masih memerlukan validasi terhadap snapshot konsisten.
+- Rollback: koreksi klasifikasi dokumentasi bila PRD disetujui berubah atau source path berbeda; tidak ada runtime/schema/data rollback.
+- Langkah berikutnya: gunakan F04 sebagai allowlist ketika menutup disposition setiap field; lanjutkan hanya audit source-backed yang tidak membuka akses atau menambah fitur di luar PRD. Phase 0C tetap open pada gate upstream, bucket/KPI, archive/mapping, dan snapshot/restore.
+- Pesan commit: `docs(phase-0c): align legacy Detail WO HI fields with PRD scope`.

@@ -9,7 +9,7 @@ Only one approved phase at a time; unresolved business semantics block affected 
 |---|---|---|
 | 0A Legacy audit | Read-only local checkout, version/hash, file map, exact master/ticket/user models, actual schema drift with approval | No copying code; evidence paths and limitations |
 | 0B Business extraction | Rule registry and fixtures, legacy KPI definitions, scope semantics, source field dependencies | Candidate rules documented; missing facts explicit |
-| 0C Contract & access | Closed fixture, TTR/time rules, master crosswalk, user effective scope comparison, role permissions | Owner-approved organization/grant policy and field disposition |
+| 0C Contract & access | Validate supplied NOSSA contract limits; finish field/type transforms and protected archive contract; close bucket/KPI rules; verify source snapshot and restore readiness; reconcile role/scope policy evidence | Existing owner decisions remain authoritative; close only when required source evidence, unresolved bucket intent, field mapping, least-privilege and restore gates are evidenced. No ETL/live endpoint call until registered access/runbook permits it |
 | 0D Design finalization | DDL, Drizzle compatibility plan, query/access patterns, migration plan and test matrix | Review design, approve remaining blockers/phase scope |
 | 1 Foundation | Bun workspace, SvelteKit, Elysia API/worker, strict TS, Drizzle, PG18, CI | Disposable DB migration/constraint parity, build/typecheck |
 | 2 Auth & organization | Sessions, RBAC, five master levels, user_scopes, aliases, admin UI/API | Deny-by-default, union/intersection, revoke, reparent, audit tests |

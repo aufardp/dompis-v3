@@ -16,3 +16,19 @@ Source-Audit.md contains archive observations, not current local or production v
 - Classification: verified implementation/comment discrepancy by static read-only inspection, not a server-contract finding, demonstrated incident of data loss, benchmark, or production observation. No legacy behavior is approved for copying into v3.
 - Greenfield implication: use documented bounded-window and coverage rules only after real endpoint fixtures validate them. Require a stable reconciliation/conflict strategy and tests for page drift, same-incident mutation during split, exact duplicate pages, and dense timestamp ties before claiming complete scan semantics.
 - Status: recorded for architecture/acceptance planning. No legacy source changed and no tests or endpoint requests were run.
+
+## Verified legacy source observation — inclusive API dates vs half-open window planner
+
+- Evidence: the supplied OAS summary recorded in `Data-Contract.md` says `date_from` and `date_to` filters are inclusive on `Status_Date`. Legacy `window-planner.ts:26-29,46-71,82-104` describes ranges as half-open/exclusive, but adjacent windows reuse the previous end as the next start (`:64-70`); `bisectWindow` also shares the midpoint between halves (`:95-104`). The planner comment claims a small-limit count probe (`:16-17,75`), while `nossa.ts` paginates at the full page limit and only detects overflow at the offset ceiling.
+- Impact: under inclusive server semantics, adjacent/split windows overlap at their boundary second. Exact-row hashes suppress identical boundary rows, but a changed incident version observed in both windows remains two different payloads and cannot establish latest-state precedence. The comment/code mismatch also overstates an overflow estimate that is not performed.
+- Classification: static legacy client vs supplied OAS summary discrepancy. Boundary behavior has not been tested against a live endpoint or sanitized boundary fixture.
+- Greenfield implication: define interval semantics against the upstream inclusive filter; for second-precision bounds, use a deterministic non-overlapping discrete-second partition or an explicit overlap plus incident/version reconciliation. Test rows exactly at `from`, `to`, and split midpoint, including a changed same-incident row across pages/windows. Do not copy the legacy splitter.
+- Status: open source-contract/test gate for C0C-01. No source changed; no endpoint or database query was made.
+
+## Verified legacy source observation — NOSSA envelope validation is shallow
+
+- Evidence: `dompis_v2/lib/external-db/qosmic-bridge/nossa.ts:42-48` validates only `ok === true`, that `data` is an array, and that each row is an object. The declared `QosmicQueryResponse` in `types.ts` expects resource, filters, metadata and `generated_at`, but the runtime validator does not check those fields, expected resource, `matched_by`, `meta.count/limit/offset`, or the incident identity returned for `fetchByIncident`.
+- Impact: a structurally partial or mismatched response can pass validation and be treated as a complete page/incident lookup. Compile-time interfaces do not validate JSON at the network boundary. This combines with dynamic row fields and offset pagination, so malformed metadata may go undetected while a scan still advances based on request parameters.
+- Classification: static source-code observation only; no malformed upstream response was requested or observed.
+- Greenfield implication: parse the response as `unknown` at the boundary and validate envelope/resource/request correlation, pagination metadata, and exact incident match before accepting rows. Reject/quarantine unexpected shapes without advancing coverage/checkpoint. Use fixtures for absent/wrong fields and resource mismatch.
+- Status: C0C-01 validation requirement for future adapter; no legacy source changed and no tests/API/DB were run.
