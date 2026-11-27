@@ -1,6 +1,6 @@
 # Phase 0B — Business Rules Discovery
 
-Tanggal: 2026-11-26. Status: **discovery candidate inventory selesai; tidak ada rule yang disahkan untuk implementasi**.
+Tanggal: 2026-11-26 (discovery snapshot). Status saat ini: **inventory bisnis legacy selesai; keputusan owner setelah snapshot ini dicatat pada Decision Log dan dokumen readiness terbaru.** Kalimat historis “tidak ada rule yang disahkan” menjelaskan keadaan pada 26 November, bukan status setelah owner menyetujui lifecycle, TTR/compliance, default report, GAUL deferral, role dan retensi ticket history.
 
 Phase ini mengekstrak maksud dan perilaku legacy dari checkout `/Users/pakbreng/Projects/dompis_v2` dan membandingkannya dengan PRD v1.3. Source legacy tetap read-only. Hasil kode adalah evidence perilaku saat ini, bukan kebenaran bisnis. Konflik yang belum diadjudikasi masuk daftar owner decisions; tidak ada KPI, status, SLA, atau lifecycle yang diubah.
 

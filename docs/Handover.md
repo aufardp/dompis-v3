@@ -2416,3 +2416,17 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: ubah PRD/UI contract hanya melalui perubahan scope/keputusan field exposure; tidak ada runtime/database rollback.
 - Langkah berikutnya: selesaikan field-level F01 acceptance contract dan schema reconciliation; lanjutkan external/source gates yang tersisa.
 - Pesan commit: `docs(phase-0c): reconcile ticket drawer privacy contract`.
+
+## 2026-11-27 — Reconcile historical discovery notes with current archive decisions
+
+- Phase: Phase 0B/0C — C0C-05 decision provenance and handover consistency.
+- Tindakan: menemukan dua dokumen aktif yang masih meminta owner memilih lokasi archive/retention atau menyetujui hak baca aplikasi. Memperbarui `Technical-Debt-Audit.md` untuk mencatat keputusan no-auto-expiry dan no-reader awal serta membatasi gap ke pembuktian teknis PostgreSQL archive; memperjelas `Phase-0C-Owner-Decision-Packet.md` bahwa operator backup/pemulihan sudah dicatat dan yang tersisa adalah kontrol implementasi; menandai status Phase 0B sebagai snapshot 26 November dengan keputusan owner berikutnya yang mengesampingkan status pada tanggal itu.
+- File berubah: `docs/Technical-Debt-Audit.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Phase-0B-Discovery.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada API dipanggil.
+- SQL/command tersanitasi: `rg` untuk wording archive/retention/owner decision; pembacaan dokumen discovery dan owner packet; `git diff --check`.
+- Hasil pengujian aktual: pemeriksaan menemukan archive-vs-offline choice dan app-reader permission yang masih ditulis sebagai owner decision; dokumen aktif kini memisahkannya dari technical controls yang belum diuji. Tidak ada test/build/DB/API.
+- Keputusan teknis: tidak meminta ulang masa retensi, storage choice sebagai owner business decision, atau Superadmin archive reader. PostgreSQL `ticket_legacy_archive` tetap candidate blueprint; implementation, encryption/backup, least-privilege and recovery audit controls remain technical gates.
+- Risiko/kendala: archive belum diimplementasikan atau diuji; snapshot dan restore evidence tetap tidak tersedia. Histori Handover lama dipertahankan dan tidak diedit.
+- Rollback: revisi status/provenance jika ada keputusan owner yang lebih baru; tidak ada runtime/data/schema rollback.
+- Langkah berikutnya: teruskan audit stale owner questions di dokumen aktif, lalu finalkan transform/source evidence dan exit review Phase 0C.
+- Pesan commit: `docs(phase-0c): reconcile archive decision provenance`.
