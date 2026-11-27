@@ -36,6 +36,22 @@ This is a static trace from PRD F01–F04 to the legacy field inventory and curr
 
 Across all four menus, scope and the domain predicate must be shared by overview, list, drilldown and export as required by the PRD. This trace does not promote legacy-only fields or settle a KPI rule; it makes the remaining business/transform gates visible before DDL freeze. Detailed legacy route overexposure is recorded in `Phase-0C-Contract-Access-Discovery.md` §1C.
 
+### F01 drawer/list DTO contract candidate
+
+The PRD requires a local database-backed detail drawer but does not enumerate every output field. The following is a conservative candidate contract, not a signed-off UI field list:
+
+| Field group | Candidate output | Gate |
+|---|---|---|
+| Identity/lifecycle | `incident`, approved `status`, canonical `lifecycle` | Owner lifecycle mapping is recorded; incident unique and query must still be scope-filtered. |
+| Freshness/age | `status_at`, `source_updated_at`, `reported_at`, derived age | Source timestamp meaning/transform and null/invalid behavior must be validated. |
+| Geography/classification | internal authorized Workzone label, `jenis_tiket_1/2`, segment/customer type | Workzone resolution must be verified; source_vlookup snapshot and classification rules required. |
+| SLA | approved threshold, deadline, compliance result | Compute only for eligible closed rows using PRD AC09 and the approved rule version; do not substitute raw NOSSA TTR. |
+| Bucket/KPI | `operational_bucket`, `kpi_seg` | Withhold final values/counts until F01/F03 bucket intent and overlap precedence are signed off. |
+| Search-only identifier | exact `service_no` predicate | Must apply normal scope before returning matches; do not log or return the value unless the final DTO explicitly needs it. |
+| Unreviewed text / restricted identity | `summary`, `symptom`, solution/diagnostic text, names, contacts, reporter/actor IDs, host identifiers, archive payload | Exclude from list/export and drawer until product need and field-specific sensitivity/output policy are approved. Archive is not a fallback reader. |
+
+Before F01 API implementation, turn this candidate into an exact DTO schema and acceptance fixture. A generic `detail` JSON object is not the drawer contract; remove it from the candidate schema if no approved key remains after this exercise.
+
 ## Candidate design decisions to resolve before DDL is frozen
 
 1. **Workzone identity:** actual legacy names match uniquely after trim+uppercase, but official code status is unknown and 74 ticket keys do not match. Keep direct matching where verified; do not create aliases/fuzzy mappings from unmatched names. `workzone_source_aliases` remains conditional on an approved crosswalk proving real aliases.

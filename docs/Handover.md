@@ -2388,3 +2388,31 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: ubah UX contract hanya bersama keputusan field exposure yang eksplisit; tidak ada runtime/data rollback.
 - Langkah berikutnya: audit sisa dokumentasi UI/export agar tidak mempromosikan restricted fields; setelahnya lanjut ke gate source/API dan field transform Phase 0C.
 - Pesan commit: `docs(security): remove restricted fields from ticket drawer scope`.
+
+## 2026-11-27 — Define a conservative F01 drawer and list DTO candidate
+
+- Phase: Phase 0C/0D — PRD F01 output field contract.
+- Tindakan: memperjelas PRD bahwa drawer membaca DTO lokal yang diizinkan, bukan raw payload atau archive. Menyusun candidate field groups untuk identity/lifecycle, freshness/age, geography/classification, SLA, bucket, service-number search, serta text/identity yang masih withheld. Mencatat bahwa daftar field exact harus disetujui/ditest sebelum API/UI F01 dirilis dan generic `detail` JSON bukan kontrak drawer.
+- File berubah: `docs/PRD.md`, `docs/Phase-0D-Design-Readiness.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada API dipanggil.
+- SQL/command tersanitasi: inspeksi PRD F01/AC01–AC09, DTO/security policy, ticket schema candidates; `git diff --check`.
+- Hasil pengujian aktual: static requirement-to-field review saja; candidate matrix bukan test atau owner sign-off. Tidak ada test/build/DB/API dijalankan.
+- Keputusan teknis: minimal scoped DTO memisahkan field search-only dari field yang dikembalikan; unknown bucket/SLA dan free text tidak diungkap sebagai nilai final sebelum rule/privacy gates lulus. Detail JSON tidak menjadi catch-all drawer payload.
+- Risiko/kendala: PRD menyebut drawer namun tidak mencantumkan field-by-field allowlist; summary/symptom/solution visibility tetap belum disahkan. Generic detail JSON candidate berpotensi tak diperlukan.
+- Rollback: edit candidate DTO jika PRD atau owner menyetujui field tambahan/berbeda; tidak ada runtime/schema/data rollback.
+- Langkah berikutnya: selesaikan output allowlist dan field-level tests sebelum implementasi F01; audit sisa dokumen UI/export untuk konsistensi.
+- Pesan commit: `docs(phase-0c): define conservative F01 ticket DTO scope`.
+
+## 2026-11-27 — Recheck ticket drawer and archive wording across docs
+
+- Phase: Phase 0C/0D — final UI/security contract consistency pass.
+- Tindakan: mencari referensi drawer, payload detail, contact fields, dan archive reader di docs. Memastikan PRD meminta DTO lokal terpilih, bukan raw payload/archive; Design System dan Database/Security sekarang memakai kebijakan field allowlist serta deny-by-default yang sama. Tidak ditemukan kembali wording yang meminta contact field restricted pada drawer awal.
+- File berubah: `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; aplikasi tidak dijalankan.
+- SQL/command tersanitasi: `rg` lintas docs atas `detail drawer`, `restricted contact fields`, `archive reader`, dan PII/export wording; `git diff --check`.
+- Hasil pengujian aktual: cross-document static search menghasilkan satu definisi F01 drawer yang konsisten; test/build/browser/DB/API tidak dijalankan.
+- Keputusan teknis: UI F01 memakai DTO eksplisit yang sama dengan kontrak API; archive tidak dibaca oleh drawer. Kolom JSON detail yang tidak punya key terpilih dapat dihapus pada finalisasi schema.
+- Risiko/kendala: exact field allowlist belum disepakati lengkap dan belum ada DTO implementation/acceptance fixture. Phase 0C/0D belum selesai.
+- Rollback: ubah PRD/UI contract hanya melalui perubahan scope/keputusan field exposure; tidak ada runtime/database rollback.
+- Langkah berikutnya: selesaikan field-level F01 acceptance contract dan schema reconciliation; lanjutkan external/source gates yang tersisa.
+- Pesan commit: `docs(phase-0c): reconcile ticket drawer privacy contract`.
