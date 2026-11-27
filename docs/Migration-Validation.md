@@ -45,7 +45,7 @@ Snapshot ID/schema hash: ___; source/target counts: ___; exception counts and de
 ## v1.3 additional master and authorization acceptance gates
 | Gate | Required evidence |
 |---|---|
-| ORG-M01 | every eligible old region/branch/area/service_area ID accounted for in target or approved exception; new top area mapping owner-approved |
+| ORG-M01 | every eligible old region/branch/area/service_area ID accounted for in target or approved exception; one deterministic structural Area parent is persisted in the manifest, is not inferred as a business grouping, and cannot be granted to ordinary users; no Region-by-Region owner crosswalk required |
 | ORG-M02 | zero orphan active masters; exact parent chain and parent-scoped uniqueness; no ambiguous alias accepted |
 | ORG-M03 | every eligible user mapped; username collisions handled; password rehash/reset and role disposition approved; sessions not migrated |
 | ORG-M04 | each old direct/junction grant accounted for, duplicate/null/orphan/conflict recorded; per-user old vs new effective workzone set difference approved; zero unapproved privilege expansions |

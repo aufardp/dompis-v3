@@ -2458,3 +2458,16 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: kembalikan wording jika memang ditemukan field-specific business choice baru; tidak ada runtime/data/schema rollback.
 - Langkah berikutnya: lanjutkan dokumentasi hanya untuk bukti teknis yang dapat diperoleh; jangan mengulang pertanyaan yang sudah dijawab.
 - Pesan commit: `docs(phase-0c): distinguish owner decisions from field verification`.
+## 2026-11-28 — Clarify the structural Area parent in migration contracts
+
+- Phase: Phase 0C/0D — organization migration contract and readiness wording.
+- Tindakan: menyelaraskan kontrak master migration, migration overview, validation gate, catatan Phase 2, dan readiness Phase 3A. Karena legacy Region tidak memiliki parent Area, setiap Region hasil migrasi ditempatkan di bawah satu parent Area struktural dengan identitas teknis stabil yang disimpan di manifest. Parent tersebut bukan pengelompokan bisnis, tidak memerlukan crosswalk Region per Region, dan tidak boleh menjadi target scope biasa.
+- File berubah: `docs/Master-Data-Migration.md`, `docs/Migration.md`, `docs/Migration-Validation.md`, `docs/Phase-2-Organization-Auth.md`, `docs/Phase-3A-Migration-Readiness.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada endpoint NOSSA dipanggil.
+- SQL/command tersanitasi: `rg` mencari wording crosswalk/parent Area yang usang pada dokumen terkait; `git diff --check`.
+- Hasil pengujian aktual: static review atas perubahan dan pencarian istilah usang selesai; pemeriksaan diff whitespace berhasil. Tidak ada test, build, migrasi, benchmark, atau akses DB/API dijalankan.
+- Keputusan teknis: identitas Area struktural harus stabil lintas rerun dan tidak boleh memperluas scope user; manifest/checkpoint menyimpan UUID dan kode teknisnya. Ini memperjelas keputusan hierarki owner yang sudah ada, bukan meminta keputusan organisasi baru.
+- Risiko/kendala: implementasi migrasi nanti harus memastikan kode teknis tidak bertabrakan, UUID yang sama digunakan saat resume, dan authorization menolak grant ke parent struktural. Keunikan dictionary Workzone dan data snapshot tetap merupakan gate terpisah.
+- Rollback: perubahan dokumentasi saja; pulihkan wording sebelumnya bila ada bukti bahwa schema legacy memiliki parent Area yang terverifikasi atau owner mengubah hierarki. Tidak ada rollback database/runtime.
+- Langkah berikutnya: lanjutkan gate Phase 0C yang masih nyata—intent/precedence bucket F01/F03 dan bukti teknis upstream, snapshot konsisten, least-privilege migration, serta restore PostgreSQL terisolasi—tanpa membuka ulang keputusan hierarki.
+- Pesan commit: `docs(migration): define structural Area parent without owner crosswalk`.
