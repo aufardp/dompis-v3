@@ -2430,3 +2430,31 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: revisi status/provenance jika ada keputusan owner yang lebih baru; tidak ada runtime/data/schema rollback.
 - Langkah berikutnya: teruskan audit stale owner questions di dokumen aktif, lalu finalkan transform/source evidence dan exit review Phase 0C.
 - Pesan commit: `docs(phase-0c): reconcile archive decision provenance`.
+
+## 2026-11-27 — Convert archive access choice into settled policy and technical checklist
+
+- Phase: Phase 0C — C0C-05 owner-packet wording consistency.
+- Tindakan: meninjau bagian akses archive pada Owner Decision Packet dan menemukan bentuk tabel “pilihan yang perlu ditentukan/rekomendasi” masih membuat kebijakan seolah belum diputuskan. Mengubahnya menjadi kebijakan owner yang telah ditetapkan—history sensitif no-expiry, no application reader awal, recovery operator/infrastructure controls, tidak ada hak archive otomatis untuk Superadmin—serta daftar bukti teknis storage/access/backup/restore yang belum disiapkan.
+- File berubah: `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: inspeksi section akses/archive pada owner packet dan readiness; edit wording; `git diff --check`.
+- Hasil pengujian aktual: static wording review; tidak ada test/build/DB/API dijalankan.
+- Keputusan teknis: retensi, no app reader dan role pemulihan infrastruktur bukan lagi pilihan owner terbuka. Enkripsi, least-privilege, recovery audit trail, backup dan restore tetap harus dibuktikan sebelum migrasi.
+- Risiko/kendala: dokumentasi kebijakan tidak membuktikan kontrol storage benar-benar diterapkan; archive dan snapshot masih belum direhearse.
+- Rollback: kembalikan table framing hanya jika owner secara eksplisit mengubah kebijakan archive access; tidak ada runtime/data rollback.
+- Langkah berikutnya: audit sisa owner-packet prompts untuk pertanyaan yang sudah dijawab; sisakan hanya bucket F01/F03 intent/precedence dan sumber/upstream technical evidence yang benar-benar belum ada.
+- Pesan commit: `docs(phase-0c): settle archive access policy wording`.
+
+## 2026-11-27 — Separate technical field verification from owner decisions
+
+- Phase: Phase 0C — Owner Decision Packet clarity review.
+- Tindakan: menemukan tabel kebutuhan field per menu berjudul seolah seluruh kelompok field masih memerlukan keputusan pemilik. Mengubahnya menjadi checklist verifikasi teknis terhadap PRD, DDL, dan source snapshot; menegaskan keputusan bisnis yang sudah direkam tidak dibuka ulang. Bagian bucket F01/F03 tetap menjadi satu validasi business intent yang memang belum dijawab.
+- File berubah: `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: pembacaan section bukti kebutuhan produk dan pencarian frasa “perlu diputuskan/konfirmasi”; edit dokumen; `git diff --check`.
+- Hasil pengujian aktual: wording checklist kini membedakan bukti transformasi teknis dari keputusan bucket owner; tidak ada test/build/DB/API.
+- Keputusan teknis: mapping 84 field adalah pekerjaan evidence/migration engineering setelah snapshot, bukan 84 keputusan manual. Lifecycle/TTR/role/hierarchy/source_vlookup/retention tetap keputusan yang sudah ditetapkan.
+- Risiko/kendala: F01/F03 bucket intent/overlap masih membutuhkan konfirmasi bisnis; source NOSSA ordering/pagination dan snapshot/restore membutuhkan bukti teknis eksternal.
+- Rollback: kembalikan wording jika memang ditemukan field-specific business choice baru; tidak ada runtime/data/schema rollback.
+- Langkah berikutnya: lanjutkan dokumentasi hanya untuk bukti teknis yang dapat diperoleh; jangan mengulang pertanyaan yang sudah dijawab.
+- Pesan commit: `docs(phase-0c): distinguish owner decisions from field verification`.

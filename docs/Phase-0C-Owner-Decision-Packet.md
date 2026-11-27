@@ -11,11 +11,11 @@ Paket ini mengonsolidasikan input yang masih kurang setelah discovery statis. Ke
 - Semua data ticket historis, termasuk field lama yang sensitif dan field yang tidak tampil di menu, **tetap disimpan sebagai history tanpa penghapusan otomatis**. Ini bukan berarti semua field boleh tampil atau diekspor oleh pengguna.
 - Lifecycle/status, rumus compliance, daftar maksimum TTR, countdown Reguler, MTTR yang ditunda, role, struktur organisasi, nama Indibiz, serta kamus `source_vlookup` juga sudah dicatat dan tidak ditanyakan ulang.
 
-## Batas akses yang tetap perlu dijaga
+## Kebijakan akses sensitif yang sudah ditetapkan
 
-| Topik | Pilihan yang perlu ditentukan | Rekomendasi untuk v3 | Dampak |
+| Topik | Kebijakan pemilik yang berlaku | Bukti teknis yang masih harus disiapkan | Dampak |
 |---|---|---|---|
-| Akses ke field historis sensitif | Contohnya nama/telepon pelanggan (`customer_name`, `contact_name`, `contact_phone`), alamat (`alamat`), nomor seri perangkat (`sn_ont`), identitas teknisi/pembuat ticket manual (`teknisi_user_id`, `technician`, `manual_created_by`), serta free-text yang berisi data pribadi. Semua tetap disimpan dalam archive history sesuai keputusan Anda. | **Default untuk rilis awal:** tidak ada layar/API/export pembaca archive; akses langsung dibatasi ke operator backup/pemulihan yang berwenang dan diaudit. Membuka akses aplikasi kelak memerlukan capability, field allowlist, audit, dan persetujuan perubahan scope. | Akses baca dipisahkan dari kewajiban menyimpan history. Tidak ada masa hapus otomatis untuk data ticket history. |
+| Field historis sensitif | Nama/telepon pelanggan, alamat, serial perangkat, identitas teknisi/pembuat manual, dan free text tetap disimpan sebagai history tanpa auto-expiry. **Rilis awal tidak menyediakan archive reader UI/API/export.** Akses pemulihan dilakukan operator backup/pemulihan melalui kontrol infrastruktur dan audit; role aplikasi Superadmin tidak otomatis mendapat hak baca archive. | Buktikan archive terenkripsi/terbatas, least-privilege, backup dan restore; catat operator/infrastruktur recovery path dan audit evidence. Sebelum ada reader aplikasi di masa depan, minta perubahan scope, field allowlist, capability, dan audit review. | Menyimpan history tidak sama dengan memberi akses baca. Field sensitif tidak masuk DTO atau ekspor umum. |
 
 Pemeriksaan source lama menemukan sebagian field ini ikut dipilih dalam file export ticket. Itu bukti pernah dipakai aplikasi lama, bukan persetujuan agar v3 mengekspornya. Anda sudah menetapkan seluruh nilai historis tetap disimpan tanpa auto-expiry. Tidak ada akses aplikasi ke archive pada rilis awal; field sensitif tidak boleh masuk export/API umum.
 
@@ -149,9 +149,9 @@ Schema Drizzle untuk tabel mapping lokal `source_vlookup` tersedia di `packages/
 
 ### Bukti kebutuhan produk yang sudah ditemukan
 
-Ini adalah jejak pemakaian/requirement candidate dari `PRD.md` dan `Phase-0B-Discovery.md`, bukan keputusan retensi atau business rule baru:
+Ini adalah daftar field kandidat yang harus dicocokkan secara teknis dengan `PRD.md`, DDL dan source snapshot. Ini **bukan** daftar pertanyaan keputusan baru untuk pemilik; keputusan bisnis yang sudah tercatat tidak dibuka ulang:
 
-| Menu | Field/kelompok candidate yang perlu diputuskan | Risiko/ketergantungan yang sudah diketahui |
+| Menu | Field/kelompok candidate untuk verifikasi teknis | Risiko/ketergantungan yang sudah diketahui |
 |---|---|---|
 | Ticket Management | incident/status/workzone; `operational_bucket`, `kpi_seg`, `jenis_tiket_1/2`, source/classification/customer/service fields; booking/TTR/SLA; flag dan annotation lokal | Predicate bucket/status/SLA berbeda antar jalur legacy; `status_update`, `pending_dompis`, dan SQM reason tidak dijamin NOSSA. Assignment/teknisi tidak boleh masuk scope produk. |
 | Semesta | `reported_date`/`reported_at`; bucket/segment/type; workzone; `service_no`; GAMAS references | PRD/keputusan pemilik menetapkan basis `reported_date` dan default 30 hari bersama untuk ringkasan/grafik. Source lama berbeda (headline tanpa batas dan trend 7/30 hari); jangan bawa perbedaan itu. Gunakan lifecycle owner, bukan `status_update`. GAUL/recurring ditunda dari rilis awal. |
