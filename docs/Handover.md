@@ -2360,3 +2360,31 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: bila kelak disetujui kebutuhan bisnis, pulihkan typed mapping lewat migration non-destructive yang mempertahankan archive/source provenance; tidak ada rollback DB sekarang.
 - Langkah berikutnya: Phase 0D harus memeriksa repository references serta target schema/data sebelum menyiapkan migration penyesuaian; lanjutkan review field-level output dan remaining contract gates.
 - Pesan commit: `docs(phase-0c): align NOSSA field targets with candidate schema`.
+
+## 2026-11-27 — Default-deny optional NOSSA detail keys
+
+- Phase: Phase 0C/0D — C0C-01/C0C-05 operational payload minimization.
+- Tindakan: meninjau semua `detail.*` target yang berlabel optional/allowlist pada Field Mapping. Karena tidak ada kebutuhan key JSONB yang dinyatakan secara eksplisit pada F01–F04, menetapkan seluruh detail key sebagai tidak aktif/omit pada initial release; satu key baru hanya dapat diaktifkan setelah kebutuhan PRD, sensitivitas, source semantics, DTO allowlist dan test dicatat. Memperjelas fallback bahwa kolom `detail` dapat dihapus dari candidate design bila tidak ada kebutuhan menu.
+- File berubah: `docs/Field-Mapping.md`, `docs/Database.md`, `docs/Phase-0D-Design-Readiness.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada API dipanggil.
+- SQL/command tersanitasi: review mapping rows `detail.*`, PRD F01–F04 dan candidate schema; `git diff --check`.
+- Hasil pengujian aktual: static usage review tidak menemukan kebutuhan F01–F04 yang secara eksplisit memerlukan key `detail.*`; ini tidak membuktikan field tersebut tak pernah bermanfaat di masa depan. Tidak ada test/build/DB/API dijalankan.
+- Keputusan teknis: jangan menganggap candidate JSONB allowlist sebagai izin ingest; object tetap kosong di rilis awal. PII dan free text tetap di luar hot detail; archive historis MySQL tetap terpisah dan no-expiry.
+- Risiko/kendala: kebutuhan operasional untuk beberapa source-detail field belum tercantum rinci pada PRD; jika diperlukan, perlu perubahan/penajaman field contract dan uji sensitivitas. Key JSONB tidak bisa dibatasi lewat constraint object-shape saat ini.
+- Rollback: tambahkan kembali satu key hanya melalui review field-specific yang mencatat product need, access and test; tidak ada runtime/schema/data rollback sekarang.
+- Langkah berikutnya: putuskan pada finalisasi 0D apakah `detail` harus dihapus dari schema kandidat atau dipertahankan kosong untuk future approved use; jangan mengisinya dengan full upstream response.
+- Pesan commit: `docs(security): default deny optional ticket detail payloads`.
+
+## 2026-11-27 — Remove restricted contact fields from initial detail drawer contract
+
+- Phase: Phase 0C/0D — privacy/UI field contract consistency.
+- Tindakan: menemukan Design System masih meminta “restricted contact fields” dalam drawer ticket, bertentangan dengan no-archive-reader dan DTO-minimization policy. Memperbarui drawer agar hanya menggunakan F01 DTO allowlist; contact/identity, archive data, dan free-text reason/solution yang belum ditinjau tidak tampil pada rilis awal.
+- File berubah: `docs/Design-System.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada aplikasi dijalankan.
+- SQL/command tersanitasi: `rg` lintas docs untuk `restricted contact fields`, `contact` dan `detail drawer`; edit Design System; `git diff --check`.
+- Hasil pengujian aktual: dokumentasi UI contract telah diselaraskan pada referensi yang ditemukan; tidak ada test/build/browser/DB/API dijalankan.
+- Keputusan teknis: UI drawer tidak menjadi jalur alternatif untuk membaca archive atau PII. Field tampilan harus tercantum dalam DTO allowlist dan memenuhi scope/action authorization.
+- Risiko/kendala: DTO allowlist F01 belum diturunkan menjadi kontrak implementasi lengkap; field free-text tetap withheld sampai review sensitivitas selesai.
+- Rollback: ubah UX contract hanya bersama keputusan field exposure yang eksplisit; tidak ada runtime/data rollback.
+- Langkah berikutnya: audit sisa dokumentasi UI/export agar tidak mempromosikan restricted fields; setelahnya lanjut ke gate source/API dan field transform Phase 0C.
+- Pesan commit: `docs(security): remove restricted fields from ticket drawer scope`.
