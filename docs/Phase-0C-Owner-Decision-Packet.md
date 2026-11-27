@@ -125,12 +125,12 @@ Acceptance migrasi: pada snapshot yang terdaftar, hitung effective leaf scope la
 
 ## E. Field, eligibility, PII, dan archive — C0C-05
 
-Isi disposition eksplisit untuk setiap 84 scalar field pada `Legacy-Field-Mapping.md` setelah source DDL/snapshot didaftarkan. Gunakan tepat satu disposition utama:
+Validasi disposition untuk setiap 84 scalar field pada `Legacy-Field-Mapping.md` setelah source DDL/snapshot didaftarkan. Pilihan disposition menjelaskan lokasi dan bentuk penyimpanan, bukan apakah history boleh dihapus. Keputusan pemilik menetapkan semua nilai historis dipertahankan tanpa auto-expiry:
 
 - `ticket_typed`: kolom kanonik; jelaskan transformasi, sumber waktu/tipe, null/invalid rule dan alasan produk.
-- `archive_allowlisted`: payload historis terbatas; sebut field allowlist, role yang boleh mengakses, tujuan, dan retention period.
-- `restricted_offline`: hanya backup terenkripsi di luar runtime; sebut owner dan retention.
-- `exclude`: alasan terdokumentasi dan bukti bahwa field tidak diperlukan oleh produk/histori; perlu persetujuan pemilik.
+- `archive_allowlisted`: payload historis terbatas; sebut field allowlist, role yang boleh mengakses, dan tujuan. Nilai ticket history tidak memiliki auto-expiry.
+- `restricted_archive`: nilai historis disimpan terenkripsi dan dibatasi dari runtime/API umum; sebut role/operator pemulihan yang berwenang. Nilai ticket history tidak memiliki auto-expiry.
+- `exclude_from_runtime`: field tidak dipromosikan ke fitur/query runtime, tetapi nilai aslinya tetap ada di arsip history. Ini bukan penghapusan.
 - `derived`: aturan dan versi yang disetujui; jangan mengganti nilai historis secara diam-diam.
 
 Schema Drizzle untuk tabel mapping lokal `source_vlookup` tersedia di `packages/db/src/schema.ts`. **Keputusan pemilik:** data tabel `source_vlookup` pada database legacy adalah sumber otoritatif untuk mengisi `jenis_tiket_1` dan `jenis_tiket_2` pada ticket, seperti aplikasi lama; checked-in seed bukan sumber pengganti jika berbeda. Hasil profiling lokal: 135 row, 20 customer-type key, 40 realm key, tanpa duplicate pada normalisasi yang diuji; seed berisi 134 row/19 customer-type key. Perbedaan itu akan diselesaikan dengan mengambil mapping dari snapshot database yang disetujui, bukan menebak baris tambahan. Hasil klasifikasi disimpan sebagai snapshot pada ticket agar perubahan mapping berikutnya tidak mengubah history diam-diam. Semua output lama `RESELLER` menjadi `INDIBIZ`. Rincian teknis ada di `Phase-0C-Legacy-Classification-TTR-Reference.md`.
@@ -146,9 +146,9 @@ Ini adalah jejak pemakaian/requirement candidate dari `PRD.md` dan `Phase-0B-Dis
 | Rekap Workorder | daily population; workzone/master; status; bucket/segment dan filter/drilldown dimensions | PRD menetapkan default active + closed hari ini; close-hour memakai `closed_at` WIB. Legacy menerima status unknown sebagai open di beberapa jalur. v3 harus memisahkan bucket count dari compliance, mempertahankan unknown, dan mengeluarkan technician metrics. |
 | Detail WO HI | incident/status/workzone; reported, booking, resolved, closed timestamps; ticket type; age dan effective Max TTR | PRD menetapkan default active + closed hari ini; `reported_date` menjadi basis usia dan legacy date filter. Summary/list/export harus berbagi predicate. Jangan samakan Max TTR tampilan dengan compliance. Raw NOSSA TTR measure hanya perlu kontrak jika ditampilkan/dipakai. |
 
-Rekomendasi sederhana: jangan buang ticket eligible. Simpan field yang dibutuhkan empat menu sebagai data ticket v3; simpan old-only/local/manual fields di `ticket_legacy_archive`; batasi PII/free-text ke archive Superadmin-only dan jangan tampilkan di API umum. Assignment teknisi dan tabel assignment lama tidak diaktifkan sebagai fitur.
+Rekomendasi sederhana: jangan buang nilai historis ticket. Simpan field yang dibutuhkan empat menu sebagai data ticket v3; simpan old-only/local/manual fields di `ticket_legacy_archive`; batasi PII/free-text dari API umum dan biarkan archive reader deny-by-default sampai role pembacanya disepakati. Assignment teknisi dan tabel assignment lama tidak diaktifkan sebagai fitur.
 
-Daftar kandidat pada mapping saat ini belum merupakan izin untuk menyimpan atau membuang field. Periksa khusus PII, free text, user/technician references, local/manual annotations, validation, pending, SLA/TTR historis, dan generated fields. Tidak boleh menghapus field/data eligible tanpa alasan dan disposition yang disetujui.
+Daftar kandidat pada mapping saat ini belum merupakan izin untuk mengekspos atau mempromosikan field ke runtime. Nilai historis ticket tetap disimpan; periksa khusus PII, free text, user/technician references, local/manual annotations, validation, pending, SLA/TTR historis, dan generated fields untuk menentukan transformasi serta pembatasan akses. Jangan menghapus atau mengubah nilai sumber saat proses normalisasi.
 
 Interpretasi draft untuk initial v3 kini ditulis di `Legacy-Field-Mapping.md`: field legacy yang hanya ditandai optional typed promotion menjadi archive-only pada scope awal; nilai sensitif tetap disimpan dalam history tanpa auto-expiry, tetapi tidak masuk runtime/API/export umum; belum ada field yang diberi disposition `exclude`. Masih perlu divalidasi: kelayakan dan transformasi tiap field terhadap PRD/actual DDL serta izin membaca archive sensitif.
 
@@ -161,7 +161,7 @@ Ringkasan audit inventory (bukan approval): ada 84 field; draft mapping menunjuk
 | Authoritative source mapping | **Ditetapkan pemilik:** tabel live `source_vlookup` legacy; bukan checked-in seed bila berbeda. Output `RESELLER` menjadi `INDIBIZ`. |
 | Approver dan tanggal keputusan |  |
 
-Acceptance: 84/84 row memiliki disposition dan transform yang dapat diuji; setiap field yang tidak disimpan memiliki alasan; data archive dibatasi sesuai policy; golden fixture menunjukkan exact row accounting tanpa kehilangan field eligible.
+Acceptance: 84/84 row memiliki lokasi penyimpanan dan transform yang dapat diuji; tidak ada nilai historis yang dibuang; data sensitif dibatasi sesuai policy; golden fixture menunjukkan exact row accounting dan semua nilai sumber bisa direkonsiliasi.
 
 ## F. Registrasi sumber dan target — C0C-06
 

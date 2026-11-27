@@ -1968,3 +1968,31 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: revert documentation/ADR recording only if owner supersedes it; do not delete any historical database data. No DB/runtime rollback.
 - Langkah berikutnya: lanjutkan field transform/eligibility audit dan technical snapshot/restore readiness without copying ticket rows; keep sensitive reader denied until its capability is established.
 - Pesan commit: `docs(phase-0c): retain ticket history without auto-expiry`.
+
+## 2026-11-27 — Correct field disposition language after history-retention decision
+
+- Phase: Phase 0C — C0C-05 historical field disposition.
+- Tindakan: mengoreksi paket keputusan agar disposition menjelaskan lokasi/akses dan penggunaan runtime, bukan penghapusan history. `exclude` diganti menjadi `exclude_from_runtime` yang tetap mengarsipkan nilai sumber; pilihan `restricted_archive` mempertahankan data sensitif tanpa auto-expiry; acceptance mensyaratkan rekonsiliasi semua nilai sumber.
+- File berubah: `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada endpoint dipanggil; tidak ada ticket row atau payload pelanggan dibaca.
+- SQL/command tersanitasi: `rg` pada dokumen terkait; `git diff --check`.
+- Hasil pengujian aktual: `git diff --check` lulus; pencarian menemukan penggunaan kata `exclude` hanya sebagai non-runtime disposition, bukan penghapusan. Tidak ada test/build/DB/API.
+- Keputusan teknis: keputusan pemilik tentang no-auto-expiry mengesampingkan bahasa lama yang meminta retention period. Izin baca archive sensitif tetap deny-by-default sampai capability dan audit path ditetapkan.
+- Risiko/kendala: bentuk teknis archive, field transforms dari source snapshot, dan reader authorization masih perlu divalidasi sebelum ETL. Phase 0C tetap terbuka.
+- Rollback: pulihkan wording hanya jika keputusan pemilik berubah; jangan menghapus nilai ticket history. Tidak ada runtime/schema/database rollback.
+- Langkah berikutnya: lanjutkan validasi kontrak source dan pemetaan field tanpa menyalin data; selesaikan endpoint pagination/window/reopen evidence dan snapshot/restore runbook.
+- Pesan commit: `docs(phase-0c): clarify archive dispositions preserve history`.
+
+## 2026-11-27 — Compare sanitized NOSSA open/closed field contract
+
+- Phase: Phase 0C — C0C-01/C0C-05 source field contract review.
+- Tindakan: membandingkan fixture JSON sanitized open/closed terhadap `Field-Mapping.md` dan candidate ticket columns. Mendokumentasikan alias casing yang tampak pada contoh penuh pemilik, dua key closed dengan prefix CRLF, variasi angka JSON vs decimal string, perubahan null-ke-value, serta batas fixture sanitized yang hanya berisi 36 key open dan 41 key closed. Menambahkan ADR-055 untuk alias eksplisit dan validasi numerik ketat.
+- File berubah: `docs/Field-Mapping.md`, `docs/Decision-Log.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses; tidak ada endpoint live dipanggil; hanya fixture tersanitasi di repository dan contoh tersanitasi yang diberikan pemilik.
+- SQL/command tersanitasi: Python stdlib untuk menghitung key/type dari fixture dan membandingkan terhadap mapping; `sed` pada `packages/db/src/schema.ts`; `git diff --check`.
+- Hasil pengujian aktual: fixture JSON dapat diparse; row sanitized open memiliki 36 key dan closed 41 key; seluruh key open terdaftar pada mapping; closed row memiliki variasi casing dan dua key prefixed CRLF yang belum tercatat sebagai alias eksplisit sebelum perubahan ini. `git diff --check` lulus. Tidak ada test/build/DB/API.
+- Keputusan teknis: hanya alias yang diamati yang boleh dinormalisasi; dua alias CRLF ditangani secara spesifik; alias canonical dan alternatif yang bertentangan harus quarantine. Missing key tidak sama dengan explicit null dan tidak boleh menghapus nilai ticket existing. Desimal diparse ketat; presisi parser JSON perlu diverifikasi sebelum implementation.
+- Risiko/kendala: fixture sanitized bukan schema lengkap dan tidak membuktikan pagination, omitted-field semantics, closed-window completeness, timestamp tie ordering, atau closed→open precedence. Jangan implementasikan sync sampai kontrak upstream tersebut dilengkapi.
+- Rollback: revert ADR-055 dan alias additions jika upstream contract contradicts them, then version mapping/fixture before runtime rollout. No runtime/schema/database rollback.
+- Langkah berikutnya: validasi versi parser JSON dan tipe mapping di adapter design; lengkapi bukti endpoint pagination/window/reopen tanpa live call di luar approval budget; lanjutkan snapshot/restore readiness.
+- Pesan commit: `docs(phase-0c): record NOSSA field alias contract`.
