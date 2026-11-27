@@ -1940,3 +1940,17 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: revert penjelasan di owner packet dan handover; tidak ada runtime/schema/database rollback.
 - Langkah berikutnya: minta pilihan yang mudah: (A) backup terenkripsi offline saja atau (B) arsip PostgreSQL Superadmin-only; tentukan berapa tahun. Sumber migrasi sudah dipilih sebagai MySQL `dompis_db` di phpMyAdmin.
 - Pesan commit: `docs(phase-0c): explain sensitive archive choices`.
+
+## 2026-11-27 — Trace legacy export exposure for sensitive field policy
+
+- Phase: Phase 0C — C0C-05 source-use evidence (no policy approval).
+- Tindakan: menelusuri shared legacy ticket export projection dan dua export route. Mencatat bahwa nama/telepon pelanggan, alamat, nomor serial, serta identitas/nama teknisi tersedia pada projection lama; menambahkan bukti ini ke technical-debt audit dan memberi konteks pada owner packet bahwa old export use bukan persetujuan otomatis untuk v3.
+- File berubah: `docs/Technical-Debt-Audit.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Handover.md`.
+- Database target: tidak ada DB diakses; tidak ada endpoint/export dipanggil; tidak ada data pribadi dibaca atau disalin.
+- SQL/command tersanitasi: `rg`/`sed` read-only pada `dompis_v2/app/libs/tickets/ticket-export.ts`, `app/api/tickets/export/route.ts`, dan `app/api/tickets/daily/export/route.ts`; `git diff --check`.
+- Hasil pengujian aktual: static source review selesai; tidak ada test/build/DB/API execution.
+- Keputusan teknis: export select lama adalah bukti kebutuhan/workflow lama, bukan v3 retention approval; v3 generic DTO/export tetap harus membatasi PII melalui explicit permission/scope.
+- Risiko/kendala: archive/PII access dan masa simpan belum dipilih; field free-text dapat mengandung PII selain delapan kandidat eksplisit. Jangan import/export payload sebelum policy tersedia.
+- Rollback: revert catatan source audit/owner packet dan entry handover; tidak ada runtime/schema/database rollback.
+- Langkah berikutnya: tunggu pilihan pemilik tentang lokasi akses dan masa simpan field sensitif, sambil melanjutkan hanya discovery atau desain yang tidak menyalin data.
+- Pesan commit: `docs(phase-0c): trace legacy sensitive export fields`.

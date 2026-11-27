@@ -1,6 +1,14 @@
 # Technical debt audit — initial hypotheses
 Source-Audit.md contains archive observations, not current local or production verification. Investigate excessive indexes, wide raw/projection duplication, repeated ingestion, string date conversion, inconsistent SQL/JS KPI, per-row queries, unbounded pagination, connection/lock contention, HDD I/O and unsafe secret handling. For each item record source path/line, actual query fingerprint, plan, rows scanned, latency, frequency, impact, proposed greenfield replacement, test and status. Never copy query text as implementation; redact literals. Prioritize data corruption/integrity and access leaks before speed. Validate on local checkout and registered DB. No claim of current bottleneck until measured.
 
+## Verified legacy source observation — sensitive fields in ticket exports
+
+- Evidence: `dompis_v2/app/libs/tickets/ticket-export.ts` includes customer contact/name, address, device serial, technician ID/name, and other historical fields in its shared export projection; `dompis_v2/app/api/tickets/export/route.ts` and `app/api/tickets/daily/export/route.ts` authorize the old role names `admin`/`superadmin` at the route boundary.
+- Impact: historical use in an export proves those values were available to an old workflow, not that v3 must keep or export them. V3 must use the owner-approved permission/scope and archive policy; do not port the wide projection by default. Free-text remains a separate review because personal data may occur in otherwise ordinary fields.
+- Classification: static legacy-source evidence only; no export was called and no customer data was read or copied.
+- Greenfield implication: keep sensitive candidates out of generic DTOs and exports. Decide whether the listed values are retained only in encrypted offline archive or in a separately restricted PostgreSQL archive before migration. Record an explicit purpose, capability, audit behavior and retention/expiry policy.
+- Status: evidence prepared for C0C-05 owner decision; it does not approve a retention policy or classify every legacy field as legally sensitive.
+
 ## Verified legacy source observation — closed-window overflow replay
 
 - Evidence: `dompis_v2/lib/external-db/qosmic-bridge/window-planner.ts:110-113` says a window's pages must be buffered before yielding so an overflow can be discarded and bisected without already-yielded duplicates. In `dompis_v2/lib/external-db/qosmic-bridge/nossa.ts:195-202`, however, each page is yielded before overflow is checked at `:204-209`; overflow then recursively scans the two halves at `:219-232`.
