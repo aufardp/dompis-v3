@@ -4,25 +4,27 @@
 Pemilik mengizinkan agent lokal mengakses MySQL dan PostgreSQL, read dan write. Akses aktual bergantung pada credential, jaringan, privilege dan sandbox agent; jangan mengakali kontrol. Gunakan Database-Access.md sebagai kebijakan otoritatif. Read produksi yang ringan dan write rutin terukur dalam target yang telah didaftarkan tidak memerlukan konfirmasi per query. Operasi produksi berisiko tinggi, perubahan schema produksi, bulk correction, freeze/cutover dan tindakan irreversible memerlukan persetujuan runbook khusus. Source legacy tetap read-only; database bukan source code. Discovery tidak mengubah data bisnis produksi. Semua rancangan teknis termasuk DDL, jumlah tabel/index dan alias adalah kandidat, bukan kontrak tetap. Direct matching Workzone diutamakan; buktikan keunikan global setelah normalisasi, jika ambigu gunakan pembeda yang terverifikasi, jangan menebak. Alias hanya bila terbukti diperlukan. Requirement bisnis, integritas historis, keamanan dan stack tetap wajib. Lihat Discovery-Protocol.md dan Decision-Log.md.
 
 
-Each row is mapped explicitly. `detail.<key>` denotes allowlisted normalized metadata, not full raw duplicate; restricted values require a business purpose and permission, otherwise omit. All fields default nullable unless DDL requires identity/status. Never put PII in list DTO, logs, SSE or fixtures. Source field aliases are case-aware; conflicting aliases quarantine. Preserve leading zeros. Numeric fields accept a finite JSON number or a complete decimal string, parse strictly (never `parseFloat` on malformed input), and bind PostgreSQL `numeric` values as decimal strings; test the chosen JSON parser for source precision before implementation.
+Each row is mapped explicitly. `detail.<key>` denotes allowlisted non-sensitive operational metadata, not full raw duplicate; restricted values are not stored there. All fields default nullable unless DDL requires identity/status. Never put PII in list DTO, logs, SSE or fixtures. Source field aliases are case-aware; conflicting aliases quarantine. Preserve leading zeros. Numeric fields accept a finite JSON number or a complete decimal string, parse strictly (never `parseFloat` on malformed input), and bind PostgreSQL `numeric` values as decimal strings; test the chosen JSON parser for source precision before implementation.
+
+Scope reconciliation with PRD: `service_no` is a typed exact-search key because F01 explicitly requires exact incident/service-number search; resolve the result through the normal scope predicate and do not log the input. `GAUL` is not stored as a typed live fact in the initial release because Semesta recurring/GAUL is deferred; legacy MySQL `gaul` remains in its historical archive. PII, internal actor references, and unclassified free-text fields below have no initial product need and are not copied into the hot `detail` JSONB object. These are candidate field dispositions and still require fixture tests before an adapter is implemented.
 
 | Source key | Target | Handling | Non-null sample rows* |
 |---|---|---|---:|
 | `Incident` | `incident` | typed column | 100 |
-| `Customer_Name` | `detail.Customer_Name` | restricted; omit unless approved | 0 |
+| `Customer_Name` | — | restricted; do not store in initial v3 | 0 |
 | `summary` | `summary` | restricted; omit unless approved | 100 |
 | `Last_Work_Log_Date` | `last_work_log_at` | typed column | 79 |
-| `last_updated_work_log` | `detail.last_updated_work_log` | restricted; omit unless approved | 79 |
+| `last_updated_work_log` | — | free-text work log; do not store in initial v3 | 79 |
 | `Source` | `source_ticket` | typed column | 100 |
 | `Segment` | `source_segment` | typed column | 100 |
 | `channel` | `channel` | typed column | 99 |
 | `customer_segment` | `customer_segment` | typed column | 96 |
-| `service_id` | `service_id` | restricted; omit unless approved | 96 |
-| `service_no` | `service_no` | restricted; omit unless approved | 96 |
+| `service_id` | — | restricted identifier; no initial PRD use | 96 |
+| `service_no` | `service_no` | typed exact-search key required by F01; enforce scope and avoid logging | 96 |
 | `service_type` | `service_type` | typed column | 96 |
 | `Top_Priority` | `detail.Top_Priority` | allowlist only if needed | 1 |
 | `Slg` | `detail.Slg` | allowlist only if needed | 3 |
-| `Datek` | `detail.Datek` | restricted; omit unless approved | 2 |
+| `Datek` | — | restricted source detail; no initial PRD use | 2 |
 | `RK` | `detail.RK` | allowlist only if needed | 77 |
 | `Technology` | `technology` | typed column | 84 |
 | `Induk_gamas` | `gamas_incident` | typed column | 2 |
@@ -37,9 +39,9 @@ Each row is mapped explicitly. `detail.<key>` denotes allowlisted normalized met
 | `OSM_Resolved_Code` | `detail.OSM_Resolved_Code` | allowlist only if needed | 0 |
 | `Last_Update_Ticket` | `source_updated_at` | typed column | 100 |
 | `Status_Date` | `status_at` | typed column | 100 |
-| `Closed/Reopen_By` | `detail.Closed/Reopen_By` | source reference only; no local assignment; restricted | 8 |
-| `Resolved_By` | `detail.Resolved_By` | source reference only; no local assignment; restricted | 8 |
-| `Owner` | `detail.Owner` | source reference only; no local assignment; restricted | 71 |
+| `Closed/Reopen_By` | — | restricted actor reference; do not expose or store in initial v3 | 8 |
+| `Resolved_By` | — | restricted actor reference; do not expose or store in initial v3 | 8 |
+| `Owner` | — | source owner/actor reference; no initial PRD use | 71 |
 | `Owner_Group` | `owner_group` | typed column | 100 |
 | `Workzone` | `source_workzone` | typed column | 100 |
 | `witel` | `source_witel` | typed column | 99 |
@@ -49,33 +51,33 @@ Each row is mapped explicitly. `detail.<key>` denotes allowlisted normalized met
 | `Actual_Solution` | `actual_solution` | typed column | 38 |
 | `reportedpriority` | `detail.reportedpriority` | allowlist only if needed | 0 |
 | `AssignedOwnerGroup` | `detail.AssignedOwnerGroup` | allowlist only if needed | 100 |
-| `Customer_ID` | `detail.Customer_ID` | restricted; omit unless approved | 0 |
+| `Customer_ID` | — | restricted identifier; no initial PRD use | 0 |
 | `Classificationid` | `classification_id` | typed column | 100 |
 | `Impacted_Site` | `detail.Impacted_Site` | allowlist only if needed | 1 |
 | `RCA` | `detail.RCA` | allowlist only if needed | 0 |
-| `ReportedBy` | `reported_by` | restricted; omit unless approved | 96 |
-| `Name` | `detail.Name` | restricted; omit unless approved | 2 |
+| `ReportedBy` | — | restricted reporter identity; no initial PRD use | 96 |
+| `Name` | — | restricted identity; no initial PRD use | 2 |
 | `Ttr_Pending` | `ttr_pending_raw` | typed column | 0 |
 | `INCIDENT_DOMAIN` | `detail.INCIDENT_DOMAIN` | allowlist only if needed | 15 |
-| `ASSIGN_TO` | `detail.ASSIGN_TO` | source reference only; no local assignment; restricted | 62 |
+| `ASSIGN_TO` | — | restricted actor reference; technician assignment is out of scope | 62 |
 | `TKNODE` | `detail.TKNODE` | allowlist only if needed | 0 |
-| `HOSTNAME` | `detail.HOSTNAME` | restricted; omit unless approved | 81 |
+| `HOSTNAME` | — | internal host identifier; no initial PRD use | 81 |
 | `CUSTOMER_TYPE` | `customer_type` | typed column | 70 |
 | `EXTERNALSYSTEM_TICKETID` | `detail.EXTERNALSYSTEM_TICKETID` | restricted; omit unless approved | 90 |
 | `ROOTCAUSE` | `detail.ROOTCAUSE` | allowlist only if needed | 0 |
 | `RESOLUTION` | `detail.RESOLUTION` | allowlist only if needed | 0 |
-| `GAUL` | `gaul_count` | typed column | 100 |
-| `TICKET_DETAILS` | `detail.TICKET_DETAILS` | restricted; omit unless approved | 0 |
-| `C_PARENT_ID` | `detail.C_PARENT_ID` | restricted; omit unless approved | 100 |
-| `CONTACT_EMAIL` | `detail.CONTACT_EMAIL` | restricted; omit unless approved | 0 |
+| `GAUL` | — | deferred feature; do not store as a live typed fact in initial v3 | 100 |
+| `TICKET_DETAILS` | — | unclassified free text; no initial PRD use | 0 |
+| `C_PARENT_ID` | — | external identifier; relationship semantics not approved for local use | 100 |
+| `CONTACT_EMAIL` | — | PII; no initial PRD use | 0 |
 | `ISOBSOLETE` | `is_obsolete` | typed column | 100 |
 | `C_RESOLVE_DATE` | `resolved_at` | typed column | 26 |
 | `C_PENDING_STATUS` | `pending_reason` | typed column | 0 |
-| `C_DESCRIPTION_ASSIGMENT` | `detail.C_DESCRIPTION_ASSIGMENT` | source reference only; no local assignment; restricted | 59 |
-| `C_DESCRIPTION_SERVICEID` | `detail.C_DESCRIPTION_SERVICEID` | restricted; omit unless approved | 94 |
+| `C_DESCRIPTION_ASSIGMENT` | — | assignment metadata; technician assignment is out of scope | 59 |
+| `C_DESCRIPTION_SERVICEID` | — | service identifier description; no initial PRD use | 94 |
 | `TTR_END_TO_END` | `ttr_end_to_end_raw` | typed column | 76 |
-| `C_MYCX_RESULT` | `detail.C_MYCX_RESULT` | restricted; omit unless approved | 88 |
-| `C_HOSTNAME_OLT` | `detail.C_HOSTNAME_OLT` | restricted; omit unless approved | 81 |
+| `C_MYCX_RESULT` | — | diagnostic free text; no initial PRD use | 88 |
+| `C_HOSTNAME_OLT` | — | internal host identifier; no initial PRD use | 81 |
 | `C_GUARANTE_STATUS` | `guarantee_status` | typed column | 78 |
 | `C_SERVICE_CATEGORY` | `detail.C_SERVICE_CATEGORY` | allowlist only if needed | 0 |
 | `SERVICE_IMPACT_GAMAS` | `detail.SERVICE_IMPACT_GAMAS` | allowlist only if needed | 0 |
@@ -133,7 +135,7 @@ These findings do not establish pagination, timestamp tie ordering, closed-windo
 - Exact incident trim uppercase, regex; never substitute parent or source UUID.
 - Strict date parse: offset-aware ISO; offsetless booking requires approved timezone; invalid date -> null + quality flag or quarantine required fields.
 - Missing != explicit null; null clear only documented authoritative field. Placeholder strings handled per field; do not erase meaningful composite symptom text like `null | TECHNICAL | ...`.
-- Zero numeric is not missing; boolean flags accept approved 0/1 encodings only. GAUL semantics verify before KPI.
+- Zero numeric is not missing; boolean flags accept approved 0/1 encodings only. GAUL is deferred from initial v3: do not map it to a live typed field or KPI; preserve only the legacy MySQL value in `ticket_legacy_archive`.
 - Preserve raw TTR units; do not convert or equate resolution vs closure before sign-off.
 - Customer text, names, contact information, internal hosts can be sensitive even embedded in summary/logs. Redact API based on permissions, avoid storing unnecessary fields; use synthetic fixtures.
 

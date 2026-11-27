@@ -2276,3 +2276,59 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: koreksi klasifikasi dokumentasi bila PRD disetujui berubah atau source path berbeda; tidak ada runtime/schema/data rollback.
 - Langkah berikutnya: gunakan F04 sebagai allowlist ketika menutup disposition setiap field; lanjutkan hanya audit source-backed yang tidak membuka akses atau menambah fitur di luar PRD. Phase 0C tetap open pada gate upstream, bucket/KPI, archive/mapping, dan snapshot/restore.
 - Pesan commit: `docs(phase-0c): align legacy Detail WO HI fields with PRD scope`.
+
+## 2026-11-27 — Reconcile deferred GAUL with ticket field inventory
+
+- Phase: Phase 0C/0D — C0C-05 field disposition and deferred-feature schema consistency.
+- Tindakan: membandingkan keputusan owner bahwa GAUL/recurring ditunda dengan PRD F02, `Legacy-Field-Mapping.md`, dan candidate Drizzle/schema SQL. Menemukan source field `gaul` masih diarahkan ke typed `tickets.gaul_count`, walaupun fitur tidak ada dalam rilis awal. Memindahkan disposition dokumentasi source ke archive-only, mempertahankan string mentah tanpa konversi angka, memperbarui hitungan draft 38/8/38 menjadi 37/8/39, serta mencatat bahwa kolom typed candidate masih perlu direkonsiliasi sebelum schema dibekukan.
+- File berubah: `docs/Legacy-Field-Mapping.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Execution-Readiness.md`, `docs/Phase-0D-Design-Readiness.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada source row dibaca atau disalin.
+- SQL/command tersanitasi: pencarian `gaul_count` dan jumlah disposition pada docs/Drizzle schema/migration; inspeksi PRD dan keputusan GAUL; `git diff --check`.
+- Hasil pengujian aktual: pemeriksaan statis menemukan kandidat kolom masih ada di Drizzle dan SQL migration. Hitungan draft mapping sekarang 37 typed / 8 restricted / 39 archive-review = 84. Tidak ada test/build/API/DB dijalankan.
+- Keputusan teknis: retensi historis tidak berubah—nilai lama `gaul` tetap masuk archive tanpa expiry; fitur/runtime GAUL tetap ditunda. Kolom schema hanya kandidat dan belum dihapus karena target lokal tidak boleh diasumsikan kosong atau disposable.
+- Risiko/kendala: mapping dan schema candidate sementara tidak selaras sampai Phase 0D membuat migration aman untuk menghapus kolom typed yang tidak dipakai. Perubahan DDL baru dapat dilakukan setelah target dan rollback diperiksa.
+- Rollback: pulihkan disposition `gaul_count` hanya jika GAUL kembali disetujui sebagai bagian release dan definisi source/count tervalidasi; tidak ada DB/runtime rollback pada pekerjaan ini.
+- Langkah berikutnya: pada finalisasi Phase 0D, cek target aktual dan dependency terlebih dulu, lalu buat migration reviewable untuk membuang candidate column tanpa menghapus original archive value. Lanjutkan field review berbasis PRD; Phase 0C dan Phase 0D tetap terbuka.
+- Pesan commit: `docs(phase-0c): keep deferred GAUL out of typed ticket scope`.
+
+## 2026-11-27 — Trace PRD menu fields to candidate schema and rules
+
+- Phase: Phase 0C/0D — menu-to-field contract/readiness review.
+- Tindakan: memetakan F01–F04 PRD ke field kandidat dan gate yang sudah terdokumentasi. Menandai coverage field struktural untuk incident/status/workzone/report date/ticket types/Max TTR, tetapi membedakan keberadaan kolom dari persetujuan transform/rule. Menambahkan risiko bucket pada F01/F03, timestamp transform dan report membership pada F02, serta timezone booking untuk F04. Memperbaiki referensi section setelah penambahan trace Detail WO HI dan memperbarui Database design wording agar tidak lagi mengusulkan GAUL sebagai kebutuhan typed field pada rilis awal.
+- File berubah: `docs/Phase-0D-Design-Readiness.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Database.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: `rg` pada PRD dan mapping field; inspeksi detail F01–F04 dan candidate schema/docs; `git diff --check`.
+- Hasil pengujian aktual: static traceability review saja; tidak ada test/build/API/DB dijalankan. Matrix mencatat candidate field families dan unresolved gates, bukan menyatakan semua aturan siap.
+- Keputusan teknis: schema presence tidak sama dengan business approval. Shared scope/domain predicate tetap wajib untuk list/summary/drilldown/export. GAUL tetap archive-only dalam initial scope; `gaul_count` candidate reconciliation tetap menjadi pekerjaan Phase 0D sebelum DDL freeze.
+- Risiko/kendala: F01/F03 belum dapat menampilkan angka bucket final; F02 membership/transform masih perlu review; booking timezone belum terbukti. ETL/schema freeze tetap belum siap.
+- Rollback: revisi matrix bila PRD atau source contract yang disetujui berubah; tidak ada runtime/schema/data rollback.
+- Langkah berikutnya: selesaikan gap berbasis bukti pada field inventory, lalu jalankan exit review setelah source contract, bucket/KPI, protected archive, snapshot dan restore gates dipenuhi. Jangan memulai ETL sebelum itu.
+- Pesan commit: `docs(phase-0c): map product menus to ticket field readiness`.
+
+## 2026-11-27 — Separate operational detail JSON from restricted history
+
+- Phase: Phase 0C/0D — C0C-05 archive access and hot-data disclosure review.
+- Tindakan: menemukan contoh pada `Database.md` yang menyebut contact/name/address sebagai isi candidate `tickets.detail`, bertentangan dengan kebijakan bahwa archive tidak memiliki reader aplikasi pada rilis awal. Mengubah blueprint detail menjadi allowlist eksplisit non-sensitive; PII/identitas teknisi/free text yang belum diklasifikasikan tetap hanya di `ticket_legacy_archive`. Menambahkan gap bahwa key allowlist dan DTO tests harus didefinisikan sebelum JSON detail diisi.
+- File berubah: `docs/Database.md`, `docs/schema-proposed.sql`, `docs/Phase-0D-Design-Readiness.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; tidak ada payload pelanggan disalin.
+- SQL/command tersanitasi: inspeksi schema proposal, security policy, dan archive candidate; edit dokumentasi; `git diff --check`.
+- Hasil pengujian aktual: review konsistensi dokumentasi; tidak ada test/build/API/DB dijalankan.
+- Keputusan teknis: `tickets.detail` bukan pengganti archive atau reader PII. Hanya key yang diklasifikasikan dan diizinkan eksplisit boleh keluar melalui DTO normal; seluruh historical source values tetap disimpan pada archive tanpa auto-expiry sesuai keputusan owner.
+- Risiko/kendala: candidate schema tidak memiliki constraint DB untuk key-level JSON allowlist; implementasi harus menegakkan typed DTO/domain validation dan membuktikannya dengan tests sebelum detail diisi. Archive access/storage control masih belum diuji.
+- Rollback: kembalikan contoh/aturan hanya bila owner mengubah kebijakan field exposure; tidak ada runtime/schema/data rollback pada pass dokumentasi.
+- Langkah berikutnya: review apakah JSONB diperlukan sama sekali setelah list/detail PRD fields dimatangkan; jika tetap diperlukan, tulis allowlist non-PII yang testable dan redaction policy untuk free text. Fase 0C/0D tetap terbuka.
+- Pesan commit: `docs(security): restrict operational ticket detail fields`.
+
+## 2026-11-27 — Reconcile NOSSA field mapping with PRD and data minimization
+
+- Phase: Phase 0C — C0C-01/C0C-05 source field and privacy contract.
+- Tindakan: mencocokkan 103 observed NOSSA key mappings dengan F01 dan keputusan GAUL/assignment/security. Memperbaiki `service_no` dari restricted/omit menjadi typed exact-search key yang wajib memakai scope predicate dan tidak boleh masuk log; memindahkan GAUL dari typed output ke deferred/not stored for live v3; menghapus target `detail.*` untuk PII, actor/assignment references, internal host identifiers dan free text diagnostics yang tidak punya initial PRD need. Mapping `detail.*` dibatasi pada non-sensitive operational allowlist.
+- File berubah: `docs/Field-Mapping.md`, `docs/Handover.md`.
+- Database target: tidak ada database diakses/diubah; hanya fixture NOSSA sintetis tersanitasi yang dibaca lokal; tidak ada endpoint dipanggil.
+- SQL/command tersanitasi: inspeksi `Field-Mapping.md`, `PRD.md`, `Phase-0C-NOSSA-Incident-Fixture-Sanitized.json`, `Data-Contract.md`; `git diff --check`.
+- Hasil pengujian aktual: static mapping/fixture-key review; tidak ada nilai fixture sensitif dicatat. Tidak ada test/build/API/DB dijalankan.
+- Keputusan teknis: requirement F01 exact service-number search adalah tujuan yang cukup untuk menyimpan `service_no` secara typed, dengan scope-enforced lookup. GAUL, PII, actor/assignment metadata, dan data bebas yang belum diklasifikasikan tidak disimpan di hot ticket/detail pada rilis awal. History MySQL tetap dipertahankan di archive sesuai no-expiry decision.
+- Risiko/kendala: keamanan `summary` dan key detail lain yang secara tekstual dapat memuat PII tetap perlu field-level output review; source fixtures tidak mendefinisikan seluruh semantics/missing behavior. Adapter belum diimplementasikan.
+- Rollback: revisi mapping hanya bila PRD atau persetujuan field exposure berubah; tidak ada runtime/schema/data rollback.
+- Langkah berikutnya: validasi seluruh output field yang hendak ditampilkan/export terhadap field allowlist PRD dan review free-text sensitivity; pertahankan gate pagination/reopen upstream dan snapshot/archive. Phase 0C tetap open.
+- Pesan commit: `docs(phase-0c): reconcile NOSSA fields with product scope`.

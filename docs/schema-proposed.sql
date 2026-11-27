@@ -92,6 +92,7 @@ CREATE TABLE tickets (
  validation_reason text, sla_seconds integer CHECK(sla_seconds>0),
  ttr_deadline_at timestamptz, ttr_comply_status text CHECK(ttr_comply_status IN ('comply','not_comply')),
  rule_version text NOT NULL, quality_flags text[] NOT NULL DEFAULT '{}',
+ -- Explicitly allowlisted non-sensitive operational details only; restricted PII stays in ticket_legacy_archive.
  detail jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(detail)='object'),
  source_hash bytea CHECK(octet_length(source_hash)=32),
  version bigint NOT NULL DEFAULT 1 CHECK(version>0),

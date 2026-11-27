@@ -164,7 +164,7 @@ Daftar kandidat pada mapping saat ini belum merupakan izin untuk mengekspos atau
 
 Interpretasi draft untuk initial v3 kini ditulis di `Legacy-Field-Mapping.md`: field legacy yang hanya ditandai optional typed promotion menjadi archive-only pada scope awal; nilai sensitif tetap disimpan dalam history tanpa auto-expiry, tetapi tidak masuk runtime/API/export umum; belum ada field yang diberi disposition `exclude`. Masih perlu divalidasi: kelayakan dan transformasi tiap field terhadap PRD/actual DDL serta izin membaca archive sensitif.
 
-Ringkasan audit inventory (bukan approval): ada 84 field; draft mapping menunjuk 38 field ke kolom typed ticket, 8 field sensitif ke restricted/offline, dan 38 field lain ke archive/metadata/transform/review. Delapan field sensitif yang ditandai saat ini: `contact_phone`, `contact_name`, `customer_name`, `sn_ont`, `alamat`, `teknisi_user_id`, `technician`, `manual_created_by`. Draft dapat berubah setelah pemakaian menu dan actual DDL divalidasi.
+Ringkasan audit inventory (bukan approval): ada 84 field; setelah GAUL ditunda sesuai keputusan pemilik, draft mapping awal menunjuk 37 field ke kolom typed ticket, 8 field sensitif ke restricted/offline, dan 39 field lain ke archive/metadata/transform/review. Candidate schema masih memiliki kolom `gaul_count`; ini harus diselaraskan di Phase 0D tanpa menghilangkan nilai sumber dari archive. Delapan field sensitif yang ditandai saat ini: `contact_phone`, `contact_name`, `customer_name`, `sn_ont`, `alamat`, `teknisi_user_id`, `technician`, `manual_created_by`. Draft dapat berubah setelah actual DDL dan kebutuhan menu divalidasi.
 
 | Keputusan umum | Keputusan pemilik |
 |---|---|
