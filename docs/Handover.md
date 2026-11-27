@@ -1996,3 +1996,17 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: revert ADR-055 dan alias additions jika upstream contract contradicts them, then version mapping/fixture before runtime rollout. No runtime/schema/database rollback.
 - Langkah berikutnya: validasi versi parser JSON dan tipe mapping di adapter design; lengkapi bukti endpoint pagination/window/reopen tanpa live call di luar approval budget; lanjutkan snapshot/restore readiness.
 - Pesan commit: `docs(phase-0c): record NOSSA field alias contract`.
+
+## 2026-11-27 — Reconcile NOSSA field normalization across contracts
+
+- Phase: Phase 0C — C0C-01 source adapter contract consistency.
+- Tindakan: menyelaraskan `Data-Contract.md` dan `Sync-Engine.md` dengan alias field terverifikasi pada `Field-Mapping.md`. Memperjelas batas normalisasi key, collision handling, perbedaan missing vs explicit null, variasi representasi angka, dan kewajiban validasi presisi parser sebelum implementasi.
+- File berubah: `docs/Data-Contract.md`, `docs/Sync-Engine.md`, `docs/Handover.md`.
+- Database target: tidak ada DB diakses; tidak ada endpoint live dipanggil; tidak ada row atau payload pelanggan dibaca.
+- SQL/command tersanitasi: `rg`/`sed` read-only pada kontrak source; Python stdlib hanya untuk substitusi teks dokumentasi; `git diff --check`.
+- Hasil pengujian aktual: perubahan terminologi diperiksa terhadap fixture tersanitasi dan ADR-055; `git diff --check` lulus. Tidak ada test/build/DB/API.
+- Keputusan teknis: semua dokumen kontrak kini menunjuk alias allowlist yang sama; omission tidak menghapus nilai ticket, dan explicit null hanya membersihkan field bila semantik clear disetujui. Ketepatan desimal parser tetap validation item.
+- Risiko/kendala: tidak ada kontrak upstream baru untuk pagination, sparse responses, close-window completeness, timestamp tie ordering atau reopen precedence. Sync runtime tidak boleh dianggap siap.
+- Rollback: revert dokumentasi kontrak bila evidence upstream membantah; revisi alias perlu versi/fixture baru sebelum runtime rollout. Tidak ada runtime/schema/database rollback.
+- Langkah berikutnya: lanjutkan kontrak metadata/version dan pagination berbasis bukti dokumentasi yang tersedia; jangan melakukan live request sampai runbook budget disetujui.
+- Pesan commit: `docs(phase-0c): align NOSSA normalization contracts`.
