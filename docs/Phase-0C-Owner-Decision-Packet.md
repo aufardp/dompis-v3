@@ -195,7 +195,7 @@ Acceptance: source snapshot immutable dan dapat diidentifikasi; metadata/credent
 - [ ] C0C-03: implement and verify the owner-provided master table mapping; unmatched/blank Workzones preserved as NULL/out-of-scope. Optional dictionary may repair the 74 unmatched keys later. No per-Region owner crosswalk is required.
 - [x] C0C-04: current role policy decided (Superadmin only operational/global grants; equal middle-role cohort has zero grants; Helpdesk/Technician deferred; imported users inactive until validated). Per-user scope parity remains migration QA.
 - [ ] C0C-05: 84/84 field eligibility/source transforms validated; historical values retained without automatic expiry; protected archive storage verified; no application archive reader in initial release.
-- [ ] C0C-06: owner-selected MySQL `dompis_db` is captured as a consistent registered snapshot with least-privilege source role; isolated PostgreSQL target/restore and least-privilege migration role terdaftar.
+- [ ] C0C-06: owner-selected MySQL `dompis_db` is captured as a consistent registered snapshot with least-privilege source role; isolated PostgreSQL synthetic restore passed on 2026-11-28. The registered least-privilege migration role and restore of the approved legacy snapshot remain pending.
 - [ ] Security, rollback, test results, unresolved risks dan implementation plan diperbarui; pemilik menyetujui exit gate.
 
 Setelah checklist lengkap, lakukan review parity dan acceptance test, perbarui `Decision-Log.md`, `Phase-0C-Contract-Access-Discovery.md`, `Phase-0D-Design-Readiness.md`, dan `Handover.md`. Jangan mulai legacy ETL sebelum semua gate relevan lulus.

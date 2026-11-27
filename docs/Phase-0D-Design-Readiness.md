@@ -72,7 +72,7 @@ Before F01 API implementation, turn this candidate into an exact DTO schema and 
 
 ## Phase 0D status
 
-Static readiness review is complete. **Final DDL/Drizzle design gate remains open** until contract/access/retention evidence and migration data acceptance are available. The local Phase 1 foundation gate has since been completed, as recorded in `Phase-1-Foundation.md`; this does not close Phase 0C/0D or imply production readiness. The local target and migration probe are detailed below; next, resolve the remaining technical/policy gates, then review candidate DDL with synthetic acceptance and restore/rollback evidence before starting historical ETL.
+Static readiness review is complete. Isolated PostgreSQL schema and synthetic data restore passed (see latest addendum). **Final DDL/Drizzle design gate remains open** until contract/access/retention evidence and migration data acceptance are available. The local Phase 1 foundation gate has since been completed, as recorded in `Phase-1-Foundation.md`; this does not close Phase 0C/0D or imply production readiness. The local target and migration probe are detailed below; next, resolve the remaining technical/policy gates, then review candidate DDL with synthetic acceptance and restore/rollback evidence before starting historical ETL.
 
 ## Addendum — local migration compatibility probe (2026-11-26)
 
@@ -86,3 +86,10 @@ A new empty local database `dompis_v3_dev` was created on PostgreSQL 18.7 and ve
 ## Addendum — current PostgreSQL target identity (2026-11-27)
 
 The earlier `dompis_v3_dev` compatibility-probe database is no longer present. Current local identity was checked with a read-only `psql` query: PostgreSQL 18.7 database `dompis_v3`, reached over the local Unix socket, effective role `pakbreng`. Current business-table row counts and role privilege attributes were not queried. Register `dompis_v3` as a persistent development target; do not infer that it is empty or disposable from the earlier probe. No DDL/DML was run in this recheck. Dedicated migration-role and isolated restore/rollback evidence remain open.
+
+## Addendum — isolated restore and field inventory (2026-11-28)
+
+- PostgreSQL 18.7 ran in a disposable cluster under a private Unix socket with TCP disabled. A non-superuser owner applied the five SQL migrations `0000`–`0004` through `psql` and restored a custom-format `pg_dump` into a second database using `pg_restore --exit-on-error --single-transaction --no-owner --role=rehearsal_owner`.
+- Source and restore matched for 20 public tables, 210 catalog constraint entries, 50 indexes, UUID version 7, and the SHA-256 of one joined synthetic ticket, archive row and sync run. The archive retained its explicit JSON null and string with leading zero. The synthetic app role retained ticket SELECT and lacked archive SELECT. The cluster was stopped after verification.
+- The restore used the SQL files directly. The Drizzle migration journal, deployed service roles, archive encryption and a real MySQL snapshot restore still require separate evidence.
+- Static audit found 84 distinct inventory rows and 36 distinct explicit `tickets.*` destinations, all present in Drizzle. Both `reported_date` and `reported_date_dt` point to `reported_at`. The source timezone and conflict handling still need value-level verification. This count covers explicit destinations only, including candidates.

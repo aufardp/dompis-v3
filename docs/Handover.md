@@ -2471,3 +2471,18 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: perubahan dokumentasi saja; pulihkan wording sebelumnya bila ada bukti bahwa schema legacy memiliki parent Area yang terverifikasi atau owner mengubah hierarki. Tidak ada rollback database/runtime.
 - Langkah berikutnya: lanjutkan gate Phase 0C yang masih nyata—intent/precedence bucket F01/F03 dan bukti teknis upstream, snapshot konsisten, least-privilege migration, serta restore PostgreSQL terisolasi—tanpa membuka ulang keputusan hierarki.
 - Pesan commit: `docs(migration): define structural Area parent without owner crosswalk`.
+
+## 2026-11-28 — Verify synthetic PostgreSQL restore and legacy field inventory
+
+- Phase: 0C/0D, C0C-05 and C0C-06.
+- Tindakan: audit 84 field terhadap Drizzle, latihan backup/restore PostgreSQL terisolasi, dan sinkronisasi status bukti serta gate bucket F01/F03.
+- File berubah: `docs/Execution-Readiness.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Phase-0D-Design-Readiness.md`, `docs/Handover.md`.
+- Target database: `rehearsal_source` dan `rehearsal_restore` pada cluster PostgreSQL 18.7 sementara dengan socket privat. MySQL dan database kerja `dompis_v3` tidak diakses.
+- Perintah tersanitasi: `initdb`, `pg_ctl`, `psql -X --single-transaction` untuk SQL migrasi 0000–0004, `pg_dump --format=custom`, `pg_restore --exit-on-error --single-transaction --no-owner --role=rehearsal_owner`, `shasum -a 256`, `cmp`, dan `python3` untuk audit inventaris.
+- Hasil aktual: sandbox menolak shared memory. Setelah izin eskalasi, fixture pertama gagal karena `rule_version` wajib. Setelah fixture diperbaiki, restore dan assertion lulus. Jumlah tabel/constraint/index serta checksum isi sama. App role sintetis bisa membaca tiket dan tidak memiliki SELECT arsip. Audit statis menemukan 84 nama field unik dan 36 tujuan eksplisit yang semuanya ada. `git diff --check` lulus.
+- Jumlah record: satu tiket sintetis, satu run, dan satu arsip pada tiap database sementara, di luar seed migration. Nol record bisnis terdampak.
+- Keputusan teknis: catat restore sintetis sebagai bukti jalur pemulihan PostgreSQL. Bedakan dari bukti restore snapshot MySQL, role layanan aktual, dan enkripsi archive.
+- Risiko dan blocker: snapshot legacy konsisten dan role migration terdaftar masih diperlukan. Aturan bucket serta kontrak urutan/paginasi NOSSA masih terbuka.
+- Rollback: cluster sementara telah dihentikan. Perubahan repository berupa dokumentasi dan dapat direvert.
+- Langkah berikutnya: validasi bukti upstream dan snapshot yang terdaftar. Tuntaskan aturan bucket setelah konfirmasi pemilik.
+- Pesan commit: `docs(phase-0): record isolated restore and legacy field audit`.
