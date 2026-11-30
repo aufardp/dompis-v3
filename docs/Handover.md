@@ -3537,3 +3537,25 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Risiko/kendala: belum ada source reader, dry-run, checkpoint, row accounting atau importer. Migration 0006 belum dijalankan dan data historis belum ditulis. Timestamp invalid tetap NULL di kolom typed dengan nilai asli tersedia hanya di archive jika ETL archive berjalan.
 - Rollback: pulihkan `closedAt: lifecycle === 'open' ? null : sourceClosedAt` beserta ekspektasi test hanya jika keputusan independensi timestamp dibatalkan; tidak ada rollback database.
 - Langkah selanjutnya: lanjutkan dry-run disposition berdasarkan snapshot immutable, tanpa target writes, kemudian implementasikan manifest/checkpoint setelah dry-run accounting tervalidasi.
+
+## 2026-11-30 WIB — Tambahkan lookup Workzone migrasi yang exact dan fail-closed
+
+- Phase: Phase 3A — persiapan transform legacy, belum ada ETL.
+- Tindakan/file: menambah `packages/db/src/legacy-workzone-map.ts` dan test; mengubah `packages/db/src/legacy-ticket-core.ts` agar menormalisasi nama Workzone sendiri dan memakai map exact; memperbarui `packages/db/src/legacy-ticket-core.test.ts`, export publik `packages/db/src/index.ts`, `docs/Legacy-Field-Mapping.md`, dokumen readiness Phase 3A ini, dan Handover.
+- Database/sumber: tidak mengakses PostgreSQL/MySQL atau endpoint NOSSA; tidak ada perubahan record. Menggunakan evidence statis yang sudah terdokumentasi: 393/393 nama master unik setelah trim+uppercase, 74 key ticket tidak cocok, 47 ticket tanpa nama.
+- Alasan/keputusan: map dibuat dari nama Service Area legacy ke UUID Workzone baru dengan trim+uppercase saja. Key master blank/duplikat menggagalkan pembuatan map tanpa mencetak nilai; source ticket yang tidak cocok tetap `workzone_id=NULL` dan diberi quality flag. Tidak memakai parent inference, alias, atau fuzzy match.
+- Hasil uji aktual: `bun --no-env-file test packages/db/src/legacy-workzone-map.test.ts packages/db/src/legacy-ticket-core.test.ts packages/db/src/legacy-ticket-archive.test.ts packages/db/src/legacy-ticket-archive-encryption.test.ts packages/contracts/src/incident.test.ts packages/contracts/src/ticket-lifecycle.test.ts` lulus (19 test, 106 assertions); `bun run typecheck:api` lulus; `git diff --check` lulus. Fixture awal gagal karena modul baru belum dibuat; setelah implementasi, suite lulus.
+- Risiko/kendala: helper baru belum dipanggil ETL karena source reader/importer belum ada. 74 key unmatched tetap tidak dapat diberi parent atau scope tanpa crosswalk terverifikasi. No data migration performed.
+- Rollback: hapus helper/test dan export, lalu kembalikan transform ke input normalized key yang disediakan caller; tidak ada rollback database.
+- Langkah selanjutnya: buat dry-run disposition dan exact row-accounting validator dari snapshot immutable; jangan menulis ke target sebelum row/scope reconciliation dan rollback gate lulus.
+
+## 2026-11-30 WIB — Tambahkan penjaga aggregate row accounting untuk ETL
+
+- Phase: Phase 3A — persiapan validasi ETL, importer belum ada.
+- Tindakan/file: menambah `packages/db/src/legacy-ticket-row-accounting.ts` dan unit test; export validator serta tipe dari `packages/db/src/index.ts`; memperbarui `docs/Migration-Validation.md`, `docs/Phase-3A-Migration-Readiness.md`, dan Handover.
+- Database/sumber: tidak ada koneksi PostgreSQL/MySQL, endpoint NOSSA, atau record terdampak.
+- Alasan teknis: sebelum import dapat dipertimbangkan, total archive harus sama dengan jumlah row sumber dan jumlah disposition `imported + merged + quarantined + excluded` harus sama dengan jumlah sumber. Validator menolak angka negatif, pecahan, tidak aman, dan overflow serta mengembalikan kode error tanpa data sumber.
+- Batas: ini hanya memeriksa aggregate arithmetic; tidak membuktikan satu row per ID, isi ciphertext, tidak adanya duplicate incident, atau keaslian snapshot. Semua itu tetap wajib di dry-run/reconciliation.
+- Hasil uji aktual: suite sintetis terkait transform/archive/workzone/accounting lulus (23 test, 113 assertions); `bun run typecheck:api` lulus; `git diff --check` lulus. Fixture red pertama gagal karena modul belum ada; sesudah implementasi suite lulus.
+- Risiko dan rollback: helper belum dipanggil importer dan bukan bukti bahwa ETL siap. Rollback dengan menghapus modul/test/export dan mengembalikan dokumentasi status; tidak ada perubahan database.
+- Langkah selanjutnya: implementasikan dry-run yang membangun hitungan dari snapshot terdaftar dan memverifikasi ID satu per satu tanpa menampilkan data sensitif.

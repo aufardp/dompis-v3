@@ -24,5 +24,17 @@ export { hasUserScopeGrant, loadAuthorizationContext, ticketAccessPredicate, typ
 export { appendAuditEvent, type AuditEventInput } from './audit';
 export { createSession, findActiveLoginIdentity, revokeSession } from './authentication';
 export { findTicketDetail, listTickets, type TicketListFilters, type TicketListPosition } from './tickets';
+export {
+	createLegacyWorkzoneIdByNormalizedName,
+	DuplicateLegacyWorkzoneNameError,
+	normalizeLegacyWorkzoneName,
+	type LegacyWorkzoneMappingRow
+} from './legacy-workzone-map';
+export {
+	validateLegacyTicketRowAccounting,
+	type LegacyTicketRowAccountingError,
+	type LegacyTicketRowAccountingInput,
+	type LegacyTicketRowAccountingResult
+} from './legacy-ticket-row-accounting';
 export { schema };
 export type { NewSourceVlookup, SourceVlookup } from './schema';

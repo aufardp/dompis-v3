@@ -3,6 +3,8 @@
 ## 1. Row accounting
 Fixed snapshot manifest and same scope, asOf and business timezone for both systems. Use aggregate output and synthetic examples; no real incident/PII in logs. Every old ID must have exactly one archive row with its original scalar values; owner requires no automatic expiry. Counts: source rows = imported + merged + quarantined + excluded. `excluded` means excluded from canonical runtime tickets, never omitted from history; quarantined/excluded values remain archived with a reason. Count target canonical incident distinct for imported/merged groups; duplicate source IDs = 0, duplicate canonical incidents = 0, orphan mapped rows = 0. Merged groups need signed winner/reason; quarantine/exclusion reasons and counts reviewed; any unarchived source value is data loss and blocks release. Target count need not equal old row count due collision grouping, quarantine, or new live tickets; reconcile exact differences. Validate by old ID and normalized incident, not counts only. Compare typed values and hashes against expected transformed sample/full deterministic checks. Keep encrypted manifest and validation evidence.
 
+The pure `validateLegacyTicketRowAccounting` helper checks aggregate source/archive equality and the disposition sum, and rejects invalid or overflowing counts. It does not prove per-ID uniqueness, archive content, canonical incident uniqueness, or that the counts came from the registered snapshot; those remain dry-run/reconciliation gates.
+
 ## 2. Required checks
 | ID | Check | Gate |
 |---|---|---|

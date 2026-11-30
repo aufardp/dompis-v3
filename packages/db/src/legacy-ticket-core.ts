@@ -1,5 +1,6 @@
 import { normalizeIncident, type IncidentNormalizationError } from '../../contracts/src/incident';
 import { classifyTicketLifecycle, type TicketLifecycle } from '../../contracts/src/ticket-lifecycle';
+import { normalizeLegacyWorkzoneName } from './legacy-workzone-map';
 
 interface LegacyTicketCoreInput {
 	readonly incident: string;
@@ -9,8 +10,6 @@ interface LegacyTicketCoreInput {
 	readonly resolvedDateUtc: string | null;
 	readonly closedDateUtc: string | null;
 	readonly sourceWorkzone: string | null;
-	/** Exact lookup key produced using the audited MySQL normalization. */
-	readonly normalizedWorkzoneKey: string | null;
 }
 
 type LegacyTicketCoreQualityFlag =
@@ -80,7 +79,7 @@ export function transformLegacyTicketCore(
 	if (reportedAt !== null && resolvedAt !== null && resolvedAt < reportedAt) qualityFlags.push('resolved_before_reported');
 	if (reportedAt !== null && sourceClosedAt !== null && sourceClosedAt < reportedAt) qualityFlags.push('closed_before_reported');
 
-	const workzoneKey = source.sourceWorkzone === null ? null : source.normalizedWorkzoneKey;
+	const workzoneKey = normalizeLegacyWorkzoneName(source.sourceWorkzone);
 	const workzoneId = workzoneKey ? workzoneIdsByNormalizedKey.get(workzoneKey) ?? null : null;
 	if (!workzoneKey) qualityFlags.push('missing_workzone');
 	else if (workzoneId === null) qualityFlags.push('unmapped_workzone');

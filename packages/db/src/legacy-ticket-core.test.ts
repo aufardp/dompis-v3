@@ -10,8 +10,7 @@ const source = {
 	reportedDateUtcCompanion: '2026-11-29 03:00:00',
 	resolvedDateUtc: '2026-11-29 04:00:00',
 	closedDateUtc: '2026-11-29 04:02:00',
-	sourceWorkzone: ' exact ',
-	normalizedWorkzoneKey: 'EXACT'
+	sourceWorkzone: ' exact '
 };
 
 function transformedFields(overrides: Partial<Parameters<typeof transformLegacyTicketCore>[0]> = {}) {
@@ -39,11 +38,11 @@ test('quarantines an invalid incident and preserves the caller input', () => {
 });
 
 test('never uses unresolved geography, missing status, or resolution as a closure fallback', () => {
-	const noClosure = transformedFields({ closedDateUtc: null, normalizedWorkzoneKey: 'EXAC' });
+	const noClosure = transformedFields({ closedDateUtc: null, sourceWorkzone: 'EXAC' });
 	expect(noClosure.closedAt).toBeNull();
 	expect(noClosure.workzoneId).toBeNull();
 	expect(noClosure.qualityFlags).toEqual(['closed_without_closed_at', 'unmapped_workzone']);
-	const noStatus = transformedFields({ status: null, sourceWorkzone: null, normalizedWorkzoneKey: null });
+	const noStatus = transformedFields({ status: null, sourceWorkzone: null });
 	expect(noStatus.status).toBe('UNKNOWN');
 	expect(noStatus.lifecycle).toBe('unknown');
 	expect(noStatus.qualityFlags).toEqual(['unknown_status', 'missing_workzone']);
