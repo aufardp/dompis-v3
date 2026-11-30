@@ -1,0 +1,57 @@
+import { describe, expect, test } from 'bun:test';
+import { calculateTicketTtrView } from './ticket-ttr-view';
+
+const currentTime = new Date('2026-11-27T03:00:00.000Z');
+const baseFacts = {
+	status: 'CLOSED',
+	customerSegment: 'DCS',
+	customerType: 'HVC_DIAMOND',
+	ticketTypeOne: 'Reguler',
+	ticketTypeTwo: 'HVC',
+	ticketIdGamas: null,
+	bookingDateUtc: null,
+	reportedDateUtc: '2026-11-27T03:00:00.000000Z',
+	resolveDateUtc: '2026-11-27T05:00:00.000000Z',
+	guaranteeStatus: null,
+	flaggingManja: null
+};
+
+describe('calculateTicketTtrView', () => {
+	test('keeps display Max TTR, countdown, SLA and MANJA compliance as separate results', () => {
+		expect(calculateTicketTtrView(baseFacts, currentTime)).toEqual({
+			displayedMaxTtrAt: '2026-11-27T06:00:00.000000Z',
+			displayedMaxTtrSource: 'compliance_threshold',
+			priorityCountdownBucket: 'diamond_vvip',
+			priorityCountdownAt: '2026-11-27T06:00:00.000000Z',
+			priorityCountdownState: 'safe',
+			priorityCountdownRemainingMilliseconds: 3 * 60 * 60 * 1000,
+			priorityCountdownNearThresholdMilliseconds: 3 * 60 * 60 * 1000 / 10,
+			ttrComplianceStatus: 'comply',
+			manjaTtrComplianceStatus: null
+		});
+	});
+
+	test('uses MANJA booking compliance independently from SLA and displayed deadline', () => {
+		expect(calculateTicketTtrView({
+			...baseFacts,
+			bookingDateUtc: '2026-11-27T04:00:00.000000Z',
+			flaggingManja: 'P1',
+			resolveDateUtc: '2026-11-27T06:30:00.000000Z'
+		}, currentTime)).toMatchObject({
+			displayedMaxTtrAt: '2026-11-27T07:00:00.000000Z',
+			displayedMaxTtrSource: 'booking_date',
+			priorityCountdownBucket: 'manja',
+			priorityCountdownAt: '2026-11-27T07:00:00.000000Z',
+			ttrComplianceStatus: 'not_comply',
+			manjaTtrComplianceStatus: 'comply'
+		});
+	});
+
+	test('keeps open tickets unevaluated for compliance without hiding active Max TTR', () => {
+		expect(calculateTicketTtrView({ ...baseFacts, status: 'BACKEND', resolveDateUtc: null }, currentTime)).toMatchObject({
+			displayedMaxTtrAt: '2026-11-27T06:00:00.000000Z',
+			ttrComplianceStatus: null,
+			manjaTtrComplianceStatus: null
+		});
+	});
+});

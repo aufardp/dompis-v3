@@ -24,14 +24,19 @@ function normalizeText(value: unknown): string | null {
 }
 
 export function resolveB2cComplianceThresholdHours(customerType: unknown): 3 | 6 | 12 | 24 | null {
-	switch (normalizeText(customerType)) {
+	const normalizedCustomerType = normalizeText(customerType)?.replace(/[\s-]+/g, '_') ?? null;
+	switch (normalizedCustomerType) {
 		case 'HVC_DIAMOND':
+		case 'DIAMOND':
 			return 3;
 		case 'HVC_PLATINUM':
+		case 'PLATINUM':
 			return 6;
 		case 'HVC_GOLD':
+		case 'GOLD':
 			return 12;
 		case 'REGULER':
+		case 'REGULAR':
 			return 24;
 		default:
 			return null;

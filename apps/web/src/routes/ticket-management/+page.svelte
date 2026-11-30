@@ -19,6 +19,15 @@
 		jenisTiket2: string | null;
 		customerType: string | null;
 		classificationFlag: string | null;
+		displayedMaxTtrAt: string | null;
+		displayedMaxTtrSource: string | null;
+		priorityCountdownBucket: string | null;
+		priorityCountdownAt: string | null;
+		priorityCountdownState: 'safe' | 'near' | 'over' | null;
+		priorityCountdownRemainingMilliseconds: number | null;
+		priorityCountdownNearThresholdMilliseconds: number | null;
+		ttrComplianceStatus: 'comply' | 'not_comply' | null;
+		manjaTtrComplianceStatus: 'comply' | 'not_comply' | null;
 		qualityFlags: string[];
 		workzone: { id: string; code: string; name: string; serviceArea: string; branch: string; region: string; area: string };
 	};
@@ -26,9 +35,6 @@
 		sourceUpdatedAt: string | null;
 		resolvedAt: string | null;
 		closedAt: string | null;
-		slaSeconds: number | null;
-		ttrDeadlineAt: string | null;
-		ttrComplyStatus: string | null;
 		version: number;
 	};
 	type TicketListResponse = { items: TicketListItem[]; nextCursor: string | null };
@@ -88,12 +94,17 @@
 	let canManageUsers = $state(false);
 	let theme = $state<'light' | 'dark'>('dark');
 	let pageNumber = $state(1);
+	let currentTimeMilliseconds = $state(Date.now());
 
 	onMount(() => {
+		const countdownRefreshInterval = window.setInterval(() => {
+			currentTimeMilliseconds = Date.now();
+		}, 1000);
 		const storedTheme = window.localStorage.getItem('dompis-theme');
 		const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
 		setTheme(storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : prefersLight ? 'light' : 'dark');
 		void initializePage();
+		return () => window.clearInterval(countdownRefreshInterval);
 	});
 
 	async function initializePage(): Promise<void> {
@@ -359,6 +370,53 @@
 		return 'Belum dikenal';
 	}
 
+	function countdownLabel(value: TicketListItem['priorityCountdownState']): string {
+		if (value === 'near') return 'Mendekati';
+		if (value === 'over') return 'Lewat';
+		if (value === 'safe') return 'Aman';
+		return '—';
+	}
+
+	function currentCountdownState(ticket: TicketListItem): TicketListItem['priorityCountdownState'] {
+		if (!ticket.priorityCountdownAt || ticket.priorityCountdownNearThresholdMilliseconds === null) return null;
+		const remainingMilliseconds = new Date(ticket.priorityCountdownAt).getTime() - currentTimeMilliseconds;
+		if (!Number.isFinite(remainingMilliseconds)) return null;
+		if (remainingMilliseconds <= 0) return 'over';
+		return remainingMilliseconds <= ticket.priorityCountdownNearThresholdMilliseconds ? 'near' : 'safe';
+	}
+
+	function countdownRemainingLabel(deadline: string | null): string {
+		if (!deadline) return '—';
+		const remainingMilliseconds = new Date(deadline).getTime() - currentTimeMilliseconds;
+		if (!Number.isFinite(remainingMilliseconds)) return '—';
+		const absoluteMinutes = Math.floor(Math.abs(remainingMilliseconds) / 60_000);
+		const hours = Math.floor(absoluteMinutes / 60);
+		const minutes = absoluteMinutes % 60;
+		const durationLabel = hours > 0 ? `${hours}j ${minutes}m` : `${minutes}m`;
+		return remainingMilliseconds <= 0 ? `Lewat ${durationLabel}` : `${durationLabel} tersisa`;
+	}
+
+	function complianceLabel(value: TicketListItem['ttrComplianceStatus']): string {
+		if (value === 'comply') return 'Patuh';
+		if (value === 'not_comply') return 'Tidak patuh';
+		return 'Belum dinilai';
+	}
+
+	function manjaComplianceLabel(value: TicketListItem['manjaTtrComplianceStatus']): string {
+		if (value === 'comply') return 'Patuh';
+		if (value === 'not_comply') return 'Tidak patuh';
+		return 'Belum dinilai';
+	}
+
+	function maxTtrSourceLabel(value: string | null): string {
+		if (value === 'booking_date') return 'Waktu booking';
+		if (value === 'guarantee_manja_flag') return 'Guarantee / flag';
+		if (value === 'compliance_threshold') return 'Batas compliance';
+		if (value === 'ticket_type_display') return 'Jenis ticket';
+		if (value === 'customer_type_fallback') return 'Customer type';
+		return '—';
+	}
+
 	function isPriorityTicket(ticket: TicketListItem): boolean {
 		const normalizedType = (ticket.customerType ?? '').trim().toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
 		return ticket.bookingAt !== null || normalizedType.includes('diamond') || normalizedType.includes('platinum');
@@ -520,7 +578,8 @@
 					<table>
 						<thead><tr>
 							<th scope="col">Incident</th><th scope="col">Status</th><th scope="col">Kelompok</th>
-							<th scope="col">Jenis ticket</th><th scope="col">Workzone</th><th scope="col">Dilaporkan</th><th scope="col">Usia</th>
+							<th scope="col">Jenis ticket</th><th scope="col">Workzone</th><th scope="col">Dilaporkan</th>
+							<th scope="col">Max TTR</th><th scope="col">Countdown</th><th scope="col">Compliance</th><th scope="col">Usia</th>
 						</tr></thead>
 						<tbody>
 							{#each tickets as ticket (ticket.id)}
@@ -531,6 +590,9 @@
 									<td><span>{ticket.jenisTiket1 ?? '—'}</span>{#if ticket.jenisTiket2}<small class="cell-subtitle">{ticket.jenisTiket2}</small>{/if}</td>
 									<td><span>{ticket.workzone.code || ticket.sourceWorkzone || '—'}</span><small class="cell-subtitle">{ticket.workzone.name}</small></td>
 									<td>{formatDate(ticket.reportedAt)}</td>
+									<td>{formatDate(ticket.displayedMaxTtrAt)}<small class="cell-subtitle">{maxTtrSourceLabel(ticket.displayedMaxTtrSource)}</small></td>
+									<td><span class:warning-text={currentCountdownState(ticket) === 'near'} class:danger-text={currentCountdownState(ticket) === 'over'}>{countdownLabel(currentCountdownState(ticket))}</span>{#if ticket.priorityCountdownAt}<small class="cell-subtitle">{countdownRemainingLabel(ticket.priorityCountdownAt)}</small>{/if}</td>
+									<td><span class:warning-text={ticket.ttrComplianceStatus === 'not_comply'}>{complianceLabel(ticket.ttrComplianceStatus)}</span>{#if ticket.manjaTtrComplianceStatus}<small class="cell-subtitle">MANJA: {manjaComplianceLabel(ticket.manjaTtrComplianceStatus)}</small>{/if}</td>
 									<td class="age-cell">{formatAge(ticket.reportedAt)}{#if ticket.qualityFlags.length}<small class="cell-subtitle warning-text">Perlu pemeriksaan</small>{/if}</td>
 								</tr>
 							{/each}
@@ -579,8 +641,10 @@
 				</dl></section>
 				<section class="detail-section"><h3>Kecepatan penanganan</h3><dl>
 					<div><dt>Usia ticket</dt><dd>{formatAge(selectedTicket.reportedAt)}</dd></div>
-					<div><dt>Batas TTR tersimpan</dt><dd>{formatDate(selectedTicket.ttrDeadlineAt)}</dd></div>
-					<div><dt>Status compliance tersimpan</dt><dd>{selectedTicket.ttrComplyStatus ?? 'Belum dinilai'}</dd></div>
+					<div><dt>Max TTR</dt><dd>{formatDate(selectedTicket.displayedMaxTtrAt)} · {maxTtrSourceLabel(selectedTicket.displayedMaxTtrSource)}</dd></div>
+					<div><dt>Countdown</dt><dd>{countdownLabel(currentCountdownState(selectedTicket))} · {countdownRemainingLabel(selectedTicket.priorityCountdownAt)} · {formatDate(selectedTicket.priorityCountdownAt)}</dd></div>
+					<div><dt>Compliance SLA</dt><dd>{complianceLabel(selectedTicket.ttrComplianceStatus)}</dd></div>
+					<div><dt>Compliance MANJA</dt><dd>{manjaComplianceLabel(selectedTicket.manjaTtrComplianceStatus)}</dd></div>
 					<div><dt>Versi data</dt><dd>{selectedTicket.version}</dd></div>
 				</dl></section>
 				<p class="drawer-footnote">Rincian ini hanya memuat field operasional yang diizinkan. Kontak pelanggan dan arsip historis tidak ditampilkan.</p>
@@ -696,6 +760,7 @@
 	.bucket-kpi_customer { background: #6fb88a; }.bucket-kpi_proactive { background: #71a7d4; }.bucket-non_kpi_unspec { background: #c79c55; }.bucket-non_technical { background: #a28acb; }.bucket-sqm_update { background: #d1768a; }.bucket-obsolete { background: #858b9d; }.bucket-unknown { background: #e5b55c; }
 	.cell-subtitle { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
 	.warning-text { color: var(--warning); }
+	.danger-text { color: var(--danger-text); }
 	.age-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
 	.table-footer { min-height: 55px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 13px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
 	.pagination { display: flex; align-items: center; gap: 9px; }

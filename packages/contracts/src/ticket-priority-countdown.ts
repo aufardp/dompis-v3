@@ -18,6 +18,7 @@ export interface TicketPriorityCountdownResult {
 	readonly deadlineSource: TicketPriorityCountdownDeadlineSource;
 	readonly state: TicketPriorityCountdownState;
 	readonly remainingMilliseconds: number | null;
+	readonly nearThresholdMilliseconds: number | null;
 	readonly isUnknownDeadline: boolean;
 	readonly isInvalidFutureDate: boolean;
 }
@@ -73,6 +74,7 @@ function createUnavailableCountdown(
 		deadlineSource,
 		state: 'safe',
 		remainingMilliseconds: null,
+		nearThresholdMilliseconds: null,
 		...flags
 	};
 }
@@ -90,6 +92,7 @@ export function resolveTicketPriorityCountdown(
 			deadlineSource: 'unknown',
 			state: 'safe',
 			remainingMilliseconds: null,
+			nearThresholdMilliseconds: null,
 			isUnknownDeadline: false,
 			isInvalidFutureDate: false
 		};
@@ -139,6 +142,7 @@ export function resolveTicketPriorityCountdown(
 		deadlineSource,
 		state,
 		remainingMilliseconds,
+		nearThresholdMilliseconds: bucketHours * 60 * 60 * 1000 / 10,
 		isUnknownDeadline: false,
 		isInvalidFutureDate: false
 	};

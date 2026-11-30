@@ -6,6 +6,7 @@ import { database } from '@dompis/db';
 import { createPermissionGuard } from './permission-guard';
 import { createTicketCursorCodec } from './ticket-cursor';
 import { getJakartaDayBounds } from './ticket-time';
+import { calculateTicketTtrView } from './ticket-ttr-view';
 
 export const TICKET_READ_PERMISSION = 'tickets.read';
 const invalidRequestResponse = t.Object({ error: t.Literal('invalid_request'), requestId: t.String() });
@@ -56,6 +57,15 @@ const ticketListItem = t.Object({
 	jenisTiket2: t.Nullable(t.String()),
 	customerType: t.Nullable(t.String()),
 	classificationFlag: t.Nullable(t.String()),
+	displayedMaxTtrAt: t.Nullable(t.String()),
+	displayedMaxTtrSource: t.Nullable(t.String()),
+	priorityCountdownBucket: t.Nullable(t.String()),
+	priorityCountdownAt: t.Nullable(t.String()),
+	priorityCountdownState: t.Nullable(t.Union([t.Literal('safe'), t.Literal('near'), t.Literal('over')])),
+	priorityCountdownRemainingMilliseconds: t.Nullable(t.Number()),
+	priorityCountdownNearThresholdMilliseconds: t.Nullable(t.Number()),
+	ttrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
+	manjaTtrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
 	qualityFlags: t.Array(t.String()),
 	workzone: t.Object({
 		id: t.String(), code: t.String(), name: t.String(), serviceArea: t.String(),
@@ -151,6 +161,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					priority: last.priority, reportedAt: last.reportedAtCursor, id: last.id
 				})
 				: null;
+			const currentTime = new Date();
 			return {
 				items: page.map((ticket) => ({
 					id: ticket.id,
@@ -167,6 +178,19 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					jenisTiket2: ticket.jenisTiket2,
 					customerType: ticket.customerType,
 					classificationFlag: ticket.classificationFlag,
+					...calculateTicketTtrView({
+						status: ticket.status,
+						customerSegment: ticket.customerSegment,
+						customerType: ticket.customerType,
+						ticketTypeOne: ticket.jenisTiket1,
+						ticketTypeTwo: ticket.jenisTiket2,
+						ticketIdGamas: ticket.gamasIncident,
+						bookingDateUtc: ticket.bookingAtTtr,
+						reportedDateUtc: ticket.reportedAtCursor,
+						resolveDateUtc: ticket.resolvedAtTtr,
+						guaranteeStatus: ticket.guaranteeStatus,
+						flaggingManja: ticket.flaggingManja
+					}, currentTime),
 					qualityFlags: ticket.qualityFlags,
 					workzone: {
 						id: ticket.workzoneId,
@@ -211,6 +235,19 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				set.status = 404;
 				return { error: 'ticket_not_found' as const };
 			}
+			const ticketTtrView = calculateTicketTtrView({
+				status: ticket.status,
+				customerSegment: ticket.customerSegment,
+				customerType: ticket.customerType,
+				ticketTypeOne: ticket.jenisTiket1,
+				ticketTypeTwo: ticket.jenisTiket2,
+				ticketIdGamas: ticket.gamasIncident,
+				bookingDateUtc: ticket.bookingAtTtr,
+				reportedDateUtc: ticket.reportedAtTtr,
+				resolveDateUtc: ticket.resolvedAtTtr,
+				guaranteeStatus: ticket.guaranteeStatus,
+				flaggingManja: ticket.flaggingManja
+			}, new Date());
 			return {
 				id: ticket.id,
 				incident: ticket.incident,
@@ -229,10 +266,8 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				jenisTiket2: ticket.jenisTiket2,
 				customerType: ticket.customerType,
 				classificationFlag: ticket.classificationFlag,
+				...ticketTtrView,
 				qualityFlags: ticket.qualityFlags,
-				slaSeconds: ticket.slaSeconds,
-				ttrDeadlineAt: ticket.ttrDeadlineAt,
-				ttrComplyStatus: ticket.ttrComplyStatus,
 				version: ticket.version,
 				workzone: {
 					id: ticket.workzoneId,
@@ -266,10 +301,16 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					jenisTiket2: t.Nullable(t.String()),
 					customerType: t.Nullable(t.String()),
 					classificationFlag: t.Nullable(t.String()),
+					displayedMaxTtrAt: t.Nullable(t.String()),
+					displayedMaxTtrSource: t.Nullable(t.String()),
+					priorityCountdownBucket: t.Nullable(t.String()),
+					priorityCountdownAt: t.Nullable(t.String()),
+					priorityCountdownState: t.Nullable(t.Union([t.Literal('safe'), t.Literal('near'), t.Literal('over')])),
+					priorityCountdownRemainingMilliseconds: t.Nullable(t.Number()),
+					priorityCountdownNearThresholdMilliseconds: t.Nullable(t.Number()),
+					ttrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
+					manjaTtrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
 					qualityFlags: t.Array(t.String()),
-					slaSeconds: t.Nullable(t.Number()),
-					ttrDeadlineAt: t.Nullable(t.Date()),
-					ttrComplyStatus: t.Nullable(t.String()),
 					version: t.Number(),
 					workzone: t.Object({
 						id: t.String(), code: t.String(), name: t.String(), serviceArea: t.String(),

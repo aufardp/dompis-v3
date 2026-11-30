@@ -24,6 +24,7 @@ describe('resolveTicketPriorityCountdown', () => {
 		deadlineSource: 'reported',
 		state: 'safe',
 		remainingMilliseconds: 24 * 60 * 60 * 1000,
+			nearThresholdMilliseconds: 24 * 60 * 60 * 1000 / 10,
 		isUnknownDeadline: false,
 		isInvalidFutureDate: false
 	});

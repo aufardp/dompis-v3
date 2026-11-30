@@ -22,6 +22,8 @@ describe('evaluateB2cTicketTtrCompliance', () => {
 				evaluateB2cTicketTtrCompliance({ ...baseFacts, customerType })?.thresholdHours
 			).toBe(thresholdHours);
 		}
+		expect(evaluateB2cTicketTtrCompliance({ ...baseFacts, customerType: 'HVC Diamond' })?.thresholdHours).toBe(3);
+		expect(evaluateB2cTicketTtrCompliance({ ...baseFacts, customerType: 'Regular' })?.thresholdHours).toBe(24);
 	});
 
 	test('includes a resolve exactly at the deadline and rejects one microsecond late', () => {

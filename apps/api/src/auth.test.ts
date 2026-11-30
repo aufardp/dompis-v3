@@ -93,8 +93,12 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 					incident: olderIncident, workzoneId: allowedWorkzone.id, sourceWorkzone: allowedWorkzoneCode,
 					status: 'BACKEND', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
 					serviceNo: `SYN-SERVICE-${suffix}`,
+					customerSegment: 'DCS',
 					customerType: 'HVC Diamond',
+					jenisTiket1: 'Reguler',
+					jenisTiket2: 'HVC',
 					reportedAt: new Date('2026-11-26T10:00:00.122Z'),
+					resolvedAt: new Date('2026-11-26T12:00:00Z'),
 					operationalBucket: 'kpi_customer', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				},
 				{
@@ -239,12 +243,22 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(ticketDto.incident).toBe(allowedIncident);
 			expect(ticketDto).not.toHaveProperty('serviceNo');
 			expect(ticketDto).not.toHaveProperty('detail');
+			const ttrDetailResponse = await ticketApp.handle(new Request(`http://localhost/tickets/${olderIncident}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(ttrDetailResponse.status).toBe(200);
+			const ttrDetail = await ttrDetailResponse.json() as Record<string, unknown>;
+			expect(ttrDetail.displayedMaxTtrSource).toBe('compliance_threshold');
+			expect(ttrDetail.priorityCountdownBucket).toBe('diamond_vvip');
+			expect(ttrDetail.ttrComplianceStatus).toBeNull();
+			expect(ttrDetail).not.toHaveProperty('ttrDeadlineAt');
+			expect(ttrDetail).not.toHaveProperty('ttrComplyStatus');
 			const outOfScopeTicket = await ticketApp.handle(new Request(`http://localhost/tickets/${deniedIncident}`, {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(outOfScopeTicket.status).toBe(404);
 
-			const pageOneResponse = await ticketApp.handle(new Request('http://localhost/tickets?limit=1', {
+			const pageOneResponse = await ticketApp.handle(new Request('http://localhost/tickets?population=all&limit=1', {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(pageOneResponse.status).toBe(200);
@@ -257,10 +271,12 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(pageOne.items[0]).not.toHaveProperty('serviceNo');
 			expect(pageOne.items[0]).not.toHaveProperty('summary');
 			expect(pageOne.items[0]).not.toHaveProperty('detail');
+			expect(pageOne.items[0]?.displayedMaxTtrSource).toBe('compliance_threshold');
+			expect(pageOne.items[0]?.priorityCountdownBucket).toBe('diamond_vvip');
 			if (!pageOne.nextCursor) throw new Error('synthetic_ticket_cursor_missing');
 
 			const cursorUrl = (cursor: string, extra = '') =>
-				`http://localhost/tickets?limit=1${extra}&cursor=${encodeURIComponent(cursor)}`;
+				`http://localhost/tickets?population=all&limit=1${extra}&cursor=${encodeURIComponent(cursor)}`;
 			const pageTwoResponse = await ticketApp.handle(new Request(cursorUrl(pageOne.nextCursor), {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
@@ -330,7 +346,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			}));
 			expect(priorityPage.status).toBe(200);
 			expect((await priorityPage.json() as { items: Array<{ incident: string }> }).items.map((item) => item.incident))
-				.toEqual([olderIncident, platinumIncident, unknownDateIncident]);
+				.toEqual([olderIncident, platinumIncident, allowedIncident]);
 
 			const logout = await app.handle(new Request('http://localhost/auth/logout', {
 				method: 'POST',
