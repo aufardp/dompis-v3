@@ -1,5 +1,6 @@
 import { parseSourceTimestamp } from './source-timestamp';
 import { classifyTicketLifecycle } from './ticket-lifecycle';
+import { compareTicketTtrDeadline } from './ticket-ttr-compliance-utils';
 
 export interface B2bTtrComplianceFacts {
 	readonly status: string | null;
@@ -93,12 +94,6 @@ export function resolveB2bTicketTtrThresholdHours(
 		(ticketTypeOne === null ? null : ticketTypeThresholds.get(ticketTypeOne)) ?? null;
 }
 
-function toUtcMicroseconds(utcTimestamp: string): bigint | null {
-	const wholeSecondMilliseconds = Date.parse(`${utcTimestamp.slice(0, 19)}Z`);
-	if (!Number.isFinite(wholeSecondMilliseconds)) return null;
-	return BigInt(wholeSecondMilliseconds) * 1000n + BigInt(utcTimestamp.slice(20, 26));
-}
-
 /** Evaluate B2B compliance using reported time, closed status and the resolved catalog threshold. */
 export function evaluateB2bTicketTtrCompliance(
 	facts: B2bTtrComplianceFacts
@@ -121,13 +116,14 @@ export function evaluateB2bTicketTtrCompliance(
 		if (reportedHourInWib < 8 || reportedHourInWib >= 17) return null;
 	}
 
-	const reportedMicroseconds = toUtcMicroseconds(parsedReportedDate.utcTimestamp);
-	const resolvedMicroseconds = toUtcMicroseconds(parsedResolveDate.utcTimestamp);
-	if (reportedMicroseconds === null || resolvedMicroseconds === null) return null;
-
-	const thresholdMicroseconds = BigInt(Math.round(thresholdHours * 10)) * 360n * 1_000_000n;
+	const complianceStatus = compareTicketTtrDeadline(
+		parsedReportedDate.utcTimestamp,
+		parsedResolveDate.utcTimestamp,
+		thresholdHours
+	);
+	if (complianceStatus === null) return null;
 	return {
-		status: resolvedMicroseconds <= reportedMicroseconds + thresholdMicroseconds ? 'comply' : 'not_comply',
+		status: complianceStatus,
 		thresholdHours
 	};
 }

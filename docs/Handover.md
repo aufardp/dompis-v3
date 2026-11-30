@@ -3604,3 +3604,14 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Risiko/kendala: MANJA memakai jalur booking terpisah dan belum diimplementasikan; threshold B2B/display lain serta golden parity historis belum lengkap. Resolver hanya memproses nilai ticket type yang masuk, bukan mengklasifikasikan ulang ticket.
 - Rollback: hapus modul/test/export dan kembalikan status dokumentasi B2B compliance menjadi pending; tidak ada perubahan database.
 - Langkah berikutnya: buat jalur MANJA compliance booking+3 jam; lanjutkan priority countdown dan fallback Max TTR tanpa menggabungkan output ketiganya.
+
+## 2026-11-30 WIB — Implementasikan compliance MANJA dan priority countdown
+
+- Phase: Phase 3A — shared TTR domain logic; belum ada integrasi importer/API/UI.
+- Tindakan/file: menambah `packages/contracts/src/ticket-ttr-compliance-utils.ts`, `ticket-manja-ttr-compliance.ts` beserta test, dan `ticket-priority-countdown.ts` beserta test; menggunakan utilitas perbandingan mikrodetik bersama pada compliance B2C/B2B; mengekspor fungsi/tipe di `packages/contracts/src/index.ts`; memperbarui Business Rules, matriks TTR, dan handover.
+- Database/API: tidak ada koneksi database atau request NOSSA; 0 record terdampak.
+- Perilaku: MANJA compliance hanya P1, lifecycle closed, booking valid +3h, dibandingkan dengan resolve; P+ dan input tidak valid tidak dievaluasi. Countdown tetap jalur lain: Diamond/VVIP 3h, Platinum 6h, MANJA 3h, Reguler 24h. MANJA countdown memilih booking valid, lalu fallback ke reported; bucket lain memakai reported. “Near” adalah 10% sisa waktu; status over saat deadline berlalu; reported lebih dari satu jam di masa depan ditolak, booking tidak terkena batas ini.
+- Hasil uji aktual: suite kontrak penuh `bun --no-env-file test packages/contracts/src` lulus (68 test, 237 assertions); `bun run typecheck` lulus (web 0 error/0 warning, API dan worker); `git diff --check` lulus. Countdown fixtures juga mencakup alias customer Diamond/Platinum yang memang tercatat di config lama.
+- Risiko/kendala: helper countdown belum disambungkan ke query/list/detail; input yang diterima harus menggunakan mapping field yang sudah tervalidasi. Max TTR fallback lainnya dan end-to-end integration masih terbuka.
+- Rollback: hapus modul MANJA/countdown/utilitas beserta export/test dan pulihkan dokumentasi; tidak ada perubahan data.
+- Langkah berikutnya: selesaikan fallback Max TTR tersisa, lalu hubungkan output TTR yang sudah teruji ke ticket domain/API. Jangan menampilkan angka compliance/countdown dari UI sebelum seluruh route memakai shared logic.
