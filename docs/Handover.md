@@ -3716,3 +3716,15 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Kendala/risiko: belum ada koneksi reader SELECT-only yang dapat dipakai runner dari host; tidak menganggap keberadaan tabel sebagai bukti snapshot terdaftar yang benar.
 - Rollback: tidak ada perubahan database/container; tidak diperlukan.
 - Langkah selanjutnya: cocokkan helper `verify-isolated-restore.cjs` dengan snapshot ID terdaftar dan jalankan hanya pemeriksaan restore yang tidak mencetak secret/row payload; setelah itu tentukan adapter read-only yang aman.
+
+## 2026-11-30 WIB — Verifikasi ulang snapshot MySQL terdaftar
+
+- Phase: Phase 3A — verifikasi source restore; belum membaca ticket row secara individual dan belum menjalankan ETL.
+- Tindakan/file: menjalankan `verify-isolated-restore.cjs` untuk snapshot terdaftar `dompis-v3-2026-11-29-111acc23-f81f-48d6-a811-5d1bf222b8c7`; helper menyimpan bukti restore tersanitasi di direktori private snapshot. Memperbarui `docs/Database-Access.md`, `docs/Phase-3A-Migration-Readiness.md`, dan Handover.
+- Source/database target: source berupa snapshot terenkripsi `mysql_baru/dompis_db`, dipulihkan ke MySQL 8.0.46 networkless dengan tmpfs dan binary log disabled. Tidak menulis ke MySQL sumber maupun PostgreSQL `dompis_v3`; tidak ada ticket/user value individual yang dicetak. Tidak ada record bisnis berubah.
+- Perintah tersanitasi: `node <protected-snapshot-dir>/verify-isolated-restore.cjs`.
+- Hasil aktual: autentikasi/dekripsi dan SQL checksum lulus; 12 dari 12 tabel terverifikasi, 1,108,814 ticket, 4,098 user, 6 role, 84 kolom ticket; schema metadata hash cocok dengan bukti snapshot; reader sementara dapat SELECT dan ditolak saat UPDATE. Helper menyimpan count/profile agregat tersanitasi dan menghentikan container sementara setelah selesai.
+- Keputusan teknis: bukti ini cukup untuk menetapkan source snapshot 29 November sebagai snapshot yang dapat direstorasi saat ini. Ini bukan approval atau readiness untuk bulk write ke PostgreSQL.
+- Risiko/kendala: helper membuat dan menghapus reader sementara, sehingga belum menyediakan koneksi untuk row-level dry-run berikutnya. Target migration role PostgreSQL, archive key/recovery, ETL manifest persist, dan rollback runbook tetap belum lolos.
+- Rollback: tidak ada perubahan pada database bisnis. Restore sementara dihentikan helper; bukti agregat private dapat disimpan bersama manifest sebagai artefak validasi.
+- Langkah selanjutnya: buat reader run yang tetap terbatas dan membaca keyset dari restore terdaftar ke transform dry-run sanitasi; setelah itu validasi ID-level disposition dan checkpoint tanpa target write.
