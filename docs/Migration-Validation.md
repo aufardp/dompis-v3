@@ -11,6 +11,8 @@ The pure `validateLegacyTicketRowAccounting` helper checks aggregate source/arch
 
 `validateLegacyMigrationCheckpointResume` checks that the persisted checkpoint fingerprint matches the current manifest, positions are safe and monotonic, and the proposed keyset batch stays within the snapshot high-water ID. A completed checkpoint is accepted only when its last committed ID reaches the high-water ID. This does not lock or read PostgreSQL, guarantee one writer, or atomically persist a batch; the database transaction/advisory-lock rehearsal remains mandatory for the runner.
 
+`transformLegacyTicketBatch` is a non-writing batch harness for pages up to 500 rows. It validates each full 84-field archive scalar row, enforces increasing `id_ticket` values after a supplied checkpoint, runs the verified core projection, and returns only aggregate candidate/quarantine/quality counts plus the last ID. Invalid archive or projection rows fail the whole batch. It does not assign final import/merge/exclusion dispositions, detect duplicate normalized incidents across pages, encrypt or persist archive payloads, or prove that pages cover the registered snapshot.
+
 ## 2. Required checks
 | ID | Check | Gate |
 |---|---|---|

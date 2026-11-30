@@ -57,5 +57,11 @@ export {
 	type LegacyMigrationCheckpointResumeInput,
 	type LegacyMigrationCheckpointResumeResult
 } from './legacy-migration-checkpoint';
+export {
+	transformLegacyTicketBatch,
+	type LegacyTicketBatchTransformError,
+	type LegacyTicketBatchTransformInput,
+	type LegacyTicketBatchTransformResult
+} from './legacy-ticket-batch-transform';
 export { schema };
 export type { NewSourceVlookup, SourceVlookup } from './schema';

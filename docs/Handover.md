@@ -3684,3 +3684,35 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Batas dan risiko: helper ini murni memvalidasi input; tidak mengambil lock advisory, menjamin single writer, membaca checkpoint PostgreSQL, atau melakukan commit batch atomic. Itu harus menjadi tugas runner dan diuji di registered target/rehearsal terisolasi.
 - Rollback: hapus modul/test/export dan revisi dokumentasi terkait; tidak ada rollback database.
 - Langkah selanjutnya: implementasikan dry-run keyset reader untuk snapshot terdaftar, kemudian integrasikan manifest + identity + checkpoint guards dalam runner sebelum mengaktifkan akses tulis.
+
+## 2026-11-30 WIB — Tambahkan harness transform dry-run per batch
+
+- Phase: Phase 3A — transform sintetis per batch; belum menjadi dry-run snapshot dan tidak melakukan ETL.
+- Tindakan/file: menambah `packages/db/src/legacy-ticket-batch-transform.ts` beserta test; mengekspor fungsi dan tipe dari `packages/db/src/index.ts`; memperbarui `docs/Migration-Validation.md`, `docs/Phase-3A-Migration-Readiness.md`, dan Handover.
+- Database/sumber: tidak mengakses database, snapshot, atau NOSSA; 0 row persisten terdampak.
+- Perilaku: membatasi input sampai 500 row, mewajibkan ID bertambah sesudah checkpoint, memvalidasi shape 84 field archive, menjalankan transform core dan menghasilkan counter/quality flag saja tanpa incident, payload, atau checksum.
+- Hasil uji aktual: `bun --no-env-file test packages/db/src/legacy-ticket-batch-transform.test.ts packages/db/src/legacy-ticket-core.test.ts packages/db/src/legacy-ticket-archive.test.ts packages/db/src/legacy-migration-checkpoint.test.ts packages/db/src/legacy-migration-manifest.test.ts` lulus (23 test, 67 assertions); `bun run typecheck:api` lulus; `git diff --check` dijalankan setelah pembaruan docs. Uji awal menangkap fixture sintetis yang belum mengisi dua tinyint wajib dan assertion urutan yang mencampur kasus replay; fixture dan kasus diperbaiki, suite final lulus.
+- Batas dan risiko: ini bukan runner snapshot, tidak menentukan final import/merge/exclude, tidak mendeteksi incident duplikat antarhalaman, tidak mengenkripsi/menulis archive, dan tidak membuktikan coverage seluruh sumber.
+- Rollback: hapus modul/test/export dan dokumentasi terkait; tidak ada rollback database.
+- Langkah selanjutnya: implementasikan snapshot reader keyset dan whole-snapshot collision/row accounting dari registered isolated restore; kunci serta backup key archive dan target-role/rollback gates tetap harus diverifikasi sebelum import.
+
+## 2026-11-30 WIB — Sambungkan archive validation dan core transform dalam dry-run batch
+
+- Phase: Phase 3A — harness transform non-writing; bukan dry-run snapshot penuh dan bukan ETL.
+- Tindakan/file: menambah `packages/db/src/legacy-ticket-batch-transform.ts` dan test; mengekspor API helper dari `packages/db/src/index.ts`; memperbarui `docs/Migration-Validation.md`, `docs/Phase-3A-Migration-Readiness.md`, dan Handover.
+- Database/sumber: tidak mengakses snapshot, MySQL, PostgreSQL, atau endpoint NOSSA; 0 row terdampak.
+- Perilaku: menerima maksimum 500 row per pemanggilan, menolak ID invalid/replay/tidak berurutan, memvalidasi semua 84 scalar archive, menjalankan transform core, dan hanya mengembalikan agregat kandidat, incident invalid per reason, quality flag serta ID akhir batch. Payload, incident, checksum, dan nilai input tidak dikembalikan.
+- Hasil uji aktual: suite `bun --no-env-file test packages/db/src/legacy-ticket-batch-transform.test.ts packages/db/src/legacy-ticket-core.test.ts packages/db/src/legacy-ticket-archive.test.ts packages/db/src/legacy-migration-checkpoint.test.ts packages/db/src/legacy-migration-manifest.test.ts` lulus (23 test, 67 assertions); `bun run typecheck:api` lulus. `git diff --check` menunggu validasi akhir dokumentasi.
+- Risiko/kendala: input masih harus diberikan adapter; tidak ada pembacaan snapshot, deteksi collision lintas batch, final disposition, encryption provider, checkpoint database, atau write. Keberhasilan fixture tidak membuktikan integritas migrasi historis.
+- Rollback: hapus modul/test/export dan dokumentasi terkait; tidak ada rollback database.
+- Langkah selanjutnya: validasi diff/docs, kemudian integrasikan read-only keyset adapter ke registered isolated MySQL restore dan rekonsiliasi seluruh snapshot sebelum target write.
+
+## 2026-11-30 WIB — Identifikasi metadata container snapshot rehearsal
+
+- Phase: Phase 3A — validasi jalur sumber; belum membaca isi tabel bisnis.
+- Tindakan/file: pemeriksaan read-only metadata Docker dan `information_schema` pada dua container rehearsal; tidak ada file aplikasi berubah pada tindakan ini.
+- Database target: hanya dua container MySQL terisolasi (`network=none`, tanpa host mount), keduanya MySQL 8.0.46. Metadata menampilkan tabel `ticket`, `source_vlookup`, dan `roles` di schema restore. Tidak ada credential, ticket/user row, atau nilai bisnis dibaca; 0 record berubah.
+- Hasil aktual: container metadata membuktikan adanya restore MySQL yang sesuai secara umum, tetapi tidak mengikat container ke snapshot ID tertentu atau memverifikasi seluruh tabel/manifest/checksum. `git diff --check` diperiksa terpisah setelah perubahan harness.
+- Kendala/risiko: belum ada koneksi reader SELECT-only yang dapat dipakai runner dari host; tidak menganggap keberadaan tabel sebagai bukti snapshot terdaftar yang benar.
+- Rollback: tidak ada perubahan database/container; tidak diperlukan.
+- Langkah selanjutnya: cocokkan helper `verify-isolated-restore.cjs` dengan snapshot ID terdaftar dan jalankan hanya pemeriksaan restore yang tidak mencetak secret/row payload; setelah itu tentukan adapter read-only yang aman.
