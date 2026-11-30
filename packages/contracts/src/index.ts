@@ -17,3 +17,5 @@ export { decideNossaTicketRefresh } from './nossa-ticket-refresh';
 export type { NossaTicketIdentity, NossaTicketRefreshDecision } from './nossa-ticket-refresh';
 export { parseSourceTimestamp } from './source-timestamp';
 export type { SourceTimestampError, SourceTimestampResult } from './source-timestamp';
+export { resolveTicketDisplayedMaxTtrDeadline } from './ticket-displayed-max-ttr';
+export type { TicketDisplayedMaxTtrDeadline, TicketDisplayedMaxTtrFacts } from './ticket-displayed-max-ttr';

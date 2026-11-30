@@ -3570,3 +3570,14 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Risiko/kendala: parser belum dipakai oleh transform booking, compliance, countdown, maupun Max TTR; jangan klaim kalkulasi TTR siap. Nilai mentah masih wajib tersimpan di archive saat importer dibuat.
 - Rollback: hapus parser, export, fixture dan revisi dokumentasi ADR-066; tidak ada rollback database.
 - Langkah selanjutnya: gunakan parser pada transform booking yang field allowlist-nya terverifikasi, lalu implementasikan compliance/Max TTR sebagai jalur terpisah sesuai golden rules tanpa memakai `TTR_Customer` atau `TTR_END_TO_END` sebagai threshold.
+
+## 2026-11-30 WIB — Implementasikan dua cabang awal tampilan Max TTR
+
+- Phase: Phase 3A — shared domain logic untuk TTR; importer dan integrasi layar belum dibuat.
+- Tindakan/file: menambahkan `packages/contracts/src/ticket-displayed-max-ttr.ts` dan test; mengekspor fungsi/tipe dari `packages/contracts/src/index.ts`; memperbarui `docs/Business-Rules.md` dan matriks `docs/Phase-0C-TTR-Legacy-Path-Matrix.md`.
+- Database/API: tidak ada koneksi PostgreSQL/MySQL atau panggilan NOSSA; 0 record terdampak.
+- Keputusan/perilaku: parser WIB bersama kini dipakai oleh dua cabang teratas Max TTR. Timestamp laporan wajib valid. Booking valid menang dan menghasilkan booking +3 jam; jika booking tidak valid, `GUARANTEE` dengan flag `P1`/`P+` menghasilkan reported +3 jam. Perhitungan menjaga enam digit mikrodetik. Nilai `TTR_Customer`/`TTR_END_TO_END` tidak digunakan.
+- Hasil uji aktual: `bun --no-env-file test packages/contracts/src/ticket-displayed-max-ttr.test.ts packages/contracts/src/source-timestamp.test.ts` lulus (8 test, 22 assertions); `bun run typecheck:api` lulus; `git diff --check` lulus.
+- Risiko/kendala: helper mengimplementasikan dua cabang display yang telah diverifikasi, belum seluruh fallback Max TTR, compliance, countdown, atau integrasi UI/API. Tidak mengubah booking atau threshold historis.
+- Rollback: hapus modul/test/export dan kembalikan catatan dokumentasi ke status parser belum terintegrasi; tidak ada rollback database.
+- Langkah berikutnya: lanjutkan resolver threshold compliance dengan golden cases B2C yang disetujui, lalu buat assessment compliance yang terpisah dari Max TTR dan countdown. Jangan menutup Phase 3A atau mengklaim Ticket Management ready sebelum writer, listing/scope, dan sync end-to-end lulus acceptance.
