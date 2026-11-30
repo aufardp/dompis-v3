@@ -36,5 +36,13 @@ export {
 	type LegacyTicketRowAccountingInput,
 	type LegacyTicketRowAccountingResult
 } from './legacy-ticket-row-accounting';
+export {
+	validateLegacyTicketBatchIdentity,
+	type LegacyTicketArchiveIdentity,
+	type LegacyTicketBatchDisposition,
+	type LegacyTicketBatchIdentityError,
+	type LegacyTicketBatchIdentityResult,
+	type LegacyTicketSourceIdentity
+} from './legacy-ticket-batch-identity';
 export { schema };
 export type { NewSourceVlookup, SourceVlookup } from './schema';

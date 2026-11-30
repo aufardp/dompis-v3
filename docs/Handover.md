@@ -3651,3 +3651,14 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Risiko/kendala: bukti browser hanya mencakup pemuatan login dan enforcement redirect, bukan interaksi ticket berizin atau kalkulasi UI. API readiness membuktikan koneksi, bukan kecukupan data atau akses data untuk user.
 - Rollback: hentikan proses web/API lokal dan tutup sesi browser; tidak ada perubahan aplikasi atau database yang perlu dibalik.
 - Langkah selanjutnya: Phase 3A tetap belum selesai dan ETL belum dimulai menurut `Phase-3A-Migration-Readiness.md`; selanjutnya bangun dry-run disposition berbasis snapshot terdaftar dengan ID-level accounting dan fixture sintetis. Setelah Phase 3B/4 gates, implementasikan report routes pada Phase 5 memakai shared scope/predicates serta acceptance parity.
+
+## 2026-11-30 WIB — Tambahkan validasi identitas row per batch migrasi
+
+- Phase: Phase 3A — persiapan validasi ETL; belum ada reader, dry-run snapshot, checkpoint, atau writer.
+- Tindakan/file: menambah `packages/db/src/legacy-ticket-batch-identity.ts` beserta test; mengekspor validator dan tipe dari `packages/db/src/index.ts`; memperbarui `docs/Migration-Validation.md`, `docs/Phase-3A-Migration-Readiness.md`, dan Handover.
+- Database target: tidak mengakses MySQL, PostgreSQL, atau endpoint NOSSA; 0 row terdampak.
+- Alasan teknis: validasi agregat sebelumnya tidak bisa menemukan ID lama yang hilang/terduplikasi. Validator baru membandingkan ID source dan archive dalam batch terbatas, menolak orphan/duplikat, memeriksa kewajiban UUIDv7 untuk disposition imported/merged dan reason untuk merged/quarantined/excluded. Keluaran hanya kode error tersanitasi serta jumlah baris.
+- Hasil uji aktual: `bun --no-env-file test packages/db/src/legacy-ticket-batch-identity.test.ts packages/db/src/legacy-ticket-row-accounting.test.ts packages/db/src/legacy-ticket-archive.test.ts` lulus (12 test, 31 assertions); `bun run typecheck:api` lulus; `git diff --check` lulus.
+- Batas dan risiko: helper hanya memvalidasi input yang diberikan caller; ia tidak membaca snapshot, memvalidasi ciphertext, menyelesaikan collision incident, atau membuktikan kelengkapan seluruh snapshot. Caller wajib memproses batch berukuran terbatas dan tetap memakai constraint primary key DB sebagai pertahanan lintas batch.
+- Rollback: hapus modul/test/export dan catatan dokumentasi ini; tidak ada perubahan database.
+- Langkah selanjutnya: implementasikan manifest dan dry-run runner yang memvalidasi identitas snapshot, membaca keyset terbatas, menggabungkan hasil per-batch dengan hitungan checkpoint tanpa membocorkan nilai sumber, serta menolak collision yang belum memiliki disposition terverifikasi.

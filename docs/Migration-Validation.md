@@ -5,6 +5,8 @@ Fixed snapshot manifest and same scope, asOf and business timezone for both syst
 
 The pure `validateLegacyTicketRowAccounting` helper checks aggregate source/archive equality and the disposition sum, and rejects invalid or overflowing counts. It does not prove per-ID uniqueness, archive content, canonical incident uniqueness, or that the counts came from the registered snapshot; those remain dry-run/reconciliation gates.
 
+`validateLegacyTicketBatchIdentity` adds a bounded-batch identity check: each source legacy ID must have exactly one archive disposition, archive rows cannot be orphaned or duplicated, imported/merged rows must map to UUIDv7, and quarantine/exclusion rows must carry a reason without a target ticket. It returns sanitized reason codes and counts only. This is still a pure validator: it does not read the registered snapshot, validate ciphertext, resolve incident collisions, persist a checkpoint, or prove whole-snapshot completeness.
+
 ## 2. Required checks
 | ID | Check | Gate |
 |---|---|---|
