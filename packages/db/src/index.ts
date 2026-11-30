@@ -44,5 +44,18 @@ export {
 	type LegacyTicketBatchIdentityResult,
 	type LegacyTicketSourceIdentity
 } from './legacy-ticket-batch-identity';
+export {
+	fingerprintLegacyMigrationManifest,
+	registeredLegacyMigrationTables,
+	type LegacyMigrationManifestError,
+	type LegacyMigrationManifestResult,
+	type LegacyMigrationSnapshotManifest
+} from './legacy-migration-manifest';
+export {
+	validateLegacyMigrationCheckpointResume,
+	type LegacyMigrationCheckpointResumeError,
+	type LegacyMigrationCheckpointResumeInput,
+	type LegacyMigrationCheckpointResumeResult
+} from './legacy-migration-checkpoint';
 export { schema };
 export type { NewSourceVlookup, SourceVlookup } from './schema';

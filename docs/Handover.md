@@ -3662,3 +3662,25 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Batas dan risiko: helper hanya memvalidasi input yang diberikan caller; ia tidak membaca snapshot, memvalidasi ciphertext, menyelesaikan collision incident, atau membuktikan kelengkapan seluruh snapshot. Caller wajib memproses batch berukuran terbatas dan tetap memakai constraint primary key DB sebagai pertahanan lintas batch.
 - Rollback: hapus modul/test/export dan catatan dokumentasi ini; tidak ada perubahan database.
 - Langkah selanjutnya: implementasikan manifest dan dry-run runner yang memvalidasi identitas snapshot, membaca keyset terbatas, menggabungkan hasil per-batch dengan hitungan checkpoint tanpa membocorkan nilai sumber, serta menolak collision yang belum memiliki disposition terverifikasi.
+
+## 2026-11-30 WIB — Tambahkan validator fingerprint manifest snapshot
+
+- Phase: Phase 3A — persiapan identitas snapshot dan resume; source reader/dry-run/checkpoint runner belum ada.
+- Tindakan/file: menambah `packages/db/src/legacy-migration-manifest.ts` dan test; mengekspor validator, tipe, dan allowlist tabel dari `packages/db/src/index.ts`; memperbarui `docs/Migration-Validation.md`, `docs/Phase-3A-Migration-Readiness.md`, dan Handover.
+- Database/sumber: tidak mengakses file artifact, MySQL, PostgreSQL, atau endpoint NOSSA; 0 row terdampak.
+- Alasan teknis: resume ETL perlu mendeteksi manifest berubah sebelum melanjutkan. Validator mewajibkan source identity terdaftar `mysql_baru/dompis_db`, timestamp capture dengan offset eksplisit dan tanggal valid, SHA-256 schema, count/high-water valid, serta tepat 12 tabel dari snapshot terdaftar. Fingerprint dibuat deterministik dengan mengurutkan tabel dan menormalisasi huruf hash.
+- Hasil uji aktual: `bun --no-env-file test packages/db/src/legacy-migration-manifest.test.ts packages/db/src/legacy-ticket-batch-identity.test.ts packages/db/src/legacy-ticket-row-accounting.test.ts packages/db/src/legacy-ticket-archive.test.ts` lulus (17 test, 38 assertions); `bun run typecheck:api` lulus; `git diff --check` lulus. Fixture invalid timestamp awalnya menunjukkan high-water guard tidak berjalan saat row count juga invalid; validasi diubah agar tiap field gagal mandiri, lalu suite final lulus.
+- Batas dan risiko: fingerprint mendeteksi perubahan nilai manifest tetapi bukan tanda tangan atau bukti keaslian artifact. Pengesahan tetap bergantung pada manifest terenkripsi, SHA/checksum artifact dan isolated restore yang sudah diregistrasi. Tidak ada snapshot yang dibaca atau dimigrasikan.
+- Rollback: hapus helper/test/export dan revisi dokumentasi yang merujuknya; tidak ada perubahan database.
+- Langkah selanjutnya: bangun dry-run reader berbasis keyset untuk registered isolated restore, validasi manifest sebelum setiap batch, lalu hitung row-level disposition dan checkpoint tanpa menulis ke PostgreSQL.
+
+## 2026-11-30 WIB — Tambahkan pemeriksaan aman untuk resume checkpoint ETL
+
+- Phase: Phase 3A — validasi kontrak manifest/checkpoint; reader, dry-run, dan writer belum tersedia.
+- Tindakan/file: menambah `packages/db/src/legacy-migration-checkpoint.ts` dan test; mengekspor fungsi/tipe dari `packages/db/src/index.ts`; memperbarui `docs/Migration-Validation.md`, `docs/Phase-3A-Migration-Readiness.md`, dan Handover.
+- Database/sumber: tidak ada akses MySQL/PostgreSQL, snapshot artifact, atau NOSSA; 0 row terdampak.
+- Perilaku: menolak fingerprint manifest yang berbeda, posisi checkpoint tidak aman, batch yang tidak maju atau melampaui high-water, serta checkpoint tanpa batch saat snapshot belum selesai. Completion diterima hanya ketika committed ID sama dengan high-water ID.
+- Hasil uji aktual: suite sintetis migrasi `bun --no-env-file test packages/db/src/legacy-migration-manifest.test.ts packages/db/src/legacy-migration-checkpoint.test.ts packages/db/src/legacy-ticket-batch-identity.test.ts packages/db/src/legacy-ticket-row-accounting.test.ts packages/db/src/legacy-ticket-archive.test.ts` lulus (22 test, 46 assertions); `bun run typecheck:api` lulus. Satu assertion awal diperluas karena validator dengan sengaja melaporkan dua kesalahan posisi sekaligus; suite final lulus. `git diff --check` dijalankan setelah pembaruan dokumentasi.
+- Batas dan risiko: helper ini murni memvalidasi input; tidak mengambil lock advisory, menjamin single writer, membaca checkpoint PostgreSQL, atau melakukan commit batch atomic. Itu harus menjadi tugas runner dan diuji di registered target/rehearsal terisolasi.
+- Rollback: hapus modul/test/export dan revisi dokumentasi terkait; tidak ada rollback database.
+- Langkah selanjutnya: implementasikan dry-run keyset reader untuk snapshot terdaftar, kemudian integrasikan manifest + identity + checkpoint guards dalam runner sebelum mengaktifkan akses tulis.

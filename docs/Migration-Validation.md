@@ -7,6 +7,10 @@ The pure `validateLegacyTicketRowAccounting` helper checks aggregate source/arch
 
 `validateLegacyTicketBatchIdentity` adds a bounded-batch identity check: each source legacy ID must have exactly one archive disposition, archive rows cannot be orphaned or duplicated, imported/merged rows must map to UUIDv7, and quarantine/exclusion rows must carry a reason without a target ticket. It returns sanitized reason codes and counts only. This is still a pure validator: it does not read the registered snapshot, validate ciphertext, resolve incident collisions, persist a checkpoint, or prove whole-snapshot completeness.
 
+`fingerprintLegacyMigrationManifest` validates the registered source identity, capture timestamp with explicit timezone, schema fingerprint, ticket count, high-water ID, and exact 12-table allowlist. Its SHA-256 fingerprint is deterministic across table ordering and hex case. The fingerprint detects a changed manifest on resume; it is not a signature and does not prove the snapshot artifact's authenticity or integrity. Those properties still depend on the registered encrypted artifact and verified restore.
+
+`validateLegacyMigrationCheckpointResume` checks that the persisted checkpoint fingerprint matches the current manifest, positions are safe and monotonic, and the proposed keyset batch stays within the snapshot high-water ID. A completed checkpoint is accepted only when its last committed ID reaches the high-water ID. This does not lock or read PostgreSQL, guarantee one writer, or atomically persist a batch; the database transaction/advisory-lock rehearsal remains mandatory for the runner.
+
 ## 2. Required checks
 | ID | Check | Gate |
 |---|---|---|
