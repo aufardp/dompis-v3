@@ -3559,3 +3559,14 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Hasil uji aktual: suite sintetis terkait transform/archive/workzone/accounting lulus (23 test, 113 assertions); `bun run typecheck:api` lulus; `git diff --check` lulus. Fixture red pertama gagal karena modul belum ada; sesudah implementasi suite lulus.
 - Risiko dan rollback: helper belum dipanggil importer dan bukan bukti bahwa ETL siap. Rollback dengan menghapus modul/test/export dan mengembalikan dokumentasi status; tidak ada perubahan database.
 - Langkah selanjutnya: implementasikan dry-run yang membangun hitungan dari snapshot terdaftar dan memverifikasi ID satu per satu tanpa menampilkan data sensitif.
+
+## 2026-11-30 WIB — Implementasikan parser timestamp source bersama
+
+- Phase: Phase 3A — persiapan transform timestamp; kalkulasi TTR belum dihubungkan.
+- Tindakan/file: menambah `packages/contracts/src/source-timestamp.ts` dan test; mengekspor parser dari `packages/contracts/src/index.ts`; memperbarui ADR-066 di `docs/Decision-Log.md`, matriks `docs/Phase-0C-TTR-Legacy-Path-Matrix.md`, aturan `docs/Business-Rules.md`, dan Handover.
+- Target/database/API: tidak ada koneksi atau request; 0 row terdampak.
+- Perilaku: timestamp tanpa offset diperlakukan sebagai WIB sesuai ADR-066; `Z` dan offset eksplisit dihormati; format mikrodetik dipertahankan dalam hasil UTC enam digit; tanggal/waktu/offset tidak valid ditolak dengan reason code tanpa memasukkan nilai ke error.
+- Hasil uji aktual: `bun --no-env-file test packages/contracts/src/source-timestamp.test.ts packages/contracts/src/incident.test.ts packages/contracts/src/ticket-lifecycle.test.ts` lulus (7 test, 51 assertions); `bun run typecheck:api` lulus; `git diff --check` lulus. Dua kali typecheck awal menemukan akses array dan string yang berpotensi undefined; keduanya diperbaiki, validasi akhir lulus.
+- Risiko/kendala: parser belum dipakai oleh transform booking, compliance, countdown, maupun Max TTR; jangan klaim kalkulasi TTR siap. Nilai mentah masih wajib tersimpan di archive saat importer dibuat.
+- Rollback: hapus parser, export, fixture dan revisi dokumentasi ADR-066; tidak ada rollback database.
+- Langkah selanjutnya: gunakan parser pada transform booking yang field allowlist-nya terverifikasi, lalu implementasikan compliance/Max TTR sebagai jalur terpisah sesuai golden rules tanpa memakai `TTR_Customer` atau `TTR_END_TO_END` sebagai threshold.

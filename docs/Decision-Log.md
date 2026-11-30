@@ -614,12 +614,12 @@ Append ID/date/status/context/evidence/alternatives/decision/consequences/test/r
 
 ## ADR-066 — Parse offsetless legacy/NOSSA booking timestamps as WIB (2026-11-30 WIB)
 
-- Status: compatibility rule recorded; shared v3 timestamp parser integration remains pending.
+- Status: compatibility rule recorded; shared strict parser implemented and unit-tested. Booking/Max TTR path integration remains pending.
 - Context: owner-provided open/closed payloads include offsetless `C_BOOKING_DATE`. Static v2 source `app/utils/datetime.ts` defines `WIB_TIMEZONE = 'Asia/Jakarta'`, parses explicit offsets as-is, and interprets strings without an offset as WIB. This is the parser used by legacy display paths.
 - Decision: preserve v2 compatibility by interpreting offsetless `C_BOOKING_DATE` values as local WIB before storing/using them as instants. Honor explicit offsets. Reject malformed values without inventing an instant; preserve the original source value in the protected archive.
 - Evidence: read-only legacy parser source and the owner-supplied endpoint samples. This establishes legacy application behavior, not a separate NOSSA timezone contract; v3 is adopting it as the selected compatibility rule.
-- Consequences: no repeated owner question is needed about booking timezone. Implement one shared parser and test offsetless WIB, explicit `+07:00`, other explicit offsets, malformed values and DST-independent Asia/Jakarta conversion before using the value in Max TTR display.
-- Validation: static source inspection only; no parser implementation or runtime test in this action.
+- Consequences: no repeated owner question is needed about booking timezone. `parseSourceTimestamp` uses WIB for offsetless values, honors explicit offsets, preserves microseconds in its normalized string, and rejects malformed input. It is not yet wired into booking/Max TTR calculations.
+- Validation: `bun --no-env-file test packages/contracts/src/source-timestamp.test.ts` covers offsetless WIB, `Z`, positive/negative offsets, date-boundary conversion, microseconds, invalid calendar values and malformed offsets. `bun run typecheck:api` passed. No database/API request.
 - Rollback: revert this ADR and retain booking as raw-only until a different explicit source rule is approved. No database rollback.
 
 ## ADR-067 — Encrypt legacy ticket history before PostgreSQL storage (2026-11-30 WIB)
