@@ -61,11 +61,55 @@ describe('resolveTicketDisplayedMaxTtrDeadline', () => {
 			deadlineUtc: '2026-11-27T06:48:23.000000Z',
 			source: 'guarantee_manja_flag'
 		});
-		expect(
-			resolveTicketDisplayedMaxTtrDeadline({ ...facts, guaranteeStatus: 'NON GUARANTEE' })
-		).toBeNull();
-		expect(
-			resolveTicketDisplayedMaxTtrDeadline({ ...facts, guaranteeStatus: 'GUARANTEE', manjaFlag: 'P2' })
-		).toBeNull();
+		expect(resolveTicketDisplayedMaxTtrDeadline({ ...facts, guaranteeStatus: 'NON GUARANTEE' })).toMatchObject({
+			source: 'customer_type_fallback'
+		});
+		expect(resolveTicketDisplayedMaxTtrDeadline({ ...facts, guaranteeStatus: 'GUARANTEE', manjaFlag: 'P2' })).toMatchObject({
+			source: 'customer_type_fallback'
+		});
+	});
+
+	test('uses B2C and B2B compliance thresholds after booking and guarantee branches', () => {
+		expect(resolveTicketDisplayedMaxTtrDeadline({
+			reportedDate: validReportedDate,
+			bookingDate: null,
+			guaranteeStatus: null,
+			manjaFlag: null,
+			customerSegment: 'DCS',
+			customerType: 'HVC_DIAMOND'
+		})).toEqual({ deadlineUtc: '2026-11-27T06:48:23.000000Z', source: 'compliance_threshold' });
+		expect(resolveTicketDisplayedMaxTtrDeadline({
+			reportedDate: validReportedDate,
+			bookingDate: null,
+			guaranteeStatus: null,
+			manjaFlag: null,
+			ticketTypeOne: 'NON DATIN',
+			ticketTypeTwo: 'INDIBIZ'
+		})).toEqual({ deadlineUtc: '2026-11-28T03:48:23.000000Z', source: 'compliance_threshold' });
+	});
+
+	test('uses static ticket-type display threshold for neutral types, then customer fallback', () => {
+		expect(resolveTicketDisplayedMaxTtrDeadline({
+			reportedDate: validReportedDate,
+			bookingDate: null,
+			guaranteeStatus: null,
+			manjaFlag: null,
+			ticketTypeOne: 'GAMAS',
+			ticketTypeTwo: 'GAMAS GPON',
+			customerType: 'HVC_GOLD'
+		})).toEqual({ deadlineUtc: '2026-11-27T04:48:23.000000Z', source: 'ticket_type_display' });
+		expect(resolveTicketDisplayedMaxTtrDeadline({
+			reportedDate: validReportedDate,
+			bookingDate: null,
+			guaranteeStatus: null,
+			manjaFlag: null,
+			customerType: 'HVC_GOLD'
+		})).toEqual({ deadlineUtc: '2026-11-27T15:48:23.000000Z', source: 'customer_type_fallback' });
+		expect(resolveTicketDisplayedMaxTtrDeadline({
+			reportedDate: validReportedDate,
+			bookingDate: null,
+			guaranteeStatus: null,
+			manjaFlag: null
+		})).toEqual({ deadlineUtc: '2026-11-28T03:48:23.000000Z', source: 'customer_type_fallback' });
 	});
 });

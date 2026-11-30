@@ -23,7 +23,7 @@ function normalizeText(value: unknown): string | null {
 	return normalizedValue.length > 0 ? normalizedValue : null;
 }
 
-function resolveB2cComplianceThresholdHours(customerType: unknown): 3 | 6 | 12 | 24 | null {
+export function resolveB2cComplianceThresholdHours(customerType: unknown): 3 | 6 | 12 | 24 | null {
 	switch (normalizeText(customerType)) {
 		case 'HVC_DIAMOND':
 			return 3;

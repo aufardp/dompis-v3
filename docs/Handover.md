@@ -3615,3 +3615,15 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Risiko/kendala: helper countdown belum disambungkan ke query/list/detail; input yang diterima harus menggunakan mapping field yang sudah tervalidasi. Max TTR fallback lainnya dan end-to-end integration masih terbuka.
 - Rollback: hapus modul MANJA/countdown/utilitas beserta export/test dan pulihkan dokumentasi; tidak ada perubahan data.
 - Langkah berikutnya: selesaikan fallback Max TTR tersisa, lalu hubungkan output TTR yang sudah teruji ke ticket domain/API. Jangan menampilkan angka compliance/countdown dari UI sebelum seluruh route memakai shared logic.
+
+## 2026-11-30 WIB — Lengkapi fallback tampilan Max TTR
+
+- Phase: Phase 3A — shared TTR domain logic; integrasi runtime belum dilakukan.
+- Tindakan/file: memperluas `packages/contracts/src/ticket-displayed-max-ttr.ts` dan test; mengekspor resolver threshold B2C; memperbarui `packages/contracts/src/index.ts`, `docs/Business-Rules.md`, `docs/Phase-0C-TTR-Legacy-Path-Matrix.md`, dan handover.
+- Database/API: tidak ada akses database atau request NOSSA; 0 record terdampak.
+- Perilaku: setelah booking dan guarantee/P1/P+, urutan fallback menghitung threshold compliance B2C/B2B, kemudian threshold display jenis tiket termasuk netral, lalu customer type (default 24 jam untuk unknown). Timestamp laporan tetap wajib valid dan deadline mempertahankan mikrodetik.
+- Keputusan teknis: branch legacy `maxTtrDiamond/Platinum/Gold/Reguler` berasal dari `status_ttr_*` historis yang `Legacy-Field-Mapping.md` tetapkan archive-only. Karena schema runtime tidak memiliki kolom approved untuk nilai tersebut, resolver v3 tidak membaca/mengarangnya sebagai deadline. Field mentah tetap dilestarikan melalui archive migrasi.
+- Hasil uji aktual: `bun --no-env-file test packages/contracts/src` lulus (70 test, 242 assertions); `bun run typecheck` lulus (web 0 error/0 warning, API dan worker); `git diff --check` lulus.
+- Risiko/kendala: Max TTR shared helper belum dipakai Ticket Management/API; output belum mendapat sanitized parity test end-to-end.
+- Rollback: hapus fallback display dan pulihkan dokumentasi bahwa cabang itu pending; tidak ada rollback database.
+- Langkah berikutnya: validasi seluruh contract tests/typecheck, lalu sambungkan hasil domain ke query/model Ticket Management tanpa mengembalikan archive-only fields ke response.

@@ -25,6 +25,7 @@ export type {
 	B2cTtrComplianceResult,
 	B2cTtrComplianceStatus
 } from './ticket-b2c-ttr-compliance';
+export { resolveB2cComplianceThresholdHours } from './ticket-b2c-ttr-compliance';
 export { evaluateB2bTicketTtrCompliance, resolveB2bTicketTtrThresholdHours } from './ticket-b2b-ttr-compliance';
 export type { B2bTtrComplianceFacts, B2bTtrComplianceResult } from './ticket-b2b-ttr-compliance';
 export { evaluateManjaTicketTtrCompliance } from './ticket-manja-ttr-compliance';
