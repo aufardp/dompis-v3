@@ -1,13 +1,13 @@
 # Phase 0C — Paket Bukti dan Keputusan Pemilik
 
-Status: **keputusan pemilik yang sudah diberikan telah dicatat; lembar ini hanya memuat validasi bisnis yang masih terbuka dan bukti teknis yang belum tersedia.** Jangan isi dengan credential, payload pelanggan asli, nama pengguna, atau data pribadi. Lampirkan artefak sanitasi secara terpisah dan batasi field yang tidak relevan.
+Status: **Phase 0C selesai sebagai discovery dan validasi kontrak.** Semua keputusan bisnis pemilik sudah tercatat. Bukti yang belum tersedia dipindahkan menjadi prasyarat pelaksanaan Phase 3A/3B; ini bukan klaim bahwa migrasi atau sinkronisasi sudah berjalan. Jangan isi dokumen dengan credential, payload pelanggan asli, nama pengguna, atau data pribadi.
 
 Paket ini mengonsolidasikan input yang masih kurang setelah discovery statis. Keputusan bisnis yang sudah diberikan tidak ditanyakan ulang. Keputusan bisnis yang masih kosong tidak boleh diisi dengan asumsi; kontrak teknis harus didukung artefak upstream atau bukti dari snapshot yang terdaftar.
 
 ## Jawaban pemilik dan tindak lanjut
 
 1. **Bucket Ticket Management dan Rekap Workorder.** Definisi v3 yang disetujui: Unspec memakai jenis tiket 1 UNSPEC/UNSPEC B2B dan channel 28 dengan flag TECHNICAL, Proactive memakai channel 50/83 dan flag TECHNICAL, Customer wajib TECHNICAL. Untuk overlap, urutan yang disetujui adalah Obsolete → SQM Update → Non Technical → Unspec → Proactive → Customer. Tiket tanpa aturan yang cocok tampil sebagai belum terklasifikasi. Pemilik menyetujui aturan dan urutan ini pada 2026-11-29 WIB. Lihat ADR-057.
-2. **Bukti NOSSA.** Jika tersedia, gunakan dokumentasi versi/urutan update dan paginasi dari upstream atau fixture reopen dan paginasi yang tersanitasi. Pemilik menyetujui anggaran uji maksimal 12 GET dengan paling banyak 10 per menit, memakai koneksi yang sudah tersedia dan menyimpan hanya bukti tersanitasi. Dua belas GET telah dijalankan dan hasilnya dicatat di [Data Contract](Data-Contract.md#owner-authorized-live-probe--2026-11-29-wib). Jaminan urutan dan kelengkapan yang belum terbukti tetap perlu bukti pemilik layanan.
+2. **Bukti NOSSA.** Jika tersedia, gunakan dokumentasi pagination/window dari upstream atau fixture pagination yang tersanitasi. Pemilik menyetujui anggaran uji maksimal 12 GET dengan paling banyak 10 per menit; seluruh 12 GET sudah digunakan dan hasilnya dicatat di [Data Contract](Data-Contract.md#owner-authorized-live-probe--2026-11-29-wib). Kebijakan v3 untuk memperbarui full row berdasarkan setiap response berbeda sudah ditetapkan di ADR-068; yang masih perlu bukti adalah kelengkapan scan agar sistem tidak mengklaim coverage yang belum didapat.
 
 Pekerjaan role PostgreSQL, audit snapshot, dan validasi importer ditangani sebagai pekerjaan teknis. Lifecycle, TTR, struktur wilayah, retensi dan sumber klasifikasi sudah diputuskan.
 
@@ -30,7 +30,7 @@ Sumber migrasi sudah Anda tunjuk: database MySQL bernama `dompis_db` yang Anda l
 
 Keputusan history sudah jelas: tidak ada penghapusan otomatis. Untuk rilis awal, archive tidak memiliki reader UI/API/export; operator backup/pemulihan yang berwenang mengikuti kontrol infrastruktur dan audit. Ini kebijakan deny-by-default, bukan gate keputusan pemilik yang menghalangi discovery.
 
-Catatan: closed/open endpoint pair sudah diterima. Tidak perlu mengirim contoh itu lagi. Bukti pagination dan closed-window completeness serta ordering closed→open masih merupakan bukti teknis upstream; pilihan di atas tidak menggantikan bukti tersebut. Interpretasi WIB untuk `C_BOOKING_DATE` tanpa offset sudah diputuskan sebagai kompatibilitas v2 di ADR-066.
+Catatan: closed/open endpoint pair sudah diterima. Tidak perlu mengirim contoh itu lagi. Bukti pagination dan closed-window completeness masih merupakan bukti teknis upstream; scanner harus menahan checkpoint jika hasil scan tidak dapat dibuktikan lengkap. Kebijakan refresh row mengikuti urutan pemrosesan response seperti ADR-068, bukan urutan `Last_Update_Ticket`. Interpretasi WIB untuk `C_BOOKING_DATE` tanpa offset sudah diputuskan sebagai kompatibilitas v2 di ADR-066.
 
 ## Ringkasan schema lama dengan bahasa sederhana
 
@@ -46,9 +46,9 @@ Klarifikasi pemilik: struktur master mengikuti pemetaan tabel yang sudah diberik
 
 ### Bukti teknis NOSSA (bukan konfirmasi ulang aturan status atau daftar batas jam TTR)
 
-- Versi/tanggal authoritative OpenAPI atau dokumentasi kontrak yang digunakan:
+- Versi/tanggal authoritative OpenAPI atau dokumentasi kontrak pagination/window yang digunakan (jika tersedia):
 - Sanitized response `/nossa` dan `/nossa-closed` by incident sudah diterima dan disimpan di `Phase-0C-NOSSA-Incident-Fixture-Sanitized.json`; nilai pribadi/free text sudah diganti.
-- Yang belum ada: contoh incident yang sama setelah pernah closed lalu muncul kembali open (untuk validasi evidence reopen), atau dokumentasi upstream yang menjelaskan urutan/version yang membuktikannya:
+- Yang belum ada: bukti scan tidak melewatkan row ketika data berubah selama pagination; contoh closed→open tersanitasi boleh membantu validasi transition tetapi bukan syarat keputusan bisnis:
 - Pagination ordering/cursor atau tie behavior pada timestamp yang sama:
 - Closed-window boundary, completeness, rate/error/retry behavior yang dikonfirmasi:
 - Sumber bukti, pemilik/upstream, tanggal diterima:
@@ -57,7 +57,7 @@ Bukti minimum per bagian dapat disiapkan secara terpisah:
 
 | Bagian | Bukti yang diperiksa untuk menutup gate |
 |---|---|
-| Reopen dan replay | Rekaman tersanitasi closed lalu open untuk satu identifier pengganti yang konsisten. Simpan endpoint, urutan observasi, status, serta field waktu/versi yang relevan. Sertakan kontrak upstream tentang pembanding versi dan hasil yang diharapkan ketika versi sama atau tidak tersedia. |
+| Reopen dan replay | Rekaman tersanitasi closed lalu open untuk satu incident pengganti boleh dipakai untuk fixture tambahan. Aturan status dan update full-row sudah disetujui di ADR-068; timestamp source tidak menentukan apakah row berbeda di-update. |
 | Paginasi | Kontrak urutan lintas halaman, tie breaker, arti `meta.count`, kondisi akhir, dan perilaku saat data berubah selama scan. Bila mengandalkan fixture, sertakan halaman bertetangga dengan `limit`/`offset` dan ikatan waktu pada batas halaman. |
 | Closed window | Bukti inklusivitas, presisi timestamp, batas offset, dan kondisi yang membuktikan window selesai. Sertakan contoh batas awal, akhir, serta titik pembagian bila tersedia. |
 | Booking | Keputusan selesai: untuk kompatibilitas v2, offsetless `C_BOOKING_DATE` dibaca sebagai WIB (`Asia/Jakarta`); offset eksplisit dihormati. Catat di ADR-066. |
@@ -70,8 +70,9 @@ Fixture tidak boleh memuat identifier pelanggan asli. Nilai yang disamarkan haru
 |---|---|
 | Status lifecycle | **Ditetapkan:** daftar open dan closed di atas; status lain unknown dan tidak ditebak. `OPEN`/`CLOSE` dari kode legacy tidak ditambahkan ke daftar eksplisit v3. |
 | Reopen | **Ditetapkan:** incident yang sama berubah dari salah satu status closed yang disebut ke salah satu status open yang disebut berarti reopen. |
+| Perubahan data pada incident yang sama | **Ditetapkan pemilik (2026-11-30):** saat endpoint memberikan data baru untuk incident yang sudah ada dan ada perbedaan, perbarui seluruh baris ticket canonical berdasarkan data yang diterima dan hasil turunan, bukan hanya kolom yang berbeda. Pertahankan UUID incident. Jangan menganggap key yang tidak dikirim sebagai null tanpa bukti kontrak endpoint. |
 
-Aturan lifecycle dan bentuk dasar dua response sudah dicatat. Contoh yang diberikan menunjukkan incident yang sama berpindah dari open ke close. Yang belum tersedia hanyalah bukti closed lalu open kembali dan kontrak timestamp/version, pagination/tie behavior serta kelengkapan window.
+Aturan lifecycle, bentuk dasar dua response, dan kebijakan full-row refresh untuk data incident yang berubah sudah dicatat. Contoh yang diberikan menunjukkan incident yang sama berpindah dari open ke close. Yang belum tersedia adalah bukti closed lalu open kembali, kontrak timestamp/version untuk memilih data terbaru, pagination/tie behavior, serta kelengkapan window.
 
 ## B. Waktu, TTR, SLA dan KPI — C0C-02
 
@@ -191,6 +192,8 @@ Daftar kandidat pada mapping saat ini belum merupakan izin untuk mengekspos atau
 
 Interpretasi draft untuk initial v3 kini ditulis di `Legacy-Field-Mapping.md`: field legacy yang tidak dibutuhkan menu tetap disimpan archive-only pada scope awal; nilai sensitif tetap disimpan tanpa auto-expiry, tetapi tidak masuk runtime/API/export umum dan tidak memiliki reader aplikasi. Keputusan operator backup/pemulihan serta akses infrastruktur sudah dicatat; yang masih harus dibuktikan adalah implementasi archive terlindungi, enkripsi/backup, least-privilege, audit kontrol pemulihan, kelayakan dan transformasi tiap field terhadap snapshot/actual DDL. Belum ada field history yang dibuang; `exclude_from_runtime` berarti tidak dipromosikan ke data operasional, bukan menghapus nilai historis.
 
+ADR-067 mengadopsi envelope AES-256-GCM untuk payload JSONB dan keyed HMAC untuk deteksi replay; ini memakai kolom yang sudah ada dan telah diuji dengan record sintetis. Ini belum mengizinkan historical write: key provider, penyimpanan key khusus migrasi/pemulihan, backup key, role operator yang dapat login, dan uji restore/decrypt masih harus dijalankan.
+
 Ringkasan audit inventory (bukan approval): ada 84 field; setelah GAUL ditunda sesuai keputusan pemilik, draft mapping awal menunjuk 37 field ke kolom typed ticket, 8 field sensitif ke restricted/offline, dan 39 field lain ke archive/metadata/transform/review. Candidate schema masih memiliki kolom `gaul_count`; ini harus diselaraskan di Phase 0D tanpa menghilangkan nilai sumber dari archive. Delapan field sensitif yang ditandai saat ini: `contact_phone`, `contact_name`, `customer_name`, `sn_ont`, `alamat`, `teknisi_user_id`, `technician`, `manual_created_by`. Draft dapat berubah setelah actual DDL dan kebutuhan menu divalidasi.
 
 | Keputusan umum | Keputusan pemilik |
@@ -215,14 +218,14 @@ Jangan menaruh password, DSN, token, atau secret di lembar ini. Kirim secret mel
 
 Acceptance: source snapshot immutable dan dapat diidentifikasi; metadata/credential cocok dengan registry melalui target guard; read role tidak dapat menulis; target rehearsal terisolasi dan restore terbukti. Identitas server saja tidak cukup untuk mengizinkan ETL.
 
-## Exit checklist Phase 0C
+## Exit checklist Phase 0C — selesai 2026-11-30 WIB
 
-- [ ] C0C-01: sanitized `/nossa` open and `/nossa-closed` closed response pair recorded; still need closed→open evidence and pagination/window ordering/completeness contract. Owner lifecycle rule is already decided.
-- [ ] C0C-02: owner rules for lifecycle, compliance (`reported_date + threshold` vs `resolve_date`), maximum hours, countdown Reguler=24h, MTTR deferral, Semesta 30-day shared default and GAUL deferral are recorded; PRD defines menu date/population defaults and SLA denominator. `C_BOOKING_DATE` timezone compatibility is settled in ADR-066. Remaining C0C-02 work is report-scope validation and denominators only for KPIs not defined in PRD. Raw NOSSA TTR units are not a compliance blocker. Legacy Semesta/Rekap status counting does not override owner lifecycle groups or unknown handling.
+- [x] C0C-01: sanitized `/nossa` open and `/nossa-closed` closed response pair recorded; 12 approved GETs reviewed; status/reopen/full-row refresh rules settled; scan inspector tests prove uncertain offset windows are not labeled complete. Upstream completeness during concurrent mutation remains a Phase 3B release gate; checkpoint must not advance for uncertain windows.
+- [x] C0C-02: business rules, source_vlookup authority, F01/F03 buckets, Semesta 30-day range, GAUL/MTTR deferral, compliance denominator and date/population defaults are owner-approved and recorded. Full-snapshot candidate bucket delta is a migration reconciliation baseline, not a pending business decision or automatic rewrite. List/summary/drilldown parity is Phase 4 implementation acceptance. Additional KPIs not in PRD remain deferred. Raw NOSSA TTR units are not a compliance blocker.
 - [x] C0C-03: master hierarchy applied to local `dompis_v3` and exact imported UUIDs and parents reconciled. The core ticket audit verified the NULL/out-of-scope disposition for unmatched or blank Workzones. A dictionary may repair the 74 unmatched keys later. See [Master Data Migration](Master-Data-Migration.md#5-approved-local-identity-and-hierarchy-import).
 - [x] C0C-04: current role policy decided (Superadmin only operational/global grants; equal middle-role cohort has zero grants; Helpdesk/Technician deferred; imported users inactive until validated). Per-user scope parity remains migration QA.
-- [ ] C0C-05: 84/84 field eligibility/source transforms validated; historical values retained without automatic expiry; protected archive storage verified; no application archive reader in initial release.
-- [ ] C0C-06: encrypted MySQL capture and isolated source restore passed. PostgreSQL synthetic restore also passed. The execution-target migration role and historical ETL reconciliation remain pending.
-- [ ] Security, rollback, test results, unresolved risks dan implementation plan diperbarui; pemilik menyetujui exit gate.
+- [x] C0C-05: all 84 legacy fields have a documented preservation/disposition; exact 84-field serializer passed a 1,087-row isolated sample; ADR-067 ciphertext envelope passed synthetic tests. Key-provider/recovery operation and field transforms at actual ETL scale are explicit Phase 3A pre-write gates. No archive reader is allowed in the initial release.
+- [x] C0C-06: registered encrypted MySQL snapshot and isolated MySQL restore passed; isolated PostgreSQL restore passed; migration grants were exercised on an isolated target. Provisioning the execution-target login and reconciling real ETL are Phase 3A pre-write gates.
+- [x] Security, rollback, test results, known risks, phase boundaries and next actions are recorded in Decision Log, Execution Readiness and Handover. This is discovery completion, not migration/sync/deployment approval.
 
-Setelah checklist lengkap, lakukan review parity dan acceptance test, perbarui `Decision-Log.md`, `Phase-0C-Contract-Access-Discovery.md`, `Phase-0D-Design-Readiness.md`, dan `Handover.md`. Jangan mulai legacy ETL sebelum semua gate relevan lulus.
+Lanjut ke Phase 0D sesuai Implementation Plan. Jangan jalankan historical ETL sebelum key recovery, target migration role, field transform, backup dan isolated rollback gate Phase 3A lulus. Jangan mengklaim scan NOSSA lengkap sebelum provider pagination/completeness gate Phase 3B lulus.

@@ -2,6 +2,10 @@
 
 Tanggal: 2026-11-27 (status revalidated). Status: **candidate design reviewed; local migration compatibility probe passed; finalization/migration-data rehearsal belum dapat lulus**. Phase 0D review ini bukan persetujuan DDL atau izin perubahan bisnis.
 
+### Addendum — handoff from completed Phase 0C (2026-11-30 WIB)
+
+Phase 0C discovery and contract validation is closed under ADR-070. No historical ETL, runtime NOSSA worker, production migration, or cutover is claimed. Phase 0D now owns final schema/design reconciliation, including whether unused `gaul_count` and excluded NOSSA `reported_by` columns should be removed before a future schema freeze. Phase 3A owns the actual encrypted archive key provider/recovery, typed ETL transforms, target migration login, row/scope reconciliation and rollback rehearsal. Phase 3B owns provider-backed pagination completeness; until it is proven, the worker must not advance coverage for uncertain windows. Phase 4 owns report list/summary/drilldown/export parity. The approved owner rules and source evidence are not reopened by these execution gates.
+
 ## Candidate baseline yang sudah tersedia
 
 `docs/Architecture.md`, `docs/Database.md`, `docs/Query-Standards.md`, `docs/Migration.md`, `docs/Security.md`, `docs/Organization-Scope.md`, `docs/Migration-Validation.md`, dan `docs/Implementation-Plan.md` sudah memuat candidate modular monolith, API/worker processes, ticket-first schema, UUIDv7, scopes, sync contract, migration safety, query patterns, test matrix dan rollback. Review awal tidak menjalankan DDL; compatibility probe lokal kemudian dijalankan dan dicatat pada addendum di bawah.

@@ -70,6 +70,12 @@ On 2026-11-29 the v1 encoder passed a second synthetic round trip through Postgr
 
 A follow-up probe applied migrations `0000`–`0005` to a fresh PostgreSQL 18.7 cluster and used the v1 encoder on one synthetic 84-field row. A parameterized transaction inserted one migration run and one quarantine archive record with a 32-byte checksum. The stored checksum and the checksum reconstructed from the returned JSONB both matched. The forced rollback left zero run and archive rows. The database owner ran the probe. The end-to-end migration service role, checkpoint handling and canonical ticket import still require separate validation.
 
+### Encrypted archive envelope primitive (ADR-067)
+
+The current pure TypeScript primitive serializes the complete 84-field archive record, encrypts it with AES-256-GCM, binds the tag to `run_id` and `legacy_ticket_id`, and derives a separate HMAC-SHA-256 replay digest using HKDF-SHA-256. Synthetic tests verify round-trip, 12-byte random nonces, stable keyed hash, wrong key/identity rejection, ciphertext tampering, malformed envelope rejection, and absence of plaintext in the envelope shape. The Drizzle JSONB type is the envelope; the physical database schema is unchanged.
+
+This is not a database recovery drill. No key was created or read from Keychain, no ciphertext was inserted into local `dompis_v3`, and the archive table remains empty. Before ETL, stage the key through an operator-only provider, test authenticated restore and key recovery on an isolated PostgreSQL 18.7 cluster, and verify API/worker cannot read the envelope or key while a recovery operator can decrypt it. Never deploy archive key material to the API or worker process.
+
 The source-side probe restored the registered 12-table encrypted snapshot into network-isolated MySQL 8.0.46. Its SELECT-only reader extracted the first 512 and last 512 tickets by old ID, plus 64 with nonzero microseconds. The distinct sample contained 1,087 rows. With the connection timezone fixed to UTC, an explicit 84-column JSON projection returned temporal strings at their source precision and signed integers as numbers. The encoder accepted all sampled rows, including the 64 with fractional values. Only aggregate counts and failure categories were emitted. This validates a sample of archive serialization. Full row accounting, runtime field transforms and checkpoint reconciliation remain open.
 
 ### Historical closure and WIB day-boundary drill

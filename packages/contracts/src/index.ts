@@ -13,3 +13,5 @@ export { createSourceVlookupResolver, DuplicateSourceVlookupKeyError } from './s
 export type { SourceVlookupCatalogRow, SourceVlookupKeyFamily } from './source-vlookup';
 export { classifyTicketLifecycle, isTicketReopen } from './ticket-lifecycle';
 export type { TicketLifecycle } from './ticket-lifecycle';
+export { decideNossaTicketRefresh } from './nossa-ticket-refresh';
+export type { NossaTicketIdentity, NossaTicketRefreshDecision } from './nossa-ticket-refresh';

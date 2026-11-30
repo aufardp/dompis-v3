@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import type { LegacyTicketArchiveEnvelope } from './legacy-ticket-archive-encryption';
 import {
 	bigint,
 	boolean,
@@ -302,7 +303,7 @@ export const ticketLegacyArchive = pgTable('ticket_legacy_archive', {
 	legacyTicketId: bigint('legacy_ticket_id', { mode: 'number' }).notNull().unique(),
 	ticketId: uuid('ticket_id').references(() => tickets.id),
 	runId: uuid('run_id').notNull().references(() => syncRuns.id),
-	legacyPayload: jsonb('legacy_payload').$type<Record<string, unknown>>().notNull(),
+	legacyPayload: jsonb('legacy_payload').$type<LegacyTicketArchiveEnvelope>().notNull(),
 	disposition: text('disposition').notNull(),
 	reasonCode: text('reason_code'),
 	rowHash: bytea('row_hash').notNull(),
