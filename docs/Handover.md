@@ -3581,3 +3581,14 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Risiko/kendala: helper mengimplementasikan dua cabang display yang telah diverifikasi, belum seluruh fallback Max TTR, compliance, countdown, atau integrasi UI/API. Tidak mengubah booking atau threshold historis.
 - Rollback: hapus modul/test/export dan kembalikan catatan dokumentasi ke status parser belum terintegrasi; tidak ada rollback database.
 - Langkah berikutnya: lanjutkan resolver threshold compliance dengan golden cases B2C yang disetujui, lalu buat assessment compliance yang terpisah dari Max TTR dan countdown. Jangan menutup Phase 3A atau mengklaim Ticket Management ready sebelum writer, listing/scope, dan sync end-to-end lulus acceptance.
+
+## 2026-11-30 WIB — Implementasikan compliance B2C dengan presisi mikrodetik
+
+- Phase: Phase 3A — shared domain logic TTR; importer dan integrasi aplikasi belum dibuat.
+- Tindakan/file: menambah `packages/contracts/src/ticket-b2c-ttr-compliance.ts` dan test; mengekspor tipe/fungsi dari `packages/contracts/src/index.ts`; memperbarui `docs/Business-Rules.md`, matriks TTR, dan handover.
+- Database/API: tidak ada koneksi database atau panggilan endpoint; 0 record terdampak.
+- Perilaku/keputusan: hanya lifecycle closed dan segmen DCS/PL-TSEL dievaluasi. Threshold customer type: Diamond 3h, Platinum 6h, Gold 12h, Reguler 24h. Customer type unknown, status open/tidak dikenal, segmen lain, atau timestamp tidak valid menghasilkan not-evaluated (`null`). `resolve_date <= reported_date + threshold` berarti comply; perbandingan mempertahankan presisi mikrodetik. Fungsi tidak memakai timestamp TTR terukur NOSSA.
+- Hasil uji aktual: `bun --no-env-file test packages/contracts/src/ticket-b2c-ttr-compliance.test.ts packages/contracts/src/ticket-lifecycle.test.ts packages/contracts/src/source-timestamp.test.ts` lulus (10 test, 53 assertions); `bun run typecheck:api` lulus setelah memperbaiki tipe literal pada fixture test; `git diff --check` lulus.
+- Risiko/kendala: ini hanya cabang B2C. Threshold/precedence B2B, SQM-CCAN, MANJA, endpoint/report integration, dan golden parity seluruh populasi belum selesai.
+- Rollback: hapus modul/test/export serta pulihkan status dokumentasi B2C compliance ke pending; tidak ada perubahan data.
+- Langkah berikutnya: implementasikan threshold B2B hanya dari katalog/aturan yang telah diverifikasi, lalu tes cabang kondisional terpisah. Jangan gabungkan hasil compliance dengan Max TTR atau countdown.

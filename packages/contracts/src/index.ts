@@ -19,3 +19,9 @@ export { parseSourceTimestamp } from './source-timestamp';
 export type { SourceTimestampError, SourceTimestampResult } from './source-timestamp';
 export { resolveTicketDisplayedMaxTtrDeadline } from './ticket-displayed-max-ttr';
 export type { TicketDisplayedMaxTtrDeadline, TicketDisplayedMaxTtrFacts } from './ticket-displayed-max-ttr';
+export { evaluateB2cTicketTtrCompliance } from './ticket-b2c-ttr-compliance';
+export type {
+	B2cTtrComplianceFacts,
+	B2cTtrComplianceResult,
+	B2cTtrComplianceStatus
+} from './ticket-b2c-ttr-compliance';
