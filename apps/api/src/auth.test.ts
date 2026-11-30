@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { Elysia } from 'elysia';
-import { closeDatabase, createSession, database, schema } from '@dompis/db';
+import { eq } from 'drizzle-orm';
+import { createSession, database, schema } from '@dompis/db';
 import { createAuthRoutes, hashSessionToken } from './auth';
 import { createPermissionGuard } from './permission-guard';
 import { createTicketRoutes, TICKET_READ_PERMISSION } from './tickets';
@@ -32,10 +33,11 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				name: 'Synthetic authentication role'
 			}).returning({ id: schema.roles.id }), 'role');
 			const permissionCode = TICKET_READ_PERMISSION;
-			const permission = firstInserted(await tx.insert(schema.permissions).values({
-				code: permissionCode,
-				description: 'Synthetic protected route permission'
-			}).returning({ id: schema.permissions.id }), 'permission');
+			const [permission] = await tx.select({ id: schema.permissions.id })
+				.from(schema.permissions)
+				.where(eq(schema.permissions.code, permissionCode))
+				.limit(1);
+			if (!permission) throw new Error('auth_test_ticket_read_permission_seed_missing');
 			await tx.insert(schema.rolePermissions).values({ roleId: role.id, permissionId: permission.id });
 			const user = firstInserted(await tx.insert(schema.users).values({
 				username: `auth-${suffix}`,
@@ -91,17 +93,20 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 					incident: olderIncident, workzoneId: allowedWorkzone.id, sourceWorkzone: allowedWorkzoneCode,
 					status: 'BACKEND', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
 					serviceNo: `SYN-SERVICE-${suffix}`,
+					customerType: 'HVC Diamond',
 					reportedAt: new Date('2026-11-26T10:00:00.122Z'),
 					operationalBucket: 'kpi_customer', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				},
 				{
 					incident: unknownDateIncident, workzoneId: allowedWorkzone.id, sourceWorkzone: allowedWorkzoneCode,
 					status: 'UNKNOWN', lifecycle: 'unknown', dataOrigin: 'legacy', migratedAt: new Date(),
+					bookingAt: new Date('2026-11-27T10:00:00Z'),
 					operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				},
 				{
 					incident: deniedIncident, workzoneId: deniedWorkzone.id, sourceWorkzone: deniedWorkzoneCode,
 					status: 'OPEN', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
+					customerType: 'HVC_PLATINUM',
 					operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				}
 			]);
@@ -247,7 +252,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				items: Array<Record<string, unknown> & { incident: string }>;
 				nextCursor: string | null;
 			};
-			expect(pageOne.items.map((item) => item.incident)).toEqual([allowedIncident]);
+			expect(pageOne.items.map((item) => item.incident)).toEqual([olderIncident]);
 			expect(pageOne.nextCursor).toBeString();
 			expect(pageOne.items[0]).not.toHaveProperty('serviceNo');
 			expect(pageOne.items[0]).not.toHaveProperty('summary');
@@ -261,7 +266,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			}));
 			expect(pageTwoResponse.status).toBe(200);
 			const pageTwo = await pageTwoResponse.json() as { items: Array<{ incident: string }>; nextCursor: string | null };
-			expect(pageTwo.items.map((item) => item.incident)).toEqual([olderIncident]);
+			expect(pageTwo.items.map((item) => item.incident)).toEqual([unknownDateIncident]);
 			expect(pageTwo.nextCursor).toBeString();
 			if (!pageTwo.nextCursor) throw new Error('synthetic_ticket_cursor_missing');
 
@@ -270,7 +275,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			}));
 			expect(pageThreeResponse.status).toBe(200);
 			const pageThree = await pageThreeResponse.json() as { items: Array<{ incident: string }>; nextCursor: string | null };
-			expect(pageThree.items.map((item) => item.incident)).toEqual([unknownDateIncident]);
+			expect(pageThree.items.map((item) => item.incident)).toEqual([allowedIncident]);
 			expect(pageThree.nextCursor).toBeNull();
 
 			const filteredResponse = await ticketApp.handle(new Request('http://localhost/tickets?bucket=kpi_customer&status=BACKEND', {
@@ -312,6 +317,20 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(tamperedCursor.status).toBe(400);
+
+			const platinumIncident = `AUTH-PLATINUM-${suffix}`.toUpperCase();
+			await tx.insert(schema.tickets).values({
+				incident: platinumIncident, workzoneId: allowedWorkzone.id,
+				status: 'BACKEND', lifecycle: 'open', dataOrigin: 'legacy',
+				migratedAt: new Date(), reportedAt: new Date('2026-11-26T10:00:00.100Z'),
+				customerType: ' platinum ', operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'auth-test'
+			});
+			const priorityPage = await ticketApp.handle(new Request('http://localhost/tickets?limit=3', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(priorityPage.status).toBe(200);
+			expect((await priorityPage.json() as { items: Array<{ incident: string }> }).items.map((item) => item.incident))
+				.toEqual([olderIncident, platinumIncident, unknownDateIncident]);
 
 			const logout = await app.handle(new Request('http://localhost/auth/logout', {
 				method: 'POST',
@@ -386,7 +405,5 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 		});
 	} catch (error: unknown) {
 		if (!(error instanceof RollbackFixture)) throw error;
-	} finally {
-		await closeDatabase();
 	}
 });

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { closeDatabase, createSession, database, schema } from '@dompis/db';
+import { createSession, database, schema } from '@dompis/db';
 import { hashSessionToken } from './auth';
 import { createAuditRoutes } from './audit';
 
@@ -76,5 +76,5 @@ test('audit reader is superadmin-only, bounded, keyset-paginated, and omits meta
 		});
 	} catch (error: unknown) {
 		if (!(error instanceof RollbackOnlyTestTransactionSignal)) throw error;
-	} finally { await closeDatabase(); }
+	}
 });

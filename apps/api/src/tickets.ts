@@ -5,6 +5,7 @@ import { normalizeIncident } from '@dompis/contracts';
 import { database } from '@dompis/db';
 import { createPermissionGuard } from './permission-guard';
 import { createTicketCursorCodec } from './ticket-cursor';
+import { getJakartaDayBounds } from './ticket-time';
 
 export const TICKET_READ_PERMISSION = 'tickets.read';
 const invalidRequestResponse = t.Object({ error: t.Literal('invalid_request'), requestId: t.String() });
@@ -15,10 +16,21 @@ const bucketQuery = t.Union([
 	t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'),
 	t.Literal('non_technical'), t.Literal('sqm_update'), t.Literal('obsolete'), t.Literal('unknown')
 ]);
+const populationQuery = t.Union([
+	t.Literal('current'), t.Literal('open'), t.Literal('closed_today'), t.Literal('unknown'), t.Literal('anomaly'), t.Literal('all')
+]);
 const listQuery = t.Object({
+	population: t.Optional(populationQuery),
 	lifecycle: t.Optional(lifecycleQuery),
 	bucket: t.Optional(bucketQuery),
 	status: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
+	jenisTiket1: t.Optional(t.String({ minLength: 1, maxLength: 50 })),
+	jenisTiket2: t.Optional(t.String({ minLength: 1, maxLength: 50 })),
+	classificationFlag: t.Optional(t.String({ minLength: 1, maxLength: 50 })),
+	ownerGroup: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
+	flaggingManja: t.Optional(t.String({ minLength: 1, maxLength: 20 })),
+	flaggingDatin: t.Optional(t.String({ minLength: 1, maxLength: 20 })),
+	workzone: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
 	search: t.Optional(t.String({ minLength: 1, maxLength: 160 })),
 	areaId: t.Optional(t.String({ format: 'uuid' })),
 	regionId: t.Optional(t.String({ format: 'uuid' })),
@@ -42,6 +54,7 @@ const ticketListItem = t.Object({
 	kpiSeg: t.String(),
 	jenisTiket1: t.Nullable(t.String()),
 	jenisTiket2: t.Nullable(t.String()),
+	customerType: t.Nullable(t.String()),
 	classificationFlag: t.Nullable(t.String()),
 	qualityFlags: t.Array(t.String()),
 	workzone: t.Object({
@@ -56,17 +69,34 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 		.use(createPermissionGuard(database))
 		.get('/tickets', async ({ authorization, query, set }) => {
 			const search = query.search?.trim();
-			if (query.search !== undefined && (!search || /[\u0000-\u001f\u007f]/.test(search))) {
+			const filtersContainControlCharacter = [search, query.status, query.jenisTiket1, query.jenisTiket2,
+				query.classificationFlag, query.ownerGroup, query.flaggingManja, query.flaggingDatin,
+				query.workzone].some((value) => value !== undefined && /[\u0000-\u001f\u007f]/.test(value));
+			if ((query.search !== undefined && !search) || filtersContainControlCharacter) {
 				set.status = 400;
 				return { error: 'invalid_request' as const, requestId: String(set.headers['x-request-id'] ?? randomUUID()) };
 			}
+			const population = query.population ?? 'current';
+			const dayBounds = population === 'current' || population === 'closed_today'
+				? getJakartaDayBounds(new Date())
+				: undefined;
 
 			const normalizedSearch = search ? normalizeIncident(search) : undefined;
 			const canonicalSearch = normalizedSearch?.ok ? normalizedSearch.incident : search ?? null;
 			const filters = {
+				population,
 				lifecycle: query.lifecycle ?? null,
 				bucket: query.bucket ?? null,
 				status: query.status ?? null,
+				jenisTiket1: query.jenisTiket1 ?? null,
+				jenisTiket2: query.jenisTiket2 ?? null,
+				classificationFlag: query.classificationFlag ?? null,
+				ownerGroup: query.ownerGroup ?? null,
+				flaggingManja: query.flaggingManja ?? null,
+				flaggingDatin: query.flaggingDatin ?? null,
+				workzone: query.workzone ?? null,
+				closedAtFrom: dayBounds?.from.toISOString() ?? null,
+				closedAtBefore: dayBounds?.before.toISOString() ?? null,
 				search: search ?? null,
 				normalizedIncident: canonicalSearch,
 				areaId: query.areaId ?? null,
@@ -91,9 +121,18 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			}
 
 			const ticketFilters: TicketListFilters = {
+				population,
+				...(dayBounds ? { closedAtFrom: dayBounds.from, closedAtBefore: dayBounds.before } : {}),
 				...(query.lifecycle ? { lifecycle: query.lifecycle } : {}),
 				...(query.bucket ? { bucket: query.bucket } : {}),
 				...(query.status ? { status: query.status } : {}),
+				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
+				...(query.jenisTiket2 ? { jenisTiket2: query.jenisTiket2.trim() } : {}),
+				...(query.classificationFlag ? { classificationFlag: query.classificationFlag.trim() } : {}),
+				...(query.ownerGroup ? { ownerGroup: query.ownerGroup.trim() } : {}),
+				...(query.flaggingManja ? { flaggingManja: query.flaggingManja.trim() } : {}),
+				...(query.flaggingDatin ? { flaggingDatin: query.flaggingDatin.trim() } : {}),
+				...(query.workzone ? { sourceWorkzone: query.workzone.trim() } : {}),
 				...(normalizedSearch?.ok ? { incident: normalizedSearch.incident } : {}),
 				...(search ? { serviceNo: search } : {}),
 				...(query.areaId ? { areaId: query.areaId } : {}),
@@ -108,7 +147,9 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			const page = hasMore ? rows.slice(0, limit) : rows;
 			const last = page.at(-1);
 			const nextCursor = hasMore && last
-				? cursorCodec.encode(authorization, filterKey, { reportedAt: last.reportedAtCursor, id: last.id })
+				? cursorCodec.encode(authorization, filterKey, {
+					priority: last.priority, reportedAt: last.reportedAtCursor, id: last.id
+				})
 				: null;
 			return {
 				items: page.map((ticket) => ({
@@ -124,6 +165,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					kpiSeg: ticket.kpiSeg,
 					jenisTiket1: ticket.jenisTiket1,
 					jenisTiket2: ticket.jenisTiket2,
+					customerType: ticket.customerType,
 					classificationFlag: ticket.classificationFlag,
 					qualityFlags: ticket.qualityFlags,
 					workzone: {
@@ -185,6 +227,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				kpiSeg: ticket.kpiSeg,
 				jenisTiket1: ticket.jenisTiket1,
 				jenisTiket2: ticket.jenisTiket2,
+				customerType: ticket.customerType,
 				classificationFlag: ticket.classificationFlag,
 				qualityFlags: ticket.qualityFlags,
 				slaSeconds: ticket.slaSeconds,
@@ -221,6 +264,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					kpiSeg: t.String(),
 					jenisTiket1: t.Nullable(t.String()),
 					jenisTiket2: t.Nullable(t.String()),
+					customerType: t.Nullable(t.String()),
 					classificationFlag: t.Nullable(t.String()),
 					qualityFlags: t.Array(t.String()),
 					slaSeconds: t.Nullable(t.Number()),

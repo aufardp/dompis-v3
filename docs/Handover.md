@@ -2486,3 +2486,956 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Rollback: cluster sementara telah dihentikan. Perubahan repository berupa dokumentasi dan dapat direvert.
 - Langkah berikutnya: validasi bukti upstream dan snapshot yang terdaftar. Tuntaskan aturan bucket setelah konfirmasi pemilik.
 - Pesan commit: `docs(phase-0): record isolated restore and legacy field audit`.
+
+## 2026-11-28 — Validate supplied NOSSA fixtures and reconcile phase exit evidence
+
+- Phase: 0C/0D, contract and snapshot readiness.
+- Tindakan: cari artefak kontrak upstream/snapshot di dokumentasi dan checkout referensi, periksa fixture NOSSA lokal, rincikan bukti minimum untuk reopen, replay, paginasi, closed window dan booking, serta selaraskan status restore di dokumen yang masih menyatakan belum pernah diuji. Catat metadata yang diperlukan untuk mendaftarkan snapshot MySQL.
+- File berubah: `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Phase-3A-Migration-Readiness.md`, `docs/README.md`, dan `docs/Handover.md`.
+- Database target dan jumlah record: tidak ada koneksi database atau endpoint. Nol record terdampak.
+- Perintah tersanitasi: `rg --files` mencari artefak, `python3` memeriksa JSON fixture, dan `git diff --check`.
+- Hasil aktual: fixture lulus pemeriksaan dua envelope, satu incident yang konsisten, transisi BACKEND ke CLOSED, offset eksplisit pada kedua status timestamp, dan tanpa offset pada kedua booking timestamp. Pencarian nama file tidak menemukan OpenAPI otoritatif atau snapshot MySQL yang terdaftar. Pemeriksaan whitespace lulus.
+- Keputusan teknis: bukti fixture dibatasi pada dua observasi tersebut. Restore PostgreSQL sintetis sudah lulus. Restore snapshot legacy, role migrasi aktual, serta validasi nilai sumber tetap terbuka.
+- Risiko dan blocker: bucket F01/F03 membutuhkan keputusan bisnis. NOSSA memerlukan bukti urutan replay dan paginasi dari upstream. Registrasi MySQL saat ini mengizinkan discovery terbatas dan belum mencakup capture snapshot.
+- Rollback: revert perubahan dokumen ini. Tidak ada perubahan data atau runtime.
+- Langkah berikutnya: gunakan artefak upstream yang disanitasi dan snapshot yang disetujui untuk menutup gate terkait. Gabungkan pesan commit setelah Phase 0 selesai sesuai arahan pemilik.
+
+## 2026-11-28 — Exercise Bun/Drizzle journal recovery and synthetic historical cases
+
+- Phase: 0C/0D, synthetic validation for C0C-05 and C0C-06.
+- Tindakan: jalankan entry point migrasi Bun/Drizzle pada PostgreSQL sementara, ulangi migrasi, backup/restore, kemudian jalankan migrasi kembali. Jalankan test normalisasi incident dan periksa lima row sintetis dengan 84 key arsip.
+- File berubah: `docs/Migration-Validation.md`, `docs/Phase-0D-Design-Readiness.md`, `docs/Handover.md`.
+- Database target: `rehearsal_journal_source` dan `rehearsal_journal_restore` pada cluster PostgreSQL 18.7 sementara. Migrator adalah pemilik database non-superuser pada cluster tersebut. Nol record bisnis terdampak.
+- Perintah tersanitasi: `initdb`, `pg_ctl`, `bun --no-env-file packages/db/src/migrate.ts` memakai DSN sementara, `pg_dump -Fc`, `pg_restore --no-owner --exit-on-error --single-transaction`, `psql -X`, `cmp`, `bun test packages/contracts/src/incident.test.ts`, dan `bun --no-env-file -e` untuk lima row sintetis.
+- Hasil aktual: perbandingan jurnal cocok pada tiga eksekusi. Lima hash unik, 20 tabel, enam role, dan sepuluh grant seed. Bun test 2 lulus dan 0 gagal. Lima row lengkap mempertahankan 84 key saat JSON round trip. Normalisasi membuktikan tabrakan dua incident serta batas 100/101 karakter. Pemeriksaan whitespace lulus.
+- Keputusan teknis: kecocokan jurnal setelah restore membuktikan jalur pemulihan migrasi schema Bun/Drizzle. Skenario arsip sintetis belum membuktikan perilaku importer atau decoding MySQL.
+- Risiko dan blocker: snapshot MySQL, role aktual, aturan bucket, dan kontrak replay/paginasi NOSSA masih dibutuhkan. Jalur migrasi ETL historis dan enkripsi arsip belum diuji.
+- Rollback: cluster sementara dihentikan. Perubahan dokumen dapat direvert tanpa perubahan database kerja.
+- Langkah berikutnya: validasi nilai dan hak akses dari snapshot terdaftar saat tersedia. Pesan commit disiapkan setelah Phase 0 lulus.
+
+## 2026-11-28 — Capture and restore the authorized MySQL snapshot
+
+- Phase: 0C/0D, C0C-06 source and recovery evidence.
+- Tindakan: verifikasi loopback dan socket MySQL lokal, pastikan 11 tabel sumber memakai InnoDB, capture dalam satu transaksi, simpan ciphertext di folder privat di luar Git, uji recovery key macOS Keychain, pulihkan dump ke MySQL terisolasi, simpan manifest, bukti restore dan helper lokal.
+- File berubah: `docs/Database-Access.md`, `docs/Execution-Readiness.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Phase-3A-Migration-Readiness.md`, `docs/README.md`, `docs/Handover.md`. Snapshot dan helper tersimpan di luar repo.
+- Target: sumber MySQL 8.0.46 pada `mysql_baru/dompis_db`; hasil pemulihan ke `dompis_snapshot_restore` di container sementara tanpa jaringan dengan direktori data tmpfs.
+- Perintah tersanitasi: `information_schema.TABLES`, `mysqldump --single-transaction --quick --skip-lock-tables --no-tablespaces --set-gtid-purged=OFF --skip-triggers`, gzip, AES-256-GCM, `mysql --protocol=socket`, `COUNT(*)` per tabel, dan hash metadata terurut. Sandbox menolak koneksi Docker/loopback awal. Verifikasi berhasil setelah eskalasi.
+- Hasil aktual: ciphertext 195,596,138 byte. Dekripsi autentik dan SQL SHA-256 cocok. Restore SQL lulus; 1.108.814 tiket, 84 kolom tiket, 4.098 user, 135 lookup, 543 master wilayah dan 15.853 row scope. Tidak ada perubahan row atau schema pada sumber. Artefak dan checksum tercatat di registrasi.
+- Keputusan teknis: instance restore terisolasi menjadi jalur profiling, dengan reader SELECT terbatas. Capture memakai principal administratif lokal yang sudah ada. PostgreSQL target kerja tidak dipakai.
+- Risiko dan blocker: DDL bersamaan tidak dimonitor independen. Restore off-host memerlukan latihan recovery Keychain yang terpisah. Validasi transform field, role migrasi PostgreSQL aktual, bukti NOSSA, serta prioritas bucket masih berjalan.
+- Rollback: container pertama telah dihentikan dan data tmpfs dilepas. Backup terenkripsi dipertahankan. Tidak ada perubahan runtime atau database sumber untuk di-rollback.
+- Langkah berikutnya: buktikan restricted reader pada restore kedua dan catat profil agregat. Pesan commit disiapkan setelah Phase 0 selesai.
+
+## 2026-11-28 — Verify the snapshot reader and profile migration risks
+
+- Phase: 0C, C0C-05 and C0C-06.
+- Tindakan: ulangi pemulihan snapshot, buat akun SELECT sementara pada 11 tabel, verifikasi hak baca dan penolakan UPDATE, serta profilkan tanggal, Workzone, incident dan bucket sebagai agregat.
+- File berubah: `docs/Database-Access.md`, `docs/Execution-Readiness.md`, `docs/Phase-3A-Migration-Readiness.md`, `docs/Legacy-Field-Mapping.md`, dan `docs/Handover.md`. Bukti kedua disimpan di direktori snapshot privat.
+- Target: `dompis_snapshot_restore`, MySQL 8.0.46 terisolasi tanpa jaringan dan memakai tmpfs. Server sumber dan PostgreSQL kerja tidak terlibat pada pengujian kedua.
+- Perintah tersanitasi: restore melalui socket, `GRANT SELECT` pada 11 tabel, `SELECT COUNT(*), SUM(...)` dengan timeout sesi, dan `UPDATE ticket SET incident=incident WHERE 1=0` sebagai probe pada restore sementara. `node --check` memeriksa helper. `git diff --check` lulus.
+- Hasil aktual: restore kedua cocok dengan jumlah baris dan hash schema pertama. Reader mereproduksi jumlah 1.108.814 tiket dan 135 lookup. MySQL menolak UPDATE dengan error 1142. Ada 39 tanggal laporan kosong, 39 companion NULL, 47 Workzone kosong, 28 incident nonkanonik, dan 264.121 bucket NULL. Nol record bisnis berubah.
+- Keputusan teknis: profiling berikutnya memakai snapshot dan reader terbatas. Bucket NULL dipertahankan sebagai temuan untuk disposition eksplisit. Hasil agregat tidak membuktikan bahwa 39 tanggal kosong adalah ID yang sama dengan 39 companion NULL.
+- Risiko dan blocker: validasi seluruh transform, role migrasi PostgreSQL aktual, bucket bisnis, dan kontrak upstream NOSSA tetap terbuka.
+- Rollback: container restore kedua dihentikan dan role sementara ikut hilang. Snapshot terenkripsi dan bukti tetap disimpan. Perubahan repo berupa dokumentasi.
+- Langkah berikutnya: gunakan snapshot terverifikasi untuk validasi nilai yang tersisa. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-28 — Exercise archive access and replay
+
+- Phase: 0C/0D, C0C-05 archive control validation.
+- Tindakan: jalankan migrasi SQL 0000–0004 di PostgreSQL sementara, buat role writer/API/worker/recovery, uji grant dan replay untuk row arsip sintetis.
+- File berubah: `docs/Migration-Validation.md`, `docs/Phase-0D-Design-Readiness.md`, dan `docs/Handover.md`.
+- Database target: `rehearsal_archive_acl` pada cluster PostgreSQL 18.7 dengan socket privat dan TCP dinonaktifkan. Database kerja tidak diakses.
+- Perintah tersanitasi: `initdb`, `pg_ctl`, `psql -X --single-transaction`, `GRANT INSERT/SELECT` per kolom dan role, `SET ROLE`, dan `INSERT ... ON CONFLICT (legacy_ticket_id) DO NOTHING`.
+- Hasil aktual: insert pertama menulis satu row sintetis. Replay menulis nol row dan hash asli tetap utuh. Writer hanya dapat membaca ID/hash dan ditolak saat membaca payload, UPDATE, dan DELETE. API/worker masing-masing ditolak saat membaca payload. Recovery membaca payload asli dan ditolak saat TRUNCATE. Server sementara dihentikan setelah assertion lulus.
+- Keputusan teknis: kandidat writer memakai grant kolom minimum. Importer kelak harus membandingkan hash setelah konflik dan menghentikan batch jika nilainya berbeda sebelum checkpoint bergerak.
+- Risiko dan blocker: drill belum menguji transaksi ETL dengan ticket FK, aplikasi nyata, enkripsi penyimpanan PostgreSQL, atau audit operator produksi.
+- Rollback: cluster sementara dihentikan. Dokumen dapat dikembalikan tanpa perubahan database kerja.
+- Langkah berikutnya: gabungkan bukti dengan hasil audit snapshot dan definisikan kontrak representasi arsip sebelum implementasi.
+
+## 2026-11-28 — Verify existing PostgreSQL archive role metadata
+
+- Phase: 0C/0D, C0C-05/06.
+- Tindakan: cek ulang target dev dan metadata nama kandidat role serta ACL arsip dalam transaksi read-only.
+- File berubah: `docs/Database-Access.md` dan `docs/Handover.md`.
+- Database target: local Unix socket `dompis_v3`, PostgreSQL 18.7. Nol row bisnis dibaca atau diubah.
+- Perintah tersanitasi: `psql -X`, `BEGIN READ ONLY`, `SELECT current_database(), current_user`, pemeriksaan `pg_roles` untuk lima nama kandidat, `pg_class` dengan `aclexplode(relacl)`, lalu `ROLLBACK`.
+- Hasil aktual: kelima nama kandidat belum ada. Archive dimiliki role lokal `root` dan tidak memiliki grant PUBLIC eksplisit.
+- Keputusan teknis: pengujian grant sintetis dan metadata dev merupakan bukti terpisah. Hak layanan yang akan digunakan belum dapat dinyatakan terverifikasi.
+- Risiko dan blocker: role pemilik tabel dan role administratif mempunyai akses yang berbeda dari role layanan yang sedang dirancang. Perlu verifikasi target dan konfigurasi service roles sebelum dipakai.
+- Rollback: transaksi read-only selesai melalui ROLLBACK. Tidak ada perubahan PostgreSQL.
+- Langkah berikutnya: gunakan hasil drill sebagai dasar provisioning role pada target migrasi yang diregistrasi.
+
+## 2026-11-28 — Profile all snapshot fields and verify typed archive encoding
+
+- Phase: 0C/0D, C0C-05.
+- Tindakan: restore ulang snapshot terdaftar, cocokkan seluruh field pada salinan terisolasi dengan inventaris mapping, profilkan NULL, panjang byte/teks kosong/NUL, dan presisi pecahan. Uji bentuk arsip dengan 84 key sintetis pada PostgreSQL sementara.
+- File berubah: `docs/Legacy-Field-Mapping.md`, `docs/Migration-Validation.md`, dan `docs/Handover.md`. Bukti per-field disimpan di direktori snapshot privat.
+- Database target: `dompis_snapshot_restore` MySQL 8.0.46 terisolasi dan `rehearsal_archive_encoding` PostgreSQL 18.7 sementara. Satu sync run dan satu arsip sintetis dibuat pada PostgreSQL. Nol data bisnis diubah.
+- Perintah tersanitasi: restore via socket, `SELECT SUM(... IS NULL), MAX(OCTET_LENGTH(...)), SUM(LOCATE(CHAR(0), ...)>0), SUM(MICROSECOND(...)<>0)` melalui reader SELECT-only, dan `psql -X` untuk migrasi 0000–0004 serta round trip JSONB/checksum.
+- Hasil aktual: 84 nama field cocok persis. Tidak terdapat NUL pada 72 kolom teks. Sebanyak 12.515 nilai `validation_flagged_at` mempunyai pecahan nonnol. Sebanyak 39 baris memiliki tanggal teks dan kolom pendamping kosong bersamaan. JSONB menjaga seluruh fixture dan hash yang dihitung ulang cocok. Perbandingan tanggal ISO awal memakai string hasil konversi yang belum dapat diandalkan, sehingga hasil itu tidak dijadikan aturan. Pembandingan DATETIME terpisah sedang dijalankan.
+- Keputusan teknis: kandidat encoding menyimpan semua key dan mempertahankan representasi asli sesuai tipe. Hash dibuat dari urutan field yang eksplisit.
+- Risiko dan blocker: encoding sudah diuji dengan fixture sintetis. Decoder MySQL aktual, PostgreSQL writer dan accounting seluruh row masih memerlukan integrasi. Tidak ada perubahan schema atau aturan bisnis.
+- Rollback: kedua cluster sementara dari pemeriksaan ini sudah berhenti. Dokumen dapat dikembalikan secara terpisah.
+- Langkah berikutnya: gunakan perbandingan DATETIME untuk membuktikan atau menolak interpretasi timezone tanggal laporan historis.
+
+## 2026-11-28 — Verify UTC representation of the legacy ISO report-date companion
+
+- Phase: 0C, C0C-05 / MV05.
+- Tindakan: cocokkan format ISO sumber dengan `reported_date_dt` per baris di snapshot, sesudah review backfill/projection legacy secara read-only.
+- File berubah: `docs/Legacy-Field-Mapping.md` dan `docs/Handover.md`. Output agregat tersimpan di folder snapshot privat.
+- Database target: restore sementara MySQL 8.0.46 `dompis_snapshot_restore` dengan reader terbatas; nol data sumber berubah.
+- Perintah tersanitasi: sesi zona UTC dan query agregat `CAST(... AS DATETIME)`, `CONVERT_TZ`, dan `TIMESTAMPDIFF(SECOND,...)`.
+- Hasil aktual: 964.158 ISO WIB tanpa offset, 62.065 ISO ber-offset, dan 3.224 ISO UTC eksplisit cocok dengan companion UTC, total 1.029.447. Sebanyak 39 baris kosong pada kedua kolom. Sisa 79.328 format slash dipisahkan. Tidak ada kategori tambahan.
+- Keputusan teknis: gunakan hasil bertipe sebagai bukti untuk pasangan tanggal laporan historis. Hasil string comparator awal tidak dipakai. Presisi yang terbukti adalah detik.
+- Risiko dan blocker: klaim ini terbatas pada snapshot terdaftar dan tanggal laporan historis. Format slash dan offsetless booking dari NOSSA belum dibuktikan oleh query ini.
+- Rollback: restore sementara dihentikan. Dokumentasi dapat direvert.
+- Langkah berikutnya: uji format slash dan perbarui disposition tanggal dengan hasilnya.
+
+## 2026-11-28 — Finish row-level report-date validation for the registered snapshot
+
+- Phase: 0C, C0C-05 / MV05.
+- Tindakan: profilkan format slash secara agregat dan cocokkan komponen kalender WIB dengan companion UTC dari snapshot. Gabungkan hasilnya dengan audit ISO dan missing.
+- File berubah: `docs/Legacy-Field-Mapping.md`, `docs/Phase-0D-Design-Readiness.md`, dan `docs/Handover.md`. Bukti agregat tersimpan di direktori snapshot privat.
+- Database target: restore MySQL 8.0.46 `dompis_snapshot_restore` tanpa jaringan, dengan reader SELECT-only. Nol row bisnis berubah.
+- Perintah tersanitasi: `REGEXP_LIKE`, `REGEXP_SUBSTR`, `SUBSTRING_INDEX`, dan perbandingan komponen dengan `DATE_FORMAT(DATE_ADD(companion_date,INTERVAL 7 HOUR),...)`.
+- Hasil aktual: probe awal berhenti tanpa hasil. Query komponen pada restore berikutnya membuktikan 79.328 cocok, nol mismatch, nol tidak terbandingkan. Sebanyak 32.274 baris memiliki dua komponen awal masing-masing paling besar 12. Sebanyak 30.814 teks memiliki detik nonnol yang tidak disimpan parser slash pada companion. Dengan 1.029.447 ISO dan 39 missing berpasangan, seluruh 1.108.814 tiket tercakup. `git diff --check` lulus.
+- Keputusan teknis: kandidat transform menggunakan companion UTC untuk parity data historis terverifikasi dan menyimpan teks asli tanpa perubahan. Jika keduanya kosong, calon canonical date tetap NULL dengan alasan kualitas data. Pemakaian parser slash khusus untuk data historis ini.
+- Risiko dan blocker: booking timezone upstream, timestamp lain, role layanan terpasang, aturan bucket dan replay/paginasi NOSSA masih perlu bukti. Kandidat bukan perubahan runtime.
+- Rollback: container sementara telah berhenti. Perubahan dokumen dapat dikembalikan. Snapshot terenkripsi dipertahankan.
+- Langkah berikutnya: gunakan temuan ini ketika menyelesaikan kontrak transform timestamp yang lain dan validasi akses migrasi.
+
+## 2026-11-28 WIB — Verify legacy timestamp lineage and test closure representation
+
+- Phase: 0C/0D, C0C-05 / MV05 and MV07.
+- Tindakan: telaah read-only projection dan backfill legacy untuk status time, booking, resolve, close dan TTR deadline. Uji model konflik lifecycle dan batas hari WIB pada PostgreSQL sementara.
+- File berubah: `docs/Legacy-Field-Mapping.md`, `docs/Migration-Validation.md`, dan `docs/Handover.md`.
+- Database target: `rehearsal_timestamp_contract` pada cluster PostgreSQL 18.7 socket privat. Empat tiket, satu arsip terhubung, dan satu sync run semuanya sintetis.
+- Perintah tersanitasi: `initdb`, `pg_ctl`, `psql -X --single-transaction`, migrasi SQL 0000–0004, probe `CHECK`, perbandingan hari WIB `>= start AND < next_start`, dan join arsip.
+- Hasil aktual: PostgreSQL menolak open dengan canonical close time menggunakan constraint yang ditargetkan. Bentuk calon import menjaga source close time di arsip dan mempertahankan tiket open dengan quality flag. Batas bawah hari dihitung dan batas atas tidak. Closed tanpa local close time tidak dihitung dalam hourly close. Closed tanpa resolve tetap NULL compliance.
+- Keputusan teknis: `closed_at` historis DOMPIS dapat berupa timestamp pengamatan lokal atau berasal dari backfill. Nilainya dipertahankan dengan provenance dan dipisahkan dari `resolve_date`. Arsip serta flag merupakan pola kandidat untuk menangani konflik tanpa mengarang status atau timestamp.
+- Risiko dan blocker: probe belum membuktikan berapa banyak konflik dalam snapshot dan tidak menjalankan importer atau report API. Upstream booking timezone tetap terpisah.
+- Rollback: cluster sementara berhenti. Tidak ada akses ke data kerja saat probe. Dokumen dapat direvert.
+- Langkah berikutnya: selesaikan profil agregat timestamp dan incident dari snapshot terverifikasi.
+
+## 2026-11-28 WIB — Profile closure, resolve, booking, and incident formats
+
+- Phase: 0C, C0C-05 / MV04, MV05 and MV07.
+- Tindakan: pulihkan snapshot terdaftar ke MySQL sementara dan jalankan agregasi read-only untuk bentuk timestamp, perbedaan close/resolve, kontradiksi lifecycle, flag numerik serta grup collision canonical incident.
+- File berubah: `docs/Legacy-Field-Mapping.md` dan `docs/Handover.md`. Bukti agregat disimpan privat di folder snapshot.
+- Database target: `dompis_snapshot_restore` MySQL 8.0.46, tanpa jaringan, reader SELECT-only dengan timezone sesi UTC. Nol data bisnis berubah.
+- Perintah tersanitasi: `REGEXP_LIKE` untuk format, `SUM(CASE WHEN ...)` untuk pemeriksaan per row, dan `GROUP BY CAST(UPPER(TRIM(incident)) AS BINARY) HAVING COUNT(*)>1`.
+- Hasil aktual: 10.057 open punya historical local close, 9.975 closed tidak punya local close, 608.681 closed tidak memiliki resolve. Terdapat 409 close dan tujuh resolve lebih awal dari report companion. Status date mencakup 964.173 ISO tanpa offset dan booking 187 bentuk di luar kategori yang diuji. Scan incident menemukan 42 key gagal syarat format yang diuji dan nol collision dari key yang lulus. Semua 1.108.814 tiket tercakup oleh agregasi.
+- Keputusan teknis: jangan menukar `closed_at` dan `resolve_date`. Kandidat yang telah diuji memisahkan canonical lifecycle dari close time historis yang bertentangan dan mempertahankan nilai sumber dalam arsip. Bukti format status dan booking tidak dipakai untuk menebak timezone.
+- Risiko dan blocker: jumlah grup bisa tumpang tindih. Profil format bukan keberhasilan parsing kalender. Audit lanjutan memeriksa bentuk 42 key dengan syarat karakter yang lebih ketat.
+- Rollback: container sementara berhenti dan data tmpfs dilepas. Dokumen dapat dikembalikan.
+- Langkah berikutnya: ukur disposition key tanpa menampilkan incident dan cocokkan baris canonical/arsip dengan total snapshot.
+
+## 2026-11-28 WIB — Reconcile invalid incident keys and lifecycle across the snapshot
+
+- Phase: 0C, C0C-05 / MV03 and MV04.
+- Tindakan: verifikasi alfabet incident pada keseluruhan string setelah trim ASCII, profilkan karakter penolak sebagai agregat, dan rekonsiliasi hasil dengan lifecycle owner.
+- File berubah: `docs/Legacy-Field-Mapping.md`, `docs/Migration-Validation.md`, `docs/Execution-Readiness.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, dan `docs/Handover.md`. Bukti lengkap disimpan privat di folder snapshot.
+- Database target: restore MySQL 8.0.46 `dompis_snapshot_restore` tanpa jaringan, memakai tmpfs dan reader SELECT-only. Nol record bisnis berubah.
+- Perintah tersanitasi: `REGEXP_LIKE(TRIM(incident),'[^A-Za-z0-9_-]','c')`, agregasi per kategori key/status, hitung panjang karakter dan byte, serta `git diff --check`.
+- Hasil aktual: 1.108.772 key lulus bentuk kanonik, 42 gagal karena karakter, nol blank dan nol overlength. Dari 42 itu, 37 mengandung whitespace dan 16 mengandung slash, dengan kemungkinan tumpang tindih. Sebelas berasal dari grup open dan 31 dari grup unknown. Total lima kelompok cocok persis dengan 1.108.814 sumber. Tidak ada identifier asli yang dikeluarkan.
+- Keputusan teknis: 42 baris menjadi baseline karantina apabila tidak ada mapping koreksi yang terverifikasi. Pertahankan row asli berdasarkan legacy ID. Hitungan 1.108.772 adalah lolos bentuk key saja. Sembilan di antaranya masih memiliki lifecycle unknown.
+- Risiko dan blocker: belum ada ETL yang membuktikan accounting target, belum ada role migrasi PostgreSQL terpasang, dan bukti bucket/NOSSA tetap terbuka.
+- Rollback: container sementara sudah berhenti. Dokumen dapat direvert. Snapshot terverifikasi dipertahankan.
+- Langkah berikutnya: lanjutkan validasi field tanggal dan peran migrasi sesuai batas Phase 0. Pesan commit digabung setelah phase lulus.
+
+## 2026-11-28 WIB — Verify separate PostgreSQL ticket ETL login through restore
+
+- Phase: 0C/0D, C0C-06, MV10, and MV13.
+- Tindakan: uji login impor terbatas secara terpisah dari role pemilik schema. Uji insert tiket dan archive FK, replay, dump/restore, replay ulang, dan batas privilege.
+- File berubah: `docs/Database-Access.md`, `docs/Migration-Validation.md`, `docs/Phase-3A-Migration-Readiness.md`, dan `docs/Handover.md`.
+- Database target: `rehearsal_role_source` dan `rehearsal_role_restore` pada PostgreSQL 18.7 sementara, TCP mati dan socket privat. Tidak ada akses ke database PostgreSQL kerja.
+- Perintah tersanitasi: `initdb`, `pg_ctl`, migrasi SQL 0000–0004, grant INSERT/SELECT per kolom, `psql -X -U rehearsal_ticket_etl`, `INSERT ... ON CONFLICT DO NOTHING`, `pg_dump -Fc`, `pg_restore --no-owner --role=rehearsal_owner --exit-on-error --single-transaction`, dan `cmp`.
+- Hasil aktual: satu tiket dan satu arsip tertaut dibuat di database sintetis. Replay pada database asal dan restore mempertahankan UUID dan hash. Enam percobaan privilege ditolak pada setiap eksekusi: baca payload arsip, baca hash password, update tiket, hapus arsip, update run, dan DDL.
+- Keputusan teknis: pattern role ticket ETL memperoleh metadata run yang sudah dibuat operator. Tidak ada kebutuhan memberi kredensial ini akses master, user, role, atau checkpoint pada tahap bukti ini.
+- Risiko dan blocker: target migrasi aktual, autentikasi layanan, privilege untuk alur lengkap, checkpoint, dan user scope masih perlu verifikasi. Probe hanya membuktikan jalur insert/replay sintetis.
+- Rollback: cluster sementara dihentikan. Tidak ada grant atau record yang diubah di database kerja.
+- Langkah berikutnya: jadikan privilege yang terbukti sebagai baseline untuk review importer sebenarnya. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-28 WIB — Measure operational bucket choices on the registered snapshot
+
+- Phase: 0C, F01/F03 and MV08 contract evidence.
+- Tindakan: pulihkan snapshot di MySQL terisolasi, pilih empat kelompok untuk perbedaan aturan, dan hitung bucket generated yang tersimpan. Kelompok memakai trim, pencocokan tanpa membedakan kapital, dan mengeluarkan path Obsolete.
+- File berubah: `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Execution-Readiness.md`, dan `docs/Handover.md`. Bukti agregat disimpan privat di folder snapshot.
+- Database target: `dompis_snapshot_restore`, MySQL 8.0.46 tanpa jaringan, tmpfs, reader SELECT-only. Nol data bisnis berubah.
+- Perintah tersanitasi: CTE fakta yang dinormalisasi, `COUNT(*)` dan `GROUP BY operational_bucket` untuk empat kelompok. `git diff --check` lulus.
+- Hasil aktual: nol kasus Unspec tipe 1 saja pada kelompok yang diuji. Semua 2.198 SQM channel 28 tersimpan Proactive. Dari 169.653 Customer Reguler/Regular dengan flag kosong, 63 tersimpan Customer, 6.753 Non Technical, sisanya 162.837 tanpa bucket. Semua 1.209 overlap SQM dengan reason terisi tersimpan sebagai SQM Update.
+- Keputusan teknis: gunakan angka untuk menunjukkan perbedaan kepada pemilik. Belum ada pilihan precedence atau rate KPI yang diterapkan. Jumlah kelompok contoh bukan total perbedaan antarclassifier.
+- Risiko dan blocker: pilihan channel, flag, dan overlap mengubah membership report. Konfirmasi bisnis dan kontrak upstream tetap diperlukan sebelum phase dapat lulus.
+- Rollback: restore sementara dihentikan. Tidak ada data yang diubah dan dokumen dapat direvert.
+- Langkah berikutnya: tetapkan aturan setelah keputusan pemilik dan gunakan kasus tersebut untuk acceptance. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-29 WIB — Test checkpoint rollback, replay and concurrent advancement
+
+- Phase: 0C/0D, MV10 and migration access design.
+- Tindakan: uji atomic write tiket, archive dan checkpoint; putuskan sesi sebelum commit; replay setelah commit; tolak manifest/hash berbeda; verifikasi isolasi checkpoint upstream dan uji dua koneksi yang berebut checkpoint.
+- File berubah: `docs/Migration.md`, `docs/Migration-Validation.md`, dan `docs/Handover.md`.
+- Database target: `rehearsal_checkpoint` dan `rehearsal_checkpoint_race`, PostgreSQL 18.7 sementara, socket privat dan TCP mati. Tidak ada akses database kerja.
+- Perintah tersanitasi: migrasi SQL 0000–0004 atau 0000 sesuai drill, `psql -X`, `SELECT ... FOR UPDATE`, `INSERT ... ON CONFLICT DO NOTHING`, `UPDATE ... WHERE expected_position`, dan RLS untuk stream sintetis.
+- Hasil aktual: disconnect sebelum commit membatalkan tiga perubahan. Setelah commit, satu tiket dan satu arsip tertaut serta checkpoint posisi satu tetap sama saat replay; manifest dan hash berbeda ditolak. Upstream checkpoint tetap utuh. Percobaan lock kedua mendapat SQLSTATE 55P03. Update yang memakai posisi lama memengaruhi nol row.
+- Keputusan teknis: cek hasil commit dari checkpoint sebelum memproses batch berikutnya. Bandingkan expected position setelah lock dan jangan majukan checkpoint pada konflik. RLS diuji sebagai kandidat pembatas per stream pada role migrasi.
+- Risiko dan blocker: belum menguji importer, gangguan transport sesudah COMMIT, penguncian bersama worker, atau grant pada target aktual. Tidak ada perubahan schema produksi.
+- Rollback: kedua cluster sementara dihentikan. Perubahan repository berupa dokumen dan dapat direvert.
+- Langkah berikutnya: hubungkan pola ini ke importer setelah exit Phase 0. Bukti upstream NOSSA dan keputusan bucket tetap diperlukan. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-29 WIB — Verify lost COMMIT acknowledgement and shared writer handoff
+
+- Phase: 0C/0D, MV10 and migration/worker coordination.
+- Tindakan: cegat frame COMMIT pada koneksi lokal setelah PostgreSQL menyimpan batch. Uji pemulihan dari checkpoint lewat sesi baru. Uji handoff advisory lock saat koneksi worker diputus.
+- File berubah: `docs/Migration-Validation.md`, `docs/Migration.md`, `docs/Sync-Engine.md`, dan `docs/Handover.md`.
+- Database target: `rehearsal_lost_ack`, `rehearsal_writer`, dan `rehearsal_other_database` pada dua cluster PostgreSQL 18.7 sementara dengan TCP mati. Empat operasi insert yang berhasil pada drill pertama menghasilkan dua tiket dan dua arsip sintetis. Drill lock menyimpan satu row sintetis setelah takeover. Nol row bisnis terdampak.
+- Perintah tersanitasi: `initdb`, `pg_ctl`, `psql -X`, SQL migrasi 0000–0004, proxy Python Unix socket, `pg_try_advisory_lock`, dan `pg_try_advisory_xact_lock`.
+- Hasil aktual: proxy membuang frame `CommandComplete(COMMIT)`, klien gagal, sesi baru membaca checkpoint 1 dan melanjutkan ke 2. UUID/hash batch pertama dan checkpoint closed upstream tetap sama. Session lock mencegah transaction lock berkunci sama pada database yang sama. Putus koneksi membuat insert worker rollback, lalu migrasi mengambil lock dan commit. Database berbeda tidak berbagi lock. `git diff --check` lulus.
+- Keputusan teknis: saat hasil commit meragukan, baca ulang checkpoint sebelum menentukan batch berikutnya. Koordinasi worker/import perlu key dan database yang sama serta menulis melalui koneksi pemegang lock.
+- Risiko dan blocker: uji dilakukan dengan SQL sintetis. Worker Bun dan importer sebenarnya serta role target tetap perlu diuji. Bukti NOSSA dan keputusan bucket masih terbuka.
+- Rollback: kedua cluster sementara dihentikan. Tidak ada perubahan database kerja. Dokumen dapat direvert.
+- Langkah berikutnya: bawa skenario ini ke acceptance importer/worker. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-29 WIB — Verify structural Area authorization boundary
+
+- Phase: 0C/0D, C0C-03/04 and ORG-M01.
+- Tindakan: setup PostgreSQL sementara, jalankan integration test otorisasi, dan uji predicate v3 pada dua Region di bawah parent Area sintetis. Catat syarat penegakan di ADR-056.
+- File berubah: `docs/Decision-Log.md`, `docs/Migration-Validation.md`, `docs/Master-Data-Migration.md`, dan `docs/Handover.md`.
+- Database target: database bernama `dompis_v3` pada cluster PostgreSQL 18.7 sementara dengan port loopback acak dan autentikasi SCRAM. Database kerja tidak diakses. Dua tiket dan grant terkait semuanya sintetis.
+- Perintah tersanitasi: `initdb`, `pg_ctl`, migrasi SQL 0000–0004, `bun --no-env-file test packages/db/src/authorization.test.ts`, dan probe `ticketAccessPredicate`.
+- Hasil aktual: test otorisasi lulus (1 test, 9 ekspektasi). Grant Region dan Workzone tumpang tindih menghasilkan satu tiket. Menambah grant Area menaikkan hasil menjadi dua tiket di dua Region. Ini membuktikan guard khusus parent struktural belum ada.
+- Keputusan teknis: sebelum migrasi master, tolak assignment biasa ke Area struktural pada jalur admin dan import, serta abaikan grant tersebut pada query akses. Validasi preview dan scope selector dengan aturan yang sama.
+- Risiko dan blocker: representasi penanda dan penegakan runtime belum diimplementasikan. Jangan aktivasi akun dengan grant struktur migrasi sebelum acceptance lulus.
+- Rollback: cluster sementara dihentikan. Perubahan dokumentasi dapat direvert.
+- Langkah berikutnya: rekonsiliasi baseline grant pada restore MySQL dan bawa skenario structural parent ke acceptance.
+
+## 2026-11-29 WIB — Reconcile direct and junction Workzone grants on the verified snapshot
+
+- Phase: 0C, C0C-03/04, ORG-M04.
+- Tindakan: restore snapshot pertama, perluas tiga FK langsung dan empat junction melalui rantai master, deduplikasi per pasangan user/leaf dan hitung perbedaan set per user.
+- File berubah: `docs/Master-Data-Migration.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, dan `docs/Handover.md`. Bukti agregat disimpan privat.
+- Database target: MySQL 8.0.46 `dompis_snapshot_restore` pada container terisolasi dan reader SELECT-only. Nol record sumber berubah.
+- Perintah tersanitasi: restore melalui Unix socket, `UNION ALL` tujuh jalur, `GROUP BY id_user,id_sa`, agregasi pasangan dan klasifikasi overlap per user.
+- Hasil aktual: percobaan pertama gagal sebelum akses DB karena nama variabel skrip ganda. Setelah diperbaiki, 611.066 pasangan langsung, 17.969 junction, 16.139 overlap, dan union 612.896 cocok dengan audit sebelumnya. Dari 4.098 user, 3.783 punya set berbeda, 5 punya kedua set sama, 250 hanya langsung, 47 hanya junction dan 13 tidak punya leaf. Semua 393 leaf punya rantai lengkap. Dua row junction punya referensi kosong dan tidak menghasilkan grant.
+- Keputusan teknis: counts merupakan baseline kandidat union, bukan bukti paritas akses v3. Lakukan perbandingan anggota set terpilih per user dan tolak ekspansi privilege yang belum disetujui.
+- Risiko dan blocker: snapshot awal belum memuat katalog `roles`. Capture baru diambil untuk mengikutsertakan katalog pada transaksi yang sama; restore dan verifikasinya sedang berjalan.
+- Rollback: restore awal sudah dihentikan. Dokumen dapat dikembalikan; snapshot lama tetap disimpan.
+- Langkah berikutnya: verifikasi role user di snapshot lengkap dan kaitkan buktinya ke jalur aktivasi akun.
+
+## 2026-11-29 WIB — Add the role catalog to the encrypted migration snapshot
+
+- Phase: 0C, C0C-04/06 and ORG-M03.
+- Tindakan: capture sumber dengan 12 tabel dalam satu transaksi, menyertakan `roles` yang dipakai `users.role_id`. Verifikasi Keychain/checksum, pulihkan ke MySQL sementara, cocokkan user dengan katalog, dan uji izin baca terbatas.
+- File berubah: `docs/Database-Access.md`, `docs/Master-Data-Migration.md`, `docs/Phase-3A-Migration-Readiness.md`, dan `docs/Handover.md`. Snapshot, manifest, helper dan agregat disimpan privat di luar Git.
+- Database target: sumber terdaftar `mysql_baru/dompis_db` dan restore terisolasi `dompis_snapshot_restore`, MySQL 8.0.46. Nol record pada database sumber berubah.
+- Perintah tersanitasi: `mysqldump --single-transaction --quick --skip-lock-tables --no-tablespaces --set-gtid-purged=OFF --skip-triggers`, enkripsi AES-256-GCM, dekripsi/checksum, restore melalui socket, `LEFT JOIN roles ON role_id`, agregasi dan probe UPDATE.
+- Hasil aktual: snapshot 195.596.149 byte, restore 12 tabel InnoDB lulus dan UPDATE ditolak (1142). Terdapat 1.108.814 tiket, 4.098 user, dan 6 role katalog. Semua user cocok dengan role yang dikenal. Distribusi sesudah rename: 767 team_leader, 4 officer, 4 senior_leader, 1 superadmin, 3.322 teknisi dan 0 helpdesk. `git diff --check` lulus.
+- Keputusan teknis: gunakan snapshot lengkap untuk rekonsiliasi akun. Ikat setiap manifest ke satu ID snapshot. Hasil scope snapshot pertama tetap dapat diaudit dengan ID aslinya.
+- Risiko dan blocker: pemetaan role tidak otomatis memberi hak operasional atau mengaktifkan login. Scope target per user serta guard Area struktural masih perlu implementasi dan uji migrasi.
+- Rollback: container restore dihentikan. Snapshot awal dan snapshot lengkap tetap tersimpan. Tidak ada perubahan schema runtime.
+- Langkah berikutnya: uji penegakan Area struktural dan pengaktifan akun saat migrasi yang relevan. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-29 WIB — Validate structural Area scope guard design
+
+- Phase: 0C/0D, ORG-M01 and ADR-056.
+- Tindakan: telusuri user create, scope replacement, scope picker, ticket access predicate, child impact dan reparent. Uji alternatif penanda grantability pada PostgreSQL terisolasi dengan schema saat ini.
+- File berubah: `docs/Decision-Log.md`, `docs/Organization-Scope.md`, `docs/Phase-0D-Design-Readiness.md`, dan `docs/Handover.md`.
+- Database target: `rehearsal_area_scope`, PostgreSQL 18.7 sementara pada socket privat. Probe membuat 2 Area, 3 Workzone, 5 user dan 5 grant sintetis. Nol data bisnis terdampak.
+- Perintah tersanitasi: `initdb`, `pg_ctl`, `psql -X --single-transaction`, migrasi SQL 0000–0004, `ALTER TABLE areas ADD COLUMN is_scope_grantable boolean NOT NULL DEFAULT true` pada cluster sementara, dan assertion SQL atas grant langsung/descendant/global.
+- Hasil aktual: semua assertion lulus. Grant struktural yang disisipkan menghasilkan nol leaf. Grant Region/Workzone yang tumpang tindih menghasilkan satu leaf. Business Area menghasilkan satu leaf, global tiga dan tanpa scope nol. Direct grant picker SQL memilih Business Area. Dua Region di bawah Area struktural tetap tersedia untuk navigasi. `git diff --check` lulus.
+- Keputusan teknis: kandidat marker memisahkan status aktif dari izin memberikan grant. Tampilkan parent struktural untuk navigasi, tetapi blok pemilihannya sebagai grant. Tolak di admin/import dan filter jalur query serta impact.
+- Risiko dan blocker: belum ada implementasi pada Drizzle, API atau UI. Probe tidak membuktikan hasil mutasi admin, reparent atau import aktual. Aturan bucket dan kontrak NOSSA tetap terbuka.
+- Rollback: cluster sementara dihentikan. Schema repository dan database kerja tidak diubah. Perubahan dokumentasi dapat direvert.
+- Langkah berikutnya: bawa kandidat dan acceptance tests ini ke implementasi yang relevan. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-29 WIB — Implement the Structural Area scope guard
+
+- Phase: Phase 0 prerequisite maintenance, ADR-056 and ORG-M01.
+- Tindakan: tambahkan marker `areas.is_scope_grantable` default true dan gunakan untuk validasi grant langsung, akses tiket, serta preview child dan reparent. Scope picker menampilkan parent untuk navigasi, tetapi UI menolak menambahkannya sebagai grant.
+- File berubah: `packages/db/src/schema.ts`, `packages/db/src/authorization.ts`, `packages/db/src/index.ts`, `packages/db/src/authorization.test.ts`, migrasi Drizzle 0005 dan metadata, `apps/api/src/users.ts`, `apps/api/src/users.test.ts`, `apps/api/src/organization-impact.ts`, `apps/api/src/organization-move.ts`, `apps/web/src/routes/admin/users/+page.svelte`, dan dokumen ADR, schema blueprint, Organization Scope, Phase 0D, Handover.
+- Database target: PostgreSQL 18.7 sementara, database `dompis_v3` pada port loopback acak dengan SCRAM dan socket privat. Tidak ada akses atau perubahan pada database kerja. Fixture integrasi memakai rollback, dan jumlah user akhir nol.
+- Perintah tersanitasi: `bun run db:generate`, `bun --no-env-file packages/db/src/migrate.ts`, `bun --no-env-file test` per file untuk authorization/users/organization-impact/organization-move, `bun run typecheck`, `git diff --check`.
+- Hasil aktual: migrasi 0000–0005 berhasil melalui entry point Bun/Drizzle. Empat uji integrasi lulus dengan total 71 ekspektasi. Uji mencakup penolakan create dan scope replacement, Area browsable, Region tetap dimuat, grant tersimpan yang diabaikan, dan regresi preview normal. Typecheck web/API/worker lulus. Browser QA tidak dijalankan.
+- Keputusan teknis: marker ini mengontrol grant langsung tanpa mengubah status aktif Area. Admin tidak dapat mengubah marker lewat payload. Area bisnis yang sudah ada tetap grantable melalui default. Impor harus membuat parent struktural sebagai non-grantable dan memvalidasi grant sebelum aktivasi.
+- Risiko dan blocker: kode memerlukan migrasi 0005 sebelum dijalankan pada target aktual. Belum ada validasi importer master, browser QA, atau rollout. Kontrak bucket dan NOSSA tetap terbuka.
+- Rollback: cluster sementara dihentikan. Bila perlu, kembalikan kode lebih dahulu dan pertahankan kolom aditif sampai rollback schema ditinjau. Verifikasi tidak ada grant struktural yang akan aktif kembali pada versi lama.
+- Langkah berikutnya: gunakan marker pada importer master dan jalankan acceptance dengan target migrasi yang diregistrasi. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-29 WIB — Verify structural grants in impact previews and migration upgrade
+
+- Phase: Phase 0 prerequisite maintenance, ADR-056 and ORG-M01.
+- Tindakan: uji grant struktural yang sudah tersimpan di child preview dan move preview/apply. Jalankan upgrade 0005 setelah sebuah Area bisnis sudah ada.
+- File berubah: `apps/api/src/organization-impact.test.ts`, `apps/api/src/organization-move.test.ts`, `docs/Organization-Scope.md`, dan `docs/Handover.md`.
+- Database target: PostgreSQL 18.7 sementara, database `dompis_v3` pada port loopback acak. Satu Area bisnis sintetis dibuat sebelum 0005. Fixture uji memakai rollback dan jumlah user akhir nol. Database kerja tidak diakses.
+- Perintah tersanitasi: `psql -X --single-transaction` untuk 0000–0005, `bun --no-env-file test` untuk empat file authorization/users/organization-impact/organization-move, `bun run typecheck`, `bun run build`, dan `git diff --check`.
+- Hasil aktual: 0005 mempertahankan grantability Area bisnis lama. Empat uji lulus dengan 73 ekspektasi. Child preview mengabaikan grant struktural dan menampilkan grant Region. Move ke parent struktural mengabaikan grant Area itu pada preview/apply dan mempertahankan scope version user terkait. Typecheck dan build web/API lulus. Browser QA belum dijalankan.
+- Keputusan teknis: pertahankan pemeriksaan migrasi incremental dan regresi preview sebagai bukti rollout aditif. Uji ini tidak memasang 0005 pada database kerja.
+- Risiko dan blocker: target aktual, penerapan 0005, dan integrasi importer belum diverifikasi. Bucket F01/F03 dan kontrak NOSSA tetap terbuka.
+- Rollback: cluster sementara dihentikan. Perubahan test dan dokumen dapat direvert. Strategi rollback kode/schema tetap mengikuti entry implementasi sebelumnya.
+- Langkah berikutnya: jalankan acceptance rollout pada target yang terdaftar dan hubungkan guard ke importer. Pesan commit gabungan diberikan setelah Phase 0 lulus.
+
+## 2026-11-29 WIB — Verify the structural Area scope picker in an authenticated browser
+
+- Phase: Phase 0 prerequisite maintenance, ADR-056 and ORG-M01.
+- Tindakan: jalankan PostgreSQL, Bun API, Vite dan Chrome dalam sesi sementara. Masuk sebagai superadmin sintetis, uji pemilih scope, buat Officer sintetis dengan grant Region, tambah Area bisnis lewat edit, muat ulang detail, lalu logout.
+- File berubah: `docs/Organization-Scope.md` dan `docs/Handover.md`.
+- Database target: PostgreSQL 18.7 `rehearsal_browser_scope`, cluster terisolasi pada port loopback sementara. Fixture membuat dua Area, satu Region, dua user dan dua grant yang semuanya sintetis. Nol record bisnis terdampak.
+- Perintah tersanitasi: `initdb`, `pg_ctl`, `bun --no-env-file packages/db/src/migrate.ts`, API dan Vite loopback, `agent-browser open/snapshot/fill/select/click/wait/close`, `pg_ctl status`, dan `git diff --check`.
+- Hasil aktual: pada level Area, pilihan struktural tidak bisa diberikan sebagai grant. Pada level Region, parent struktural bisa dipilih untuk navigasi dan grant Region berhasil dibuat. Mengubah level kembali ke Area memblokir grant struktural tanpa membuang grant Region. Edit user menyimpan grant Region dan Area bisnis. Keduanya tetap terlihat ketika detail dimuat ulang. Logout dan penghentian proses sementara terverifikasi. Pemeriksaan whitespace lulus.
+- Keputusan teknis: pertahankan parent struktural sebagai titik navigasi dan gunakan eligibility yang berbeda pada aksi penambahan grant.
+- Risiko dan blocker: QA memakai build pengembangan pada cluster sementara. Database kerja, rollout incremental pada target aktual dan importer belum dijalankan. Aturan bucket F01/F03 dan bukti NOSSA tetap terbuka.
+- Rollback: Chrome, API, Vite dan PostgreSQL sementara dihentikan. Perubahan dokumen dapat direvert.
+- Langkah berikutnya: verifikasi installer/migrasi pada target yang terdaftar dan jalankan rekonsiliasi importer saat gate Phase 0 lulus. Pesan commit digabung setelah phase lulus.
+
+## 2026-11-29 WIB — Verify exact Workzone reconciliation before activation
+
+- Phase: 0C/0D, ORG-M04.
+- Tindakan: uji rekonsiliasi ID legacy ke UUID, kedua arah selisih leaf, missing mapping, duplikasi grant, dan pengecualian Area struktural pada akun yang masih nonaktif.
+- File berubah: `docs/Migration-Validation.md`, `docs/Master-Data-Migration.md`, dan `docs/Handover.md`.
+- Database target: `rehearsal_scope_reconcile` pada cluster PostgreSQL 18.7 sementara dengan socket privat dan TCP mati. Empat user nonaktif, dua Workzone dan tabel manifest sesi semuanya sintetis. Nol record bisnis terdampak.
+- Perintah tersanitasi: `psql -X --single-transaction` untuk migrasi 0000–0005 dan fixture, `LEFT JOIN` mapping, `EXISTS` grant di hierarchy aktif, `EXCEPT` dua arah, dan `git diff --check`.
+- Hasil aktual: jumlah expected terpetakan dan observed sama-sama 2. Rekonsiliasi set mendeteksi satu penambahan akses, satu pengurangan dan satu mapping yang belum tersedia. Grant Region/Workzone tumpang tindih menghasilkan satu leaf. Grant Area struktural tidak menghasilkan leaf. Semua user tetap nonaktif.
+- Keputusan teknis: gunakan perbandingan membership dan missing mapping sebelum aktivasi, dengan pemeriksaan global dan capability terpisah. Simpan hasil per user dalam manifest terbatas.
+- Risiko dan blocker: probe belum menjalankan ETL sumber nyata atau membuktikan hasil scope dari 4.098 user. Keputusan bucket dan bukti kontrak NOSSA tetap terbuka.
+- Rollback: PostgreSQL sementara dihentikan. Database kerja tidak berubah. Dokumen dapat direvert.
+- Langkah berikutnya: terapkan pola yang sama dalam rekonsiliasi importer saat gate Phase 0 lulus. Pesan commit digabung setelah phase lulus.
+
+## 2026-11-29 WIB — Verify legacy password compatibility and inactive account lookup
+
+- Phase: 0C/0D, ORG-M03 account readiness.
+- Tindakan: buat hash sintetis dengan bcryptjs yang dipakai legacy dan Argon2id Bun, uji password benar/salah, lalu periksa lookup akun nonaktif dan aktif pada schema v3.
+- File berubah: `docs/Handover.md`.
+- Database target: `rehearsal_account_eligibility`, PostgreSQL 18.7 sementara dengan SCRAM dan loopback acak. Satu akun dan password semuanya sintetis. Nol data bisnis diakses atau diubah.
+- Perintah tersanitasi: `bun --no-env-file src/migrate.ts` dari workspace DB, synthetic bcrypt/Argon2id probe, `findActiveLoginIdentity`, dan `pg_ctl`.
+- Hasil aktual: probe pertama memakai workspace tanpa resolusi Drizzle, lalu diperbaiki. Probe kedua mengharapkan NULL padahal lookup mengembalikan undefined saat akun tidak ditemukan. Setelah assertion sesuai kontrak, varian bcrypt sintetis 2a/2b/2y memverifikasi password benar dan menolak password salah. Argon2id lulus. Lookup mengeluarkan akun nonaktif dan menemukan akun sintetis setelah aktivasi eksplisit.
+- Keputusan teknis: kompatibilitas verifier saja tidak cukup untuk mengaktifkan akun hasil migrasi. Password legacy tidak diuji langsung, dan hasil sintetis tidak dianggap bukti reset atau rehash otomatis.
+- Risiko dan blocker: data format akun sumber serta username collision sedang diprofilkan melalui agregat. Alur reset/rehash sebelum aktivasi akun asli belum tersedia.
+- Rollback: semua cluster PostgreSQL probe dihentikan. Tidak ada perubahan runtime.
+- Langkah berikutnya: bandingkan bukti bentuk hash dan username dari snapshot tanpa menampilkan nilai asli.
+
+## 2026-11-29 WIB — Profile legacy username and credential shapes without exposing values
+
+- Phase: 0C, ORG-M03.
+- Tindakan: restore snapshot 12 tabel dan jalankan pemeriksaan agregat username dan pola hash lewat reader SELECT-only.
+- File berubah: `docs/Master-Data-Migration.md` dan `docs/Handover.md`. Bukti agregat disimpan di direktori snapshot privat.
+- Database target: `dompis_snapshot_restore`, MySQL 8.0.46 sementara tanpa jaringan dan memakai tmpfs. Nol row bisnis berubah.
+- Perintah tersanitasi: `LOWER(TRIM(username))`, `GROUP BY CAST(... AS BINARY) HAVING COUNT(*)>1`, bucket pola bcrypt/Argon2id, dan MIN/MAX cost dari pola bcrypt saja.
+- Hasil aktual: dari 4.098 user, satu username berubah setelah normalisasi, nol NULL/kosong/di bawah empat karakter/non-ASCII printable, dan nol collision. Ada 4.095 bentuk bcrypt dengan cost 10–12. Tiga format tidak dikenali. Tidak ada username, password, hash atau identifier yang ditampilkan.
+- Keputusan teknis: akun dengan format tidak dikenal perlu reset aman sebelum aktivasi. Akun lain tetap nonaktif sampai scope, role, dan kredensial lulus verifikasi. Bandingkan juga dengan username yang sudah ada di target.
+- Risiko dan blocker: pola bcrypt tidak membuktikan kecocokan password pengguna. Belum ada proof alur reset/rehash dan importer akun nyata. Phase 0 masih menunggu bucket dan kontrak NOSSA.
+- Rollback: container sudah dihentikan. Bukti agregat tetap privat. Perubahan dokumentasi dapat direvert.
+- Langkah berikutnya: gunakan hasil audit untuk kebijakan aktivasi dan pemeriksaan target. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-29 WIB — Consolidate the owner inputs needed for the Phase 0 exit
+
+- Phase: 0C, C0C-01/02.
+- Tindakan: cocokkan checklist exit dengan hasil audit dan rangkum keputusan yang masih diperlukan. Catat usulan urutan bucket dan batas uji NOSSA untuk ditinjau pemilik.
+- File berubah: `docs/Phase-0C-Owner-Decision-Packet.md` dan `docs/Handover.md`.
+- Target database dan jumlah record: tidak ada database atau endpoint yang diakses. Nol record terdampak.
+- Perintah tersanitasi: `rg` terhadap daftar gate dan `git diff --check`.
+- Hasil aktual: pemeriksaan whitespace lulus. Tidak ada test runtime pada perubahan dokumentasi ini.
+- Keputusan teknis: pekerjaan database dan validasi importer tetap pekerjaan engineering. Rekomendasi bucket dan anggaran request belum disetujui.
+- Risiko dan blocker: tanpa keputusan bucket, angka KPI terkait belum bisa disahkan. Uji baca terbatas tidak membuktikan semua jaminan kontrak upstream.
+- Rollback: revert dua dokumen ini. Tidak ada perubahan runtime.
+- Langkah berikutnya: catat jawaban pemilik, buat golden fixture untuk bucket, dan validasi artefak atau jalankan uji NOSSA sesuai izin.
+
+## 2026-11-29 WIB — Record approved bucket rules and run the bounded NOSSA probe
+
+- Phase: 0C, C0C-01/02 and F01/F03.
+- Tindakan: catat persetujuan pemilik atas definisi/precedence bucket sebagai ADR-057, siapkan golden fixture, dan uji source secara read-only memakai konfigurasi lokal terverifikasi. Sanitisasi hasil dalam proses sebelum dicatat.
+- File berubah: `docs/Decision-Log.md`, `docs/Business-Rules.md`, `docs/Phase-0C-Bucket-Golden-Fixture.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Execution-Readiness.md`, `docs/Data-Contract.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/README.md`, dan `docs/Handover.md`.
+- Database target dan jumlah record: tidak ada database yang diakses atau diubah. Dua belas GET ke endpoint NOSSA/NOSSA Closed yang terdokumentasi. Tidak ada mutasi upstream.
+- Perintah tersanitasi: `node` dengan `fetch`, guard target HTTPS, timeout 15 detik, interval minimal 6,2 detik antar-start, tanpa redirect atau retry. Uji lookup incident yang disediakan pemilik, limit/offset page, fixed day window, dan equal-second window. `python3` memeriksa fixture; `git diff --check`.
+- Hasil aktual: 12 HTTP 200 dengan envelope valid. Offset 0/3 pada closed window tidak overlap, pengulangan offset 0 sama. Dalam satu jendela timestamp kembar, dua offset limit 1 menghasilkan dua incident berbeda dan pengulangan pertama stabil. Bounds detik yang sama menerima record di batas. NOSSA mengembalikan status closed di halaman kedua. Tidak ada reopen teramati. Fixture dokumen memuat 15 kasus unik yang mencakup tujuh output bucket. Classifier runtime belum diuji.
+- Keputusan teknis: precedence dari ADR-057 menjadi aturan bersama F01/F03. Perlakukan perilaku GET sebagai bukti pengamatan, pertahankan batas bukti version/replay/coverage resmi.
+- Risiko dan blocker: 12 GET tidak membuktikan stabilitas saat perubahan data, coverage dekat offset ceiling, timezone booking, atau reopen. Migrasi/rollout tidak dilakukan. Kuota uji yang disetujui telah dipakai.
+- Rollback: tes upstream read-only sudah selesai dan tidak perlu rollback. Perubahan dokumen bisa direvisi jika ada bukti upstream tambahan.
+- Langkah berikutnya: validasi classifier dan delta snapshot. Tuntaskan bukti upstream untuk replay/completeness sebelum menyatakan Phase 0 lulus. Pesan commit digabung pada akhir phase.
+
+## 2026-11-29 WIB — Implement the shared operational bucket rule
+
+- Phase: 0C prerequisite, ADR-057 and F01/F03.
+- Tindakan: implementasikan classifier domain murni dan resolver precedence dalam contracts. Jalankan fixture executable untuk aturan bucket dan regression incident.
+- File berubah: `packages/contracts/src/operational-bucket.ts`, `packages/contracts/src/operational-bucket.test.ts`, `packages/contracts/src/index.ts`, `docs/Business-Rules.md`, `docs/Phase-0C-Bucket-Golden-Fixture.md`, dan `docs/Handover.md`.
+- Database target dan jumlah record: tidak ada database atau endpoint diakses pada uji ini. Nol record terdampak.
+- Perintah tersanitasi: `bun --no-env-file test packages/contracts/src/operational-bucket.test.ts packages/contracts/src/incident.test.ts`, `bun run typecheck`, dan `git diff --check`.
+- Hasil aktual: 18 test lulus, 0 gagal, 32 ekspektasi. Typecheck web, API dan worker lulus. Pengujian mencakup syarat flag/channel, tipe 1, fallback, prioritas dan Indibiz.
+- Keputusan teknis: gunakan exact token setelah trim/case normalization, tanpa fuzzy matching. Lifecycle, SLA dan penentuan tipe melalui source_vlookup tetap terpisah. Belum ada wiring API, menu, importer, atau penulisan bucket.
+- Risiko dan blocker: profil delta snapshot berjalan terpisah. Nilai historis tidak dapat direklasifikasi otomatis sebelum delta dan versi aturan ditinjau. Kuota NOSSA sebelumnya sudah terpakai, tidak ada live call tambahan.
+- Rollback: classifier belum dipakai runtime. Hapus ekspor dan fixture jika definisi yang telah disetujui diganti melalui keputusan baru.
+- Langkah berikutnya: ukur distribusi dan transisi bucket snapshot, lalu review delta sebelum publikasi.
+
+## 2026-11-29 WIB — Measure the operational bucket rule against the full snapshot
+
+- Phase: 0C, ADR-057, F01/F03, MV08.
+- Tindakan: pulihkan snapshot 12 tabel pada MySQL sementara dan bandingkan bucket tersimpan dengan kandidat v1 memakai jenis tiket 1 hasil legacy. Agregasikan transisi semua tiket.
+- File berubah: `docs/Phase-0C-Bucket-Golden-Fixture.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, dan `docs/Handover.md`. Matriks agregat tersimpan privat di folder snapshot.
+- Database target: `dompis_snapshot_restore` pada MySQL 8.0.46 terisolasi, tanpa jaringan dan dengan reader SELECT-only. Nol record bisnis berubah.
+- Perintah tersanitasi: `node` menjalankan helper restore, SQL CTE `CASE` sesuai precedence dan `GROUP BY legacy_bucket,candidate_bucket`, serta `git diff --check`.
+- Hasil aktual: percobaan pertama berhenti sebelum akses DB karena benturan nama variabel. Setelah diperbaiki, 1.108.814 tiket terhitung. Sebanyak 349.607 berubah bucket setelah NULL lama disetarakan dengan label belum terklasifikasi. Kelompok belum terklasifikasi berubah dari 264.121 ke 600.622 pada kandidat.
+- Keputusan teknis: gunakan matriks sebagai baseline perubahan. Penghitungan SQL memakai tipe legacy tersimpan dan tidak mengubah tiket. Baseline deployment masih perlu menyertakan hasil mapping source_vlookup, parity classifier, dan scope report yang sama.
+- Risiko dan blocker: perubahan besar terhadap cohort KPI perlu direkonsiliasi sebelum publikasi. Bukti NOSSA untuk reopen, version dan completeness tetap terbuka.
+- Rollback: restore sementara berhenti. Tidak ada rekalkulasi tersimpan atau rollout. Dokumen dan classifier dapat direvert secara terpisah sebelum dipakai runtime.
+- Langkah berikutnya: lanjutkan rekonsiliasi klasifikasi terhadap katalog dan kebutuhan report. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-29 WIB — Add deterministic source_vlookup resolver and fixtures
+
+- Phase: 0C prerequisite, classification reference and C0C-05.
+- Tindakan: telusuri ketiga jalur lookup legacy, buat resolver TypeScript murni, uji batas channel, kunci duplikat dan keluaran Indibiz.
+- File berubah: `packages/contracts/src/source-vlookup.ts`, `packages/contracts/src/source-vlookup.test.ts`, `packages/contracts/src/index.ts`, `docs/Phase-0C-Legacy-Classification-TTR-Reference.md`, dan `docs/Handover.md`.
+- Database target dan jumlah record: tidak ada database atau endpoint pada unit test. Nol data bisnis berubah.
+- Perintah tersanitasi: `rg` dan `sed` untuk referensi legacy, `bun --no-env-file test packages/contracts/src`, `bun run typecheck`, dan `git diff --check`.
+- Hasil aktual: 21 test contracts lulus, 0 gagal, 51 ekspektasi. Typecheck lulus. Uji memastikan exact lookup, blank/missing, penolakan prefix angka yang cacat, key duplikat, dan mapping Reseller.
+- Keputusan teknis: tiga keluarga key tetap terpisah, tidak ada fuzzy match atau overwrite diam-diam. Runtime classifier, import, dan seed belum dipasang.
+- Risiko dan blocker: lookup langsung hanya satu jalur di dalam classifier. Output historical mungkin berbeda karena override, variasi rule atau katalog. Profil snapshot berjalan terpisah.
+- Rollback: ekspor dan resolver dapat direvert sebelum ada pemakai runtime. Tidak ada rollback data.
+- Langkah berikutnya: ukur kecocokan tiga lookup terhadap tipe lama, lalu verifikasi jalur override sebelum promosi.
+
+## 2026-11-29 WIB — Compare source_vlookup paths with stored ticket types
+
+- Phase: 0C, C0C-05 and AQ for historical bucket delta.
+- Tindakan: pulihkan snapshot lengkap dan ukur kecocokan lookup langsung terhadap jenis historis menggunakan agregasi di MySQL. Verifikasi key katalog terduplikasi atau tidak.
+- File berubah: `docs/Phase-0C-Legacy-Classification-TTR-Reference.md` dan `docs/Handover.md`. Bukti agregat disimpan privat.
+- Database target: MySQL 8.0.46 `dompis_snapshot_restore` sementara, tanpa jaringan, reader SELECT-only. Nol record bisnis berubah.
+- Perintah tersanitasi: helper restore, SQL CTE input/katalog dan tiga `LEFT JOIN`, `SUM` untuk match/diff dan pemeriksaan total, serta `git diff --check`.
+- Hasil aktual: 1.108.814 tiket terhitung, 135 row katalog dan nol key duplikat pada tiga keluarga. Selisih tipe tersimpan dari lookup langsung: 107.263 dari 785.324 hit channel B2C, 16.813 dari 277.528 hit customer type B2C Reguler, dan 14.781 dari 31.001 hit service-type B2B yang diuji.
+- Keputusan teknis: hasil lookup langsung tidak cukup untuk menimpa historical jenis tiket. Gunakan struktur resolver dan katalog otoritatif, lalu uji aturan override dan fallback secara eksplisit sebelum recompute.
+- Risiko dan blocker: perbandingan tidak mengatribusikan selisih ke satu sebab. Override, alias, tier atau pergeseran katalog perlu verifikasi. Gate NOSSA tetap terbuka.
+- Rollback: container sementara dihentikan. Tidak ada perubahan data atau publikasi. Dokumen dapat direvert.
+- Langkah berikutnya: validasi precedence override dan baseline classifier penuh sebelum wiring. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-29 WIB — Trace classification overrides and DATIN tier provenance
+
+- Phase: 0C, C0C-02/05.
+- Tindakan: telusuri override lama dan urutan seleksi jenis 1/2. Selaraskan posisi field `C_DESCRIPTION_SERVICEID` sebagai kandidat input tier dengan batas penyimpanan dan eksposur.
+- File berubah: `docs/Phase-0C-Legacy-Classification-TTR-Reference.md`, `docs/Field-Mapping.md`, dan `docs/Handover.md`.
+- Database target dan jumlah record: tidak ada akses database atau endpoint pada review source ini. Nol data berubah.
+- Perintah tersanitasi: `rg`, `sed`, dan `git diff --check`.
+- Hasil aktual: konten/nontechnical mendahului jalur kamus. Jalur path B2B mengevaluasi UNSPEC dan PERMINTAAN dengan urutan berbeda untuk dua output. Mapper lama memberi K3 saat input tier kosong atau tidak dikenali. Pemeriksaan whitespace lulus.
+- Keputusan teknis: pisahkan exact lookup dari override. Jangan promosikan default K3 dari data kosong ke v3. Bukti threshold yang sudah ditetapkan tidak digunakan untuk menyimpulkan tier sumber.
+- Risiko dan blocker: source field provenance dan konflik path belum selesai dibuktikan. Audit snapshot agregat berjalan pada restore terpisah.
+- Rollback: dokumen dapat direvert. Tidak ada perubahan source code atau schema.
+- Langkah berikutnya: ukur bukti per kelompok selisih dan hitung residual sebelum membuat classifier override.
+
+## 2026-11-29 WIB — Quantify selected classification overrides on the verified snapshot
+
+- Phase: 0C, C0C-05 and MV08.
+- Tindakan: verifikasi ulang dua kelompok selisih lookup, lalu cocokkan penanda yang didukung source dengan tipe historis pada restore read-only.
+- File berubah: `docs/Phase-0C-Legacy-Classification-TTR-Reference.md` dan `docs/Handover.md`. Output agregat tersimpan privat bersama manifest.
+- Database target: restore `dompis_snapshot_restore` di MySQL 8.0.46 terisolasi tanpa jaringan dan reader SELECT-only. Nol record bisnis berubah.
+- Perintah tersanitasi: helper restore, CTE `channel_diffs` dan `service_diffs`, SQL `CASE`, `REGEXP_REPLACE` dan `GROUP BY` marker. `git diff --check`.
+- Hasil aktual: dari 107.263 selisih channel B2C, 106.978 cocok dengan bentuk output dan marker yang dipilih, terutama 101.536 marker konten/nontechnical. Sisa 285 tidak memiliki penanda terpilih yang cocok. Dari 14.781 selisih lookup layanan B2B, 4.559 cocok setelah mengabaikan suffix tier, 1.212 hanya selisih Reseller/Indibiz, dan 9.010 tersisa. Semua total direkonsiliasi.
+- Keputusan teknis: bukti kompatibilitas marker dipakai untuk memilih fixture acceptance. Pertahankan jenis historis dan jangan menetapkan ulang klasifikasi secara otomatis.
+- Risiko dan blocker: agregat tidak membuktikan asal waktu atau versi penulisan, tier sumber, atau seluruh classifier. Tidak ada implementasi override atau pengujian NOSSA baru.
+- Rollback: container berhenti dan data sementara dilepas. Perubahan dokumen dapat direvert.
+- Langkah berikutnya: lanjutkan analisis residual B2B dan pemetaan customer type dengan fixture yang berdiri sendiri. Pesan commit digabung ketika Phase 0 lulus.
+
+## 2026-11-29 WIB — Reconcile customer type and remaining B2B lookup differences
+
+- Phase: 0C, C0C-05 and MV08.
+- Tindakan: restore snapshot lengkap ke MySQL sementara. Profilkan seluruh 16.813 selisih customer type B2C dan 14.781 selisih service type B2B berdasarkan display family, label kosong/tidak dikenal, suffix dan marker override.
+- File berubah: `docs/Phase-0C-Legacy-Classification-TTR-Reference.md` dan `docs/Handover.md`. Agregat privat tersimpan bersama snapshot.
+- Database target: MySQL 8.0.46 `dompis_snapshot_restore`, jaringan mati, tmpfs dan reader SELECT-only. Nol data bisnis berubah.
+- Perintah tersanitasi: helper restore terenkripsi, CTE join katalog, `CASE`, `REGEXP_REPLACE`, agregat `GROUP BY` dan `git diff --check`.
+- Hasil aktual: B2C: 16.767 label historis kosong/UNKNOWN/#N/A dan 46 label Reguler dengan lookup keluarga lain, tanpa selisih alias HVC/Reguler murni. B2B: dari 9.010 residual sebelumnya, 6.946 kompatibel dengan override SITE/konten/billing, dan 2.064 tersisa (856 belum terklasifikasi serta 1.208 belum berpenjelasan).
+- Keputusan teknis: pisahkan label hilang dari perbedaan positif antarjenis. Gunakan marker untuk fixture dan simpan tipe historis. Audit tidak mempromosikan hasil lookup sebagai kebenaran historis.
+- Risiko dan blocker: provenance classifier lama dan aturan backfill untuk tipe yang hilang tetap belum terbukti. Bukti replay/completeness NOSSA masih terbuka.
+- Rollback: container restore dihentikan. Tidak ada update klasifikasi, API call, atau perubahan data. Perubahan dokumen dapat direvert.
+- Langkah berikutnya: prioritaskan perbedaan yang tidak punya penjelasan dan tentukan acceptance reclassification sebelum memproses data produksi. Pesan commit digabung setelah Phase 0 lulus.
+
+## 2026-11-29 WIB — Reconcile readiness wording and rerun current quality checks
+
+- Phase: 0C continuation; ADR-057 and source classification validation.
+- Tindakan: meninjau classifier bucket, resolver `source_vlookup`, fixture executable, serta kesiapan dokumen. Mengoreksi status `Business-Rules.md` agar keputusan pemilik yang sudah disetujui tidak lagi dinyatakan sebagai belum disetujui. Memperbarui `Execution-Readiness.md` supaya status acceptance bucket, delta historis dan kuota NOSSA yang telah habis tercermin akurat. Tidak menambah aturan bisnis atau menjalankan koneksi database/NOSSA.
+- File berubah pada tindakan ini: `docs/Business-Rules.md`, `docs/Execution-Readiness.md`, dan `docs/Handover.md`.
+- Database target dan jumlah record: tidak ada database diakses; nol record terdampak. Tidak ada endpoint dipanggil.
+- Perintah tersanitasi: `bun --no-env-file test packages/contracts/src` (21 test lulus, 51 assertions); `bun run typecheck` (web, API, worker lulus); `bun test` (24 lulus, 7 integration test gagal sebelum transaksi karena PostgreSQL tidak menerima koneksi di `127.0.0.1:5432`); `bun run build` (web dan API berhasil); `git diff --check` (lulus); `pg_isready -h 127.0.0.1 -p 5432` (no response).
+- Keputusan teknis: bucket rule intent sudah disetujui dan unit-tested; historical membership tetap tidak boleh ditulis ulang atau dipublikasikan sampai classifier penuh dari `source_vlookup` dan delta pada scope sebanding direkonsiliasi. Tidak ada anggaran tambahan NOSSA diasumsikan setelah 12 GET yang tercatat.
+- Risiko dan blocker: Phase 0C belum lulus. Bukti upstream untuk replay closed→open, versi/urutan konflik, serta kelengkapan window masih belum tersedia; transform seluruh 84 field dan role ETL pada target belum dibuktikan; tujuh integration test memerlukan PostgreSQL lokal aktif untuk rerun. Snapshot/restore isolated yang sebelumnya tercatat berhasil tidak berubah oleh tindakan ini.
+- Rollback: perubahan hanya dokumentasi; pulihkan tiga file tersebut melalui Git jika wording perlu dikoreksi. Tidak ada perubahan DB atau runtime pada tindakan ini.
+- Langkah berikutnya: lanjutkan rekonsiliasi classifier historical memakai bukti snapshot privat dan fixture sanitized, lalu jalankan integration tests saat target PostgreSQL dev tersedia. Jangan melakukan live NOSSA tambahan atau historical ETL tanpa scope/approval teknis yang sesuai. Pesan commit gabungan disiapkan setelah Phase 0 benar-benar lulus.
+
+## 2026-11-29 WIB — Phase 0C archive encoding and isolated verification
+
+- Tindakan dan file. Tambahkan manifest 84 kolom, encoder dan fixture sintetis pada `packages/db/src/legacy-ticket-archive-fields.ts`, `packages/db/src/legacy-ticket-archive.ts` dan `packages/db/src/legacy-ticket-archive.test.ts`. Dokumentasikan format checksum di `docs/Legacy-Field-Mapping.md` dan bukti JSONB di `docs/Migration-Validation.md`. Perbaiki `apps/api/src/auth.test.ts` agar membaca permission `tickets.read` dari seed migrasi. Catatan ini ditambahkan ke Handover.
+- Target dan dampak. PostgreSQL 18.7 sementara dengan direktori dan Unix socket privat serta TCP dinonaktifkan. Migrasi skema repo diterapkan hanya pada cluster sementara. Fixture memakai data sintetis dan rollback. Nol record bisnis terdampak. Cluster dihentikan setelah pengujian.
+- Perintah tersanitasi. `initdb`, `pg_ctl`, `createdb`, `bun --no-env-file packages/db/src/migrate.ts`, `bun --no-env-file test` per file, probe parameter SQL `SELECT (parameter::text::jsonb)::text`, `bun run typecheck`, `bun run build` dan `git diff --check`.
+- Hasil aktual. Uji encoder dan contracts lulus 24 tes dengan 69 ekspektasi. Checksum payload 84 field cocok setelah round trip JSONB. Typecheck dan build lulus setelah koreksi tipe fixture. Per file, 33 tes lulus dan tes login menemukan benturan dengan permission seed. Setelah fixture memakai permission seed, tes login lulus dengan 68 ekspektasi. Suite satu proses tetap memiliki masalah pool bersama karena file tes menutup pool yang dipakai file berikutnya.
+- Kendala yang ditangani. Sandbox memblokir shared memory PostgreSQL dan percobaan dilanjutkan dengan izin pada cluster sementara. Guard suite membutuhkan nama database `dompis_v3` di dalam cluster tersebut. Probe JSONB pertama gagal di field count dan lulus setelah cast melalui text. Skrip uji per file juga sempat berhenti karena nama variabel shell yang dilindungi dan berhasil dijalankan setelah diganti.
+- Keputusan teknis. Hash SHA-256 memakai pasangan kolom dan nilai dalam urutan manifest v1. Encoder mempertahankan presisi dan nilai sumber, menolak data yang tak dapat ditulis lossless ke JSONB, dan hanya menyebut nama kolom pada error. Pembacaan timestamp dalam UTC adalah tanggung jawab reader MySQL.
+- Risiko dan langkah berikutnya. Validasi reader MySQL, transaksi writer PostgreSQL dan rekonsiliasi checkpoint masih diperlukan. Kontrak urutan dan kelengkapan NOSSA tetap terbuka. Lanjutkan bukti tersebut dan isolasi pool test sebelum exit Phase 0C.
+- Rollback. Revert file encoder, fixture, dan perubahan dokumentasi terkait. Tidak ada schema atau data pada database kerja yang perlu dipulihkan.
+
+## 2026-11-29 WIB — Phase 0C full PostgreSQL test suite
+
+- Tindakan dan file. Perbaiki siklus pool pengujian di `apps/api/src/{audit,auth,organization-impact,organization-move,users}.test.ts` dan `packages/db/src/{audit,authorization}.test.ts`. Catat hasil di `docs/Execution-Readiness.md` dan handover.
+- Keputusan teknis. Pool bersama berlaku selama proses Bun. Masing-masing fixture tetap melakukan rollback dan pemeriksaan isolasi. Test auth memakai permission seed yang sudah divalidasi pada putaran sebelumnya.
+- Target dan dampak. PostgreSQL 18.7 sementara di Unix socket privat dengan TCP dimatikan. Migrasi dijalankan pada database sementara dengan nama yang diwajibkan guard tes. Cluster dihentikan otomatis dan nol record bisnis terdampak.
+- Perintah tersanitasi dan hasil. `initdb`, `pg_ctl`, `createdb`, `bun --no-env-file packages/db/src/migrate.ts`, dan `bun --no-env-file test`. Suite dalam satu proses lulus 34 tes di 13 file, 238 ekspektasi. `bun run typecheck`, `bun run build`, dan `git diff --check` lulus.
+- Risiko dan langkah berikutnya. Hasil hanya mencakup schema dan fixture sintetis. Verifikasi arsip snapshot dan kontrak replay/paginasi NOSSA merupakan pemeriksaan terpisah.
+- Rollback. Pulihkan perubahan fixture dan dokumen bila diperlukan. Basis data kerja tidak memerlukan rollback.
+
+## 2026-11-29 WIB — Phase 0C synthetic archive writer and remaining NOSSA evidence
+
+- Tindakan dan file. Uji penulisan hasil encoder ke tabel arsip yang sudah dimigrasi dan perbarui `docs/Migration-Validation.md`, `docs/Execution-Readiness.md`, serta Handover. Permintaan bukti upstream disampaikan untuk pembanding versi per incident dan jaminan kelengkapan scan.
+- Target dan dampak. Cluster PostgreSQL 18.7 sementara melalui socket privat, TCP dimatikan. Satu run dan satu arsip sintetis masuk transaksi. Nol baris tersisa setelah rollback. Nol record bisnis terdampak.
+- Perintah tersanitasi dan hasil. `bun --no-env-file packages/db/src/migrate.ts` dan probe Bun SQL dengan `INSERT ... RETURNING`, parameter JSON `::text::jsonb`, dan hash 32 byte. Checksum encoder, checksum tersimpan, dan checksum hasil pembacaan JSONB cocok. Pemeriksaan rollback lulus dan cluster dihentikan.
+- Keputusan teknis. Gunakan bukti penulisan ini untuk validasi format arsip. Bukti kontrak NOSSA perlu mencakup kondisi dua versi dengan nilai sama atau hilang, perubahan data saat scan, dan kondisi akhir pada batas offset.
+- Risiko dan langkah berikutnya. Probe penulisan menggunakan role owner cluster sintetis serta belum menghubungkan writer dengan role ETL, ticket kanonik dan checkpoint. Uji GET NOSSA sebelumnya tidak dapat membuktikan aturan urutan atau kelengkapan umum.
+- Rollback. Pulihkan perubahan dokumentasi. Penulisan sintetis sudah di-rollback.
+
+## 2026-11-29 WIB — Phase 0C archive encoder with the registered MySQL snapshot
+
+- Tindakan dan file. Verifikasi ulang checksum capture dan restore snapshot 12 tabel, lalu baca sampel field historis dengan reader terbatas untuk encoder v1. Perbarui `docs/Migration-Validation.md` dan Handover. Bukti agregat tersimpan privat bersama manifest snapshot.
+- Target dan dampak. MySQL 8.0.46 `dompis_snapshot_restore`, network none, tmpfs, binary log nonaktif. Reader SELECT-only pada 12 tabel. UPDATE probe ditolak dengan MySQL 1142. Nol perubahan record bisnis dan penggunaan PostgreSQL pada probe ini.
+- Perintah tersanitasi. Helper restore lokal, `SET SESSION time_zone='+00:00'`, `SET NAMES utf8mb4`, read-only transaction, `SELECT JSON_OBJECT(...)` dengan 84 field serta representasi tanggal dan integer eksplisit, dan encoder Bun melalui stdin.
+- Hasil aktual. Snapshot berisi 1.108.814 tiket. Sampel mencakup 512 ID paling awal, 512 paling akhir dan 64 nilai dengan mikrodetik, menjadi 1.087 baris unik. Encoder menerima 1.087 dari 1.087 baris, termasuk 64 nilai dengan mikrodetik. Payload hanya diproses di memori dan output dibatasi ke agregat. Container berhenti.
+- Keputusan teknis. Gunakan konversi temporal eksplisit pada ekstraksi snapshot dan validasi manifest v1 sebelum writer menangani payload.
+- Risiko dan langkah berikutnya. Uji ini berbasis sampel dan tidak menutup rekonsiliasi seluruh ID, transform field kanonik, role ETL atau kontrak NOSSA. Float waktu tetap di luar promosi tanpa bukti semantik.
+- Rollback. Restore sementara dibuang saat container berhenti. Perubahan dokumentasi dapat direvert dan sumber tidak memerlukan rollback.
+
+## 2026-11-29 WIB — Phase 0C lifecycle clarification and status replay benchmark
+
+- Tindakan dan file. Catat aturan pemilik pada ADR-058 dan `docs/Sync-Engine.md`. Tambahkan helper dan tes lifecycle pada `packages/contracts/src/ticket-lifecycle.ts`, `ticket-lifecycle.test.ts`, dan ekspor pada `index.ts`. Reopen berarti status yang diterima untuk incident yang sama beralih dari kelompok closed ke open.
+- Target dan dampak. Dua cluster PostgreSQL 18.7 sementara melalui socket privat, masing-masing dihentikan setelah uji. Skema probe berisi 100.000 tiket sintetis per tabel dan batch 10.000 observasi dengan 100 perubahan. Nol record bisnis terdampak.
+- Perintah dan hasil aktual. `bun --no-env-file test packages/contracts/src` lulus 23 tes dengan 77 ekspektasi. `bun run typecheck`, `bun run build`, dan `git diff --check` lulus. `EXPLAIN (ANALYZE, WAL, TIMING OFF)` mengukur update perbedaan status. Filter konflik menurunkan update dari 10.000 menjadi 100 dan WAL dari 4.022.231 ke 572.000 byte. Replay identik menghasilkan nol update. Prefilter membatasi konflik ke 100 pada percobaan awal dan nol saat replay, tetapi memakai full scan.
+- Keputusan teknis. Pertahankan UUID saat status berubah dan cek hanya status yang sudah diterima oleh merge. Uji prefilter dengan lookup incident terbatas pada skala target sebelum memilih implementasi. Jangan menambah index atas dasar probe ini.
+- Risiko dan langkah berikutnya. Helper masih menjadi kontrak yang belum terhubung ke worker. Pastikan pembanding observasi yang konflik dan kelengkapan scan pada kontrak sumber. Transform kanonik dan bukti role ETL masih terbuka. Hasil benchmark lokal ini belum mengukur SLO produksi.
+- Rollback. Pulihkan helper, fixture, ekspor dan dokumen. Cluster sintetis sudah dihentikan. Tidak ada perubahan schema pada database kerja.
+
+## 2026-11-29 WIB — Phase 0C indexed incident lookup at migration scale
+
+- Tindakan dan file. Ukur upsert dengan guard dan prefilter yang memakai unique index `incident`. Catat hasil di `docs/Sync-Engine.md` dan Handover.
+- Target dan dampak. Cluster PostgreSQL 18.7 sementara dengan TCP mati serta Unix socket privat. Tabel minimal memuat 1.100.000 tiket sintetis. Batch 200 dan 500 berisi key berbeda antar percobaan dan tepat 1% perubahan status. Tidak ada akses NOSSA, database kerja atau data bisnis.
+- Perintah tersanitasi dan hasil. `initdb`, `pg_ctl`, `psql -X`, `VACUUM (ANALYZE)`, dan `EXPLAIN (ANALYZE,WAL,BUFFERS,TIMING OFF)`. Prefilter memakai nested loop dengan index scan per key. Konflik pada batch 200 turun dari 200 ke 2 dan pada batch 500 dari 500 ke 5. WAL awal turun dari 11.456 ke 382 byte dan dari 28.262 ke 959 byte. Replay prefilter menghasilkan nol konflik dan nol WAL yang dilaporkan. Pemeriksaan akhir menemukan 14 baris berubah sekali dan nol diubah dua kali. `git diff --check` lulus.
+- Keputusan teknis. Pertimbangkan prefilter yang memakai unique index existing untuk batch dengan sedikit perubahan. Uji dengan schema penuh, variasi row baru/perubahan dan cache, serta concurrent readers sebelum memilihnya untuk worker.
+- Risiko dan langkah berikutnya. Satu percobaan per skenario dengan cache yang bervariasi. Hasil ini tidak menutup bukti kontrak NOSSA, validasi transform kanonik atau role ETL. Tidak ada perubahan runtime atau schema.
+- Rollback. Cluster sementara dihentikan. Perubahan dokumen dapat dibalik tanpa rollback data.
+
+## 2026-11-29 WIB — Phase 0C canonical ticket core transform
+
+- Tindakan dan file. Tambah kandidat transform di `packages/db/src/legacy-ticket-core.ts` dan fixture sintetis di `packages/db/src/legacy-ticket-core.test.ts`. Dokumentasikan kontrak di `docs/Legacy-Field-Mapping.md` dan Handover.
+- Target dan dampak. PostgreSQL 18.7 sementara melalui Unix socket privat untuk suite regresi. Migrasi skema 0000–0005 hanya diterapkan pada cluster sementara yang dihentikan setelah uji. Nol record bisnis terdampak.
+- Perintah tersanitasi dan hasil. `bun --no-env-file test` pada cluster terisolasi lulus 41 tes dengan 290 ekspektasi. `TZ=Pacific/Honolulu bun --no-env-file test packages/db/src/legacy-ticket-core.test.ts` lulus 5 tes dengan 26 ekspektasi. Typecheck, build dan `git diff --check` lulus.
+- Keputusan teknis. Karantina incident tidak valid. Gunakan companion tanggal laporan yang telah diverifikasi untuk snapshot yang sama. Pertahankan timestamp resolve dan close secara terpisah. Biarkan lifecycle open tanpa closure kanonik dan pertahankan nilai historis melalui arsip. Cocokkan Workzone dengan lookup key tepat dari normalisasi MySQL yang diaudit dan map UUID master terverifikasi. Status null menjadi UNKNOWN dan status lain tetap dipertahankan.
+- Risiko dan langkah berikutnya. Fixture sintetis memverifikasi transform inti dan kasus batas. Integrasi reader, accounting semua ID, master UUID aktual, field kanonik lain dan role ETL masih terbuka. Bukti urutan dan kelengkapan upstream NOSSA tetap diperlukan. Phase 0C belum disahkan.
+- Rollback. Hapus kandidat transform dan fixture bila desain berubah. Tidak ada perubahan runtime atau schema database kerja.
+
+## 2026-11-29 WIB — Phase 0C core transform with restricted archive writer
+
+- Tindakan dan file. Uji transform inti dan encoder v1 bersama login migrasi terbatas. Perbarui `docs/Migration-Validation.md` dan Handover.
+- Target dan dampak. PostgreSQL 18.7 sementara `dompis_core_role_rehearsal` melalui Unix socket privat dengan TCP mati. Role `dompis_core_writer` mempunyai grant per kolom. Satu run, satu tiket dan satu arsip sintetis tersimpan dalam cluster sementara. Nol record bisnis terdampak.
+- Perintah tersanitasi dan hasil. Migrasi 0000–0005 melalui `bun --no-env-file packages/db/src/migrate.ts`, grant terbatas dengan `psql -X`, dan transaksi Bun SQL dengan parameter. Replay mempertahankan UUID, legacy ID dan SHA-256. Role penulis mendapat SQLSTATE 42501 pada empat operasi terlarang termasuk pembacaan payload dan perubahan checkpoint. Role pemulihan memverifikasi anomali open dengan closure historis tetap ada di arsip, sedangkan closure dan Workzone kanonik kosong. `git diff --check` lulus.
+- Keputusan teknis. Role penulis hanya membaca ID dan hash yang diperlukan untuk rekonsiliasi. Akses payload hanya melalui role pemulihan. Tempatkan checkpoint di jalur grant khusus ketika mengintegrasikan importer.
+- Risiko dan langkah berikutnya. Probe memakai login sintetis di cluster terisolasi. Role pada target migrasi aktual dan transaksi penuh dengan checkpoint memerlukan validasi sesuai runbook.
+- Rollback. Cluster sementara dihentikan. Perubahan dokumen dapat dibalik tanpa perubahan data.
+
+## 2026-11-29 WIB — Phase 0C full snapshot core reconciliation
+
+- Tindakan dan file. Jalankan transform inti pada seluruh snapshot 12 tabel setelah pemulihan. Perbarui `docs/Legacy-Field-Mapping.md`, `docs/Execution-Readiness.md`, dan Handover. Bukti agregat disimpan privat bersama manifest.
+- Target dan dampak. MySQL 8.0.46 sementara `dompis_snapshot_restore`, network none, tmpfs dan binlog mati. Reader SELECT-only. UPDATE probe ditolak dengan kode 1142. Nol write tiket, impor atau akses NOSSA. Container dihentikan otomatis.
+- Perintah tersanitasi. Helper restore terenkripsi, reader `mysql --raw --quick`, zona UTC, utf8mb4, transaksi read-only, `SELECT JSON_ARRAY(...)` dengan `ORDER BY id_ticket`, serta verifier Bun yang memeriksa kenaikan ketat ID dan mengeluarkan agregat. `git diff --check` lulus.
+- Hasil aktual. 1.108.814 ID sumber menghasilkan 1.108.772 kandidat dan 42 karantina karena karakter incident. Jumlah lifecycle kandidat 114.643 open, 994.120 closed dan sembilan unknown. Dari 393 key master unik, 1.101.585 tiket cocok tepat, 7.171 tidak cocok dan 16 kosong. Delapan kandidat tidak mempunyai tanggal laporan dan nol kandidat mendapat flag timestamp UTC tidak valid. Pemeriksaan memastikan closure kanonik kosong untuk semua kandidat open.
+- Keputusan teknis. Pakai hasil sebagai baseline transform inti untuk snapshot terdaftar. ID Workzone pada audit adalah marker ID legacy, sehingga mapping UUID dan scope target masih memerlukan rekonsiliasi.
+- Risiko dan langkah berikutnya. Accounting ini mencakup input dan kandidat transform, bukan hasil impor 84 field ke target. Bukti role ETL target, field kanonik lainnya, dan kontrak versi/kelengkapan NOSSA masih terbuka. Tidak mengulang pertanyaan aturan lifecycle atau izin probe NOSSA yang sudah dipakai.
+- Rollback. Perubahan dokumen dapat dibalik. Restore MySQL sementara sudah dilepas dan tidak ada data target yang perlu di-rollback.
+
+## 2026-11-29 WIB — Phase 0C persistent target archive-access preflight
+
+- Tindakan dan file. Tambah preflight read-only `scripts/audit-archive-access.sql`. Perbarui `docs/Database-Access.md`, `docs/Execution-Readiness.md`, dan Handover dengan temuan target dan urutan penyiapan role.
+- Target dan dampak. PostgreSQL 18.7 lokal `dompis_v3` lewat Unix socket, pemeriksa `pakbreng`. Nol perubahan data, privilege, kredensial atau skema.
+- Perintah tersanitasi dan hasil. `pg_isready`, `psql -X -h /tmp -d dompis_v3 -f scripts/audit-archive-access.sql`, pemeriksaan jurnal Drizzle pada transaksi read-only, dan pengelompokan role runtime dari URL lokal tanpa mencetak nilainya. Sandbox awal menolak akses socket dan eksekusi dengan izin berhasil. Terlihat 19 tabel public dan empat entri jurnal hingga `0003`. `source_vlookup` dan `areas.is_scope_grantable` belum ada. Runtime lokal menggunakan role pemilik arsip `root`, dengan SELECT dan INSERT payload efektif. Empat role layanan yang diperiksa belum tersedia. `git diff --check` lulus.
+- Keputusan teknis. Pisahkan akses aplikasi dari kepemilikan arsip. Jalankan migrasi skema dan penyiapan role sebagai perubahan target yang terpisah dari impor. Bukti privilege harus memakai login yang benar-benar akan dipakai.
+- Risiko dan blocker. Penyiapan role persisten di luar registrasi akses read-only memerlukan persetujuan scope sesuai Database-Access.md dan backup terverifikasi. Bukti versi dan kelengkapan NOSSA masih terbuka. Tidak ada probe live tambahan.
+- Rollback. Hapus skrip preflight dan pulihkan perubahan dokumen bila diperlukan. Transaksi metadata sudah selesai tanpa perubahan.
+
+## 2026-11-29 WIB — Phase 0C approved PostgreSQL local schema and role rollout
+
+- Tindakan dan file. Setelah persetujuan pemilik, buat backup PostgreSQL terenkripsi, pulihkan ke cluster terisolasi, terapkan migrasi 0004–0005, siapkan empat role terpisah dan pindahkan koneksi API lokal ke role terbatas. Tambah `scripts/provision-local-database-roles.sql`, perbarui `docs/Database-Access.md`, `docs/Getting-Started.md`, `docs/Execution-Readiness.md`, dan Handover. File `.env` lokal yang dikecualikan Git diperbarui.
+- Target dan dampak. PostgreSQL 18.7 lokal `dompis_v3` port 5432. Guard memverifikasi identitas, owner, jurnal awal empat entri, dan schema lookup belum terpasang. Dua migrasi aditif dan empat role dibuat. Hanya satu role layanan diaktifkan untuk login. Tidak ada impor atau perubahan record bisnis oleh sesi rollout.
+- Backup dan restore. Backup `dompis-v3-pg-ff8175b8-868d-42f4-89d9-6977805872a4` tersimpan privat sebagai AES-256-GCM dengan key di Keychain. Checksum setelah dekripsi cocok. `pg_restore --no-owner --no-privileges --single-transaction --exit-on-error` pada cluster sementara menghasilkan hitungan yang cocok pada 20 tabel termasuk jurnal. Konfigurasi runtime semula tersimpan di envelope terenkripsi terpisah di direktori backup yang sama.
+- Perintah dan hasil. `pg_dump --format=custom`, `pg_restore`, migrator Bun dengan URL schema owner yang diinjeksi, `psql -X -f scripts/provision-local-database-roles.sql`, dan `scripts/audit-archive-access.sql`. Jurnal akhir enam entri hingga 0005. Login aktual `dompis_api` berhasil, payload arsip SELECT ditolak dengan 42501, grant INSERT payload dan CREATE skema tidak tersedia, dan lock administratif pada tabel users berhasil. Smoke `/health/ready` mendapat HTTP 200 dan `/auth/me` anon mendapat HTTP 401. Satu sesi owner yang tersisa teridentifikasi sebagai pgAdmin idle. `git diff --check` lulus. Suite integrasi tidak dijalankan pada target persisten.
+- Kendala dan koreksi. Percobaan backup awal berhenti karena benturan nama helper Keychain sebelum menyentuh database. Percobaan perpindahan role API pertama gagal dan konfigurasi runtime belum berpindah. Percobaan ulang dengan verifikasi SCRAM dan diagnostik tersanitasi berhasil.
+- Keputusan teknis. Gunakan `dompis_api` untuk aplikasi dan simpan kredensial owner terpisah untuk administrasi. `dompis_worker`, `dompis_archive_writer`, dan `dompis_backup_operator` dibuat sebagai NOLOGIN. Penulis diberi grant kolom untuk insert serta rekonsiliasi dan operator diberi SELECT arsip. Hak checkpoint dan aktivasi writer menunggu importer. Tidak ada kredensial pada output atau file yang dilacak Git.
+- Risiko dan langkah berikutnya. Restart proses API lokal yang telah berjalan sebelum pergantian konfigurasi agar membaca `.env` baru. Status worker tetap nonaktif. Bukti NOSSA untuk urutan update dan kelengkapan paginasi, serta validasi importer dan role saat diaktifkan, masih terbuka.
+- Rollback. Utamakan perbaikan maju. Untuk membalik pergantian konfigurasi yang disetujui, pulihkan envelope runtime dengan key backup, lalu nonaktifkan login layanan dan cabut grant sesuai review. Untuk rollback skema, gunakan dump yang checksum dan isinya terverifikasi dengan prosedur restore terpisah. Uji restore sebelumnya mengecualikan ACL dan ownership.
+
+## 2026-11-29 WIB — Phase 0C isolated atomic import and checkpoint role verification
+
+- Tindakan dan file. Uji transaksi tiket, arsip, posisi, dan pembatasan checkpoint dalam satu skema hasil migrasi. Catat di `docs/Migration-Validation.md` dan Handover. SQL rehearsal berada pada scratch `/private/tmp/dompis-etl-checkpoint-probe.sql`.
+- Target dan dampak. PostgreSQL 18.7 sementara melalui Unix socket privat dengan TCP mati. Role terisolasi `rehearsal_archive_writer` digunakan melalui SET ROLE tanpa hak admin dalam transaksi. Fixture owner menyiapkan satu run sintetis dan tiga checkpoint sintetis. Satu tiket dan satu arsip fixture tersisa di cluster sementara setelah skenario rollback dan replay. Nol dampak ke data bisnis atau cluster persisten.
+- Perintah tersanitasi dan hasil. Terapkan migrasi dengan `bun --no-env-file packages/db/src/migrate.ts` dan jalankan `psql -X -f` untuk fixture. Advisory lock, pemeriksaan manifest, insert tiket/arsip dan update posisi diuji dalam satu transaksi. Replay menjaga UUID serta posisi. Hash/UUID bertentangan dan manifest salah ditolak. Rollback batch kedua meninggalkan satu tiket, satu arsip dan posisi satu. RLS membatasi state pada satu stream, dengan nol update terhadap NOSSA Closed dan snapshot migrasi lain. SELECT payload oleh writer ditolak. Probe keluar dengan kode nol dan cluster dihentikan.
+- Keputusan teknis. Batasi checkpoint per snapshot dan pisahkan grant state dari kolom stream. Uji koneksi aktual dan koordinasi worker saat importer tersedia. Jangan menjadikan NOLOGIN pada target lokal sebagai bukti bahwa login ETL sudah diuji.
+- Risiko dan blocker. Kontrak urutan serta kelengkapan halaman NOSSA tetap belum didukung bukti upstream. Rangkaian transaksi ini sintetis. Aktivasi role ETL, scope dan rekonsiliasi target menunggu importer dan snapshot yang terdaftar untuk eksekusi.
+- Rollback. Cluster sementara dihentikan tanpa tindakan pada database kerja. Dokumen dapat direvert. `git diff --check` lulus.
+
+## 2026-11-29 WIB — Phase 0C verify the local pgAdmin target contents
+
+- Tindakan dan file. Periksa identitas, jumlah tabel dan isi target lokal setelah pertanyaan pengguna tentang tampilan pgAdmin. Tambah catatan Handover.
+- Target dan perintah. PostgreSQL 18.7 `dompis_v3` port 5432 melalui Unix socket. `psql -X`, transaksi read-only, metadata `information_schema.tables`, dan `COUNT(*)` pada tabel yang diperiksa dengan batas tiga detik.
+- Hasil. Ada 20 tabel public, enam entri jurnal, enam role aplikasi, dan sepuluh permission. Tabel tiket, arsip, pengguna, Workzone, dan source_vlookup berisi nol baris. Ini sesuai status target schema dan seed awal sebelum ETL. Snapshot sumber berada di penyimpanan backup terpisah dan pengujian migrasi berlangsung di cluster sementara.
+- Keputusan dan kendala. Bedakan migrasi skema dari impor bisnis. Di pgAdmin gunakan server PostgreSQL lokal port 5432 dan refresh `dompis_v3 → Schemas → public → Tables`. Jalankan impor hanya setelah gate dan rekonsiliasi yang berlaku siap.
+- Rollback. Nol perubahan skema, privilege atau baris. Transaksi read-only selesai.
+
+## 2026-11-29 WIB — Local dompis_v3 demo for owner review
+
+- Tindakan dan file. Sesuai izin pemilik, siapkan data sintetis persisten untuk dicoba lewat pgAdmin dan aplikasi. Catat batas scope tambahan di `docs/Database-Access.md`. Buat file lokal privat `.env.dompis-demo-login` dengan mode 0600 dan pastikan Git mengabaikannya.
+- Target dan dampak. PostgreSQL 18.7 `dompis_v3` lokal port 5432. Guard memeriksa socket, database, versi, role administrasi dan tabel fixture kosong sebelum write. Transaksi menghasilkan tiga tiket `DOMPIS-DEMO-001` sampai `DOMPIS-DEMO-003`, satu akun Superadmin `dompis-demo`, lima node hierarki berkode `DOMPIS-DEMO` dan satu audit seed. Uji smoke membuat satu sesi dan mencabutnya saat logout. Nol data historis diimpor.
+- Perintah tersanitasi dan hasil. Bun SQL dengan parameter, transaction lock budget tiga detik, validasi jumlah insert sebelum commit, kemudian `createApp().handle` lewat koneksi runtime `dompis_api`. Login, list tiket, detail `DOMPIS-DEMO-002`, dan logout semuanya HTTP 200. List memuat ketiga fixture. `git check-ignore .env.dompis-demo-login` dan `git diff --check` lulus.
+- Keputusan teknis. Simpan hash Argon2id di tabel user. Kredensial untuk pengguna disimpan di file privat lokal, tanpa nilai di log atau dokumentasi. Uji manual ini terpisah dari suite integrasi dan migrasi historis.
+- Risiko dan langkah berikutnya. Akun demo punya akses global pada dev. Setelah review, nonaktifkan atau bersihkan akun dan fixture sebelum memasukkan data nyata. Gate Phase 0C tidak berubah.
+- Rollback. Cleanup terukur dengan username persis, tiga incident persis dan node demo dalam urutan FK. Verifikasi tidak ada referensi ke data non-demo. Simpan audit sesuai kebijakan dan hapus file login setelah akun dinonaktifkan.
+
+## 2026-11-29 WIB — Phase 0C executable NOSSA exact-incident contract
+
+- Tindakan dan file. Tambah validator dan fixture test `packages/contracts/src/nossa-incident-response.ts` dan `nossa-incident-response.test.ts`. Dokumentasikan batas validasi di `docs/Data-Contract.md` dan Handover.
+- Target dan dampak. Dua respons incident tersanitasi yang ada di repo dan variasi sintetis. Nol akses NOSSA atau database. Data demo di target lokal tidak disentuh.
+- Perintah dan hasil. `bun --no-env-file test packages/contracts/src` lulus 27 tes. `bun run typecheck`, `bun run build` dan `git diff --check` lulus. Kasus menguji resource, echo filter, incident baris, count, offset, respons ganda, GAMAS fallback, status, dan tipe clock.
+- Keputusan teknis. Kembalikan hanya incident, status dan dua clock mentah terpisah. Hasil kosong berarti tanpa observasi. Perlakuan GAMAS dan scan banyak halaman memerlukan kontrak tersendiri. Validator belum dipakai worker.
+- Risiko dan blocker. Fixture membuktikan bentuk serta korelasi respons. Penentu versi terbaru dan cara membuktikan paginasi lengkap saat data berubah masih memerlukan bukti pengelola NOSSA. Historical ETL tetap perlu rekonsiliasi pada target saat runbook terkait siap.
+- Rollback. Revert validator, tes dan dokumen. Tidak ada perubahan state eksternal.
+
+## 2026-11-29 WIB — Phase 0C known NOSSA aliases and contract questions
+
+- Tindakan dan file. Tambah `packages/contracts/src/nossa-row-aliases.ts` dan fixture test. Hubungkan pemeriksaan alias ke validator exact incident dan tesnya. Perbarui `docs/Field-Mapping.md` serta Handover. Minta bukti pengelola NOSSA tentang pembanding versi dan kelengkapan scan.
+- Target dan dampak. Fixture open/closed tersanitasi dan variasi sintetis. Tidak ada akses database atau request NOSSA. Nol record berubah.
+- Perintah dan hasil. `bun --no-env-file test packages/contracts/src` lulus 30 tes, 102 ekspektasi. `bun run typecheck` dan `git diff --check`. Kasus mencakup delapan alias casing, dua alias CRLF, nilai identik, konflik dan tipe salah, null, key hilang, string kosong dan angka nol di depan.
+- Keputusan teknis. Terapkan alias hanya untuk key teramati dan pertahankan nilai mentah tanpa konversi numerik. Tolak pasangan alias dengan nilai berbeda, termasuk angka vs string sampai aturan setara terverifikasi. Validator exact incident mempertahankan keluaran sempit. Worker belum menggunakan validator.
+- Risiko dan langkah berikutnya. Bukti pembanding dari provider saat nilai sama/kosong dan jaminan paginasi saat data berubah belum tersedia. Verifikasi transform historis dan aktivasi role ETL aktual tetap mengikuti gate. Phase 0C belum keluar.
+- Rollback. Revert helper, integrasi validator, fixture dan dokumen. Tidak ada perubahan eksternal.
+
+## 2026-11-29 WIB — Phase 0C trace dompis_v2 incident update rules
+
+- Tindakan dan file. Telusuri normalizer, snapshot resolver, call site bulk ingestion, status refresh dan projection pada checkout legacy `e786d6e`. Perbarui `docs/Technical-Debt-Audit.md`, `docs/Data-Contract.md` dan Handover.
+- Target dan dampak. Checkout legacy dibaca saja. Tidak ada database, payload nyata atau request NOSSA. Pemeriksaan flag terbatas pada nama flag dan status boolean, tanpa nilai konfigurasi rahasia.
+- Perintah dan hasil. `rg`, `sed`, `git rev-parse`, probe `bun --no-env-file` dengan input sintetis pada normalizer dan fungsi pembanding legacy, serta `git diff --check`. Delapan pemeriksaan lulus. `Last_Update_Ticket` menjadi `date_modified`. Revisi dengan update lebih baru dapat diterima walau `Status_Date` sama. Payload berubah dengan clock sama/kosong menjadi ambiguous pada revision mode. Payload identik dilewati. Probe juga menemukan hilangnya fraksi detik dan bahwa status rank resolver bukan nilai yang ditulis oleh bulk writer.
+- Keputusan teknis. Dasarkan kandidat v3 pada pemisahan clock, no-op untuk data identik, dan rekonsiliasi konflik. Pertahankan presisi clock. Aturan reopen pemilik tetap berlaku setelah merge menerima observasi baru. Mode revision adalah jalur kondisional dan mode proses yang benar-benar berjalan belum diverifikasi.
+- Risiko dan langkah berikutnya. Aturan update aplikasi lama sudah ditemukan. Kelengkapan halaman upstream saat terjadi tie atau mutasi di tengah scan masih memerlukan bukti terpisah. Tidak perlu meminta pemilik menjelaskan ulang aturan update dompis_v2.
+- Rollback. Perubahan hanya dokumentasi. Tidak ada state yang perlu dipulihkan.
+
+## 2026-11-29 WIB — Phase 0C NOSSA modification clock comparison
+
+- Tindakan dan file. Tambah kandidat pembanding `packages/contracts/src/nossa-update-order.ts` dan tesnya. Perbarui `docs/Sync-Engine.md` dan Handover berdasarkan bukti jalur revision dompis_v2.
+- Target dan dampak. Fixture sintetis. Probe SELECT berparameter pada PostgreSQL lokal `dompis_v3` melalui role `dompis_api`. Nol perubahan data, checkpoint, role atau koneksi NOSSA.
+- Perintah dan hasil. `bun --no-env-file test packages/contracts/src` lulus 34 tes dengan 123 ekspektasi. Typecheck, build dan `git diff --check` lulus. SELECT dengan cast `text::timestamptz` dan hasil UTC teks mempertahankan perbedaan satu mikrodetik. Kasus meliputi reopen dengan Status_Date sama, respons stale, zona berbeda, waktu sama/hilang dan dua incident berbeda.
+- Keputusan teknis. Bandingkan Last_Update_Ticket dengan offset eksplisit dan presisi sampai enam digit. Nilai berubah dengan clock setara atau tidak terbaca perlu rekonsiliasi. Jika fakta sama tetapi clock maju, catat clock terbaru tanpa status event untuk mencegah replay yang waktunya berada di antaranya.
+- Risiko dan langkah berikutnya. Pembanding belum terhubung ke worker. Validasi timestamp write/read pada merge aktual dan verifikasi kontrak kelengkapan scan NOSSA tetap terbuka. Aturan update dompis_v2 sudah ditelusuri dan tidak diminta ulang.
+- Rollback. Revert helper, tes dan dokumen. Probe hanya SELECT.
+
+## 2026-11-29 WIB — Ticket Management priority and stable pagination
+
+- Tindakan dan file. Ubah query di `packages/db/src/tickets.ts`, cursor di `apps/api/src/{tickets,ticket-cursor}.ts`, dan kasus tes di `apps/api/src/{auth,ticket-cursor}.test.ts`. Catat aturan di `docs/PRD.md`, `docs/Query-Standards.md`, ADR-059 dan Handover. Telusuri prioritas legacy secara read-only.
+- Target dan dampak. PostgreSQL 18.7 sementara melalui Unix socket dan migrasi 0000–0005. Fixture sintetis dan rollback. Nol perubahan skema atau record pada database kerja.
+- Perintah dan hasil. `bun --no-env-file test` pada cluster terisolasi lulus 52 tes dengan 338 ekspektasi. Typecheck, build dan `git diff --check` lulus. Verifikasi Diamond, Platinum, booking, tanggal laporan null, perpindahan grup halaman, scope, filter, dan signature. Tes awal mengungkap representasi base64url nonkanonik untuk signature. Decoder kini memerlukan representasi kanonik dan tes ulang lulus.
+- Keputusan teknis. Interpretasikan arahan sebagai prioritas daftar Ticket Management. Satu grup untuk ketiga kondisi dengan urutan tanggal laporan terbaru di dalam grup. Tiket yang melebihi kapasitas halaman tetap dilanjutkan. Cursor v2 mengikat grup prioritas dan menolak versi lama. Invalidate atau mulai dari halaman pertama setelah perubahan.
+- Risiko dan langkah berikutnya. Booking bergantung pada booking_at bertipe yang sudah tervalidasi. Perubahan group saat paginasi live memerlukan refresh untuk hasil terbaru. Profil sort pada ukuran scope representatif sebelum menambah index. Kelengkapan paginasi sumber NOSSA tetap terbuka.
+- Rollback. Pulihkan query, cursor dan dokumen. Pengguna perlu memuat ulang halaman saat format cursor berubah. Tidak ada data atau skema kerja untuk di-rollback.
+
+## 2026-11-29 WIB — Local legacy master and user import authorization and synthetic rehearsal
+
+- Tindakan dan file. Catat scope eksplisit pengguna pada `docs/Database-Access.md`. Siapkan impor tambah-saja pada snapshot terdaftar dengan manifest ID terenkripsi dan data demo target tetap dipertahankan. Uji skrip operator `/private/tmp/dompis-master-import-20261129.ts` pada fixture sintetis.
+- Target dan dampak. PostgreSQL 18.7 sementara `dompis_master_rehearsal`, TCP mati dan Unix socket privat. User sintetis disiapkan di memori. Nol perubahan pada target persisten pada tahap uji sintetis.
+- Perintah dan hasil. `initdb`, `pg_ctl`, migrator Bun dan skrip impor melalui stdin. Transaksi role terbatas memproses 3 Region, 16 Branch, 131 Service Area, 393 Workzone, satu Area induk dan 4.098 user. Semua user nonaktif dan global scope false. Assert rollback memastikan nol user dan role transaksi tidak tersisa. `git diff --check` lulus.
+- Keputusan teknis. Gunakan UUIDv7 PostgreSQL dan FK parent terverifikasi. Branch wajib sebagai parent Service Area. Abaikan kredensial dan scope lama pada pass identitas. Simpan mapping record dalam envelope terenkripsi dan audit agregat di target.
+- Risiko, rollback, langkah berikutnya. Restore snapshot dan backup target aktual perlu lulus sebelum commit lokal. Fixture tidak membuktikan kesesuaian nama, timestamp, duplikasi atau parent pada snapshot nyata. Cluster uji sintetis sudah dihentikan.
+
+## 2026-11-29 WIB — Approved local migration of legacy identities and hierarchy
+
+- Tindakan dan file. Pulihkan snapshot sumber 12 tabel, ekstrak proyeksi terbatas, verifikasi backup target dan dry run, lalu commit impor lokal sesuai permintaan pemilik. Catat hasil di `docs/Master-Data-Migration.md` dan Handover. Tidak ada kredensial, row sumber atau ID pengguna masuk Git.
+- Target dan dampak. MySQL 8.0.46 `dompis_snapshot_restore` tanpa jaringan, reader SELECT-only, snapshot `dompis-v3-2026-11-29-111acc23-f81f-48d6-a811-5d1bf222b8c7`. PostgreSQL 18.7 `dompis_v3` lokal melalui Unix socket. Tambahan persis 1 Area struktural, 3 Region, 16 Branch, 131 Service Area, 393 Workzone, 4.098 user dan satu audit. Akun admin demo dan 3 tiket demo tetap ada. Jumlah scope tetap nol. Role transaksi sudah dilepas.
+- Perintah dan hasil. Restore helper, proyeksi SELECT JSON dengan timezone UTC, `pg_dump --format=custom`, dekripsi dan checksum, `pg_restore --no-owner --no-privileges --single-transaction --exit-on-error` pada cluster privat, dan Bun SQL berparameter menggunakan role transaksi terbatas. Hitungan backup dan restore cocok pada 21 tabel. Dry run memakai snapshot nyata dan rollback lengkap. Commit berhasil. SELECT pasca-commit mengonfirmasi rantai FK, status akun dan jumlah per role. Rekonsiliasi manifest AES-GCM mencocokkan 4.641 UUIDv7 dan parent yang diharapkan tanpa selisih. `git diff --check` lulus.
+- Keputusan teknis. Legacy area menjadi Service Area dan legacy service_area menjadi Workzone. Branch diimpor sebagai penghubung. Area induk bersifat structural, bukan target grant. Empat ribu sembilan puluh delapan user diimpor sebagai nonaktif dan tanpa global scope, dengan role officer 4, senior_leader 4, superadmin 1, team_leader 767 dan teknisi 3.322. Password lama dan scope tidak disalin.
+- Risiko dan langkah berikutnya. Akun impor memerlukan reset password, pemetaan scope dan validasi sebelum aktivasi. Belum ada impor tiket historis. Snapshot dan hasil nyata di luar produksi tetap terpisah dari gate NOSSA.
+- Rollback. Backup privat `dompis-v3-before-master-f82db63b-a381-4b07-af6e-711e49f28226` mempunyai checksum, bukti restore dan manifest ID terenkripsi. Hapus tepat baris impor dalam urutan terbalik hanya setelah verifikasi dependensi dan persetujuan rollback. Restore backup penuh memerlukan peninjauan perubahan sesudah impor serta ACL dan ownership. Tidak ada rollback yang dijalankan.
+
+## 2026-11-29 WIB — Verify local imported accounts in User Management
+
+- Tindakan dan file. Uji daftar akun hasil impor melalui API lokal. Tandai bukti mapping C0C-03 selesai pada `docs/Phase-0C-Owner-Decision-Packet.md`. Catat jalur scope eksplisit v2 di `docs/Master-Data-Migration.md`.
+- Target dan dampak. `dompis_v3` lokal melalui role runtime `dompis_api`. Satu sesi smoke akun demo dibuat dan dicabut saat logout. Nol perubahan status atau scope akun impor.
+- Perintah tersanitasi dan hasil. `bun --env-file=.env --env-file=.env.dompis-demo-login`, `createApp().handle` untuk login, `GET /api/admin/users?limit=10`, dan logout. HTTP 200 untuk ketiganya. Sepuluh akun hasil impor pada halaman yang diuji semuanya nonaktif dan global scope false. Cursor halaman berikutnya tersedia. `git diff --check` lulus.
+- Keputusan dan risiko. Pengguna impor dapat ditinjau melalui User Management. Kode legacy untuk daftar tiket dan Rekap memakai empat tabel Scope Akses untuk Workzone. Rekonsiliasi scope aktual dan keputusan apakah lokasi profil turut memberi akses masih terpisah.
+- Rollback dan langkah berikutnya. Sesi smoke sudah dicabut. Selesaikan audit per-user terhadap target dan pertahankan akun nonaktif hingga scope serta kredensial siap ditinjau.
+
+## 2026-11-29 WIB — Reconcile explicit and profile scope against local dompis_v3
+
+- Tindakan dan file. Bandingkan scope profil dan grant junction snapshot dengan UUID Workzone pada hierarki target aktual. Jalankan helper lokal `/private/tmp/dompis-scope-reconciliation-20261129.cjs`. Perbarui `docs/Master-Data-Migration.md` dan Handover.
+- Target dan dampak. Snapshot MySQL 8.0.46 dipulihkan sementara dengan jaringan mati, tmpfs dan reader SELECT-only. PostgreSQL 18.7 `dompis_v3` aktual menggunakan transaksi read-only di Unix socket. Nol row scope atau akun berubah.
+- Perintah dan hasil. Restore helper, query projection ID melalui SELECT read-only, dekripsi manifest di memori, perbandingan set maju dan balik per pengguna, serta `git diff --check`. Percobaan awal berhenti karena nama variabel bertabrakan di helper sebelum pemrosesan data. Ulang dengan scope variabel terpisah berhasil. Uji mencocokkan 4.098 pengguna dan 393 Workzone aktif. Scope eksplisit 17.969 pasangan dan gabungan profil plus eksplisit 612.896 pasangan. Keduanya cocok dengan jalur hasil impor, tanpa selisih parent, tambahan, kehilangan, atau Workzone yang terhalang status aktif. Dua junction tidak terselesaikan dan 202 junction duplikat. Nol scope tersimpan dan nol akun impor aktif atau global.
+- Keputusan teknis. Sarankan empat tabel Scope Akses sebagai otoritas karena v2 memakainya dalam pembatasan Workzone daftar tiket dan Rekap. Lokasi profil tetap metadata. Permintaan konfirmasi kebijakan sudah disampaikan kepada pemilik. Artefak `scope-review-ae94b636-35e7-4c51-9d66-1bbc58bdb7db.gcm` menyimpan kedua kelompok secara terenkripsi bersama backup.
+- Risiko dan langkah berikutnya. Rekonsiliasi ini menguji ekspansi kandidat, sementara grant aktual belum dipasang. Jika kebijakan disetujui, deduplikasi dan terapkan grant eksplisit pada akun nonaktif dengan role serta backup terverifikasi. Jangan aktifkan akun sebelum reset password dan review scope. Kontrak kelengkapan NOSSA masih terbuka.
+- Rollback. Container restore dihentikan. Tidak ada write database. Dokumen dan artefak audit dapat dikelola terpisah.
+
+## 2026-11-29 WIB — Confirm hierarchical scope boundaries
+
+- Tindakan dan file. Catat aturan pemilik di ADR-060 dan `docs/Organization-Scope.md`. Perluas fixture regresi `packages/db/src/authorization.test.ts` dengan dua Branch dalam satu Region, dua Service Area dalam satu Branch, dan dua Workzone dalam satu Service Area. Predicate produksi sudah sesuai aturan dan tidak perlu diubah.
+- Target dan dampak. PostgreSQL 18.7 sementara `dompis_v3` melalui Unix socket privat. Fixture rollback dan cluster dihentikan. Nol perubahan pada database kerja dan scope akun impor.
+- Perintah dan hasil. `bun --no-env-file test packages/db/src/authorization.test.ts apps/api/src/auth.test.ts` lulus dua tes dengan 84 ekspektasi. `bun run typecheck` dan `git diff --check` lulus. Hasil membuktikan scope Region mencakup empat leaf, Branch tiga, Service Area dua, dan Workzone satu. Filter ke Workzone tetangga tetap nol.
+- Keputusan teknis. Superadmin menetapkan akses per node. Filter pengguna mempersempit cakupan. Grant parent mengikuti rantai aktif, tidak mencakup cabang saudara di luar parent terpilih. Beberapa grant sah digabung tanpa duplikasi. Area struktural dan kebijakan global dipertahankan.
+- Risiko dan langkah berikutnya. Konfirmasi hierarki tidak menentukan apakah wilayah profil legacy ikut menghasilkan grant. Scope impor belum ditulis dan aktivasi tetap menunggu review.
+- Rollback. Revert fixture dan dokumen. Seluruh data fixture otomatis rollback.
+
+## 2026-11-29 WIB — Phase 0C catalog transfer rehearsal and offset coverage example
+
+- Tindakan dan file. Coba transfer `source_vlookup` pada PostgreSQL terisolasi, jalankan resolver terhadap seluruh katalog, dan periksa tabel lokal. Tambah contoh offset drift di `docs/Data-Contract.md`. Perbarui `docs/Phase-0C-Legacy-Classification-TTR-Reference.md`, `docs/Implementation-Plan.md` dan Handover.
+- Target dan dampak. Snapshot MySQL 8.0.46 terdaftar dipulihkan tanpa jaringan, reader SELECT-only. PostgreSQL 18.7 sementara `dompis_vlookup_rehearsal` diuji dengan 135 row. Rollback menyisakan nol. PostgreSQL lokal `dompis_v3` diperiksa read-only dan tabel katalog berisi nol row. Nol perubahan bisnis atau scope.
+- Perintah dan hasil. Helper restore, `SELECT JSON_OBJECT(...)`, migrator Bun, insert berparameter `jsonb_to_recordset`, perbandingan berurutan semua delapan nilai, dan SHA-256 atas hasil. Resolver berhasil memuat 135 key channel, 20 key customer type dan 40 key service type dengan nol konflik. Semua ID staging versi 7 dan nilai sumber cocok tepat sesudah round trip. Simulasi Bun atas dua page offset mengembalikan jumlah 2 dan 1, nol duplikat dan satu row terlewat setelah satu row lain keluar dari window. `git diff --check` lulus.
+- Keputusan teknis. Katalog siap untuk transfer terkontrol. Validasi resolver katalog tidak membuktikan classifier lengkap dan precedence override. Halaman pendek dan tidak ada duplikasi tidak cukup untuk menandai coverage upstream lengkap.
+- Risiko dan langkah berikutnya. Katalog belum diisi di database kerja. Keputusan pemilihan scope legacy dan bukti kelengkapan NOSSA masih terbuka.
+- Rollback. Transaksi katalog sudah rollback. Kedua lingkungan sementara dihentikan. Dokumen dapat dikembalikan tanpa pemulihan data.
+
+## 2026-11-29 WIB — Verify NOSSA offset scan guard
+
+- Tindakan dan file. Tambah `packages/contracts/src/nossa-window-scan.ts` dan fixture `nossa-window-scan.test.ts`. Perbarui `docs/Sync-Engine.md` dan Handover.
+- Target dan dampak. PostgreSQL 18.7 sementara dengan Unix socket privat untuk regresi. Fixture halaman NOSSA sintetis. Nol request NOSSA, checkpoint atau data bisnis berubah dalam uji ini.
+- Perintah dan hasil. `bun --no-env-file test` lulus 55 tes dengan 354 pemeriksaan. Typecheck dan `git diff --check` lulus. Halaman ganda, metadata/offset tidak cocok, dan halaman setelah akhir teramati ditolak. Halaman penuh di offset 5000 meminta split. Kasus halaman terakhir pendek tanpa duplikat masih bisa melewatkan tiket dan lulus sebagai akhir teramati saja.
+- Keputusan teknis. Pemeriksa memisahkan pengamatan akhir dari bukti cakupan. Hasilnya tidak dapat memajukan checkpoint. Worker belum menggunakan helper.
+- Risiko dan langkah berikutnya. Masih perlu bukti dari provider untuk kelengkapan pada data yang berubah dan penanganan jendela padat pada detik yang sama.
+- Rollback. Helper, tes dan dokumentasi dapat dibalik. Cluster sementara dihentikan.
+
+## 2026-11-29 WIB — Approved source_vlookup import into local dompis_v3
+
+- Tindakan dan file. Verifikasi keberadaan tabel dan impor katalog dari snapshot terdaftar atas permintaan pemilik. Catat scope pada `docs/Database-Access.md`, hasil pada `docs/Phase-0C-Legacy-Classification-TTR-Reference.md`, serta Handover. Skrip operator lokal berada di `/private/tmp/dompis-transfer-vlookup-20261129.cjs` dan `/private/tmp/dompis-apply-vlookup-20261129.ts`.
+- Target dan dampak. MySQL 8.0.46 restore networkless dengan reader SELECT-only. PostgreSQL 18.7 `dompis_v3` lokal port 5432 via Unix socket. Tabel `public.source_vlookup` ada dan awalnya kosong. Commit menambah 135 row katalog dan satu audit migrasi. Nol update tiket, akun atau scope.
+- Perintah tersanitasi dan hasil. `psql -X` read-only untuk preflight, helper restore, SELECT JSON dari katalog, Bun SQL insert berparameter dengan role transaksi terbatas, dan checksum SHA-256 pada delapan nilai sumber. Seluruh 135 cocok dengan checksum rehearsal sebelum dan sesudah commit. Replay menghasilkan nol insert dan checksum yang sama. ID target UUIDv7. `git diff --check` lulus.
+- Keputusan teknis. Pertahankan label sumber di katalog dan jalankan normalisasi pada resolver. Role transaksi tidak memiliki akses write tiket atau read payload arsip, dan dilepas sebelum commit. Buka pgAdmin pada server lokal port 5432 dengan akun admin `root`, refresh `dompis_v3 → Schemas → public → Tables`.
+- Risiko dan langkah berikutnya. Integrasi classifier dengan sumber, kebijakan scope legacy, dan bukti kelengkapan NOSSA masih terbuka. Pengisian katalog tidak mengubah klasifikasi tiket yang sudah ada.
+- Rollback. Baseline katalog kosong dan transaksi menulis audit serta checksum. Jika rollback disetujui, pastikan checksum katalog masih persis sama dan tidak ada penggunaan berikutnya sebelum membalik isi katalog; pertahankan rekam audit. Sumber MySQL tidak berubah.
+
+## 2026-11-29 WIB — Phase 0C classification candidates with the migrated catalog
+
+- Tindakan dan file. Tambah kandidat classifier `packages/contracts/src/ticket-type-candidate.ts` dan tesnya. Catat urutan dan batas kandidat pada `docs/Phase-0C-Legacy-Classification-TTR-Reference.md`. Jalur legacy dibaca sebagai acuan bisnis.
+- Target dan dampak. SELECT read-only atas `dompis_v3.source_vlookup` melalui Unix socket. Data sintetis digunakan sebagai input tiket. Nol tiket, akun atau mapping berubah.
+- Perintah tersanitasi dan hasil. `bun --no-env-file test packages/contracts/src` lulus 40 tes dengan 155 pemeriksaan. Typecheck dan `git diff --check` lulus. Probe Bun SQL terhadap katalog lokal menguji 135 channel, 20 customer type dan tiga override kasus serta menghasilkan nilai yang diharapkan.
+- Keputusan teknis. Uji prioritas konten/nontechnical, SITE/TSEL, DWS, GAMAS, PREMAN, InfraCare, non-numbering, billing dan B2C Unspec sebelum lookup. Gunakan batas kata eksplisit pada marker yang diuji. Konflik path B2B dan tier DATIN yang tidak terbukti ditandai untuk review. Jangan mengisi fallback Reg atau K3 diam-diam.
+- Risiko dan langkah berikutnya. Kandidat belum dipakai worker atau importer. Perlu membandingkan hasil kandidat dengan snapshot penuh dan review selisih sebelum publikasi. Keputusan scope legacy dan bukti kelengkapan NOSSA masih terbuka. Pemilik diminta mengonfirmasi penggunaan scope eksplisit dengan contoh sederhana.
+- Rollback. Revert kandidat, fixture, dan dokumen. Tidak ada perubahan database untuk dipulihkan.
+## 2026-11-29 WIB — Owner clarification: v3 Workzone-only scope
+
+- Phase: Phase 0C / scope policy clarification.
+- Tindakan dan file: perbarui `docs/Organization-Scope.md`, `docs/Master-Data-Migration.md`, `docs/Phase-0C-Owner-Decision-Packet.md`, `docs/Decision-Log.md`, dan Handover ini. Koreksi rekomendasi lama yang menyarankan menyalin grant v2.
+- Keputusan: Superadmin memberi grant v3 pada level yang memang dipilih. Grant Workzone hanya memberi akses tepat ke Workzone itu; Region, Branch, atau Service Area induk tidak perlu diberi grant. Parent yang terlihat pada picker untuk menavigasi ke Workzone bukan grant kecuali ditambahkan eksplisit. Jangan migrasikan otomatis kolom profil atau empat tabel scope v2 ke `user_scopes`; user impor tetap nonaktif tanpa scope sampai Superadmin menetapkan scope v3.
+- Target/database: tidak ada koneksi database dan tidak ada query atau perubahan data.
+- Hasil aktual: inspeksi `ticketAccessPredicate` menunjukkan grant Workzone dicocokkan ke ID Workzone yang sama; grant parent diekspansi hanya melalui FK hierarchy. Inspeksi User Management menunjukkan payload menyimpan level grant yang dipilih, bukan setiap level induk. Tidak ada perubahan kode.
+- Risiko/blocker: picker tetap meminta pilihan parent sebagai konteks navigasi sampai level Workzone; dokumentasi menegaskan bahwa pilihan navigasi itu tidak menjadi grant. Jika pemilik menginginkan pencarian Workzone tanpa menelusuri parent, itu perubahan UX terpisah dan belum diminta. Scope legacy belum diimpor.
+- Rollback: revert wording ADR-061 dan dokumentasi terkait. Tidak diperlukan rollback database.
+- Langkah berikutnya: lanjutkan Phase 0C dari classifier parity dan kontrak kelengkapan NOSSA; jangan menerapkan grant v2 otomatis.
+## 2026-11-29 WIB — Direct Workzone search for User Management scope
+
+- Phase: Phase 0C scope contract / User Management UX.
+- Tindakan dan file: ubah `apps/api/src/users.ts` agar endpoint scope-options menerima pencarian Workzone global tanpa parent; ubah `apps/web/src/routes/admin/users/+page.svelte` untuk mencari dan memilih Workzone langsung; dokumentasikan kontrak pada `docs/Organization-Scope.md` dan ADR-062 di `docs/Decision-Log.md`; append Handover.
+- Alasan teknis: pemilik menghendaki grant Workzone dapat diberikan tanpa memilih Region, Branch, atau Service Area. Filter parent tidak lagi dibutuhkan untuk menemukan leaf, dan pilihan parent tidak pernah disimpan sebagai grant.
+- Target/database: tidak ada koneksi atau perubahan database. Tidak ada SQL data dijalankan.
+- Perintah dan hasil aktual: `bun run typecheck` lulus: Svelte check 0 error/0 warning, API TypeScript lulus, worker TypeScript lulus. `git diff --check` lulus. Tidak menjalankan test integrasi atau browser QA.
+- Dampak implementasi: pencarian prefix kode/nama Workzone tanpa parent, tidak peka kapitalisasi; hanya hierarki aktif; hasil maksimal 50 per halaman berdasarkan keyset UUID dengan satu baris lookahead; pilihan menampilkan jalur kode Area/Region/Branch/Service Area untuk membedakan hasil; tombol muat berikutnya memakai cursor; request global tanpa query ditolak. API tetap memerlukan permission `organization.read` dan global scope seperti sebelumnya. Tidak ada index atau dependency baru.
+- Risiko/blocker: pencarian prefix dapat memindai tabel Workzone kecil sebelum `LIMIT`; master saat ini hanya ratusan Workzone, jadi belum ada alasan bukti untuk index baru. Query plan perlu diukur ulang bila master membesar. Belum ada browser atau route integration test.
+- Rollback: kembalikan route scope-options dan picker ke mode parent-navigated, lalu revert ADR-062 dan keterangan Organization-Scope. Tidak ada rollback database.
+- Langkah selanjutnya: lanjutkan Phase 0C dengan parity classifier terhadap snapshot dan kontrak kelengkapan scan NOSSA.
+## 2026-11-30 WIB — Full-snapshot classifier parity, first pass
+
+- Phase: Phase 0C classifier/source-vlookup parity.
+- Tindakan dan file: audit baca-saja seluruh snapshot terdaftar dengan evaluator sementara yang dihasilkan dari source legacy read-only; stream ke kandidat v3 `ticket-type-candidate.ts`. Tambah hasil agregat pertama pada `docs/Phase-0C-Legacy-Classification-TTR-Reference.md` dan Handover. Runner, consumer, evaluator, dan fixture sintetis berada di `/private/tmp/dompis-classification-parity-run-20261129.cjs`, `/private/tmp/dompis-classification-parity-consumer-20261129.ts`, `/private/tmp/dompis-legacy-classifier-reference-20261129.ts`, dan fixture privat.
+- Target/dampak: snapshot MySQL 8.0.46 terdaftar, dipulihkan networkless ke container tmpfs; role `snapshot_reader` hanya SELECT pada 12 tabel. Tidak ada koneksi atau write ke MySQL sumber, PostgreSQL `dompis_v3`, ticket, atau katalog mapping. Snapshot tetap tidak berubah; output audit hanya agregat privat mode 0600.
+- Perintah tersanitasi: runner Node memanggil verifier restore terdaftar; `docker exec` dengan SELECT JSON yang hanya memproyeksikan fakta classifier dan dua label tersimpan; stdout reader dialirkan ke consumer Bun. Konsumen hanya mengeluarkan jumlah aggregate. `node --check` lulus. Fixture sintetis consumer menghasilkan 3 baris dengan 2 kandidat cocok ke evaluator legacy, 1 unsupported route, dan tanpa data mentah di output. `git diff --check` belum dijalankan sesudah pembaruan dokumentasi ini.
+- Hasil aktual: accounting tepat 1.108.814 baris. Pasangan kandidat sama dengan stored 835.128; evaluator legacy sama dengan stored 974.268; kandidat dan evaluator legacy sama 877.335 dan berbeda 231.479. Kandidat mengeluarkan reason catalog miss pada 157.651, unsupported route pada 54.059, dan DATIN tier unverified pada 7.514. Audit ini tidak mengubah tiket atau mapping.
+- Keputusan/risiko: angka memakai exact pasangan label setelah trim+uppercase, pada snapshot khusus ini; bukan target permanen dan bukan pembuktian bahwa classifier sekarang merekonstruksi semua edit historis. `ticket_raw_bridge_ext.c_description_serviceid` tidak termasuk snapshot, maka evaluator legacy menerima NULL dan memakai fallback K3 yang ada di source. Angka tier DATIN tidak menetapkan tier historis. Kandidat sengaja membiarkan beberapa fallback tidak terselesaikan; pecah selisih per-field dan per-alasan sebelum memutuskan kode.
+- Kendala: percobaan pemantauan proses lewat `ps` diblokir sandbox dan tidak mengubah state; proses selesai normal.
+- Rollback: perubahan dokumen dapat direvert; snapshot audit privat dapat dihapus terpisah jika kebijakan retensi mengizinkan. Tidak ada rollback database/data.
+- Langkah berikutnya: jalankan pass agregat yang memisahkan fallback UNKNOWN/REG, field sumber yang hilang, perubahan label Reseller→Indibiz, tier DATIN yang tidak tersedia, dan override. Perbaiki metrik audit yang belum mengukur penggantian label legacy dengan benar. Jangan mengubah classifier atau historis ticket sebelum kategori dan kontrak input terverifikasi.
+## 2026-11-30 WIB — Full-snapshot classifier parity, mismatch decomposition
+
+- Phase: Phase 0C classifier/source-vlookup parity.
+- Tindakan dan file: rerun stream-only classifier audit with aggregate decomposition; update `docs/Phase-0C-Legacy-Classification-TTR-Reference.md` and append Handover. No production code, migration, or ticket record changed.
+- Target/dampak: same registered MySQL snapshot ID as prior entry, restored to networkless MySQL 8.0.46 tmpfs. SELECT-only reader. No source or PostgreSQL target writes.
+- Perintah/hasil aktual: synthetic fixture for missing B2C customer type, catalog miss, missing segment, and Reseller rename passed with 6 rows; output contained only aggregate counts. Full snapshot returned 1,108,814 rows: totals from first pass reproduced exactly. Candidate/legacy differences: type 1 only 1,237; type 2 only 105,475; both 124,767. Directional categories: legacy `UNKNOWN` fallback while candidate unresolved 109,843; B2C legacy `REG` fallback for type 2 86,944; approved Reseller→Indibiz difference 11,078; DATIN tier source unavailable 7,514; missing-source K3-only evaluator difference 4,933. These categories overlap except for the individual label-only subset; do not sum as a partition. No raw values emitted. `git diff --check` remains to be run after final docs update.
+- Keputusan teknis: the historical output comparison must not reclassify stored rows. Unavailable `c_description_serviceid` remains an explicit gap, not a K3 assignment decision. Initial rule-family breakdown was found to classify some B2C rows as B2B route families because of audit aggregation order; that breakdown is withheld until corrected and rerun.
+- Risiko/blocker: exact-pair counts describe only the registered snapshot and current catalog. Historical stored fields may contain manual or older outputs. Classification contract still needs correct rule-family delta and a source mapping for live NOSSA `C_DESCRIPTION_SERVICEID` (if it is present under the exact normalized field alias); no source call or extra live DB query was made.
+- Rollback: documentation-only revert; no database rollback.
+- Langkah berikutnya: correct audit family categorization to mirror the candidate's actual B2C short-circuit, rerun streaming aggregate, then decide whether candidate fallback behavior should be aligned to verified legacy behavior. Keep historical rows unchanged.
+
+## 2026-11-30 WIB — Full-snapshot classifier parity, corrected family aggregation
+
+- Phase: Phase 0C — legacy discovery and classifier contract validation.
+- Tindakan dan file: rerun the read-only, aggregate-only audit after correcting family grouping to follow the candidate's B2C-before-B2B route. Updated `docs/Phase-0C-Legacy-Classification-TTR-Reference.md`; appended this handover. No application or database schema code changed.
+- Target/dampak: registered snapshot `dompis-v3-2026-11-29-111acc23-f81f-48d6-a811-5d1bf222b8c7`, restored networkless to MySQL 8.0.46 tmpfs and read with SELECT-only account. No source MySQL or PostgreSQL `dompis_v3` writes; no live NOSSA requests. No raw rows, identifiers, catalog values, or credentials emitted.
+- Perintah tersanitasi dan hasil aktual: reran the snapshot stream runner and Bun aggregate consumer in `/private/tmp`; all 1,108,814 ticket rows accounted for and candidate/legacy mismatch total remained 231,479. Corrected exclusive families: B2C NULL/UNKNOWN fallbacks 70,058; B2C missing type-2 REG fallback 86,944; approved Reseller→Indibiz 11,078; unsupported source NULL→UNKNOWN 18,052; missing service number NULL→UNKNOWN 3,131; unchanged DATIN family 7,491; missing segment NULL→UNKNOWN 17,953; missing segment NULL→SQM family 14,921; B2B NULL→UNKNOWN 649; GAMAS family 1,150; TSEL family 27; remaining DATIN/other family cases 23; two additional missing-segment differences 2. Sum equals 231,479. A six-row synthetic consumer fixture also passed and emitted aggregate counts only. `git diff --check` is pending after this documentation update.
+- Keputusan teknis: document historical fallback and mismatch evidence without reclassifying stored tickets. The broad GAMAS/TSEL family counts need marker-level explanation; do not widen matching from family totals alone. Historical DATIN tier remains unknown because `c_description_serviceid` is absent from the registered ticket snapshot. Preserve the already approved `RESELLER`→`INDIBIZ` output normalization.
+- Risiko/kendala: snapshot parity does not prove every stored result came from the current legacy classifier version. The 12-table snapshot cannot establish DATIN tier parity. User-provided NOSSA sample includes `C_DESCRIPTION_SERVICEID`, but the live endpoint-call budget is exhausted, so its exact ongoing contract was not re-probed.
+- Rollback: revert only the appended documentation if the aggregate is later corrected; no database rollback is needed.
+- Langkah selanjutnya: inspect legacy GAMAS/TSEL marker predicates and candidate boundary tests, then perform an aggregate-only marker attribution pass if it distinguishes accidental substring matches from intended signals. Decide implementation parity only from verified rule behavior and keep historical rows unchanged.
+
+## 2026-11-30 WIB — GAMAS/TSEL exact-label marker attribution
+
+- Phase: Phase 0C — legacy discovery and classifier contract validation.
+- Tindakan dan file: ran another read-only aggregate pass with exact, allowlisted classification outputs for mismatching GAMAS/TSEL rows; updated `docs/Phase-0C-Legacy-Classification-TTR-Reference.md` and appended this entry. Scratch consumer under `/private/tmp` emitted no ticket summary or identifier.
+- Target/dampak: same registered 12-table snapshot, networkless MySQL 8.0.46 tmpfs, SELECT-only reader; no MySQL source or PostgreSQL target changes and no NOSSA requests.
+- Perintah tersanitasi/hasil aktual: reran the snapshot streaming verifier and consumer. All 1,108,814 rows accounted for; candidate/legacy difference remained 231,479. GAMAS exact outputs: 1,016 candidate `GAMAS` vs legacy `GAMAS GPON` with GPON marker; 76 candidate `GAMAS DISTRIBUSI` vs legacy `GAMAS GPON` with GPON+DISTRIBUSI; 46 candidate `GAMAS ODP` vs legacy `GAMAS GPON` with GPON+ODP; 12 candidate `GAMAS DISTRIBUSI` vs legacy `GAMAS GPON` with all three markers. TSEL: 18 candidate `TSEL` vs legacy `TSEL LOW`, 8 candidate `TSEL MINOR` vs legacy `TSEL LOW`, 1 candidate `TSEL MAJOR` vs legacy `TSEL LOW`. Aggregates only; no raw facts. Snapshot execution completed successfully.
+- Keputusan teknis: legacy GAMAS precedence is GPON before DISTRIBUSI/ODP; candidate boundary matching also misses 1,016 legacy GPON substring matches. TSEL mismatch arises where legacy flexible substring finds LOW but candidate's token boundary does not. Do not change candidate until signal intent is determined; historical rows remain untouched.
+- Risiko/keputusan dibutuhkan: the TSEL aggregate cannot distinguish intended LOW severity from accidental substring text (for example, LOW inside another word). Owner must choose whether ongoing classification should reproduce v2 substring behavior or correct incidental substring matching while accepting this parity delta. This is a narrowly scoped classifier business decision, not a migration decision.
+- Rollback: documentation-only revert; no database rollback.
+- Langkah selanjutnya: validate the LOW substring behavior with an owner-approved sanitized example or decision, then continue Phase 0C against outstanding API completeness, TTR field sourcing, and migration/retention contracts. `git diff --check` passed after these edits; no commit until the phase quality gate is complete.
+
+## 2026-11-30 WIB — Owner decision: preserve v2 TSEL LOW matching
+
+- Phase: Phase 0C — legacy discovery and classifier contract validation.
+- Tindakan dan file: owner selected v2 behavior. Updated `packages/contracts/src/ticket-type-candidate.ts` to normalize away separators and match TSEL severity by substring in legacy priority order; updated the existing `SLOW` expectation in `packages/contracts/src/ticket-type-candidate.test.ts`; corrected TSEL parity notes in `docs/Phase-0C-Legacy-Classification-TTR-Reference.md`; recorded ADR-063 in `docs/Decision-Log.md`; appended this handover.
+- Database target/dampak: none. No MySQL or PostgreSQL query/write, no NOSSA call, and no ticket reclassification.
+- Hasil pengujian aktual: automated tests, typecheck, and sync integration were not run in this action. The existing fixture expectation was edited but not executed. `git diff --check` pending after the documentation edits.
+- Keputusan teknis: apply the owner's decision only to TSEL severity: case-insensitive, separator-insensitive substring matching with v2 priority CRITICAL, LOW, MAJOR, MINOR, PREMIUM SITE. `SLOW` now intentionally matches LOW. Do not generalize to GAMAS without a separate evidence review.
+- Risiko: a changed-only synchronization may update ongoing tickets' classification when it processes current source facts under this rule. Historical rows remain untouched unless a separately reviewed reclassification plan is approved. GAMAS parity remains unresolved.
+- Rollback: revert ADR-063, candidate marker helper/change, and the prior fixture expectation. No database rollback.
+- Langkah selanjutnya: run targeted classifier verification at the next permitted verification step; continue Phase 0C source/API completeness, TTR sourcing and migration/retention evidence. `git diff --check` passed. No commit until phase exit.
+
+## 2026-11-30 WIB — Reconcile NOSSA reopen gate with v2 update audit
+
+- Phase: Phase 0C — legacy discovery and source-contract validation.
+- Tindakan dan file: reviewed existing read-only update-path evidence in `docs/Technical-Debt-Audit.md` against the Phase 0C checklist. Updated `docs/Phase-0C-Contract-Access-Discovery.md` and `docs/Execution-Readiness.md` so the owner's already-decided same-incident reopen rule is not requested again; kept upstream completeness guarantees as open gates.
+- Database/endpoint target: none. No database query or write, no endpoint call, no source-code mutation in `dompis_v2`.
+- Hasil aktual: static v2 source records `Last_Update_Ticket` → `date_modified` as the source update clock, with `Status_Date` stored separately. In revision mode, changed payloads with equal or missing update clocks are ambiguous/quarantined; older changed payloads are stale. The non-revision branch has different behavior. Active deployment mode and upstream ordering/completeness guarantees remain unknown. `git diff --check` passed after these documentation changes.
+- Keputusan teknis: retain the owner's reopen rule and lifecycle vocabulary; treat v2 implementation as historical consumer evidence, not a rule to copy. Do not equate `Status_Date` with source revision ordering.
+- Risiko/blocker: provider behavior across the two resources, ties, concurrent pagination, and window completion at offset limits cannot be proven by source-code inspection or the supplied one-way open→closed pair. No additional live GET budget was used.
+- Rollback: revert these two documentation edits; no database or application rollback.
+- Langkah selanjutnya: perform `git diff --check`; continue snapshot-backed field transform/archive evidence and target-role checks. Phase 0C remains open.
+
+## 2026-11-30 WIB — Recheck local PostgreSQL migration-role readiness
+
+- Phase: Phase 0C — safe migration rehearsal readiness.
+- Tindakan dan file: ran bounded read-only PostgreSQL metadata queries against registered local `dompis_v3`. Updated `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Execution-Readiness.md`, and appended this entry.
+- Target/dampak: PostgreSQL 18.7 Homebrew, Unix socket (`inet_server_addr/port` NULL), database `dompis_v3`, session role `pakbreng`. Metadata only; no business rows, writes, DDL, grants, or credential output.
+- SQL tersanitasi/hasil aktual: queried current database/server identity, selected role attributes, Drizzle migration row count, and existence of `source_vlookup` and `ticket_legacy_archive`. Result: six migration entries; both tables exist; `dompis_api` has LOGIN and is not superuser; `dompis_worker`, `dompis_archive_writer`, `dompis_backup_operator` are NOLOGIN and non-superuser. No `dompis_migrate` role exists in the checked role set. Current `pakbreng` session is a superuser. `git diff --check` pending after documentation changes.
+- Keputusan teknis: local schema foundation and API login are present, but that does not establish an ETL role. Keep the PostgreSQL superuser out of migration runtime and leave historical ETL blocked until a dedicated grant set is verified.
+- Risiko/blocker: local target is persistent, not disposable. The owner capture remains backed by a registered 12-table snapshot and isolated reader, but no historical ETL has run. API migration steps need a dedicated role and separate isolated rehearsal.
+- Rollback: revert documentation only; no database rollback required.
+- Langkah selanjutnya: inspect final migration-writer grant requirements against actual importer/checkpoint operations, then prepare an isolated rehearsal plan and continue the 84-field transform/archive review. `git diff --check` passed. Phase 0C remains open.
+
+## 2026-11-30 WIB — Verify archive field inventory and effective role grants
+
+- Phase: Phase 0C — historical field integrity and protected archive (C0C-05).
+- Tindakan dan file: counted the concrete archive field registry (84 entries), reviewed the existing isolated 1,087-row source serialization evidence, and ran the repository's read-only archive privilege preflight against local `dompis_v3`. Updated `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Execution-Readiness.md`, `docs/Security.md`, `docs/Database-Access.md`, and appended this entry.
+- Database target: PostgreSQL 18.7 Homebrew, local Unix socket, `dompis_v3`. Query ran in `BEGIN READ ONLY` with a 3-second statement timeout and ended with `ROLLBACK`; no DDL/DML or business rows.
+- SQL/hasil aktual: `psql -X -d dompis_v3 -f scripts/audit-archive-access.sql`. Target guard passed; `source_vlookup` and scope marker exist. `dompis_api`/worker cannot SELECT or INSERT `legacy_payload`; archive writer can INSERT but not SELECT; backup operator can SELECT but not INSERT. Writer/recovery roles are NOLOGIN. `root` LOGIN has both payload SELECT and INSERT; `pakbreng` is SUPERUSER. Static count found exactly 84 archive field definitions. Existing isolated source probe serialized 1,087 snapshot rows, including 64 rows with microsecond timestamp values; that was a sample, not full row reconciliation. No secrets or payload values were emitted.
+- Keputusan teknis: distinguish proven field enumeration/serialization and PostgreSQL ACL isolation from complete source-to-target transforms, full ticket accounting, and at-rest encryption. Verified encrypted backup is not evidence that the live PostgreSQL JSONB payload is encrypted at rest.
+- Risiko/blocker: operator roles have no login and no proven operational recovery path. `root` retains direct payload access; API runtime uses `dompis_api`, but administrative credentials must stay out of runtime. Encryption/control of the live data volume is unverified. C0C-05 remains open.
+- Rollback: documentation-only rollback; SQL transaction rolled back and changed no database state.
+- Langkah selanjutnya: confirm storage-encryption evidence for the persistent local PostgreSQL volume using approved local metadata, then continue the exact 84-field typed-transform and full archive-accounting review. Keep operator roles NOLOGIN until their credentials and recovery controls are safely registered. No app archive reader or ETL is enabled.
+
+## 2026-11-30 WIB — Confirm live PostgreSQL volume is not encrypted
+
+- Phase: Phase 0C — historical field integrity and protection (C0C-05).
+- Tindakan dan file: checked the local PostgreSQL data path mount and APFS volume encryption metadata read-only; checked archive row count only. Updated `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Execution-Readiness.md`, `docs/Security.md`, `docs/Database-Access.md`, and appended this entry.
+- Target/dampak: local macOS persistent PostgreSQL development target `dompis_v3`; no database writes, no schema changes, no payload read, no endpoint call.
+- Perintah tersanitasi/hasil aktual: `df -h /opt/homebrew/var/postgresql@18`; `diskutil info /System/Volumes/Data`; `psql -X -d dompis_v3 -c "SELECT count(*) FROM ticket_legacy_archive"`. The data path is on APFS Data; `FileVault: No`. Archive row count: 0. `diskutil info /System/Volumes/Data` required the approved escalated read-only call because the sandbox could not access DiskManagement. No device/volume UUID or identifier is retained here.
+- Keputusan teknis: the persistent local PostgreSQL database does not currently have verified at-rest encryption; encrypted backup artifacts do not protect live table storage. Continue blocking sensitive history import to this target until disk encryption is enabled or a separately reviewed field-level encryption approach is approved and implemented.
+- Risiko/blocker: archive roles deny API access, but `root` has direct archive payload SELECT/INSERT and `pakbreng` is SUPERUSER. The table is empty, so this is a pre-import control gap rather than an observed legacy data exposure. FileVault enablement is an OS-level action with system-wide effects; no setting was changed.
+- Rollback: none; read-only checks only. Documentation can be reverted if evidence is superseded.
+- Langkah selanjutnya: resolve local storage protection before any sensitive archive write; continue static mapping/typed-transform review and no-data fixture design. `git diff --check` passed after documentation updates.
+
+## 2026-11-30 WIB — C0C-05 archive protection decision gate identified
+
+- Phase: Phase 0C — historical field integrity and protection (C0C-05).
+- Tindakan dan file: reconciled the 84-field encoder, sampled serialization evidence, effective PostgreSQL grants and local APFS encryption status. Updated `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Execution-Readiness.md`, `docs/Security.md`, `docs/Database-Access.md`, and this handover.
+- Target/dampak: static repository inventory and registered local PostgreSQL 18.7 `dompis_v3`; local OS volume metadata only. Archive table row count is zero. No historical data was inserted or read; no schema/role setting was changed.
+- Hasil aktual: 84 archive field definitions; previously recorded isolated source serialization sample was 1,087 rows, including 64 rows with microseconds. Effective grants isolate API/worker from payload; archive-writer INSERT-only and backup-operator SELECT-only, both NOLOGIN; `root` can SELECT/INSERT and `pakbreng` is SUPERUSER. PostgreSQL's APFS Data volume has FileVault off. `git diff --check` passed.
+- Keputusan teknis: do not insert sensitive historical payload until the storage-protection requirement is met. Existing encrypted snapshots/backups remain distinct from live database at-rest protection. Archive retention remains indefinite by owner decision.
+- Risiko/keputusan yang dibutuhkan: choose an approved live-storage control before archive ETL: enable FileVault for the local Data volume (system-wide OS change), or approve a field-level encrypted archive design with a separate key lifecycle and restore procedure. No option was enacted. Archive is currently empty, so no observed archive exposure.
+- Rollback: no database rollback; all database/OS checks were read-only. Documentation can be updated when the owner selects the control.
+- Langkah selanjutnya: await the archive at-rest control choice while continuing independent source-transform and NOSSA contract discovery. Do not run sensitive archive ETL before that choice and implementation. Phase 0C remains open.
+
+## 2026-11-30 WIB — Separate archive serialization from ticket transform readiness
+
+- Phase: Phase 0C — C0C-05 historical field integrity and transform discovery.
+- Tindakan dan file: statically traced `legacyTicketArchiveFields`, `encodeLegacyTicketArchive`, `transformLegacyTicketCore`, and all repository call sites. Confirmed the archive registry has 84 entries and found no ETL/importer composing the archive encoder with the core transform. Updated `docs/Legacy-Field-Mapping.md`, `docs/Phase-0C-Contract-Access-Discovery.md`, `docs/Execution-Readiness.md`, and appended this entry.
+- Database/endpoint target: none. No SQL, data access, live endpoint call, test suite, typecheck, or source-code change.
+- Hasil aktual: `transformLegacyTicketCore` emits nine outputs: incident, status, lifecycle, reported_at, resolved_at, closed_at, source_workzone, workzone_id, and quality_flags. It relies on caller-supplied normalized source facts and a Workzone lookup Map; it performs no query or write. The 84-key encoder validates/archive-serializes values but does not perform eligibility, classification, typed mapping, or checkpointing. `git diff --check` pending after documentation changes.
+- Keputusan teknis: do not describe the 1,087-row serialization sample as ticket migration acceptance. Bucket/KPI, source_vlookup types, remaining typed fields, eligibility and exact total reconciliation remain separate, unimplemented transforms. Keep the complete source archive as original-value evidence.
+- Risiko/blocker: Phase 0C/3A still need a complete importer and typed transform contract. Sensitive archive writes also remain blocked pending at-rest protection because FileVault is disabled on the local PostgreSQL data volume; archive table is currently empty.
+- Rollback: documentation-only revert; no DB or runtime rollback.
+- Langkah selanjutnya: complete the source-field disposition audit and prepare an import coverage matrix; continue upstream API completeness and migration-role review. `git diff --check` passed. Do not start ETL or add app archive readers.
+
+## 2026-11-30 WIB — Measure full-snapshot bucket candidate using source_vlookup
+
+- Phase: Phase 0C — C0C-02 Semesta/report contract and historical bucket delta.
+- Tindakan dan file: completed a read-only aggregate pass over the registered 12-table snapshot, deriving candidate ticket types from the 135-row `source_vlookup` catalog and applying the shared operational bucket rule. Recorded the candidate and its limitations in `docs/Phase-0C-Bucket-Golden-Fixture.md`; updated `docs/Phase-0C-Contract-Access-Discovery.md` and `docs/Execution-Readiness.md`; appended this handover.
+- Database target: registered encrypted MySQL snapshot restored to isolated, networkless MySQL 8.0.46. SELECT-only snapshot reader. No connection to source MySQL, PostgreSQL, or live NOSSA; no business data writes.
+- Perintah tersanitasi: isolated snapshot runner streamed allowlisted ticket and lookup columns; aggregate consumer emitted only normalized bucket labels and counts. A synthetic six-row aggregate-consumer exercise completed. Private aggregate artifact remains beside the registered snapshot and contains no identifiers or raw text.
+- Hasil aktual: 1,108,814 ticket rows and 135 lookup rows processed. Current v3 `source_vlookup` candidate totals: unknown 650,525; `sqm_update` 1,212; `kpi_proactive` 80,897; `non_kpi_unspec` 29,897; `non_technical` 104,066; obsolete 72,703; `kpi_customer` 169,514. There are 402,690 differences from stored legacy buckets. The candidate ticket-type resolver separately differs from legacy evaluation on 231,452 rows, so this is a provisional combined delta, not an accepted historical reclassification. No records changed. `git diff --check` passed after documentation updates; no test suite, typecheck, build, or application code was run.
+- Keputusan teknis: keep the earlier stored-type1 comparison (349,607 changes) as a distinct baseline. Neither comparison authorizes publishing final report counts or updating stored historical bucket membership. Preserve stored legacy bucket values in archive and resolve ticket-type parity/fallbacks before scoped report reconciliation.
+- Risiko/kendala: provisional candidate differences include unresolved legacy fallbacks and source classification discrepancies. First scratch passes failed before producing a complete profile due to variable collision and bucket label normalization; the corrected full pass completed. No customer identifiers/raw values were retained in repository documentation.
+- Rollback: documentation-only rollback; all snapshot access was read-only and isolated; scratch runner/artifact are outside the repository. No data rollback required.
+- Langkah selanjutnya: review ticket-type candidate mismatches and fallback evidence, then compare bucket membership against identical report scope predicates. Continue remaining Phase 0C gates: upstream NOSSA completeness evidence, full typed migration transform and archive protection, and least-privilege migration rehearsal. Phase 0C remains open.
+
+## 2026-11-30 WIB — Reconcile Workzone scope documentation with direct search decision
+
+- Phase: Phase 0C — organization scope contract consistency.
+- Tindakan dan file: reviewed the latest owner decision and ADR-062 against the scope picker and authorization implementation. Corrected the stale structural-Area picker note in `docs/Organization-Scope.md`; appended this handover.
+- Target: repository documentation and static application source only. No database, NOSSA endpoint, or legacy project access.
+- Hasil aktual: direct Workzone search remains available without Area/Region/Branch/Service Area selection; the Workzone grant stores only its selected Workzone ID. Ancestor selections remain navigation context for other grant levels. The old structural-Area paragraph had implied all levels needed parent navigation; it now points to the direct Workzone behavior. No runtime behavior changed. `git diff --check` passed; no tests, typecheck, or build run.
+- Keputusan teknis: follow the explicit v3 owner clarification and ADR-062 for direct Workzone grants; “follow v2” does not override the more specific instruction that a leaf-only Workzone grant needs no ancestor selection. Legacy v2 scopes remain audit evidence and are not auto-imported, per ADR-061.
+- Risiko/kendala: no mismatch was found in the direct Workzone picker/API path during this static review. End-to-end revalidation is not part of this documentation-only correction.
+- Rollback: revert the single documentation line; no application or data rollback.
+- Langkah selanjutnya: continue Phase 0C exit gates, especially ticket-type fallback reconciliation, upstream sync completeness, full migration transforms and protected archive, and least-privilege migration rehearsal. Phase 0C remains open.
+
+## 2026-11-30 WIB — Align GAMAS candidate to verified v2 classifier behavior
+
+- Phase: Phase 0C — C0C-02 ticket classification/source_vlookup parity.
+- Tindakan dan file: inspected the legacy `checkGamasOverride` and its `like()` helper read-only. Updated `packages/contracts/src/ticket-type-candidate.ts` to use case-insensitive substring matching in FEEDER → GPON → DISTRIBUSI → ODP order. Recorded the evidence and decision in `docs/Decision-Log.md` ADR-064 and `docs/Phase-0C-Legacy-Classification-TTR-Reference.md`; marked prior bucket/type deltas provisional in `docs/Phase-0C-Bucket-Golden-Fixture.md`, `docs/Execution-Readiness.md`, `docs/Phase-0C-Contract-Access-Discovery.md`; appended this entry.
+- Database/endpoint target: none. Legacy source read-only; no MySQL/PostgreSQL connection, NOSSA call, migration, or ticket write.
+- Hasil aktual: legacy source uses uppercase substring `includes` for each GAMAS marker and checks GPON before DISTRIBUSI/ODP. This accounts for 1,016 substring GPON mismatches and 134 overlapping-marker mismatches in the prior full-snapshot attribution. Candidate code now reflects that observed behavior. No executable tests, typecheck, or build were run; the existing full-snapshot totals predate this correction and remain stale for acceptance. `git diff --check` pending after these edits.
+- Keputusan teknis: apply verified legacy behavior only to the four GAMAS marker outputs; do not modify historical tickets. Require full parity remeasurement before report or rollout acceptance.
+- Risiko/kendala: without executed classifier fixtures and a fresh snapshot pass, this code change is unverified. Remaining fallback and DATIN differences are open.
+- Rollback: revert the GAMAS candidate change and ADR-064; documentation can be reverted independently. No database rollback.
+- Langkah selanjutnya: run targeted contract tests/typecheck and remeasure full-snapshot classifier and bucket delta at the verification step; continue source scan completeness, historical transform/protection, and least-privilege migration rehearsal. Phase 0C remains open.
+
+## 2026-11-30 WIB — Close snapshot classifier parity except approved Indibiz rename
+
+- Phase: Phase 0C — C0C-02 legacy classification and bucket delta.
+- Tindakan dan file: matched candidate fallbacks, missing-segment routing, PREMAN substring behavior, DATIN type-one gating, `VPN IP` output, and K1/K2/K3 suffix behavior to the read-only v2 classifier. Added exact `C_DESCRIPTION_SERVICEID` alias extraction and synthetic open/closed fixture coverage. Added regression cases, updated field mapping, decision, parity and bucket documentation; appended this handover. Updated scratch audit consumer outside the repository to supply explicit absent DATIN extension value as NULL and emit only fixed-label DATIN mismatch aggregates.
+- Database target/dampak: registered snapshot `dompis-v3-2026-11-29-111acc23-f81f-48d6-a811-5d1bf222b8c7`, restored networkless to MySQL 8.0.46 on tmpfs; table-allowlisted SELECT-only reader. No source MySQL/PostgreSQL `dompis_v3` writes, DDL, live NOSSA requests, or ticket changes.
+- Perintah tersanitasi/hasil aktual: `bun --no-env-file test packages/contracts/src` passed (40 tests, 164 expectations); `bun run typecheck` passed (Svelte 0 errors/0 warnings, API and worker TypeScript checks). The streaming verifier accounted for all 1,108,814 ticket rows and 135 lookup rows. Candidate/reference agree on 1,097,734; the only 11,080 exact-pair differences are former `RESELLER` labels consolidated to `INDIBIZ` as approved. DATIN/PREMAN mismatch aggregate is zero. Candidate bucket totals: unknown 564,763; non-technical 189,804; proactive 80,899; unspec 29,897; SQM update 1,234; obsolete 72,703; customer 169,514. Stored bucket labels differ from candidate on 325,328 rows. Snapshot remained read-only; no raw facts or identifiers were emitted.
+- Keputusan teknis: treat the 11,080 rename-only differences as the approved v3 change, not a classifier defect. Do not bulk-reclassify historical tickets. Keep the 325,328 bucket delta as a report/history reconciliation item; it does not invalidate the owner-approved bucket rule or authorize publishing unscoped counts.
+- Risiko/kendala: the isolated classifier comparison supplies NULL for a legacy extension field absent from the snapshot; v2's exact fallback produces K3 for rows with type 1 DATIN. The NOSSA alias and pure rule are now covered, but no production sync/import path composes them yet. Upstream scan completeness, bucket report scope/denominators, offsetless booking timezone, archive encryption, complete ETL, migration-role readiness, and isolated historical PostgreSQL rehearsal still block Phase 0C exit.
+- Rollback: revert the candidate/alias changes and ADR-065; revert documentation independently. No database/data rollback required.
+- Langkah selanjutnya: run `git diff --check`, close remaining C0C-01/02/05/06 evidence or decisions, update the consolidated exit packet, then complete phase review and make the single phase-end commit. Do not run historical ETL while archive at-rest protection and the dedicated migration role remain unresolved.
+
+## 2026-11-30 WIB — Record legacy WIB booking compatibility and sync gates
+
+- Phase: Phase 0C — C0C-02 time contract and final gate inventory.
+- Tindakan dan file: verified the exact v2 `parseWIBDateInput` source behavior: explicit offsets are honored and offsetless values are parsed in `Asia/Jakarta`. Recorded v3 compatibility in ADR-066, `Data-Contract.md`, `Phase-0C-TTR-Legacy-Path-Matrix.md`, `Phase-0C-Owner-Decision-Packet.md`, and `Phase-0C-Contract-Access-Discovery.md`. Updated ADR-064 verification status and appended this handover.
+- Target: read-only local legacy source and repository documentation. No database or NOSSA connection in this action; no application code/data write.
+- Hasil aktual: the owner-supplied `C_BOOKING_DATE` examples are offsetless; the legacy parser explicitly interprets that shape as WIB. ADR-066 adopts this compatibility behavior, requires honoring explicit offsets, and requires malformed input rejection/raw archive preservation. This closes the repeated booking-timezone question; a shared v3 parser remains implementation work.
+- Verifikasi aktual: previously completed full classifier pass accounts for 1,108,814 tickets, with only 11,080 approved Reseller→Indibiz label differences and 325,328 bucket-vs-legacy stored differences. Contract suite passed 40 tests/164 expectations; workspace typecheck passed for Svelte, API and worker. `git diff --check` is pending after these latest documentation edits.
+- Risiko/blocker: upstream ordering/window completeness still lacks an approved additional NOSSA probe; the earlier 12-GET budget is exhausted. Archive table has zero rows, but live PostgreSQL volume has FileVault off. Historical ETL/importer, full typed field transforms, operator recovery and dedicated PostgreSQL migration role/rehearsal remain open.
+- Rollback: revert ADR-066 and related documentation to keep offsetless booking as raw-only; no runtime/database rollback.
+- Langkah selanjutnya: obtain the owner's choice for live storage protection and a separate bounded NOSSA GET budget, while continuing source-independent field disposition and migration-role planning. Close Phase 0C only after the open evidence/policy gates and final acceptance review; create the commit at phase exit.
+
+## 2026-11-30 WIB — Revalidate classifier contracts and booking-gate wording
+
+- Phase: Phase 0C — C0C-02 contract consistency and verification.
+- Tindakan dan file: corrected stale wording in `docs/Data-Contract.md` and `docs/Phase-0C-Owner-Decision-Packet.md`: the v2-compatible WIB interpretation for offsetless `C_BOOKING_DATE` is settled, while the formal NOSSA timezone specification remains undocumented. Appended this handover entry.
+- Target: repository files only. No database, live endpoint, source snapshot, or legacy runtime access; no business rows affected.
+- Hasil pengujian aktual: `bun --no-env-file test packages/contracts/src` passed (40 tests, 165 expectations). `bun run typecheck` passed: Svelte reports 0 errors/0 warnings; API and worker TypeScript checks passed. `git diff --check` passed after documentation edits.
+- Keputusan teknis: retain ADR-066 compatibility interpretation; do not present formal upstream timezone documentation as a phase gate. Keep pagination/window completeness and closed→open source ordering evidence open.
+- Risiko/blocker: Phase 0C remains open for NOSSA completeness evidence, report-scope/denominator validation, complete typed historical ETL and reconciliation, archive at-rest protection, and least-privilege migration role/rehearsal. The pending owner choices for local archive protection and any additional bounded NOSSA GET budget have not been received; no protected archive ETL or extra live request was run.
+- Rollback: documentation-only revert of the two wording corrections; no application, database, or data rollback.
+- Langkah berikutnya: continue the safe, source-independent Phase 0C audit; resume archive/migration and NOSSA evidence work only within the applicable approved storage and endpoint limits. Do not create the phase-end commit until every exit gate is satisfied.
+
+## 2026-11-30 WIB — Reconcile Phase 0D readiness with approved rules
+
+- Phase: Phase 0C → Phase 0D contract consistency.
+- Tindakan dan file: reconciled stale readiness statements with owner decisions ADR-057 and ADR-066 in `docs/Phase-0D-Design-Readiness.md`, `docs/Architecture.md`, and `docs/Legacy-Field-Mapping.md`; checked local Markdown link targets across `docs/`.
+- Target: repository documentation only. No database, source snapshot, NOSSA endpoint, or runtime access; zero business rows affected.
+- Hasil aktual: F01/F03 now identify the owner-approved bucket rule and retain full-snapshot historical delta reconciliation as an evidence gate. F04 and the architecture now use ADR-066's WIB compatibility parser for offsetless booking, honor explicit offsets, and distinguish that decision from the undocumented formal provider specification. The 84-field report-date evidence no longer incorrectly implies that upstream booking timezone itself remains a v3 decision. Static link check scanned 45 Markdown files and found zero missing local targets. `git diff --check` passed.
+- Keputusan teknis: no changes to owner-approved business rules; preserve the exact evidence boundary between v2-compatible parsing and the NOSSA provider's undocumented formal timezone contract.
+- Risiko/blocker: Phase 0C remains open for provider ordering/window completeness, report-scope reconciliation, full typed transforms and historical ETL, protected archive at-rest controls, and a least-privilege migration role/rehearsal. The archive protection and any additional NOSSA request budget remain pending; this action did not change OS encryption, database roles/data, or call the endpoint.
+- Rollback: documentation-only revert of the three files; no application or database rollback.
+- Langkah berikutnya: continue non-invasive reconciliation work; do not import sensitive payloads or make more live NOSSA calls until their respective controls/budget are settled. Create the single commit only after the Phase 0C exit checklist is actually satisfied.
+## 2026-11-30 WIB — Ticket Management siap diuji secara lokal
+
+- Phase: implementasi awal Ticket Management untuk uji lokal; Phase 0C tetap terbuka.
+- Tindakan dan file: menambahkan halaman `apps/web/src/routes/ticket-management/+page.svelte`; menyempurnakan query dan endpoint daftar/detail pada `packages/db/src/tickets.ts` dan `apps/api/src/tickets.ts`; menambahkan batas hari WIB beserta test di `apps/api/src/ticket-time.ts` dan `.test.ts`; mengarahkan login berizin ke halaman ticket di `apps/web/src/routes/+page.svelte`; memperbarui cara menjalankan dan akun lokal di `docs/Getting-Started.md`. Memperbaiki picker wilayah agar opsi administratif hanya dimuat ketika sesi memiliki `users.manage` dan scope global.
+- Target database: PostgreSQL lokal `dompis_v3`; pemeriksaan data sebelumnya hanya agregat/read-only. Tidak ada perubahan data, schema, akun, password, atau request NOSSA pada pekerjaan UI ini. Username akun Superadmin aktif yang sudah ada adalah `dompis-demo`; password tidak dibaca, dicatat, maupun diubah.
+- Perintah tersanitasi dan hasil aktual: `bun run typecheck` lulus (web 0 error/0 warning, API dan worker TypeScript lulus); `bun --no-env-file test apps/api/src/ticket-time.test.ts packages/contracts/src` lulus (42 test, 170 assertions); `bun run build` lulus untuk web dan API; `git diff --check` lulus. Smoke test lokal: `/ticket-management` HTTP 200, `/health/ready` HTTP 200, dan GET `/tickets?population=current` tanpa sesi HTTP 401.
+- Fitur: daftar default mencakup ticket open dan ticket yang ditutup pada hari berjalan WIB, pilihan open/closed hari ini/status tak dikenal/anomali/semua riwayat, prioritas Diamond/Platinum dan ticket ber-booking, filter/search, keyset cursor, detail ber-field allowlist, serta tema gelap/terang. Query tetap menerapkan scope dan permission di server. Halaman tidak memanggil NOSSA. Target lokal yang ditemukan hanya berisi 3 ticket uji (2 open dan 1 closed historis); tidak ada angka ringkasan global yang direkayasa.
+- Pengujian browser: rute tanpa autentikasi diarahkan ke login sesuai desain. Skenario autentikasi dan tampilan data setelah login belum diuji melalui browser karena password akun yang sudah ada tidak tersedia untuk agent; jangan reset password otomatis. Pengguna dapat menguji memakai akun lokal `dompis-demo` dan password yang sudah diketahui pemilik.
+- Keputusan teknis: rute UI `/ticket-management` dipisahkan dari endpoint API `/tickets` untuk menghindari konflik proxy Vite. Picker hirarki dibatasi ke sesi yang berhak; pencarian Workzone langsung tidak memerlukan pemilihan parent. Populasi current dan closed-today menggunakan rentang setengah terbuka berdasarkan tengah malam WIB.
+- Risiko/kendala: verifikasi authenticated end-to-end belum selesai; database lokal memiliki sedikit data uji sehingga tidak mewakili volume produksi. Filter anomali memakai kondisi lifecycle/bucket unknown dan lifecycle closed tanpa `closed_at`; tidak menyimpulkan anomali lain yang belum didefinisikan. Sebagian working tree sudah memiliki perubahan phase lain; jangan membuat commit yang mencampur perubahan di luar lingkup sebelum review dan exit phase.
+- Rollback: kembalikan file halaman, route ticket, helper waktu, redirect login, dan catatan Getting Started pada perubahan ini. Tidak diperlukan rollback database karena tidak ada write.
+- Langkah berikutnya: login lokal pada `http://127.0.0.1:5175` sebagai `dompis-demo` memakai password yang sudah diketahui pemilik; validasi daftar, filter, cursor, detail, dan pergantian tema. Setelah itu lanjutkan quality gate dan pekerjaan Phase 0C yang masih terbuka; buat satu commit pada akhir phase sesuai instruksi.

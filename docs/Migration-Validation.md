@@ -39,13 +39,104 @@ Scope/manifest filter must be added for actual comparison: queries above are tar
 ## 4. Test matrix
 Use synthetic fixtures: legacy integer id, duplicate normalized incidents, blank/missing status, invalid date, differing reported_date/dt, leading-zero service, old >32-char incident, unknown scope, pre-2026 closed, legacy manual row, local-only field, valid old closure, closed→open, older live record, equal conflicting version, missing vs null. Simulate crash after PG commit before ack; checkpoint resume and same snapshot re-run; manifest mismatch and aborted write; final delta modifying old ID. Run Drizzle migration on clean disposable PG18; test constraint and grants. No production test writes.
 
+### Phase 0 synthetic preflight evidence
+
+A Bun exercise built five synthetic rows with all 84 documented scalar keys. Each row survived a JSON encode/decode comparison. This checks key presence and the representation of supplied synthetic values. MySQL driver decoding, source type fidelity, database archive persistence, and importer decisions need separate checks.
+
+| Synthetic input | Observed or required result | Evidence |
+|---|---|---|
+| Two old IDs with ` inc-shared ` and `INC-SHARED` | Both normalize to one canonical key. Migration must account for both old IDs and preserve their original values. The winner policy comes from explicit collision disposition. | Normalized key and original JSON verified. Import disposition pending (MV03/MV04). |
+| Embedded space, 100 characters, 101 characters | Invalid embedded space rejected, 100 characters accepted, 101 rejected. Archive the original with a reason when canonical ticket creation is blocked. | Incident outcomes verified. Archive disposition pending (MV04). |
+| Service number with leading zeros, explicit null, empty reported date, offsetless companion and zero closure date | Preserve original scalar representations. Apply date policy separately from original-value preservation. | JSON round trip verified. Source decoding and date conversion pending (MV02/MV05). |
+| Null or unmatched Workzone | Retain source values. Ticket remains unmapped and outside ordinary scoped views until a verified match exists. | JSON round trip verified. Scope enforcement pending migration parity (MV06). |
+
+### Archive access and replay drill (PostgreSQL 18.7)
+
+A disposable PostgreSQL cluster applied migrations `0000`–`0004` and exercised one synthetic quarantined archive row with four distinct roles. This drills the grant pattern and replay primitive.
+
+| Role | Verified result |
+|---|---|
+| Archive writer | Could insert a row and select `legacy_ticket_id` and `row_hash`. Payload SELECT, UPDATE and DELETE were denied. |
+| API and worker | Each could select from `tickets`. Archive payload SELECT was denied for both. |
+| Recovery operator | Could read the original payload. TRUNCATE was denied. |
+
+Replaying the same legacy ID with a different payload via `ON CONFLICT (legacy_ticket_id) DO NOTHING` preserved the first row and hash. The importer still needs to compare the incoming hash with the stored hash after a conflict and stop the batch on discrepancy before advancing its checkpoint. The test did not install service grants, exercise the imported-row path with a ticket FK, or establish production archive encryption and audit controls.
+
+### Full key archive encoding probe
+
+A separate disposable PostgreSQL 18.7 database applied migrations `0000`–`0004` and wrote one synthetic quarantine archive with all 84 keys. PostgreSQL JSONB preserved explicit nulls, empty strings, UTF-8 text, surrounding spaces, a leading-zero service number, an INT maximum, tinyint numerics, and a six-digit fractional timestamp string. Rebuilding the checksum over ordered key/value pairs from the retrieved JSONB matched the original SHA-256. Replacing empty text with null or shortening the fractional string changed the hash. This validates the proposed lossless representation on the synthetic payload. The production decoder and historical ETL remain separate checks.
+
+On 2026-11-29 the v1 encoder passed a second synthetic round trip through PostgreSQL 18.7 JSONB over a private Unix socket. The bound parameter used serialized JSON cast from text to JSONB, and the return value was parsed from JSONB text before recomputing the checksum. The first attempt binding serialized JSON directly as JSONB failed the encoder's field count check. Use explicit serialization and verify the stored JSON value is an object when connecting the archive writer. This probe used a SELECT expression. The MySQL reader, archive writer transaction and migration checkpoints still require integration evidence.
+
+A follow-up probe applied migrations `0000`–`0005` to a fresh PostgreSQL 18.7 cluster and used the v1 encoder on one synthetic 84-field row. A parameterized transaction inserted one migration run and one quarantine archive record with a 32-byte checksum. The stored checksum and the checksum reconstructed from the returned JSONB both matched. The forced rollback left zero run and archive rows. The database owner ran the probe. The end-to-end migration service role, checkpoint handling and canonical ticket import still require separate validation.
+
+The source-side probe restored the registered 12-table encrypted snapshot into network-isolated MySQL 8.0.46. Its SELECT-only reader extracted the first 512 and last 512 tickets by old ID, plus 64 with nonzero microseconds. The distinct sample contained 1,087 rows. With the connection timezone fixed to UTC, an explicit 84-column JSON projection returned temporal strings at their source precision and signed integers as numbers. The encoder accepted all sampled rows, including the 64 with fractional values. Only aggregate counts and failure categories were emitted. This validates a sample of archive serialization. Full row accounting, runtime field transforms and checkpoint reconciliation remain open.
+
+### Historical closure and WIB day-boundary drill
+
+An isolated PostgreSQL 18.7 database applied migration files `0000`–`0004`. The existing lifecycle constraint rejected an open ticket with a canonical `closed_at`. The candidate representation retained that source close value in the linked archive while keeping canonical `closed_at` NULL and a quality flag on the open ticket. This is a tested representation for subsequent disposition review.
+
+Four synthetic tickets exercised the start and end of a WIB business day, missing resolve time, and missing local close time. The hourly predicate included the close exactly at the start and excluded the close exactly at the next start. A closed ticket with a resolve time but without `closed_at` contributed no hourly close. Closed tickets with no resolve time retained NULL compliance. This test covers schema acceptance and the documented predicates. It does not establish how many source conflicts can be promoted or validate the reporting implementation.
+
+### Snapshot incident reconciliation baseline
+
+The registered MySQL snapshot has 1,108,814 old ticket IDs. Of these, 1,108,772 pass the canonical-key shape check and 42 require full-row retention with an invalid-character reason. The canonical normalization scan reported zero collision groups among valid keys. The valid-key count is the starting population for further eligibility validation. The dry-run must reconcile every old ID to exactly one final disposition and verify that quarantined original values remain retrievable through the restricted recovery path.
+
+### Restricted ticket ETL login and restore
+
+Two disposable PostgreSQL 18.7 databases ran on a private socket. The operator applied schema migrations as the object owner, and a separate login with no administrative role attributes performed the ticket/archive writes. The login received column-level INSERT and SELECT grants for the tested ticket and archive fields, plus SELECT on sync-run ID and stream. The operator precreated the synthetic legacy migration run.
+
+The first transaction wrote one ticket and one linked archive row. A replay and a replay after custom-format dump/restore preserved the ticket UUID and original archive hash. Each login session was denied archive payload SELECT, user password hash SELECT, ticket UPDATE, archive DELETE, sync-run UPDATE and CREATE TABLE in the application schema. The login used the private rehearsal socket. Production login authentication, organization/user imports, checkpoints and live upserts require separate proof and grants on the registered target.
+
+A follow-up on PostgreSQL 18.7 ran the actual v1 archive encoder and core transform on a synthetic open ticket with old closure time and unmapped Workzone. The restricted login inserted the candidate and its 84-field archive atomically using column-level grants. Replay preserved the same ticket UUID, legacy ID and checksum. The recovery-side check verified the original closure value in the archive, an empty canonical closure and Workzone, and the corresponding quality flag. The writer was denied archive payload reads, password hash reads, ticket updates and checkpoint updates with SQLSTATE 42501. This probe leaves checkpoint grants to the separate checkpoint rehearsal and uses a disposable role and database.
+
+### Transaction, disconnect and checkpoint race drills
+
+Two isolated PostgreSQL 18.7 clusters used synthetic checkpoint data. The transaction drill applied migrations `0000`–`0004`, connected as a restricted ETL role, inserted a ticket and linked archive, and advanced its checkpoint inside one transaction.
+
+- Closing the session without COMMIT left zero tickets, zero archive rows and checkpoint position zero.
+- A committed run produced one ticket, one linked archive row and checkpoint position one. Replaying the batch from a fresh connection preserved the UUID, hash and position. This exercises ignored client acknowledgement through replay. It does not inject a transport failure after COMMIT.
+- A wrong manifest and a changed archive hash both failed without changing the committed rows or position. The rehearsal RLS policy prevented an UPDATE from reaching the upstream closed checkpoint.
+- In the race drill, a second connection trying to lock the same checkpoint was rejected with SQLSTATE `55P03` after a 250 ms lock timeout. After the first connection committed position one, a stale update expecting position zero affected zero rows.
+
+These results validate the primitives for MV10. The production importer, live-sync coordination, actual manifests, service grants and full historical rehearsal remain separate checks.
+
+A follow-up in PostgreSQL 18.7 used a disposable NOLOGIN writer role via `SET ROLE`. The synthetic transaction acquired the writer lock, checked its manifest and checkpoint, wrote a ticket and linked archive, and advanced the checkpoint. Replay retained the same UUID and position without another row. An archive hash or UUID mismatch failed after a candidate insert and rolled that insert back. A wrong manifest failed before any insert. A second prepared batch forced to roll back preserved the first committed position and row counts. The writer could update only the state column on its exact rehearsal stream under row-level security. Both the NOSSA Closed checkpoint and another migration snapshot checkpoint were unchanged. The writer was denied archive payload SELECT. These grants are evidence for the isolated role and were kept out of the persistent target. The importer must reproduce this behavior when its registration, connection and actual snapshot checkpoint are available.
+
+### Lost COMMIT acknowledgement and shared writer guard
+
+- **Lost acknowledgement.** A local proxy on a private Unix socket withheld PostgreSQL's actual `CommandComplete(COMMIT)` frame and closed the connection. The client returned an error without seeing an acknowledgement. A fresh direct connection found the committed ticket, its archive row and checkpoint position one. The next batch started from position one and advanced to two. The first UUID, archive hash and upstream closed checkpoint stayed unchanged. This verifies a real transport interruption in the synthetic SQL exercise.
+- **Shared writer guard.** A synthetic worker session held a session-level advisory lock and wrote one uncommitted row on the same connection. A separate session on the same database failed to acquire a transaction-level advisory lock with the same key. Closing the worker connection rolled back the pending row and released its lock. The migration session then acquired the lock, inserted one row and committed. The transaction lock was released on commit. A separate database accepted the same key during the worker's lock, confirming that the guard is database-local.
+
+The drills prove PostgreSQL behavior on disposable clusters. The importer and runtime worker must still prove that they use the same database and key, respect a failed acquisition, bind guarded writes to the owning connection, and stop cleanly after connection failure.
+
+### Exact Workzone membership reconciliation before account activation
+
+Compare the approved legacy effective set after translating both old IDs to UUIDs through the same registered manifest. Retain an internal record for each expected pair whose user or Workzone cannot be mapped. Expand prospective target grants through active hierarchy paths, deduplicate them and ignore a direct grant to the structural Area. Evaluate the proposed scope while the candidate accounts remain inactive. The normal login and runtime authorization gates continue to enforce account activation and capability. Reconcile authorized global access separately.
+
+Given resolved staging relations `expected_scope_pairs` and `observed_scope_pairs` with the two UUID columns below, validate both directions. Stage these relations in a restricted session and record only counts in shared logs.
+
+```sql
+SELECT target_user_id, target_workzone_id FROM observed_scope_pairs
+EXCEPT
+SELECT target_user_id, target_workzone_id FROM expected_scope_pairs;
+
+SELECT target_user_id, target_workzone_id FROM expected_scope_pairs
+EXCEPT
+SELECT target_user_id, target_workzone_id FROM observed_scope_pairs;
+```
+
+Do not activate an account with an unmapped or unapproved difference. Keep authorization of the prospective role separate from Workzone membership review. Roll back activation if the approved snapshot, active path or grants changed after comparison.
+
+The isolated PostgreSQL 18.7 probe applied migrations `0000`–`0005`, exercising four inactive synthetic users and two Workzones below a structural Area. Two mapped expected and two observed pairs matched in count, while the set comparisons found one added pair and one removed pair. The manifest translation also caught one unmapped pair. Overlapping Region and Workzone grants produced one observed pair, and a stored structural Area grant yielded none. The probe did not import legacy user accounts.
+
 ## 5. Sign-off record
 Snapshot ID/schema hash: ___; source/target counts: ___; exception counts and decision IDs: ___; rules version: ___; asOf/timezone: ___; tests/results: ___; performance: ___; rollback/restore proof: ___; business owner: ___; DBA: ___; security: ___; release decision: GO / NO-GO. Record actual outcome in Handover; never fill with assumed success.
 
 ## v1.3 additional master and authorization acceptance gates
 | Gate | Required evidence |
 |---|---|
-| ORG-M01 | every eligible old region/branch/area/service_area ID accounted for in target or approved exception; one deterministic structural Area parent is persisted in the manifest, is not inferred as a business grouping, and cannot be granted to ordinary users; no Region-by-Region owner crosswalk required |
+| ORG-M01 | every eligible old region/branch/area/service_area ID accounted for in target or approved exception; one deterministic structural Area parent is persisted in the manifest, is not inferred as a business grouping, and cannot be granted to ordinary users; admin API and import reject ordinary grants to this Area, scope queries ignore injected grants to it, and impact previews and pickers apply the same exclusion; exact descendant and explicit global grants stay valid; no Region-by-Region owner crosswalk required |
 | ORG-M02 | zero orphan active masters; exact parent chain and parent-scoped uniqueness; no ambiguous alias accepted |
 | ORG-M03 | every eligible user mapped; username collisions handled; password rehash/reset and role disposition approved; sessions not migrated |
 | ORG-M04 | each old direct/junction grant accounted for, duplicate/null/orphan/conflict recorded; per-user old vs new effective workzone set difference approved; zero unapproved privilege expansions |

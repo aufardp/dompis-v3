@@ -1,6 +1,6 @@
-import { afterAll, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { and, asc, eq } from 'drizzle-orm';
-import { closeDatabase, database, schema } from './index';
+import { database, schema } from './index';
 import { loadAuthorizationContext, ticketAccessPredicate } from './authorization';
 
 const databaseUrl = Bun.env.DATABASE_URL;
@@ -24,10 +24,6 @@ function firstInserted<T>(rows: readonly T[], label: string): T {
 	if (!row) throw new Error(`synthetic_${label}_insert_missing`);
 	return row;
 }
-
-afterAll(async () => {
-	await closeDatabase();
-});
 
 test('ticket access requires permission and active hierarchy scope', async () => {
 	try {
@@ -57,7 +53,8 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 			}).returning({ id: schema.areas.id }), 'area');
 			const areaB = firstInserted(await tx.insert(schema.areas).values({
 				code: `B-${suffix}`,
-				name: 'Synthetic Area B'
+				name: 'Synthetic Area B',
+				isScopeGrantable: false
 			}).returning({ id: schema.areas.id }), 'area');
 			const regionA = firstInserted(await tx.insert(schema.regions).values({
 				areaId: areaA.id,
@@ -79,6 +76,11 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 				code: `B-${suffix}`,
 				name: 'Synthetic Branch B'
 			}).returning({ id: schema.branches.id }), 'branch');
+			const siblingBranch = firstInserted(await tx.insert(schema.branches).values({
+				regionId: regionA.id,
+				code: `B-SIBLING-${suffix}`,
+				name: 'Synthetic sibling branch'
+			}).returning({ id: schema.branches.id }), 'branch');
 			const serviceAreaA = firstInserted(await tx.insert(schema.serviceAreas).values({
 				branchId: branchA.id,
 				code: `SA-${suffix}`,
@@ -88,6 +90,16 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 				branchId: branchB.id,
 				code: `SA-${suffix}`,
 				name: 'Synthetic Service Area B'
+			}).returning({ id: schema.serviceAreas.id }), 'service_area');
+			const siblingServiceArea = firstInserted(await tx.insert(schema.serviceAreas).values({
+				branchId: branchA.id,
+				code: `SA-SIBLING-${suffix}`,
+				name: 'Synthetic sibling service area'
+			}).returning({ id: schema.serviceAreas.id }), 'service_area');
+			const siblingBranchServiceArea = firstInserted(await tx.insert(schema.serviceAreas).values({
+				branchId: siblingBranch.id,
+				code: `SA-${suffix}`,
+				name: 'Synthetic service area in sibling branch'
 			}).returning({ id: schema.serviceAreas.id }), 'service_area');
 			const workzoneA1 = firstInserted(await tx.insert(schema.workzones).values({
 				serviceAreaId: serviceAreaA.id,
@@ -103,6 +115,16 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 				serviceAreaId: serviceAreaB.id,
 				code: `W3-${suffix}`,
 				name: 'Synthetic Workzone B'
+			}).returning({ id: schema.workzones.id }), 'workzone');
+			const siblingServiceAreaWorkzone = firstInserted(await tx.insert(schema.workzones).values({
+				serviceAreaId: siblingServiceArea.id,
+				code: `W4-${suffix}`,
+				name: 'Synthetic Workzone in sibling service area'
+			}).returning({ id: schema.workzones.id }), 'workzone');
+			const siblingBranchWorkzone = firstInserted(await tx.insert(schema.workzones).values({
+				serviceAreaId: siblingBranchServiceArea.id,
+				code: `W5-${suffix}`,
+				name: 'Synthetic Workzone in sibling branch'
 			}).returning({ id: schema.workzones.id }), 'workzone');
 
 			const scopedUser = firstInserted(await tx.insert(schema.users).values({
@@ -152,6 +174,7 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 
 			await tx.insert(schema.userScopes).values([
 				{ userId: scopedUser.id, areaId: areaA.id },
+				{ userId: scopedUser.id, areaId: areaB.id },
 				{ userId: scopedUser.id, branchId: branchA.id }
 			]);
 
@@ -169,6 +192,16 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 				{
 					incident: `SCOPE-B-${suffix}`.toUpperCase(), workzoneId: workzoneB.id,
 					status: 'OPEN', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
+					operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'scope-test'
+				},
+				{
+					incident: `SCOPE-A3-${suffix}`.toUpperCase(), workzoneId: siblingServiceAreaWorkzone.id,
+					status: 'BACKEND', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
+					operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'scope-test'
+				},
+				{
+					incident: `SCOPE-A4-${suffix}`.toUpperCase(), workzoneId: siblingBranchWorkzone.id,
+					status: 'BACKEND', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
 					operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'scope-test'
 				}
 			]);
@@ -190,7 +223,9 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 				.orderBy(asc(schema.tickets.incident));
 			expect(scopedTickets.map((ticket) => ticket.incident)).toEqual([
 				`SCOPE-A1-${suffix}`.toUpperCase(),
-				`SCOPE-A2-${suffix}`.toUpperCase()
+				`SCOPE-A2-${suffix}`.toUpperCase(),
+				`SCOPE-A3-${suffix}`.toUpperCase(),
+				`SCOPE-A4-${suffix}`.toUpperCase()
 			]);
 
 			const filteredTickets = await tx.select({ incident: schema.tickets.incident })
@@ -210,12 +245,43 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 				.from(schema.tickets)
 				.where(ticketAccessPredicate(globalContext, permissionCode))
 				.orderBy(asc(schema.tickets.incident));
-			expect(globalTickets).toHaveLength(3);
+			expect(globalTickets).toHaveLength(5);
 
 			const deniedGlobalTickets = await tx.select({ incident: schema.tickets.incident })
 				.from(schema.tickets)
 				.where(ticketAccessPredicate(deniedGlobalContext, permissionCode));
 			expect(deniedGlobalTickets).toHaveLength(0);
+
+			const scopeCases: Array<{
+				grant: Partial<Pick<typeof schema.userScopes.$inferInsert, 'regionId' | 'branchId' | 'serviceAreaId' | 'workzoneId'>>;
+				allowedWorkzones: string[];
+			}> = [
+				{ grant: { regionId: regionA.id }, allowedWorkzones: [
+					workzoneA1.id, workzoneA2.id, siblingServiceAreaWorkzone.id, siblingBranchWorkzone.id
+				] },
+				{ grant: { branchId: branchA.id }, allowedWorkzones: [
+					workzoneA1.id, workzoneA2.id, siblingServiceAreaWorkzone.id
+				] },
+				{ grant: { serviceAreaId: serviceAreaA.id }, allowedWorkzones: [workzoneA1.id, workzoneA2.id] },
+				{ grant: { workzoneId: workzoneA1.id }, allowedWorkzones: [workzoneA1.id] }
+			];
+
+			for (const scopeCase of scopeCases) {
+				await tx.delete(schema.userScopes).where(eq(schema.userScopes.userId, scopedUser.id));
+				await tx.insert(schema.userScopes).values({ userId: scopedUser.id, ...scopeCase.grant });
+				const rows = await tx.select({ workzoneId: schema.tickets.workzoneId })
+					.from(schema.tickets)
+					.where(ticketAccessPredicate(scopedContext, permissionCode));
+				expect(rows.map((row) => row.workzoneId).sort()).toEqual(scopeCase.allowedWorkzones.sort());
+			}
+
+			const siblingFilterWithLeafGrant = await tx.select({ id: schema.tickets.id })
+				.from(schema.tickets)
+				.where(and(
+					ticketAccessPredicate(scopedContext, permissionCode),
+					eq(schema.tickets.workzoneId, workzoneA2.id)
+				));
+			expect(siblingFilterWithLeafGrant).toHaveLength(0);
 
 			await tx.update(schema.areas).set({ active: false }).where(eq(schema.areas.id, areaA.id));
 			const afterDeactivate = await tx.select({ incident: schema.tickets.incident })

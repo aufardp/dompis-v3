@@ -16,7 +16,8 @@
 		workzoneId: string | null; workzoneCode: string | null; workzoneName: string | null;
 	};
 	type UserDetail = UserRow & { scopes: ScopeRecord[] };
-	type Option = { id: string; code: string; name: string };
+	type Option = { id: string; code: string; name: string; grantable?: boolean; pathLabel?: string };
+	type ScopeOptionPage = { options: Option[]; nextCursor: string | null };
 	type ApiFailureBody = { error?: unknown };
 
 	const roles: { code: RoleCode; label: string }[] = [
@@ -72,6 +73,7 @@
 	let branches = $state<Option[]>([]);
 	let serviceAreas = $state<Option[]>([]);
 	let workzones = $state<Option[]>([]);
+	let workzoneNextCursor = $state<string | null>(null);
 	let areaId = $state('');
 	let regionId = $state('');
 	let branchId = $state('');
@@ -191,16 +193,20 @@
 		if (levelDepth[from] <= 3) { workzoneId = ''; workzones = []; }
 	}
 
-	async function loadScopeOptions(level: ScopeLevel, parentId?: string): Promise<Option[]> {
+	async function loadScopeOptions(level: ScopeLevel, parentId?: string, after?: string, append = false): Promise<Option[]> {
 		const params = new URLSearchParams({ level, limit: '50' });
 		if (parentId) params.set('parentId', parentId);
 		if (scopeSearch.trim()) params.set('search', scopeSearch.trim());
-		const page = await request<{ options: Option[] }>(`/api/admin/scope-options?${params}`);
+		if (after) params.set('after', after);
+		const page = await request<ScopeOptionPage>(`/api/admin/scope-options?${params}`);
 		if (level === 'area') areas = page.options;
 		if (level === 'region') regions = page.options;
 		if (level === 'branch') branches = page.options;
 		if (level === 'service_area') serviceAreas = page.options;
-		if (level === 'workzone') workzones = page.options;
+		if (level === 'workzone') {
+			workzones = append ? [...workzones, ...page.options] : page.options;
+			workzoneNextCursor = page.nextCursor;
+		}
 		return page.options;
 	}
 
@@ -225,24 +231,40 @@
 	async function onServiceAreaChange(value: string): Promise<void> {
 		serviceAreaId = value;
 		resetDescendants('service_area');
-		if (value && levelDepth[grantLevel] >= 4) await loadScopeOptions('workzone', value);
 	}
 
 	async function onGrantLevelChange(value: ScopeLevel): Promise<void> {
 		grantLevel = value;
 		resetDescendants('area');
+		workzoneNextCursor = null;
+		if (value === 'workzone') {
+			workzoneId = '';
+			workzones = [];
+			if (scopeSearch.trim()) await loadScopeOptions('workzone');
+			return;
+		}
 		if (levelDepth[value] >= 1 && areaId) await loadScopeOptions('region', areaId);
 		if (levelDepth[value] >= 2 && regionId) await loadScopeOptions('branch', regionId);
 		if (levelDepth[value] >= 3 && branchId) await loadScopeOptions('service_area', branchId);
-		if (levelDepth[value] >= 4 && serviceAreaId) await loadScopeOptions('workzone', serviceAreaId);
 	}
 
 	async function refreshScopeOptions(): Promise<void> {
+		if (grantLevel === 'workzone') {
+			workzoneId = '';
+			workzoneNextCursor = null;
+			if (!scopeSearch.trim()) { workzones = []; return; }
+			await loadScopeOptions('workzone');
+			return;
+		}
 		await loadScopeOptions('area');
 		if (levelDepth[grantLevel] >= 1 && areaId) await loadScopeOptions('region', areaId);
 		if (levelDepth[grantLevel] >= 2 && regionId) await loadScopeOptions('branch', regionId);
 		if (levelDepth[grantLevel] >= 3 && branchId) await loadScopeOptions('service_area', branchId);
-		if (levelDepth[grantLevel] >= 4 && serviceAreaId) await loadScopeOptions('workzone', serviceAreaId);
+	}
+
+	async function loadMoreWorkzoneOptions(): Promise<void> {
+		if (!workzoneNextCursor) return;
+		await loadScopeOptions('workzone', undefined, workzoneNextCursor, true);
 	}
 
 	function selectedGrant(): ScopeGrant | null {
@@ -254,8 +276,9 @@
 			workzone: { id: workzoneId, option: workzones.find((item) => item.id === workzoneId) }
 		};
 		const selected = byLevel[grantLevel];
-		if (!selected.id || !selected.option) return null;
-		return { level: grantLevel, targetId: selected.id, label: `${levels.find((item) => item.code === grantLevel)?.label}: ${selected.option.code} ${selected.option.name}` };
+		if (!selected.id || !selected.option || selected.option.grantable === false) return null;
+		const hierarchyLabel = selected.option.pathLabel ? ` · ${selected.option.pathLabel}` : '';
+		return { level: grantLevel, targetId: selected.id, label: `${levels.find((item) => item.code === grantLevel)?.label}: ${selected.option.code} ${selected.option.name}${hierarchyLabel}` };
 	}
 
 	function addScope(target: 'create' | 'edit'): void {
@@ -418,16 +441,22 @@
 								<div class="builder-heading"><div><h3>Cakupan wilayah</h3><p>Tambahkan satu atau beberapa cabang wilayah.</p></div></div>
 								<div class="scope-controls">
 									<label>Level scope<select value={grantLevel} onchange={(event) => void onGrantLevelChange(event.currentTarget.value as ScopeLevel)}>{#each levels as level}<option value={level.code}>{level.label}</option>{/each}</select></label>
-									<label class="search-field">Cari kode/nama<input bind:value={scopeSearch} maxlength="80" placeholder="Ketik awalan kode atau nama" /></label>
-									<button class="secondary-button" type="button" onclick={() => void refreshScopeOptions()}>Terapkan pencarian</button>
+									<label class="search-field">{grantLevel === 'workzone' ? 'Cari Workzone langsung' : 'Cari kode/nama'}<input bind:value={scopeSearch} oninput={() => { if (grantLevel === 'workzone') workzoneId = ''; }} maxlength="80" placeholder={grantLevel === 'workzone' ? 'Ketik awalan kode atau nama Workzone' : 'Ketik awalan kode atau nama'} /></label>
+									<button class="secondary-button" type="button" onclick={() => void refreshScopeOptions()} disabled={grantLevel === 'workzone' && !scopeSearch.trim()}>Terapkan pencarian</button>
 								</div>
-								<div class="scope-path">
-									<label>Area<select value={areaId} onchange={(event) => void onAreaChange(event.currentTarget.value)}><option value="">Pilih area</option>{#each areas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
-									{#if levelDepth[grantLevel] >= 1}<label>Region<select value={regionId} disabled={!areaId} onchange={(event) => void onRegionChange(event.currentTarget.value)}><option value="">Pilih region</option>{#each regions as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
-									{#if levelDepth[grantLevel] >= 2}<label>Branch<select value={branchId} disabled={!regionId} onchange={(event) => void onBranchChange(event.currentTarget.value)}><option value="">Pilih branch</option>{#each branches as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
-									{#if levelDepth[grantLevel] >= 3}<label>Service Area<select value={serviceAreaId} disabled={!branchId} onchange={(event) => void onServiceAreaChange(event.currentTarget.value)}><option value="">Pilih Service Area</option>{#each serviceAreas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
-									{#if levelDepth[grantLevel] >= 4}<label>Workzone<select bind:value={workzoneId} disabled={!serviceAreaId}><option value="">Pilih Workzone</option>{#each workzones as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
-								</div>
+								{#if grantLevel === 'workzone'}
+									<p class="inline-warning">Cari Workzone tanpa memilih Area, Region, Branch, atau Service Area. Yang disimpan sebagai akses hanya Workzone yang ditambahkan.</p>
+									<div class="scope-path"><label>Workzone<select bind:value={workzoneId}><option value="">Pilih Workzone</option>{#each workzones as item (item.id)}<option value={item.id}>{item.code} · {item.name} — {item.pathLabel}</option>{/each}</select></label></div>
+									{#if scopeSearch.trim() && workzones.length === 0}<p class="empty-scopes">Workzone tidak ditemukan. Coba kode atau nama lain.</p>{/if}
+									{#if workzoneNextCursor}<button class="quiet-button" type="button" onclick={() => void loadMoreWorkzoneOptions()}>Muat Workzone berikutnya</button>{/if}
+								{:else}
+									<div class="scope-path">
+										<label>Area<select value={areaId} onchange={(event) => void onAreaChange(event.currentTarget.value)}><option value="">Pilih area</option>{#each areas as item}<option value={item.id} disabled={grantLevel === 'area' && item.grantable === false}>{item.code} · {item.name}{item.grantable === false ? ' (navigasi saja)' : ''}</option>{/each}</select></label>
+										{#if levelDepth[grantLevel] >= 1}<label>Region<select value={regionId} disabled={!areaId} onchange={(event) => void onRegionChange(event.currentTarget.value)}><option value="">Pilih region</option>{#each regions as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
+										{#if levelDepth[grantLevel] >= 2}<label>Branch<select value={branchId} disabled={!regionId} onchange={(event) => void onBranchChange(event.currentTarget.value)}><option value="">Pilih branch</option>{#each branches as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
+										{#if levelDepth[grantLevel] >= 3}<label>Service Area<select value={serviceAreaId} disabled={!branchId} onchange={(event) => void onServiceAreaChange(event.currentTarget.value)}><option value="">Pilih Service Area</option>{#each serviceAreas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
+									</div>
+								{/if}
 								<button class="secondary-button" type="button" onclick={() => addScope('create')} disabled={!selectedGrant()}>Tambahkan cakupan</button>
 								{#if createScopes.length}<ul class="scope-chips">{#each createScopes as grant}<li>{grant.label}<button type="button" aria-label={`Hapus ${grant.label}`} onclick={() => removeScope('create', grant)}>×</button></li>{/each}</ul>{/if}
 							</div>
@@ -467,17 +496,23 @@
 								<label class="global-toggle"><input type="checkbox" bind:checked={editGlobal} onchange={() => { if (editGlobal) editScopes = []; }} /> Beri cakupan data global</label>
 								{#if !editGlobal}
 									<div class="scope-controls">
-										<label class="search-field">Cari kode/nama<input bind:value={scopeSearch} maxlength="80" placeholder="Ketik awalan kode atau nama" /></label>
-										<button class="secondary-button" type="button" onclick={() => void refreshScopeOptions()}>Terapkan pencarian</button>
-									</div>
-									<div class="scope-path">
 										<label>Level scope<select value={grantLevel} onchange={(event) => void onGrantLevelChange(event.currentTarget.value as ScopeLevel)}>{#each levels as level}<option value={level.code}>{level.label}</option>{/each}</select></label>
-										<label>Area<select value={areaId} onchange={(event) => void onAreaChange(event.currentTarget.value)}><option value="">Pilih area</option>{#each areas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
-										{#if levelDepth[grantLevel] >= 1}<label>Region<select value={regionId} disabled={!areaId} onchange={(event) => void onRegionChange(event.currentTarget.value)}><option value="">Pilih region</option>{#each regions as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
-										{#if levelDepth[grantLevel] >= 2}<label>Branch<select value={branchId} disabled={!regionId} onchange={(event) => void onBranchChange(event.currentTarget.value)}><option value="">Pilih branch</option>{#each branches as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
-										{#if levelDepth[grantLevel] >= 3}<label>Service Area<select value={serviceAreaId} disabled={!branchId} onchange={(event) => void onServiceAreaChange(event.currentTarget.value)}><option value="">Pilih Service Area</option>{#each serviceAreas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
-										{#if levelDepth[grantLevel] >= 4}<label>Workzone<select bind:value={workzoneId} disabled={!serviceAreaId}><option value="">Pilih Workzone</option>{#each workzones as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
+										<label class="search-field">{grantLevel === 'workzone' ? 'Cari Workzone langsung' : 'Cari kode/nama'}<input bind:value={scopeSearch} oninput={() => { if (grantLevel === 'workzone') workzoneId = ''; }} maxlength="80" placeholder={grantLevel === 'workzone' ? 'Ketik awalan kode atau nama Workzone' : 'Ketik awalan kode atau nama'} /></label>
+										<button class="secondary-button" type="button" onclick={() => void refreshScopeOptions()} disabled={grantLevel === 'workzone' && !scopeSearch.trim()}>Terapkan pencarian</button>
 									</div>
+									{#if grantLevel === 'workzone'}
+										<p class="inline-warning">Cari Workzone tanpa memilih Area, Region, Branch, atau Service Area. Yang disimpan sebagai akses hanya Workzone yang ditambahkan.</p>
+										<div class="scope-path"><label>Workzone<select bind:value={workzoneId}><option value="">Pilih Workzone</option>{#each workzones as item (item.id)}<option value={item.id}>{item.code} · {item.name} — {item.pathLabel}</option>{/each}</select></label></div>
+										{#if scopeSearch.trim() && workzones.length === 0}<p class="empty-scopes">Workzone tidak ditemukan. Coba kode atau nama lain.</p>{/if}
+										{#if workzoneNextCursor}<button class="quiet-button" type="button" onclick={() => void loadMoreWorkzoneOptions()}>Muat Workzone berikutnya</button>{/if}
+									{:else}
+										<div class="scope-path">
+											<label>Area<select value={areaId} onchange={(event) => void onAreaChange(event.currentTarget.value)}><option value="">Pilih area</option>{#each areas as item}<option value={item.id} disabled={grantLevel === 'area' && item.grantable === false}>{item.code} · {item.name}{item.grantable === false ? ' (navigasi saja)' : ''}</option>{/each}</select></label>
+											{#if levelDepth[grantLevel] >= 1}<label>Region<select value={regionId} disabled={!areaId} onchange={(event) => void onRegionChange(event.currentTarget.value)}><option value="">Pilih region</option>{#each regions as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
+											{#if levelDepth[grantLevel] >= 2}<label>Branch<select value={branchId} disabled={!regionId} onchange={(event) => void onBranchChange(event.currentTarget.value)}><option value="">Pilih branch</option>{#each branches as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
+											{#if levelDepth[grantLevel] >= 3}<label>Service Area<select value={serviceAreaId} disabled={!branchId} onchange={(event) => void onServiceAreaChange(event.currentTarget.value)}><option value="">Pilih Service Area</option>{#each serviceAreas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
+										</div>
+									{/if}
 									<button class="secondary-button" type="button" onclick={() => addScope('edit')} disabled={!selectedGrant()}>Tambahkan cakupan</button>
 									{#if editScopes.length}<ul class="scope-chips">{#each editScopes as grant}<li>{grant.label}<button type="button" aria-label={`Hapus ${grant.label}`} onclick={() => removeScope('edit', grant)}>×</button></li>{/each}</ul>{:else}<p class="empty-scopes">Belum ada scope. Akun ini belum dapat membaca data ticket.</p>{/if}
 								{/if}

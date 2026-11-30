@@ -2,7 +2,7 @@ import { and, asc, eq, gt, ilike, inArray, or, sql } from 'drizzle-orm';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Elysia, t } from 'elysia';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { appendAuditEvent, database, schema } from '@dompis/db';
+import { appendAuditEvent, database, hasUserScopeGrant, schema } from '@dompis/db';
 import { validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
 
@@ -19,9 +19,6 @@ const organizationLevelSchema = t.Union([t.Literal('area'), movableOrganizationL
 const apiErrorResponseSchema = t.Object({ error: t.String() });
 const invalidRequestResponseSchema = t.Object({ error: t.Literal('invalid_request'), requestId: t.String() });
 
-function hasUserScopeGrant(scopeGrantColumn: AnyPgColumn, targetOrganizationId: string) {
-	return sql<boolean>`EXISTS (SELECT 1 FROM ${schema.userScopes} WHERE ${schema.userScopes.userId}=${schema.users.id} AND ${scopeGrantColumn}=${targetOrganizationId})`;
-}
 function createSignedOrganizationMovePreviewToken(previewClaims: OrganizationMovePreviewClaims): string {
 	const encodedPreviewClaims = Buffer.from(JSON.stringify(previewClaims)).toString('base64url');
 	return `${encodedPreviewClaims}.${createHmac('sha256', previewTokenSigningKey).update(encodedPreviewClaims).digest('base64url')}`;

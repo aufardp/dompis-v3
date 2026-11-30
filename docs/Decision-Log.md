@@ -522,3 +522,102 @@ Append ID/date/status/context/evidence/alternatives/decision/consequences/test/r
 - Evidence: checked-in sanitized fixture and owner-provided sanitized endpoint pair on 2026-11-27; read-only local comparison against `Field-Mapping.md` and `packages/db/src/schema.ts`. No live endpoint, database, or customer data was accessed.
 - Validation: fixture key/type comparison and `git diff --check`; no tests/build run.
 - Rollback: revert the documented aliases/parser contract if upstream contract evidence contradicts it, then version the replacement and update fixtures/mapping before adapter rollout. No runtime/schema/database change in this ADR.
+
+## ADR-056 — Enforce the structural Area grant boundary before master migration (2026-11-29)
+
+- Status: application guard implemented and tested on a disposable cluster. Migration rollout and master importer validation remain pending.
+- Context: all imported legacy Regions need one technical Area parent. A PostgreSQL rehearsal with the existing v3 ticket scope predicate confirmed that a regular Area grant covers every active descendant. Regular grants to this particular migration parent would expand the holder's scope.
+- Decision: keep the stable structural Area UUID in the migration manifest and give server-side authorization a stable way to recognize it. Reject ordinary grants to it at the admin API and migration write boundary. Ignore an existing grant to it when resolving effective user scope. Apply the same exclusion to impact previews, scope search and validation. Preserve explicit global access for the authorized Superadmin and valid grants below the structural Area.
+- Evidence: the existing authorization integration test passed. The synthetic Region plus Workzone grants returned one ticket. Adding a grant to their shared Area expanded the result to two Regions. Both tests used a disposable PostgreSQL cluster. This establishes the current behavior and the acceptance condition. The subsequent implementation uses an Area grantability marker and preserves Region navigation.
+- Candidate representation (2026-11-29): use a separate Area grantability marker with existing Areas grantable by default. The migration creates the structural Area as active and non-grantable. Apply the marker only to direct Area grants. Keep the Area visible for hierarchy navigation with an explicit non-selectable state, because Region lookup requires its parent ID. Regular admin payloads cannot modify the marker. The isolated PostgreSQL probe passed without new tables or indexes. See the implementation and acceptance notes in Organization-Scope.md.
+- Rollback: before importing master rows, revert any proposed marker implementation if validation fails and keep accounts inactive. Deploy migration 0005 before the application changes. To roll back, revert the application first and keep the additive column until schema rollback is reviewed. Verify that no technical parent or grants depend on the guard before returning to older application code.
+
+## ADR-057 — Use shared operational buckets and explicit precedence (2026-11-29 WIB)
+
+- Status: owner approved. Classifier implementation and migration delta acceptance pending.
+- Decision: use type 1 UNSPEC or UNSPEC B2B, source PROACTIVE, channel 28 and TECHNICAL for Unspec. Proactive uses source PROACTIVE, the configured SQM/SQM-CCAN types, channel 50 or 83 and TECHNICAL. Customer uses source CUSTOMER, an eligible type and TECHNICAL. Former Reseller terminology follows the approved INDIBIZ consolidation.
+- Resolve simultaneous matches in this order: Obsolete → SQM Update → Non Technical → Unspec → Proactive → Customer. Expose no match as Belum diklasifikasikan. Bucket membership stays independent from lifecycle and compliance and is shared between Ticket Management and Rekap Workorder.
+- Evidence: owner approval on 2026-11-29. Snapshot cohort evidence in the Owner Decision Packet captures known differences with legacy buckets. The proposed rule version is `operational-bucket-v1`.
+- Acceptance and rollout: exercise golden fixtures and compare membership/count changes by bucket on the immutable snapshot before publishing results. Preserve the original legacy bucket in the restricted archive. Review the reclassification plan before applying it to migrated rows.
+- Rollback: retain the previous rule and archived values. Recompute using the previous approved version if rollout is rolled back. This approval did not change any data.
+
+## ADR-058 — Keep one current status per incident through reopen (2026-11-29 WIB)
+
+- The owner confirmed that reopen is rare and occurs through a status change on the same incident. Regular synchronization keeps each incident current. Closed to open uses the existing lifecycle transition and preserves the ticket UUID and previous history.
+- Shared lifecycle predicates implement the existing approved vocabulary. A reopen is recorded only after the same incident's incoming status has been accepted by the synchronization merge.
+- Replay with identical accepted facts skips row updates. The bounded lookup path uses the same request budget as the other streams. An unresolved conflict keeps the last accepted status and exposes its freshness.
+- The clarification settles product behavior. Provider evidence for conflicting observation order and complete scans still gates synchronization release.
+- Validation uses executable lifecycle cases and a disposable PostgreSQL write comparison. Rollback before integration is limited to the shared functions and their documentation.
+
+## ADR-059 — Prioritize booking, Diamond and Platinum in Ticket Management (2026-11-29 WIB)
+
+- Owner requests that Diamond, Platinum and tickets with a booking appear on the first page. Interpret this as ordering in the DOMPIS Ticket Management list. Treat the three criteria as one priority group and preserve the existing report date and UUID order within it. If the group fills the page, continue it on the next page.
+- Legacy daily lists used a different ordering with booking today, MANJA, then customer tier. Reuse the observed explicit Diamond and Platinum label variants for matching. Use a non-null typed booking date for prioritization.
+- Cursor v2 signs the priority, report date and UUID along with the existing scope and filter binding. Refresh the list from its first page when existing cursors become invalid.
+- Synthetic PostgreSQL integration verified cross-group pages, booking with no report timestamp, customer aliases and lack of access to out-of-scope Platinum. Measure the added sort on representative data before selecting indexes. This decision covers the local list. Upstream NOSSA scan completeness remains a separate contract gate.
+
+## ADR-060 — Apply explicit scope down the organization hierarchy (2026-11-29 WIB)
+
+- A Region grant includes the linked Branches, Service Areas and Workzones. A Branch grant includes its Service Areas and Workzones. A Service Area grant includes its Workzones. A Workzone grant covers that Workzone only. The owner confirmed the hierarchy behavior for Region, Branch and Workzone.
+- The authorized Superadmin sets scope. User-facing filters narrow the assigned scope. Active path checks, role permissions, the structural Area exclusion and explicit global administration follow the existing rules.
+- Workzone membership verification covers sibling Branch and sibling Service Area boundaries, exact leaf scope and a filter requesting an unavailable Workzone.
+- The hierarchy decision determines how a grant expands. Selection of legacy records as new grants is tracked separately. Imported accounts remain inactive pending grant reconciliation and credential validation.
+
+## ADR-061 — Assign v3 scopes explicitly; Workzone grants remain leaf-only (2026-11-29 WIB)
+
+- Status: owner clarification accepted for v3 scope administration and legacy account migration.
+- Context: the prior discovery recommendation suggested using v2 Scope Akses junctions as the v3 grant source. The owner clarified that v3 must not mechanically follow that legacy approach, and that a user granted one Workzone does not need Region or other ancestor grants.
+- Decision: one explicit Workzone grant authorizes exactly that Workzone through the existing hierarchical predicate. Region, Branch and Service Area selections used to navigate the picker are navigation context, not grants. A parent grants its active descendants only when that parent is itself explicitly added. Do not automatically import v2 user profile location fields or v2 scope junction rows into v3 `user_scopes`; keep imported accounts inactive and without grants until a Superadmin assigns and reviews v3 scopes.
+- Evidence: owner clarification in the conversation on 2026-11-29; current `ticketAccessPredicate` matches a Workzone grant against the exact Workzone ID, while separately expanding explicitly granted parents. Existing authorization integration tests cover exact Workzone and sibling boundaries.
+- Consequences: no authorization code or database write is required for this clarification. User Management may show ancestor selections to locate a leaf, but the saved scope chips and API payload must contain only the chosen grant level. Legacy scope reconciliation artifacts remain restricted audit evidence, not an import instruction.
+- Validation: inspect `packages/db/src/authorization.ts`, `apps/web/src/routes/admin/users/+page.svelte`, and `apps/api/src/users.ts`; the exact-level API grant representation and predicate already meet the rule. Documentation consistency search found no remaining v2 automatic-grant recommendation in the updated scope policy, and `git diff --check` passed. No test suite or database operation was run because no code or data changed.
+- Rollback: revert this ADR and associated scope policy wording. No database or authorization rollback is required; do not restore automatic v2 grant import without a new explicit owner decision.
+
+## ADR-062 — Search Workzones directly when assigning a leaf scope (2026-11-29 WIB)
+
+- Status: implemented in the local application; no schema change.
+- Context: the owner clarified that selecting a single Workzone must not require selecting its Region, Branch, or Service Area. The previous User Management picker required walking down the hierarchy even though only the leaf grant was persisted.
+- Decision: when `level=workzone` and no parent is supplied, allow a case-insensitive direct prefix search across active Workzones and their active ancestor path. Require a non-empty search for the global Workzone query. Return stable keyset pages of at most 50, ordered by Workzone UUID, with a concise hierarchy code path for disambiguation. Fetch one lookahead row to determine whether another page exists. Keep parent-scoped child browsing available to the API where it is useful. The UI exposes direct Workzone search and sends only `{level: 'workzone', targetId}` when granting access. No new dependency, table, index, or database write.
+- Evidence: owner instruction on 2026-11-29; organization master currently has hundreds, not millions, of Workzones. Prefix search plus bounded keyset pages avoids loading the whole master list, and the path label handles codes that are not globally unique.
+- Consequences: API and UI option response includes an optional path label; malformed global Workzone queries without search return 400. Search remains an admin-only endpoint behind the existing organization-read permission and global-Superadmin check.
+- Validation: `bun run typecheck` passed (`svelte-check`: zero errors/warnings; API and worker TypeScript checks passed). `git diff --check` passed. No integration/browser test or database query was run; no data was changed.
+- Rollback: revert this route/UI change and ADR/documentation, restoring the prior parent-navigated picker. No database rollback is required.
+
+## ADR-063 — Preserve v2 TSEL severity substring matching (2026-11-30 WIB)
+
+- Status: owner approved; candidate classifier updated, verification remains pending.
+- Context: full-snapshot parity found 27 TSEL SITE differences because v2's separator-insensitive matcher recognizes `LOW` as a substring, while the v3 candidate required a word boundary. For example, `SLOW` contains the `LOW` marker under v2 semantics.
+- Decision: for ongoing ticket classification, match TSEL severity case-insensitively after removing separators and use substring search, preserving v2 marker priority: CRITICAL, LOW, MAJOR, MINOR, PREMIUM SITE. This decision is limited to TSEL severity and does not authorize the same matching policy for GAMAS.
+- Evidence/impact: the registered snapshot had 18 candidate `TSEL` vs legacy `TSEL LOW`, 8 candidate `TSEL MINOR` vs legacy `TSEL LOW`, and 1 candidate `TSEL MAJOR` vs legacy `TSEL LOW`. Candidate logic now follows the observed v2 behavior; no historical ticket rows were reclassified. A changed-only sync may update a ticket's classification when its current source facts are processed under this rule.
+- Validation: updated the existing synthetic expectation for `SLOW` to `TSEL LOW`. No automated test, typecheck, or sync integration was run in this action; verification is pending.
+- Rollback: restore token-boundary matching in the candidate and the prior fixture expectation, then revert this ADR. No database rollback is required; do not bulk-reclassify historical rows as part of rollback.
+
+## ADR-064 — Match verified v2 GAMAS marker behavior (2026-11-30 WIB)
+
+- Status: implemented and verified in the latest isolated full-snapshot comparison.
+- Context: the snapshot attribution found 1,150 GAMAS mismatches. Read-only inspection of `dompis_v2/lib/classify-jenis-vlookup.ts` confirms `checkGamasOverride` checks FEEDER, GPON, DISTRIBUSI, then ODP. Its `like()` helper uppercases and uses substring `includes`; it does not require word boundaries. This explains the observed 1,016 GPON substring cases and 134 overlaps where GPON must precede DISTRIBUSI/ODP.
+- Decision: make the v3 candidate use the same case-normalized substring matching and precedence for the fixed GAMAS markers. This is limited to the existing GAMAS override. Do not alter stored ticket classification or add a bulk reclassification path.
+- Evidence: legacy source function and helper; full-snapshot marker attribution in `Phase-0C-Legacy-Classification-TTR-Reference.md`.
+- Consequences: ongoing candidate output should match the observed v2 GAMAS marker semantics. Existing full-snapshot figures predate this correction and are not acceptance results. Re-run classifier parity and bucket delta before release; preserve original values in the archive.
+- Validation: covered by `bun --no-env-file test packages/contracts/src` (40 tests, 164 expectations), workspace typecheck, and the latest snapshot pass. No ticket data was written.
+- Rollback: revert the GAMAS marker matching change and this ADR. No schema or data rollback.
+
+## ADR-065 — Preserve v2 classification fallbacks and DATIN edge behavior (2026-11-30 WIB)
+
+- Status: implemented in the pure candidate; contract tests, workspace typecheck, and isolated full-snapshot comparison passed.
+- Context: the source classifier in `dompis_v2/lib/classify-jenis-vlookup.ts` defines concrete fallbacks and edge behavior: B2C catalog misses become `UNKNOWN`; Reguler with an unknown customer-type lookup becomes `REG`; non-B2C inputs, including a missing segment, follow the B2B route; B2B missing outputs become `UNKNOWN`; classification-path precedence is independent for each output; and the DATIN tier suffix is appended only when type 1 is `DATIN`. The v2 `VPN IP` route produces type 1/type 2 `VPN IP` without a DATIN suffix. Its PREMAN matcher also has no leading word boundary.
+- Decision: make the v3 candidate follow those observed v2 classifier outputs while retaining the owner-approved `RESELLER`→`INDIBIZ` consolidation. Read `C_DESCRIPTION_SERVICEID` through the exact observed NOSSA alias; use K1/K2 only for those exact normalized values, otherwise use K3 only when the derived type 1 is DATIN. Keep raw field data out of application responses.
+- Evidence: static v2 classifier/helper inspection; owner-supplied sanitized open/closed examples include `C_DESCRIPTION_SERVICEID`; full-snapshot comparison on the registered immutable snapshot.
+- Consequences: v3 candidate agrees with the v2 reference on 1,097,734 of 1,108,814 rows. All 11,080 remaining pairs are the approved Reseller→Indibiz label change. No historical rows were rewritten. The bucket candidate differs from stored legacy labels on 325,328 rows under the approved shared classifier; this remains an aggregate reconciliation, not an instruction to update history.
+- Validation: `bun --no-env-file test packages/contracts/src` passed (40 tests, 164 expectations); `bun run typecheck` passed for web/API/worker; the networkless SELECT-only snapshot pass accounted for all 1,108,814 tickets and 135 source lookup rows. `git diff --check` to be run after final documentation updates. No live source query or NOSSA request.
+- Rollback: revert the candidate fallback/DATIN changes, alias extraction/test, and this ADR. No database or historical data rollback is needed.
+
+## ADR-066 — Parse offsetless legacy/NOSSA booking timestamps as WIB (2026-11-30 WIB)
+
+- Status: compatibility rule recorded; shared v3 timestamp parser integration remains pending.
+- Context: owner-provided open/closed payloads include offsetless `C_BOOKING_DATE`. Static v2 source `app/utils/datetime.ts` defines `WIB_TIMEZONE = 'Asia/Jakarta'`, parses explicit offsets as-is, and interprets strings without an offset as WIB. This is the parser used by legacy display paths.
+- Decision: preserve v2 compatibility by interpreting offsetless `C_BOOKING_DATE` values as local WIB before storing/using them as instants. Honor explicit offsets. Reject malformed values without inventing an instant; preserve the original source value in the protected archive.
+- Evidence: read-only legacy parser source and the owner-supplied endpoint samples. This establishes legacy application behavior, not a separate NOSSA timezone contract; v3 is adopting it as the selected compatibility rule.
+- Consequences: no repeated owner question is needed about booking timezone. Implement one shared parser and test offsetless WIB, explicit `+07:00`, other explicit offsets, malformed values and DST-independent Asia/Jakarta conversion before using the value in Max TTR display.
+- Validation: static source inspection only; no parser implementation or runtime test in this action.
+- Rollback: revert this ADR and retain booking as raw-only until a different explicit source rule is approved. No database rollback.

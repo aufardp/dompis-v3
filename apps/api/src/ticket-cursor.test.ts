@@ -14,7 +14,7 @@ const context: AuthorizationContext = {
 test('ticket cursor signature binds position, filters, user, scope, and authorization', () => {
 	const codec = createTicketCursorCodec(new Uint8Array(32).fill(7));
 	const filters = JSON.stringify({ lifecycle: 'open', limit: 50 });
-	const position = { reportedAt: '2026-11-26T10:00:00.123456Z', id: '018e4f3a-7b2c-7abc-8def-0123456789cd' };
+	const position = { priority: 0 as const, reportedAt: '2026-11-26T10:00:00.123456Z', id: '018e4f3a-7b2c-7abc-8def-0123456789cd' };
 	const cursor = codec.encode(context, filters, position);
 
 	expect(codec.decode(cursor, context, filters)).toEqual(position);
@@ -31,6 +31,6 @@ test('ticket cursor signature binds position, filters, user, scope, and authoriz
 test('ticket cursor codec preserves null timestamps for anomaly rows', () => {
 	const codec = createTicketCursorCodec(new Uint8Array(32).fill(9));
 	const filters = '{}';
-	const position = { reportedAt: null, id: '018e4f3a-7b2c-7abc-8def-0123456789ef' };
+	const position = { priority: 1 as const, reportedAt: null, id: '018e4f3a-7b2c-7abc-8def-0123456789ef' };
 	expect(codec.decode(codec.encode(context, filters, position), context, filters)).toEqual(position);
 });

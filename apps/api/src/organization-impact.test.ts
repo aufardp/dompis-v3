@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { closeDatabase, createSession, database, schema } from '@dompis/db';
+import { createSession, database, schema } from '@dompis/db';
 import { hashSessionToken } from './auth';
 import { createOrganizationImpactRoutes } from './organization-impact';
 
@@ -22,7 +22,7 @@ function requireFirstInsertedRecord<T>(rows: readonly T[], label: string): T {
 	return row;
 }
 
-test('child impact preview deduplicates inherited scope users and denies roles without permission', async () => {
+test('child impact ignores stored structural grants and retains descendant scope', async () => {
 	try {
 		await databaseConnection.transaction(async (databaseTransaction) => {
 			const [superadminRole] = await databaseTransaction.select({ id: schema.roles.id }).from(schema.roles)
@@ -62,18 +62,15 @@ test('child impact preview deduplicates inherited scope users and denies roles w
 			await createSession(databaseTransaction, deniedUser.id, hashSessionToken(deniedToken), new Date(Date.now() + 60 * 60 * 1000));
 
 			const area = requireFirstInsertedRecord(await databaseTransaction.insert(schema.areas).values({
-				code: `IMPACT-${syntheticIdentifierSuffix}`, name: 'Synthetic Impact Area'
+				code: `IMPACT-${syntheticIdentifierSuffix}`, name: 'Synthetic Structural Area', isScopeGrantable: false
 			}).returning({ id: schema.areas.id, code: schema.areas.code }), 'area');
-			const otherArea = requireFirstInsertedRecord(await databaseTransaction.insert(schema.areas).values({
-				code: `IMPACT-OTHER-${syntheticIdentifierSuffix}`, name: 'Synthetic Other Area'
-			}).returning({ id: schema.areas.id }), 'other_area');
 			const region = requireFirstInsertedRecord(await databaseTransaction.insert(schema.regions).values({
 				areaId: area.id, code: `REG-${syntheticIdentifierSuffix}`, name: 'Synthetic Impact Region'
 			}).returning({ id: schema.regions.id, code: schema.regions.code }), 'region');
 			await databaseTransaction.insert(schema.userScopes).values([
 				{ userId: scopedUser.id, areaId: area.id },
 				{ userId: scopedUser.id, regionId: region.id },
-				{ userId: deniedUser.id, areaId: otherArea.id }
+				{ userId: deniedUser.id, areaId: area.id }
 			]);
 
 			const testApplication = createOrganizationImpactRoutes(databaseTransaction, 'http://localhost:5173');
@@ -102,7 +99,8 @@ test('child impact preview deduplicates inherited scope users and denies roles w
 			expect(secondImpactPage.users).toHaveLength(1);
 			const scopedResult = [...firstImpactPage.users, ...secondImpactPage.users].find((user) => user.id === scopedUser.id);
 			expect(scopedResult?.accessMode).toBe('inherited_scope');
-			expect(scopedResult?.scopeLevels).toEqual(['area', 'region']);
+			expect(scopedResult?.scopeLevels).toEqual(['region']);
+			expect([...firstImpactPage.users, ...secondImpactPage.users].some((user) => user.id === deniedUser.id)).toBe(false);
 			expect(secondImpactPage.nextCursor).toBeNull();
 
 			const newAreaPreview = await testApplication.handle(new Request('http://localhost/api/admin/organization/child-impact?level=area', {
@@ -163,7 +161,5 @@ test('child impact preview deduplicates inherited scope users and denies roles w
 		});
 	} catch (error: unknown) {
 		if (!(error instanceof RollbackOnlyTestTransactionSignal)) throw error;
-	} finally {
-		await closeDatabase();
 	}
 });

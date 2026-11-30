@@ -1,0 +1,36 @@
+import { expect, test } from 'bun:test';
+import { classifyOperationalBucket, resolveOperationalBucket, type OperationalBucket, type OperationalBucketFacts } from './operational-bucket';
+
+const proactive = { sourceTicket: 'PROACTIVE', classificationFlag: 'TECHNICAL' } as const;
+const customer = { sourceTicket: 'CUSTOMER', classificationFlag: 'TECHNICAL' } as const;
+
+const bucketFixtures: ReadonlyArray<{ description: string; facts: OperationalBucketFacts; expected: OperationalBucket }> = [
+	{ description: 'Unspec uses type one', facts: { ...proactive, channel: '28', ticketTypeOne: 'UNSPEC' }, expected: 'non_kpi_unspec' },
+	{ description: 'Unspec B2B matches', facts: { ...proactive, channel: '28', ticketTypeOne: 'UNSPEC B2B' }, expected: 'non_kpi_unspec' },
+	{ description: 'missing type one cannot enter Unspec', facts: { ...proactive, channel: '28' }, expected: 'unknown' },
+	{ description: 'SQM channel 50 is Proactive', facts: { ...proactive, channel: '50', ticketTypeOne: 'SQM' }, expected: 'kpi_proactive' },
+	{ description: 'SQM-CCAN channel 83 is Proactive', facts: { ...proactive, channel: '83', ticketTypeOne: 'SQM-CCAN' }, expected: 'kpi_proactive' },
+	{ description: 'SQM channel 28 is unclassified', facts: { ...proactive, channel: '28', ticketTypeOne: 'SQM' }, expected: 'unknown' },
+	{ description: 'eligible Customer is Technical', facts: { ...customer, ticketTypeOne: 'REGULER' }, expected: 'kpi_customer' },
+	{ description: 'Customer missing the flag is unclassified', facts: { sourceTicket: 'CUSTOMER', ticketTypeOne: 'REGULER' }, expected: 'unknown' },
+	{ description: 'known billing flag is Non Technical', facts: { sourceTicket: 'CUSTOMER', classificationFlag: 'BILLING' }, expected: 'non_technical' },
+	{ description: 'missing Customer type alone is unclassified', facts: customer, expected: 'unknown' },
+	{ description: 'old Reseller label is evaluated as Indibiz', facts: { ...customer, ticketTypeOne: ' reseller ' }, expected: 'kpi_customer' },
+	{ description: 'blank update reason is absent', facts: { ...proactive, channel: '50', ticketTypeOne: 'SQM', sqmUpdateReason: ' ' }, expected: 'kpi_proactive' },
+	{ description: 'SQM Update beats eligible Proactive', facts: { ...proactive, channel: '50', ticketTypeOne: 'SQM', sqmUpdateReason: 'synthetic reason' }, expected: 'sqm_update' },
+	{ description: 'Obsolete beats eligible SQM Update', facts: { ...proactive, channel: '50', ticketTypeOne: 'SQM', sqmUpdateReason: 'synthetic reason', classificationPath: 'Z_PERMINTAAN_044' }, expected: 'obsolete' },
+	{ description: 'empty facts are unclassified', facts: {}, expected: 'unknown' }
+];
+
+for (const fixture of bucketFixtures) {
+	test(fixture.description, () => expect(classifyOperationalBucket(fixture.facts)).toBe(fixture.expected));
+}
+
+test('approved precedence applies regardless of candidate insertion order', () => {
+	expect(resolveOperationalBucket(new Set(['kpi_customer', 'kpi_proactive']))).toBe('kpi_proactive');
+	expect(resolveOperationalBucket(new Set(['kpi_proactive', 'non_kpi_unspec']))).toBe('non_kpi_unspec');
+	expect(resolveOperationalBucket(new Set(['non_kpi_unspec', 'non_technical']))).toBe('non_technical');
+	expect(resolveOperationalBucket(new Set(['non_technical', 'sqm_update']))).toBe('sqm_update');
+	expect(resolveOperationalBucket(new Set(['sqm_update', 'obsolete']))).toBe('obsolete');
+	expect(resolveOperationalBucket(new Set())).toBe('unknown');
+});

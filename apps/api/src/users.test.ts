@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { closeDatabase, createSession, database, schema } from '@dompis/db';
+import { createSession, database, schema } from '@dompis/db';
 import { hashSessionToken } from './auth';
 import { createUserRoutes } from './users';
 
@@ -93,6 +93,37 @@ test('superadmin user create, scope replacement and deactivation are audited and
 			expect(detailBody.scopes).toHaveLength(1);
 			expect(detailBody.scopes[0]?.areaId).toBe(area.id);
 
+			await tx.update(schema.areas).set({ isScopeGrantable: false }).where(eq(schema.areas.id, area.id));
+			const areaOptions = await app.handle(new Request('http://localhost/api/admin/scope-options?level=area', {
+				headers: authHeaders
+			}));
+			expect(areaOptions.status).toBe(200);
+			expect((await areaOptions.json() as { options: unknown[] }).options).toContainEqual(expect.objectContaining({
+				id: area.id, grantable: false
+			}));
+			const regionOptions = await app.handle(new Request(`http://localhost/api/admin/scope-options?level=region&parentId=${area.id}`, {
+				headers: authHeaders
+			}));
+			expect(regionOptions.status).toBe(200);
+			expect((await regionOptions.json() as { options: unknown[] }).options).toContainEqual(expect.objectContaining({ id: region.id }));
+			const blockedCreate = await app.handle(new Request('http://localhost/api/admin/users', {
+				method: 'POST',
+				headers: { ...authHeaders, 'content-type': 'application/json' },
+				body: JSON.stringify({
+					username: `${username}_blocked`, displayName: 'Synthetic Rejected User', roleCode: 'officer',
+					password: 'synthetic-user-password-42', passwordConfirm: 'synthetic-user-password-42',
+					globalScope: false, scopes: [{ level: 'area', targetId: area.id }]
+				})
+			}));
+			expect(blockedCreate.status).toBe(400);
+			expect(await blockedCreate.json()).toEqual({ error: 'scope_target_unavailable' });
+			const blockedReplacement = await app.handle(new Request(`http://localhost/api/admin/users/${userId}/scopes`, {
+				method: 'PUT',
+				headers: { ...authHeaders, 'content-type': 'application/json' },
+				body: JSON.stringify({ globalScope: false, currentPassword: actorPassword, scopes: [{ level: 'area', targetId: area.id }] })
+			}));
+			expect(blockedReplacement.status).toBe(400);
+			expect(await blockedReplacement.json()).toEqual({ error: 'scope_target_unavailable' });
 			const targetToken = randomBytes(32).toString('base64url');
 			await createSession(tx, userId, hashSessionToken(targetToken), new Date(Date.now() + 60 * 60 * 1000));
 			const replaceScopes = await app.handle(new Request(`http://localhost/api/admin/users/${userId}/scopes`, {
@@ -131,7 +162,5 @@ test('superadmin user create, scope replacement and deactivation are audited and
 		});
 	} catch (error: unknown) {
 		if (!(error instanceof RollbackFixture)) throw error;
-	} finally {
-		await closeDatabase();
 	}
 });

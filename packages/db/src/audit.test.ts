@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { appendAuditEvent } from './audit';
-import { closeDatabase, database, schema } from './index';
+import { database, schema } from './index';
 
 const databaseUrl = Bun.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('audit_test_database_url_missing');
@@ -54,6 +54,5 @@ test('appends a minimal audit event through the supplied transaction', async () 
 			.where(eq(schema.auditEvents.requestId, requestId))
 			.limit(1);
 		expect(persisted).toBeUndefined();
-		await closeDatabase();
 	}
 });

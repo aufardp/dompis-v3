@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ilike, inArray, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { appendAuditEvent, database, schema } from '@dompis/db';
@@ -46,7 +46,7 @@ async function activeScopeTargetsExist(database: Pick<UserAdminDatabase, 'select
 	const ids = (level: ScopeGrant['level']) => scopes.filter((scope) => scope.level === level).map((scope) => scope.targetId);
 	const [areaRows, regionRows, branchRows, serviceAreaRows, workzoneRows] = await Promise.all([
 		ids('area').length ? database.select({ id: schema.areas.id }).from(schema.areas)
-			.where(and(inArray(schema.areas.id, ids('area')), eq(schema.areas.active, true))) : [],
+			.where(and(inArray(schema.areas.id, ids('area')), eq(schema.areas.active, true), eq(schema.areas.isScopeGrantable, true))) : [],
 		ids('region').length ? database.select({ id: schema.regions.id }).from(schema.regions)
 			.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
 			.where(and(inArray(schema.regions.id, ids('region')), eq(schema.regions.active, true), eq(schema.areas.active, true))) : [],
@@ -127,19 +127,24 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 				return { error: 'user_management_unavailable' as const };
 			}
 			const level = query.level;
-			const parentRequired = level !== 'area';
-			if ((parentRequired && !query.parentId) || (!parentRequired && query.parentId)) {
+			const parentRequired = level === 'region' || level === 'branch' || level === 'service_area';
+			if ((parentRequired && !query.parentId) || (level === 'area' && query.parentId)) {
 				set.status = 400;
 				return { error: 'scope_parent_invalid' as const };
 			}
 			const pattern = query.search?.trim() ? escapeLikePrefix(query.search.trim()) : undefined;
+			if (level === 'workzone' && !query.parentId && !pattern) {
+				set.status = 400;
+				return { error: 'workzone_search_required' as const };
+			}
 			const after = query.after;
 			const limit = query.limit ?? 50;
-			const matching = (code: AnyPgColumn, name: AnyPgColumn) => pattern
-				? or(like(code, pattern), like(name, pattern)) : undefined;
-			let options: Array<{ id: string; code: string; name: string }>;
+			const matching = (code: AnyPgColumn, name: AnyPgColumn, caseInsensitive = false) => pattern
+				? caseInsensitive ? or(ilike(code, pattern), ilike(name, pattern)) : or(like(code, pattern), like(name, pattern))
+				: undefined;
+			let options: Array<{ id: string; code: string; name: string; grantable?: boolean }>;
 			if (level === 'area') {
-				options = await database.select({ id: schema.areas.id, code: schema.areas.code, name: schema.areas.name })
+				options = await database.select({ id: schema.areas.id, code: schema.areas.code, name: schema.areas.name, grantable: schema.areas.isScopeGrantable })
 					.from(schema.areas).where(and(eq(schema.areas.active, true), after ? gt(schema.areas.id, after) : undefined,
 						matching(schema.areas.code, schema.areas.name))).orderBy(asc(schema.areas.id)).limit(limit);
 			} else if (level === 'region') {
@@ -164,16 +169,26 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 						after ? gt(schema.serviceAreas.id, after) : undefined, matching(schema.serviceAreas.code, schema.serviceAreas.name)))
 					.orderBy(asc(schema.serviceAreas.id)).limit(limit);
 			} else {
-				options = await database.select({ id: schema.workzones.id, code: schema.workzones.code, name: schema.workzones.name })
+				options = await database.select({
+					id: schema.workzones.id,
+					code: schema.workzones.code,
+					name: schema.workzones.name,
+					pathLabel: sql<string>`concat_ws(' / ', ${schema.areas.code}, ${schema.regions.code}, ${schema.branches.code}, ${schema.serviceAreas.code})`
+				})
 					.from(schema.workzones).innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
 					.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
 					.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
 					.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
-					.where(and(eq(schema.workzones.serviceAreaId, query.parentId!), eq(schema.workzones.active, true), eq(schema.serviceAreas.active, true), eq(schema.branches.active, true), eq(schema.regions.active, true), eq(schema.areas.active, true),
-						after ? gt(schema.workzones.id, after) : undefined, matching(schema.workzones.code, schema.workzones.name)))
-					.orderBy(asc(schema.workzones.id)).limit(limit);
+					.where(and(query.parentId ? eq(schema.workzones.serviceAreaId, query.parentId) : undefined,
+						eq(schema.workzones.active, true), eq(schema.serviceAreas.active, true), eq(schema.branches.active, true), eq(schema.regions.active, true), eq(schema.areas.active, true),
+						after ? gt(schema.workzones.id, after) : undefined,
+						matching(schema.workzones.code, schema.workzones.name, !query.parentId)))
+					.orderBy(asc(schema.workzones.id)).limit(query.parentId ? limit : limit + 1);
 			}
-			return { options, nextCursor: options.length === limit ? options.at(-1)?.id ?? null : null };
+			const directWorkzoneSearch = level === 'workzone' && !query.parentId;
+			const hasMoreOptions = directWorkzoneSearch ? options.length > limit : options.length === limit;
+			if (directWorkzoneSearch && options.length > limit) options = options.slice(0, limit);
+			return { options, nextCursor: hasMoreOptions ? options.at(-1)?.id ?? null : null };
 		}, {
 			query: t.Object({
 				level: t.Union([t.Literal('area'), t.Literal('region'), t.Literal('branch'), t.Literal('service_area'), t.Literal('workzone')]),
@@ -184,7 +199,7 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 			}),
 			requirePermission: 'organization.read',
 			response: { 200: t.Object({
-				options: t.Array(t.Object({ id: t.String(), code: t.String(), name: t.String() })),
+				options: t.Array(t.Object({ id: t.String(), code: t.String(), name: t.String(), grantable: t.Optional(t.Boolean()), pathLabel: t.Optional(t.String()) })),
 				nextCursor: t.Nullable(t.String())
 			}), 400: apiError, 401: apiError, 403: apiError, 503: apiError, 422: invalidRequest, 500: apiError }
 		})

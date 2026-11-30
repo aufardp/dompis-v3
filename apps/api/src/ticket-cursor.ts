@@ -2,10 +2,11 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import type { AuthorizationContext, TicketListPosition } from '@dompis/db';
 
 interface CursorPayload {
-	v: 1;
+	v: 2;
 	userId: string;
 	authorization: string;
 	filters: string;
+	priority: 0 | 1;
 	reportedAt: string | null;
 	id: string;
 }
@@ -29,10 +30,11 @@ function authorizationFingerprint(context: AuthorizationContext): string {
 function isCursorPayload(value: unknown): value is CursorPayload {
 	if (typeof value !== 'object' || value === null) return false;
 	const payload = value as Record<string, unknown>;
-	return payload.v === 1 &&
+	return payload.v === 2 &&
 		typeof payload.userId === 'string' && UUID_PATTERN.test(payload.userId) &&
 		typeof payload.authorization === 'string' && /^[0-9a-f]{64}$/.test(payload.authorization) &&
 		typeof payload.filters === 'string' && /^[0-9a-f]{64}$/.test(payload.filters) &&
+		(payload.priority === 0 || payload.priority === 1) &&
 		(payload.reportedAt === null || typeof payload.reportedAt === 'string' && TIMESTAMP_PATTERN.test(payload.reportedAt)) &&
 		typeof payload.id === 'string' && UUID_PATTERN.test(payload.id);
 }
@@ -43,10 +45,11 @@ export function createTicketCursorCodec(secret: Uint8Array = randomBytes(32)) {
 	return {
 		encode(context: AuthorizationContext, filters: string, position: TicketListPosition): string {
 			const payload: CursorPayload = {
-				v: 1,
+				v: 2,
 				userId: context.userId,
 				authorization: authorizationFingerprint(context),
 				filters: digest(filters),
+				priority: position.priority,
 				reportedAt: position.reportedAt,
 				id: position.id
 			};
@@ -68,7 +71,9 @@ export function createTicketCursorCodec(secret: Uint8Array = randomBytes(32)) {
 			const encodedPayload = parts[0]!;
 			const suppliedSignature = Buffer.from(parts[1]!, 'base64url');
 			const expectedSignature = createHmac('sha256', secret).update(encodedPayload).digest();
-			if (suppliedSignature.byteLength !== expectedSignature.byteLength || !timingSafeEqual(suppliedSignature, expectedSignature)) {
+			if (suppliedSignature.toString('base64url') !== parts[1] ||
+				suppliedSignature.byteLength !== expectedSignature.byteLength ||
+				!timingSafeEqual(suppliedSignature, expectedSignature)) {
 				return null;
 			}
 
@@ -85,7 +90,7 @@ export function createTicketCursorCodec(secret: Uint8Array = randomBytes(32)) {
 				return null;
 			}
 			if (payload.reportedAt !== null && !Number.isFinite(Date.parse(payload.reportedAt))) return null;
-			return { reportedAt: payload.reportedAt, id: payload.id };
+			return { priority: payload.priority, reportedAt: payload.reportedAt, id: payload.id };
 		}
 	};
 }

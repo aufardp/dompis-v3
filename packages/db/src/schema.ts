@@ -25,6 +25,7 @@ const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
 
 export const areas = pgTable('areas', {
 	id: id(),
+	isScopeGrantable: boolean('is_scope_grantable').notNull().default(true),
 	code: text('code').notNull().unique(),
 	name: text('name').notNull(),
 	active: boolean('active').notNull().default(true),

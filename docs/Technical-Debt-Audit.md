@@ -11,6 +11,17 @@ Source-Audit.md contains archive observations, not current local or production v
 
 ## Verified legacy source observation — closed-window overflow replay
 
+### Incident update rules in dompis_v2
+
+Read-only trace of legacy checkout `e786d6e` found the application update rule in `lib/ingestion/normalizer.ts`, `source-snapshots.ts` and `index.ts`.
+
+- The normalizer maps `Last_Update_Ticket` to `date_modified` and preserves `Status_Date` as a separate `status_date` field. Its ISO-to-WIB normalization emits whole seconds and drops fractional precision.
+- When `TICKET_SYNC_REVISIONS_ENABLED=true`, the snapshot path compares both NOSSA resources in the same source family. Same hash is unchanged. With comparable clocks, an older changed record is stale and a newer changed record is accepted. A changed payload with equal or missing timestamps is ambiguous and is quarantined by the caller. This branch compares `date_modified`. Equal `Status_Date` alone does not prevent an update.
+- The non-revision bulk branch rejects an older comparable source clock and skips identical hashes. Its resolver computes a status rank, but the accepted row writer builds `status` directly from the incoming source row and does not consume the resolver's `newStatus`. The raw row builder can substitute processing time when the source update clock is missing. The non-revision status refresh also has an overwrite path for accepted changes. The config example defaults revision mode to false. Active deployment mode remains unverified.
+- The projection treats accepted closed-to-open status as a reopen and clears current `closed_at`. Its local assignment workflow is outside v3 scope.
+
+A read-only executable probe using synthetic input confirmed the two clocks, newer `Last_Update_Ticket` with identical `Status_Date`, equal-second conflicts after truncation, missing-clock conflicts, unchanged hash, stale time, and the difference between the resolver's ranked result and the incoming normalized status. These checks support a v3 candidate that keeps source precision, checks accepted payload equality, compares the source modification clock, and keeps the last accepted state for ambiguous conflicts. They establish consumer behavior. The provider's guarantees for timestamp order and complete offset scans remain separate.
+
 - Evidence: `dompis_v2/lib/external-db/qosmic-bridge/window-planner.ts:110-113` says a window's pages must be buffered before yielding so an overflow can be discarded and bisected without already-yielded duplicates. In `dompis_v2/lib/external-db/qosmic-bridge/nossa.ts:195-202`, however, each page is yielded before overflow is checked at `:204-209`; overflow then recursively scans the two halves at `:219-232`.
 - Impact: the overflow scan is not an atomic snapshot. Exact-row SHA-256 deduplication at `:196-200` suppresses byte-equivalent rows but cannot reconcile two different versions of the same incident if upstream changes during the original scan and split replay. Downstream final state can therefore depend on arrival order unless the consumer has its own validated source-version conflict rule; none is inferred here.
 - Classification: verified implementation/comment discrepancy by static read-only inspection, not a server-contract finding, demonstrated incident of data loss, benchmark, or production observation. No legacy behavior is approved for copying into v3.

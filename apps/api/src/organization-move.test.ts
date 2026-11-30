@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { closeDatabase, createSession, database, schema } from '@dompis/db';
+import { createSession, database, schema } from '@dompis/db';
 import { hashSessionToken } from './auth';
 import { createOrganizationMoveRoutes } from './organization-move';
 
@@ -45,7 +45,7 @@ test('hierarchy move previews access changes and atomically invalidates affected
 			await createSession(databaseTransaction, syntheticSuperadminUser.id, hashSessionToken(actorToken), new Date(Date.now() + 60 * 60_000));
 			await createSession(databaseTransaction, oldAreaUser.id, hashSessionToken(scopeToken), new Date(Date.now() + 60 * 60_000));
 			const oldArea = (await databaseTransaction.insert(schema.areas).values({ code: `MOVE-A-${syntheticIdentifierSuffix}`, name: 'Synthetic Old Area' }).returning({ id: schema.areas.id }))[0];
-			const newArea = (await databaseTransaction.insert(schema.areas).values({ code: `MOVE-B-${syntheticIdentifierSuffix}`, name: 'Synthetic New Area' }).returning({ id: schema.areas.id }))[0];
+			const newArea = (await databaseTransaction.insert(schema.areas).values({ code: `MOVE-B-${syntheticIdentifierSuffix}`, name: 'Synthetic Structural Destination', isScopeGrantable: false }).returning({ id: schema.areas.id }))[0];
 			if (!oldArea || !newArea) throw new Error('move_test_area_missing');
 			const region = (await databaseTransaction.insert(schema.regions).values({ areaId: oldArea.id, code: `MOVE-R-${syntheticIdentifierSuffix}`, name: 'Synthetic Moving Region' }).returning({ id: schema.regions.id }))[0];
 			if (!region) throw new Error('move_test_region_missing');
@@ -68,7 +68,7 @@ test('hierarchy move previews access changes and atomically invalidates affected
 			const previewBody = await impactPreviewResponse.json() as { oldParentId: string; newParentId: string; summary: { affectedUsers: number }; previewToken: string };
 			expect(previewBody.oldParentId).toBe(oldArea.id);
 			expect(previewBody.newParentId).toBe(newArea.id);
-			expect(previewBody.summary.affectedUsers).toBe(Number(baseline?.globalUsers ?? 0) + 4);
+			expect(previewBody.summary.affectedUsers).toBe(Number(baseline?.globalUsers ?? 0) + 3);
 			const headers = { 'content-type': 'application/json', origin: 'http://localhost:5173', 'x-csrf-token': csrfToken,
 				'x-request-id': crypto.randomUUID(), cookie: `__Host-dompis_session=${actorToken}; __Host-dompis_csrf=${csrfToken}` };
 			const [lateUser] = await databaseTransaction.insert(schema.users).values({ username: `move_late_${syntheticIdentifierSuffix}`, displayName: 'Synthetic Newly Affected User',
@@ -82,7 +82,7 @@ test('hierarchy move previews access changes and atomically invalidates affected
 				headers: { cookie: `__Host-dompis_session=${actorToken}` }
 			}));
 			const freshMutationResponse = await freshPreview.json() as { previewToken: string; summary: { affectedUsers: number } };
-			expect(freshMutationResponse.summary.affectedUsers).toBe(Number(baseline?.globalUsers ?? 0) + 5);
+			expect(freshMutationResponse.summary.affectedUsers).toBe(Number(baseline?.globalUsers ?? 0) + 4);
 			const organizationMoveResponse = await testApplication.handle(new Request('http://localhost/api/admin/organization/move', { method: 'PATCH', headers,
 				body: JSON.stringify({ level: 'region', id: region.id, newParentId: newArea.id, previewToken: freshMutationResponse.previewToken, currentPassword: actorPassword }) }));
 			expect(organizationMoveResponse.status).toBe(200);
@@ -93,6 +93,9 @@ test('hierarchy move previews access changes and atomically invalidates affected
 			expect(movedRegion?.areaId).toBe(newArea.id);
 			const [bumped] = await databaseTransaction.select({ scopeVersion: schema.users.scopeVersion }).from(schema.users).where(eq(schema.users.id, nodeUser.id)).limit(1);
 			expect(bumped?.scopeVersion).toBe(2);
+			const [structuralGrantHolder] = await databaseTransaction.select({ scopeVersion: schema.users.scopeVersion })
+				.from(schema.users).where(eq(schema.users.id, newAreaUser.id)).limit(1);
+			expect(structuralGrantHolder?.scopeVersion).toBe(1);
 			const [revoked] = await databaseTransaction.select({ revokedAt: schema.sessions.revokedAt }).from(schema.sessions)
 				.where(eq(schema.sessions.tokenHash, hashSessionToken(scopeToken))).limit(1);
 			expect(revoked?.revokedAt).toBeInstanceOf(Date);
@@ -101,5 +104,4 @@ test('hierarchy move previews access changes and atomically invalidates affected
 			throw new RollbackOnlyTestTransactionSignal('rollback_synthetic_organization_move_fixtures');
 		});
 	} catch (error: unknown) { if (!(error instanceof RollbackOnlyTestTransactionSignal)) throw error; }
-	finally { await closeDatabase(); }
 });

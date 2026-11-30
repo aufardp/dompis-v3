@@ -1,8 +1,7 @@
 import { and, asc, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { appendAuditEvent, database, schema } from '@dompis/db';
+import { appendAuditEvent, database, hasUserScopeGrant, schema } from '@dompis/db';
 import { validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
 
@@ -20,14 +19,6 @@ const organizationLevelSchema = t.Union([
 ]);
 const apiErrorResponseSchema = t.Object({ error: t.String() });
 const invalidRequestResponseSchema = t.Object({ error: t.Literal('invalid_request'), requestId: t.String() });
-
-function hasUserScopeGrant(column: AnyPgColumn, targetId: string) {
-	return sql<boolean>`EXISTS (
-		SELECT 1 FROM ${schema.userScopes}
-		WHERE ${schema.userScopes.userId} = ${schema.users.id}
-		AND ${column} = ${targetId}
-	)`;
-}
 
 function createSignedOrganizationImpactToken(claims: OrganizationImpactTokenClaims): string {
 	const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');

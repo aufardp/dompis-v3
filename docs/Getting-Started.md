@@ -38,6 +38,8 @@ bun run dev:web
 
 Open `http://localhost:5173`. The web development server proxies authentication, ticket, health, and admin API requests to the API process. If API port 3000 is occupied, set the same `API_PORT` for the API process and the web process so the proxy targets the correct port.
 
+After a user with `tickets.read` signs in, the application opens `/ticket-management`. The API stays at `/tickets`; the separate page path prevents the Vite API proxy from intercepting the SvelteKit page.
+
 The worker is not needed for login/UI development. It must stay disabled until the sync phase and its upstream access runbook are approved. Local readiness endpoints are `/health/live` and `/health/ready`; readiness requires a valid local database connection and `APP_ORIGIN`.
 
 ## Local login
@@ -50,6 +52,8 @@ bun run auth:bootstrap
 
 Run it interactively only against the verified local `dompis_v3` target. It creates the initial superadmin only when its safety preconditions pass. It does not reset or replace an existing user. Do not run it against production or use application bootstrap as a migration tool.
 
+The currently registered local `dompis_v3` database already has an active global Superadmin account with `tickets.read`; the account's existing password is not stored in this repository. A fresh database still requires the guarded bootstrap above. The Ticket Management page reads local PostgreSQL only and does not call NOSSA.
+
 ## Useful verified commands
 
 ```sh
@@ -59,7 +63,7 @@ bun run db:generate
 bun run db:migrate
 ```
 
-`db:migrate` changes the configured database schema. Verify the target and migration plan first; do not run it just to start the app. Do not run integration or browser suites against the persistent project database; use an explicitly disposable target and the relevant documented guard.
+`db:migrate` changes the configured database schema. For the registered local target, inject `MIGRATION_DATABASE_URL` securely with the schema owner's connection for the migration process. The runtime `DATABASE_URL` uses `dompis_api` and does not have schema migration privileges. Verify the target and migration plan first. Run integration or browser suites against an explicitly disposable target using the documented guards.
 
 ## Continue engineering work
 

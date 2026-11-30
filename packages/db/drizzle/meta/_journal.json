@@ -36,6 +36,13 @@
       "when": 1795760749495,
       "tag": "0004_source_vlookup",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795919555890,
+      "tag": "0005_bright_the_anarchist",
+      "breakpoints": true
     }
   ]
 }

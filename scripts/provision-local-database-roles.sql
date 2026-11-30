@@ -1,0 +1,52 @@
+\set ON_ERROR_STOP on
+
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '15s';
+
+DO $guard$
+BEGIN
+    IF current_database() <> 'dompis_v3'
+       OR inet_server_addr() IS NOT NULL
+       OR current_setting('server_version_num')::int / 10000 <> 18
+       OR to_regclass('public.source_vlookup') IS NULL
+       OR NOT EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'areas'
+             AND column_name = 'is_scope_grantable'
+       )
+    THEN RAISE EXCEPTION 'dompis_local_role_target_rejected';
+    END IF;
+END
+$guard$;
+
+-- Stage every role with login disabled until its credentials and access are verified.
+CREATE ROLE dompis_api NOLOGIN NOINHERIT;
+CREATE ROLE dompis_worker NOLOGIN NOINHERIT;
+CREATE ROLE dompis_archive_writer NOLOGIN NOINHERIT;
+CREATE ROLE dompis_backup_operator NOLOGIN NOINHERIT;
+
+GRANT CONNECT ON DATABASE dompis_v3 TO dompis_api, dompis_worker, dompis_archive_writer, dompis_backup_operator;
+GRANT USAGE ON SCHEMA public TO dompis_api, dompis_worker, dompis_archive_writer, dompis_backup_operator;
+
+GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessions,
+    areas, regions, branches, service_areas, workzones, tickets, audit_events TO dompis_api;
+GRANT INSERT, UPDATE ON users, sessions TO dompis_api;
+GRANT INSERT, DELETE ON user_scopes TO dompis_api;
+GRANT INSERT ON areas, regions, branches, service_areas, workzones, audit_events TO dompis_api;
+GRANT UPDATE (area_id, updated_at) ON regions TO dompis_api;
+GRANT UPDATE (region_id, updated_at) ON branches TO dompis_api;
+GRANT UPDATE (branch_id, updated_at) ON service_areas TO dompis_api;
+GRANT UPDATE (service_area_id, updated_at) ON workzones TO dompis_api;
+
+GRANT INSERT (incident, status, lifecycle, reported_at, resolved_at, closed_at,
+    source_workzone, workzone_id, quality_flags, data_origin, migrated_at,
+    operational_bucket, kpi_seg, rule_version),
+    SELECT (id, incident) ON tickets TO dompis_archive_writer;
+GRANT INSERT (legacy_ticket_id, ticket_id, run_id, legacy_payload, disposition, reason_code, row_hash),
+    SELECT (legacy_ticket_id, ticket_id, row_hash)
+    ON ticket_legacy_archive TO dompis_archive_writer;
+GRANT SELECT (id, stream) ON sync_runs TO dompis_archive_writer;
+GRANT SELECT ON ticket_legacy_archive TO dompis_backup_operator;
+
+COMMIT;

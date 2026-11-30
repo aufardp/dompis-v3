@@ -1,0 +1,1 @@
+ALTER TABLE "areas" ADD COLUMN "is_scope_grantable" boolean DEFAULT true NOT NULL;

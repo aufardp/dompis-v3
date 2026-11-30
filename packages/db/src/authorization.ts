@@ -1,6 +1,24 @@
 import { and, eq, gt, isNull, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import * as schema from './schema';
+
+/** Matches a stored scope grant for the user in the enclosing SQL query. */
+export function hasUserScopeGrant(scopeGrantColumn: AnyPgColumn, targetOrganizationId: string): SQL<boolean> {
+	const areaEligibility = scopeGrantColumn === schema.userScopes.areaId
+		? sql`AND EXISTS (
+			SELECT 1 FROM ${schema.areas}
+			WHERE ${schema.areas.id} = ${targetOrganizationId}
+				AND ${schema.areas.isScopeGrantable} = TRUE
+		)`
+		: sql.empty();
+	return sql<boolean>`EXISTS (
+		SELECT 1 FROM ${schema.userScopes}
+		WHERE ${schema.userScopes.userId} = ${schema.users.id}
+			AND ${scopeGrantColumn} = ${targetOrganizationId}
+			${areaEligibility}
+	)`;
+}
 
 type AuthorizationReader = Pick<BunSQLDatabase<typeof schema>, 'select'>;
 
@@ -97,7 +115,7 @@ export function ticketAccessPredicate(
 					FROM ${schema.userScopes}
 					WHERE ${schema.userScopes.userId} = ${context.userId}
 						AND (
-							${schema.userScopes.areaId} = ${schema.areas.id}
+							(${schema.areas.isScopeGrantable} = TRUE AND ${schema.userScopes.areaId} = ${schema.areas.id})
 							OR ${schema.userScopes.regionId} = ${schema.regions.id}
 							OR ${schema.userScopes.branchId} = ${schema.branches.id}
 							OR ${schema.userScopes.serviceAreaId} = ${schema.serviceAreas.id}

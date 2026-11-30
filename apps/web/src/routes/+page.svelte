@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 
 	type LoginResponse = {
@@ -31,6 +32,7 @@
 	let password = $state('');
 	let showPassword = $state(false);
 	let currentUser = $state<string | null>(null);
+	let canReadTickets = $state(false);
 	let canManageUsers = $state(false);
 	let canManageOrganization = $state(false);
 	let canReadAudit = $state(false);
@@ -100,9 +102,8 @@
 				currentUser = typeof payload.displayName === 'string' && payload.displayName.trim().length > 0
 					? payload.displayName
 					: 'Pengguna DOMPIS';
-				canManageUsers = payload.globalScope === true && Array.isArray(payload.permissions) && payload.permissions.includes('users.manage');
-				canManageOrganization = payload.globalScope === true && Array.isArray(payload.permissions) && payload.permissions.includes('organization.manage');
-				canReadAudit = payload.globalScope === true && Array.isArray(payload.permissions) && payload.permissions.includes('audit.read');
+				updateCapabilities(payload);
+				if (canReadTickets) await goto('/ticket-management', { replaceState: true });
 			}
 			else if (response.status >= 500) {
 				const requestId = readRequestId(response);
@@ -178,11 +179,12 @@
 			currentUser = typeof displayName === 'string' && displayName.trim().length > 0
 				? displayName
 				: 'Pengguna DOMPIS';
-			await loadUserCapabilities();
+			const ticketAccessGranted = await loadUserCapabilities();
 			password = '';
 			showPassword = false;
 			messageKind = 'success';
 			message = 'Sesi DOMPIS Anda sudah aktif.';
+			if (ticketAccessGranted) await goto('/ticket-management');
 		} catch (error: unknown) {
 			messageKind = 'error';
 			const failureRequestId = error instanceof HttpResponseError ? error.requestId : requestId;
@@ -194,15 +196,22 @@
 		}
 	}
 
-	async function loadUserCapabilities(): Promise<void> {
+	function updateCapabilities(payload: SessionResponse): void {
+		const permissions = Array.isArray(payload.permissions) ? payload.permissions : [];
+		canReadTickets = permissions.includes('tickets.read');
+		canManageUsers = payload.globalScope === true && permissions.includes('users.manage');
+		canManageOrganization = payload.globalScope === true && permissions.includes('organization.manage');
+		canReadAudit = payload.globalScope === true && permissions.includes('audit.read');
+	}
+
+	async function loadUserCapabilities(): Promise<boolean> {
 		try {
 			const response = await fetch('/auth/me', { credentials: 'same-origin', cache: 'no-store' });
-			if (!response.ok) return;
+			if (!response.ok) return false;
 			const payload = await response.json() as SessionResponse;
-			canManageUsers = payload.globalScope === true && Array.isArray(payload.permissions) && payload.permissions.includes('users.manage');
-			canManageOrganization = payload.globalScope === true && Array.isArray(payload.permissions) && payload.permissions.includes('organization.manage');
-			canReadAudit = payload.globalScope === true && Array.isArray(payload.permissions) && payload.permissions.includes('audit.read');
-		} catch { canManageUsers = false; canManageOrganization = false; canReadAudit = false; }
+			updateCapabilities(payload);
+			return canReadTickets;
+		} catch { canReadTickets = false; canManageUsers = false; canManageOrganization = false; canReadAudit = false; return false; }
 	}
 
 	async function logout(): Promise<void> {
@@ -221,6 +230,7 @@
 			requestId = readRequestId(response);
 			if (!response.ok) throw new Error('logout_failed');
 			currentUser = null;
+			canReadTickets = false;
 			canManageUsers = false;
 			canManageOrganization = false;
 			canReadAudit = false;
@@ -308,6 +318,7 @@
 					<h2 id="form-title">Selamat datang.</h2>
 					<p class="user-name">{currentUser}</p>
 					<p class="form-note">Akses ticket dan laporan tetap dibatasi oleh permission serta scope akun Anda.</p>
+					{#if canReadTickets}<a class="primary-button" href="/ticket-management">Buka Ticket Management</a>{/if}
 					{#if canManageUsers}
 						<a class="primary-button" href="/admin/users">Kelola pengguna</a>
 					{/if}

@@ -76,7 +76,7 @@ A typed storage candidate is not automatically API output approval. In particula
 | `C_RESOLVE_DATE` | `resolved_at` | typed column | 26 |
 | `C_PENDING_STATUS` | `pending_reason` | typed column | 0 |
 | `C_DESCRIPTION_ASSIGMENT` | — | assignment metadata; technician assignment is out of scope | 59 |
-| `C_DESCRIPTION_SERVICEID` | — | service identifier description; no initial PRD use | 94 |
+| `C_DESCRIPTION_SERVICEID` | internal classifier input `c_description_serviceid` | v2 rule: only exact K1/K2 select those suffixes; all other values select K3 only when type 1 is DATIN. The alias reader recognizes the exact open/closed response key. Keep this field out of API/UI output; no importer/sync write path currently composes the alias reader with the classifier. | 94 |
 | `TTR_END_TO_END` | `ttr_end_to_end_raw` | typed column | 76 |
 | `C_MYCX_RESULT` | — | diagnostic free text; no initial PRD use | 88 |
 | `C_HOSTNAME_OLT` | — | internal host identifier; no initial PRD use | 81 |
@@ -127,6 +127,8 @@ The checked-in sanitized pair is a deliberately reduced fixture (36 keys in its 
 - `TTR_END_TO_END` appears as a JSON number in the open sample and a decimal string in the closed sample. Numeric totals also appear as number/string variants. Validate JSON numeric precision before choosing the parser; decimal strings must be parsed completely and must not be routed through JavaScript `number` before binding to PostgreSQL `numeric`.
 - Null-to-value changes on `C_RESOLVE_DATE`, `Closed/Reopen_By`, `Resolved_By`, and `Actual_Solution` are expected in the supplied open→closed pair. They are state changes, not field alias conflicts. `nossa_closed` also has closed-state values (`C_RESOLVE_DATE`, `C_TSC_RESULT`, `C_TSC_RESULT_CATEGORY`, `C_DC_TYPE`) that may not exist in an open record.
 - The pair demonstrates open→closed only. It does not define whether fields omitted from a response are unchanged, cleared, or unavailable; the live adapter must follow the documented source contract and must not clear an existing value merely because a key is absent.
+
+The Phase 0C alias reader handles the eight casing variants and two exact CRLF aliases listed above. It retains original scalar values for later field-specific decoding and preserves the distinction between a missing key, explicit null, and an empty string. Identical duplicate scalar values are accepted. Distinct representations such as a number and its string form are held as conflicts until a numeric equality contract is verified. The exact-incident validator rejects a row with an invalid or conflicting known alias. It returns only the incident, status and source clocks. The alias reader does not establish a storage or API exposure rule for any source field.
 
 These findings do not establish pagination, timestamp tie ordering, closed-window completeness, or closed→open replay ordering. Keep those Phase 0C gates open until source-backed evidence exists. Fixture keys/counts above were checked locally from sanitized JSON; no live request or database access was made.
 

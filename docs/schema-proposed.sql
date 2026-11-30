@@ -4,7 +4,7 @@
 -- Master hierarchy; singular names intentionally match the approved terminology.
 CREATE TABLE area (
  id uuid PRIMARY KEY DEFAULT uuidv7(), code text NOT NULL UNIQUE, name text NOT NULL,
- is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), CHECK(code=upper(btrim(code)) AND code<>'')
+ is_active boolean NOT NULL DEFAULT true, is_scope_grantable boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), CHECK(code=upper(btrim(code)) AND code<>'')
 );
 CREATE TABLE region (
  id uuid PRIMARY KEY DEFAULT uuidv7(), area_id uuid NOT NULL REFERENCES area(id),
