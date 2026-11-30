@@ -3592,3 +3592,15 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Risiko/kendala: ini hanya cabang B2C. Threshold/precedence B2B, SQM-CCAN, MANJA, endpoint/report integration, dan golden parity seluruh populasi belum selesai.
 - Rollback: hapus modul/test/export serta pulihkan status dokumentasi B2C compliance ke pending; tidak ada perubahan data.
 - Langkah berikutnya: implementasikan threshold B2B hanya dari katalog/aturan yang telah diverifikasi, lalu tes cabang kondisional terpisah. Jangan gabungkan hasil compliance dengan Max TTR atau countdown.
+
+## 2026-11-30 WIB — Implementasikan threshold dan compliance B2B
+
+- Phase: Phase 3A — shared domain logic TTR; belum terhubung ke importer, API, atau UI.
+- Tindakan/file: menambah `packages/contracts/src/ticket-b2b-ttr-compliance.ts` dan test; mengekspor API domain dari `packages/contracts/src/index.ts`; memperbarui `docs/Business-Rules.md`, matriks TTR, dan handover.
+- Database/API: tidak ada akses database atau request NOSSA; 0 record terdampak.
+- Perilaku: mempertahankan prioritas neutral exclusion, TOP OLO 4/7 jam berdasarkan referensi GAMAS, DATIN family K1/K2/K3 (1.5/3.6/7.2 jam), SIP TRUNK 10 jam, kemudian SLA type 2 sebelum type 1. Label tanpa threshold dikenal tidak dievaluasi. SQM-CCAN hanya dihitung bila reported time 08:00 WIB inklusif sampai sebelum 17:00 WIB. Compliance memerlukan status closed dan reported/resolve valid; perbandingan memakai mikrodetik dan equality comply.
+- Dasar teknis: aturan diambil dari pembacaan read-only `dompis_v2/app/libs/tickets/ttr-comply.ts` dan `app/config/jenis-tiket.ts`, lalu dibandingkan dengan katalog dan keputusan v3 di docs. Tidak menyalin implementasi lama secara langsung.
+- Hasil uji aktual: suite `bun --no-env-file test packages/contracts/src` lulus (60 test, 213 assertions); `bun run typecheck:api` lulus; `git diff --check` lulus. Typecheck awal menangkap nullable-label guard yang kemudian diperbaiki sebelum pemeriksaan akhir.
+- Risiko/kendala: MANJA memakai jalur booking terpisah dan belum diimplementasikan; threshold B2B/display lain serta golden parity historis belum lengkap. Resolver hanya memproses nilai ticket type yang masuk, bukan mengklasifikasikan ulang ticket.
+- Rollback: hapus modul/test/export dan kembalikan status dokumentasi B2B compliance menjadi pending; tidak ada perubahan database.
+- Langkah berikutnya: buat jalur MANJA compliance booking+3 jam; lanjutkan priority countdown dan fallback Max TTR tanpa menggabungkan output ketiganya.
