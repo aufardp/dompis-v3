@@ -43,6 +43,13 @@
       "when": 1795919555890,
       "tag": "0005_bright_the_anarchist",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796012439185,
+      "tag": "0006_retire_unused_ticket_fields",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,7 @@
--- Candidate only: direct Workzone matching preferred; retain alias table only if discovery proves need.
+-- HISTORICAL CONCEPTUAL PROPOSAL; superseded for implementation by
+-- packages/db/src/schema.ts and ordered migrations in packages/db/drizzle/ (ADR-071).
+-- Do not apply this file as a second schema or use it to generate migrations.
+-- Current approved rule: direct normalized Workzone matching; no alias/fuzzy table.
 -- Never execute against production without approved migration runbook.
 -- FINAL BLUEPRINT v1.3 — IMPLEMENTATION CANDIDATE; PostgreSQL 18; not executed or production validated.
 -- Master hierarchy; singular names intentionally match the approved terminology.
