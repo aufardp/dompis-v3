@@ -93,7 +93,7 @@ export function transformLegacyTicketCore(
 			lifecycle,
 			reportedAt,
 			resolvedAt,
-			closedAt: lifecycle === 'open' ? null : sourceClosedAt,
+			closedAt: sourceClosedAt,
 			sourceWorkzone: source.sourceWorkzone,
 			workzoneId,
 			qualityFlags

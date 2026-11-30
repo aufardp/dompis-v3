@@ -12,7 +12,7 @@ Fixed snapshot manifest and same scope, asOf and business timezone for both syst
 | MV04 | Normalized collisions/invalid IDs/manual rows | signed disposition, no silent merges |
 | MV05 | Reported/status/booking/resolve/closed times incl. midnight WIB, zero date, timezone | compare, invalid quarantined/flagged |
 | MV06 | Scope master and unknown zone | no cross-scope exposure |
-| MV07 | Status/lifecycle/closed date, null vs zero | signed mapping and consistency |
+| MV07 | Status/lifecycle/closed date, null vs zero | Owner status sets; keep timestamps independent, flag contradictory rows, quarantine invalid required values |
 | MV08 | Historical KPI by month, day, branch/workzone, bucket, segment, SLA numerator/denominator, recurring | exact parity for unchanged semantics; approved deltas otherwise |
 | MV09 | Semesta, Rekap WO, Detail WO HI, overview, drilldown/export | membership parity on same filters/revision |
 | MV10 | Retry/restart + rerun same snapshot | stable UUID, no double events or increments, identical state |
@@ -80,7 +80,7 @@ The source-side probe restored the registered 12-table encrypted snapshot into n
 
 ### Historical closure and WIB day-boundary drill
 
-An isolated PostgreSQL 18.7 database applied migration files `0000`–`0004`. The existing lifecycle constraint rejected an open ticket with a canonical `closed_at`. The candidate representation retained that source close value in the linked archive while keeping canonical `closed_at` NULL and a quality flag on the open ticket. This is a tested representation for subsequent disposition review.
+An isolated PostgreSQL 18.7 database applied migration files `0000`–`0004`. The original lifecycle constraint rejected an open ticket with a canonical `closed_at`; Phase 0D removed that constraint because status and source timestamps are independent facts. The current core transform now preserves a valid `closed_at` for an open/reopened lifecycle and adds `open_with_legacy_closed_at`. The regression test passes. Migration 0006 removes the obsolete constraint from the persistent schema, but is not applied; the migration writer still needs full source-row accounting and import rehearsal.
 
 Four synthetic tickets exercised the start and end of a WIB business day, missing resolve time, and missing local close time. The hourly predicate included the close exactly at the start and excluded the close exactly at the next start. A closed ticket with a resolve time but without `closed_at` contributed no hourly close. Closed tickets with no resolve time retained NULL compliance. This test covers schema acceptance and the documented predicates. It does not establish how many source conflicts can be promoted or validate the reporting implementation.
 

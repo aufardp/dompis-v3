@@ -50,10 +50,10 @@ test('never uses unresolved geography, missing status, or resolution as a closur
 	expect(transformedFields({ sourceWorkzone: null }).workzoneId).toBeNull();
 });
 
-test('preserves open status and flags its inconsistent historic closure', () => {
+test('preserves an independent historical close timestamp on an open ticket', () => {
 	const fields = transformedFields({ status: 'BACKEND' });
 	expect(fields.lifecycle).toBe('open');
-	expect(fields.closedAt).toBeNull();
+	expect(fields.closedAt).toBe('2026-11-29T04:02:00.000Z');
 	expect(fields.qualityFlags).toEqual(['open_with_legacy_closed_at']);
 	expect(source.closedDateUtc).toBe('2026-11-29 04:02:00');
 });

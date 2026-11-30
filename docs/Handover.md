@@ -3526,3 +3526,14 @@ File blueprint `docs/Legacy-Reference.md`, `docs/Getting-Started.md`, dan `docs/
 - Risiko/kendala: migration SQL belum diterapkan atau diuji terhadap target lain. Target dengan nilai di kolom pensiun akan sengaja gagal sampai nilai direkonsiliasi. Archive key recovery/ETL adalah Phase 3A; scan-completeness Phase 3B; report parity Phase 4; realistic performance Phase 6.
 - Rollback: sebelum migration diterapkan, hapus migration 0006 dan pulihkan kolom/constraint Drizzle. Setelah diterapkan, pemulihan nilai hanya dari backup/archive terverifikasi; jangan membuat ulang kolom kosong seolah data telah dipulihkan.
 - Langkah selanjutnya: mulai Phase 3A sesuai gate di `docs/Execution-Readiness.md`. Sebelum data historis ditulis, siapkan key recovery, role migrasi least-privilege, validasi transform/accounting/scope, dan latihan restore/rollback. Satu commit Phase 0D dibuat setelah review akhir.
+
+## 2026-11-30 WIB — Pertahankan timestamp close historis saat ticket open
+
+- Phase: Phase 3A — persiapan transform legacy, belum ada ETL.
+- Tindakan/file: `packages/db/src/legacy-ticket-core.ts` kini mempertahankan `closed_at` valid tanpa bergantung pada lifecycle; `packages/db/src/legacy-ticket-core.test.ts` mengunci perilaku reopen/open; `docs/Legacy-Field-Mapping.md`, `docs/Migration-Validation.md`, dan `docs/Phase-3A-Migration-Readiness.md` diselaraskan dengan keputusan ADR-071.
+- Database/sumber: tidak ada query database, DDL/DML, source MySQL, atau request NOSSA. Record terdampak 0.
+- Alasan: status dan timestamp penutupan adalah fakta terpisah. Sebelumnya transform membuang timestamp saat status open; sekarang nilai valid dipertahankan dan `open_with_legacy_closed_at` menjadi quality flag. Migration 0006 harus diterapkan pada target terverifikasi sebelum nilai tersebut dapat ditulis karena schema lama masih punya constraint yang sudah dihapus dari desain.
+- Hasil uji aktual: `bun --no-env-file test packages/db/src/legacy-ticket-core.test.ts packages/db/src/legacy-ticket-archive.test.ts packages/db/src/legacy-ticket-archive-encryption.test.ts packages/contracts/src/incident.test.ts packages/contracts/src/ticket-lifecycle.test.ts` lulus (16 test, 99 assertions); `bun run typecheck:api` lulus; `git diff --check` lulus.
+- Risiko/kendala: belum ada source reader, dry-run, checkpoint, row accounting atau importer. Migration 0006 belum dijalankan dan data historis belum ditulis. Timestamp invalid tetap NULL di kolom typed dengan nilai asli tersedia hanya di archive jika ETL archive berjalan.
+- Rollback: pulihkan `closedAt: lifecycle === 'open' ? null : sourceClosedAt` beserta ekspektasi test hanya jika keputusan independensi timestamp dibatalkan; tidak ada rollback database.
+- Langkah selanjutnya: lanjutkan dry-run disposition berdasarkan snapshot immutable, tanpa target writes, kemudian implementasikan manifest/checkpoint setelah dry-run accounting tervalidasi.
