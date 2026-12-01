@@ -2,15 +2,11 @@ import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { createSession, database, schema } from '@dompis/db';
+import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
 import { hashSessionToken } from './auth';
 import { createOrganizationMoveRoutes } from './organization-move';
 
-const databaseUrl = Bun.env.DATABASE_URL;
-if (!databaseUrl) throw new Error('organization_move_test_database_url_missing');
-const databaseAddress = new URL(databaseUrl);
-if (!['localhost', '127.0.0.1', '::1'].includes(databaseAddress.hostname) || databaseAddress.pathname !== '/dompis_v3') {
-	throw new Error('organization_move_test_database_target_rejected');
-}
+getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
 if (!database) throw new Error('organization_move_test_database_not_configured');
 const databaseConnection = database;
 class RollbackOnlyTestTransactionSignal extends Error {}

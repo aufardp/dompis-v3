@@ -63,5 +63,36 @@ export {
 	type LegacyTicketBatchTransformInput,
 	type LegacyTicketBatchTransformResult
 } from './legacy-ticket-batch-transform';
+export {
+	buildLegacyTicketSnapshotPageQuery,
+	decodeLegacyTicketSnapshotPage,
+	maximumLegacyTicketSnapshotPageSize,
+	type LegacyTicketSnapshotPage,
+	type LegacyTicketSnapshotPageError,
+	type LegacyTicketSnapshotPageResult
+} from './legacy-ticket-snapshot-page';
+export {
+	auditLegacyTicketClassificationBatch,
+	type LegacyTicketClassificationAuditCounts,
+	type LegacyTicketClassificationAuditError,
+	type LegacyTicketClassificationAuditResult
+} from './legacy-ticket-classification-audit';
+export {
+	buildLegacySourceVlookupSnapshotQuery,
+	decodeLegacySourceVlookupSnapshot,
+	maximumLegacySourceVlookupRows,
+	type LegacySourceVlookupSnapshotError,
+	type LegacySourceVlookupSnapshotResult
+} from './legacy-source-vlookup-snapshot';
+export {
+	legacyTicketTargetColumnDisposition,
+	validateLegacyTicketProjectionColumnNames,
+	type LegacyTicketProjectionColumnValidationResult
+} from './legacy-ticket-target-contract';
+export {
+	projectLegacyTicketTypeCandidate,
+	type LegacyTicketTypeProjectionError,
+	type LegacyTicketTypeProjectionResult
+} from './legacy-ticket-type-projection';
 export { schema };
 export type { NewSourceVlookup, SourceVlookup } from './schema';

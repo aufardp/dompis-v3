@@ -1,5 +1,7 @@
 # Migration Validation — acceptance gate v1.3
 
+**Environment boundary:** the registered MySQL snapshot and all row-quality counts in this document come from the owner's local development copy of `dompis_db`, not production. The owner clarified that invalid booking values and Workzone mismatches may be artifacts of earlier v2 local ticket creation/import behavior. Do not treat their counts or values as production defects or expected production migration results. Production must be profiled separately if/when an approved production snapshot is available.
+
 ## 1. Row accounting
 Fixed snapshot manifest and same scope, asOf and business timezone for both systems. Use aggregate output and synthetic examples; no real incident/PII in logs. Every old ID must have exactly one archive row with its original scalar values; owner requires no automatic expiry. Counts: source rows = imported + merged + quarantined + excluded. `excluded` means excluded from canonical runtime tickets, never omitted from history; quarantined/excluded values remain archived with a reason. Count target canonical incident distinct for imported/merged groups; duplicate source IDs = 0, duplicate canonical incidents = 0, orphan mapped rows = 0. Merged groups need signed winner/reason; quarantine/exclusion reasons and counts reviewed; any unarchived source value is data loss and blocks release. Target count need not equal old row count due collision grouping, quarantine, or new live tickets; reconcile exact differences. Validate by old ID and normalized incident, not counts only. Compare typed values and hashes against expected transformed sample/full deterministic checks. Keep encrypted manifest and validation evidence.
 
@@ -7,11 +9,17 @@ The pure `validateLegacyTicketRowAccounting` helper checks aggregate source/arch
 
 `validateLegacyTicketBatchIdentity` adds a bounded-batch identity check: each source legacy ID must have exactly one archive disposition, archive rows cannot be orphaned or duplicated, imported/merged rows must map to UUIDv7, and quarantine/exclusion rows must carry a reason without a target ticket. It returns sanitized reason codes and counts only. This is still a pure validator: it does not read the registered snapshot, validate ciphertext, resolve incident collisions, persist a checkpoint, or prove whole-snapshot completeness.
 
+The current transactional page importer writes manual rows (`is_manual=1`) as encrypted `quarantined` archive rows with reason `manual_ticket_pending_eligibility_review`; it does not create a canonical ticket for them. This is a reversible holding disposition, not a final business exclusion. If a future source snapshot contains such rows, report the count for review before closing MV04 and retain their old IDs/payloads until an approved canonical mapping or final disposition exists.
+
 `fingerprintLegacyMigrationManifest` validates the registered source identity, capture timestamp with explicit timezone, schema fingerprint, ticket count, high-water ID, and exact 12-table allowlist. Its SHA-256 fingerprint is deterministic across table ordering and hex case. The fingerprint detects a changed manifest on resume; it is not a signature and does not prove the snapshot artifact's authenticity or integrity. Those properties still depend on the registered encrypted artifact and verified restore.
 
 `validateLegacyMigrationCheckpointResume` checks that the persisted checkpoint fingerprint matches the current manifest, positions are safe and monotonic, and the proposed keyset batch stays within the snapshot high-water ID. A completed checkpoint is accepted only when its last committed ID reaches the high-water ID. This does not lock or read PostgreSQL, guarantee one writer, or atomically persist a batch; the database transaction/advisory-lock rehearsal remains mandatory for the runner.
 
 `transformLegacyTicketBatch` is a non-writing batch harness for pages up to 500 rows. It validates each full 84-field archive scalar row, enforces increasing `id_ticket` values after a supplied checkpoint, runs the verified core projection, and returns only aggregate candidate/quarantine/quality counts plus the last ID. Invalid archive or projection rows fail the whole batch. It does not assign final import/merge/exclusion dispositions, detect duplicate normalized incidents across pages, encrypt or persist archive payloads, or prove that pages cover the registered snapshot.
+
+`scripts/legacy-ticket-snapshot-dry-run.ts` and `bun run migration:legacy:dry-run` connect that harness to the registered encrypted snapshot. The runner verifies the snapshot manifest and SQL checksum, restores it into a disposable MySQL 8.0.46 container with networking and binary logging disabled, checks the registered schema/table inventory, then creates a temporary reader with SELECT grants limited to the 12 registered tables. It reads `ticket` by bounded `id_ticket` keyset pages (maximum 500), validates every archive row and core transform, and calculates normalized incident collision groups. It reads target Workzone names/UUIDs from local PostgreSQL `dompis_v3` inside a read-only transaction. It writes no source or target business rows. Output contains aggregate counts/reason codes only; a mode-0600 sanitized evidence file is saved next to the private snapshot artifact. The temporary reader/container are stopped and the in-memory snapshot key buffer is cleared on exit. This runner is a dry-run, not an importer: any normalized incident collision requires manual disposition, and aggregate candidate status does not authorize target writes.
+
+The runner intentionally pins a registered snapshot ID, capture identity, row count, and schema fingerprint. A different snapshot requires an explicit registration and updated evidence rather than silently reading whichever backup happens to be present. The protected artifact, manifest, row payloads, and credentials must remain outside Git.
 
 ## 2. Required checks
 | ID | Check | Gate |
@@ -21,7 +29,7 @@ The pure `validateLegacyTicketRowAccounting` helper checks aggregate source/arch
 | MV03 | Row accounting and old ID → UUID mapping | zero unaccounted rows; no orphans |
 | MV04 | Normalized collisions/invalid IDs/manual rows | signed disposition, no silent merges |
 | MV05 | Reported/status/booking/resolve/closed times incl. midnight WIB, zero date, timezone | compare, invalid quarantined/flagged |
-| MV06 | Scope master and unknown zone | no cross-scope exposure |
+| MV06 | User scope policy and unknown zone | imported legacy users inactive/zero-scope; no cross-scope exposure; v3 grants are explicit |
 | MV07 | Status/lifecycle/closed date, null vs zero | Owner status sets; keep timestamps independent, flag contradictory rows, quarantine invalid required values |
 | MV08 | Historical KPI by month, day, branch/workzone, bucket, segment, SLA numerator/denominator, recurring | exact parity for unchanged semantics; approved deltas otherwise |
 | MV09 | Semesta, Rekap WO, Detail WO HI, overview, drilldown/export | membership parity on same filters/revision |
@@ -72,6 +80,14 @@ A disposable PostgreSQL cluster applied migrations `0000`–`0004` and exercised
 
 Replaying the same legacy ID with a different payload via `ON CONFLICT (legacy_ticket_id) DO NOTHING` preserved the first row and hash. The importer still needs to compare the incoming hash with the stored hash after a conflict and stop the batch on discrepancy before advancing its checkpoint. The test did not install service grants, exercise the imported-row path with a ticket FK, or establish production archive encryption and audit controls.
 
+### Clean PostgreSQL migration and database-test isolation rehearsal (2026-12-01)
+
+A fresh local scratch database named `dompis_v3_test_phase3a_20261201` was created, all seven Drizzle migrations (`0000`–`0006`) were applied with `bun run db:migrate`, and the full workspace test suite ran against that database. Catalog checks found 20 public base tables, seven migration journal rows, native `uuidv7()` available, none of the three retired ticket columns, and 16 archive constraints. Database-backed API and DB tests used transactional synthetic fixtures. The scratch database was dropped after verification. Persistent development database `dompis_v3` was not used or changed.
+
+Database-backed tests now share `getVerifiedTestDatabaseUrl`: they require an explicit `DOMPIS_TEST_DATABASE_NAME`, a local PostgreSQL host, an exact URL/database-name match, and the `dompis_v3_test_` prefix. This prevents accidental test runs against `dompis_v3` or a remote database. Four unit cases exercise acceptance and rejection paths. The guard does not create/reset databases and is not a substitute for role-specific migration/recovery testing.
+
+Actual test result: after extending the guard to reject `host` and `hostaddr` connection overrides that could redirect a local-looking URL, `bun --no-env-file test` passed 145 tests / 600 assertions across 41 files with `DATABASE_URL` and `DOMPIS_TEST_DATABASE_NAME` explicitly set to the disposable scratch database. The guard has five unit cases. `bun run typecheck`, `bun run build`, and `git diff --check` passed afterward. The migration rehearsal ran as the local database owner; it does not prove the future least-privilege ETL login, archive-key recovery, checkpoint replay, or persistent writer behavior.
+
 ### Full key archive encoding probe
 
 A separate disposable PostgreSQL 18.7 database applied migrations `0000`–`0004` and wrote one synthetic quarantine archive with all 84 keys. PostgreSQL JSONB preserved explicit nulls, empty strings, UTF-8 text, surrounding spaces, a leading-zero service number, an INT maximum, tinyint numerics, and a six-digit fractional timestamp string. Rebuilding the checksum over ordered key/value pairs from the retrieved JSONB matched the original SHA-256. Replacing empty text with null or shortening the fractional string changed the hash. This validates the proposed lossless representation on the synthetic payload. The production decoder and historical ETL remain separate checks.
@@ -84,13 +100,15 @@ A follow-up probe applied migrations `0000`–`0005` to a fresh PostgreSQL 18.7 
 
 The current pure TypeScript primitive serializes the complete 84-field archive record, encrypts it with AES-256-GCM, binds the tag to `run_id` and `legacy_ticket_id`, and derives a separate HMAC-SHA-256 replay digest using HKDF-SHA-256. Synthetic tests verify round-trip, 12-byte random nonces, stable keyed hash, wrong key/identity rejection, ciphertext tampering, malformed envelope rejection, and absence of plaintext in the envelope shape. The Drizzle JSONB type is the envelope; the physical database schema is unchanged.
 
-This is not a database recovery drill. No key was created or read from Keychain, no ciphertext was inserted into local `dompis_v3`, and the archive table remains empty. Before ETL, stage the key through an operator-only provider, test authenticated restore and key recovery on an isolated PostgreSQL 18.7 cluster, and verify API/worker cannot read the envelope or key while a recovery operator can decrypt it. Never deploy archive key material to the API or worker process.
+On 2026-12-01, migration `0006_retire_unused_ticket_fields.sql` was rehearsed on a PostgreSQL TEMP `tickets` table inside a transaction on the registered `dompis_v3` connection. The fixture reproduced the three expected constraints and one empty-detail open row. The actual migration file completed; a catalog assertion confirmed the three retired columns and lifecycle/closed-at constraint were absent on the TEMP table, then the transaction rolled back. No persistent object or row changed. An initial fixture attempt failed because it omitted two constraints that the migration drops; this was a fixture defect, corrected before the successful run. This validates SQL behavior on a matching synthetic shape, not permission to apply the destructive migration to persistent `public.tickets`; explicit approval and verified backup remain required.
+
+This is not a database recovery drill. No key was created or read from Keychain, no ciphertext was inserted into local `dompis_v3`, and the archive table remains empty. The owner defers operational key recovery while this Mac is used only for development. Before importing real historical archive rows or preparing production, stage a recoverable key through an operator-only provider, test authenticated restore and key recovery on an isolated PostgreSQL 18.7 cluster, and verify API/worker cannot read the envelope or key while a recovery operator can decrypt it. Synthetic development rehearsals may use disposable keys. Never deploy archive key material to the API or worker process.
 
 The source-side probe restored the registered 12-table encrypted snapshot into network-isolated MySQL 8.0.46. Its SELECT-only reader extracted the first 512 and last 512 tickets by old ID, plus 64 with nonzero microseconds. The distinct sample contained 1,087 rows. With the connection timezone fixed to UTC, an explicit 84-column JSON projection returned temporal strings at their source precision and signed integers as numbers. The encoder accepted all sampled rows, including the 64 with fractional values. Only aggregate counts and failure categories were emitted. This validates a sample of archive serialization. Full row accounting, runtime field transforms and checkpoint reconciliation remain open.
 
 ### Historical closure and WIB day-boundary drill
 
-An isolated PostgreSQL 18.7 database applied migration files `0000`–`0004`. The original lifecycle constraint rejected an open ticket with a canonical `closed_at`; Phase 0D removed that constraint because status and source timestamps are independent facts. The current core transform now preserves a valid `closed_at` for an open/reopened lifecycle and adds `open_with_legacy_closed_at`. The regression test passes. Migration 0006 removes the obsolete constraint from the persistent schema, but is not applied; the migration writer still needs full source-row accounting and import rehearsal.
+An isolated PostgreSQL 18.7 database applied migration files `0000`–`0004`. The original lifecycle constraint rejected an open ticket with a canonical `closed_at`; Phase 0D removed that constraint because status and source timestamps are independent facts. The current core transform now preserves a valid `closed_at` for an open/reopened lifecycle and adds `open_with_legacy_closed_at`. The regression test passes. On 2026-12-01, migration 0006 removed the retired fields/constraints from local `dompis_v3` after a durable backup/restore rehearsal; this schema operation does not imply historical row accounting or ticket import completion.
 
 Four synthetic tickets exercised the start and end of a WIB business day, missing resolve time, and missing local close time. The hourly predicate included the close exactly at the start and excluded the close exactly at the next start. A closed ticket with a resolve time but without `closed_at` contributed no hourly close. Closed tickets with no resolve time retained NULL compliance. This test covers schema acceptance and the documented predicates. It does not establish how many source conflicts can be promoted or validate the reporting implementation.
 
@@ -126,9 +144,9 @@ A follow-up in PostgreSQL 18.7 used a disposable NOLOGIN writer role via `SET RO
 
 The drills prove PostgreSQL behavior on disposable clusters. The importer and runtime worker must still prove that they use the same database and key, respect a failed acquisition, bind guarded writes to the owning connection, and stop cleanly after connection failure.
 
-### Exact Workzone membership reconciliation before account activation
+### Legacy scope parity — superseded by the owner's explicit v3 grant policy
 
-Compare the approved legacy effective set after translating both old IDs to UUIDs through the same registered manifest. Retain an internal record for each expected pair whose user or Workzone cannot be mapped. Expand prospective target grants through active hierarchy paths, deduplicate them and ignore a direct grant to the structural Area. Evaluate the proposed scope while the candidate accounts remain inactive. The normal login and runtime authorization gates continue to enforce account activation and capability. Reconcile authorized global access separately.
+The comparison procedure below is historical design evidence, not a v3 migration requirement. Legacy profile and junction scopes are not imported. Keep migrated accounts inactive with zero grants; Superadmin assigns v3 scopes explicitly through User Management. Verify that migration created no `user_scopes` rows and that inactive or zero-scope accounts are denied. The normal login and runtime authorization tests cover explicit v3 grants.
 
 Given resolved staging relations `expected_scope_pairs` and `observed_scope_pairs` with the two UUID columns below, validate both directions. Stage these relations in a restricted session and record only counts in shared logs.
 
@@ -142,9 +160,83 @@ EXCEPT
 SELECT target_user_id, target_workzone_id FROM observed_scope_pairs;
 ```
 
-Do not activate an account with an unmapped or unapproved difference. Keep authorization of the prospective role separate from Workzone membership review. Roll back activation if the approved snapshot, active path or grants changed after comparison.
+The set-difference queries above may be used for legacy discovery only. Their results do not authorize copying legacy grants or delaying migration; the owner-approved account state remains inactive and unscoped.
 
-The isolated PostgreSQL 18.7 probe applied migrations `0000`–`0005`, exercising four inactive synthetic users and two Workzones below a structural Area. Two mapped expected and two observed pairs matched in count, while the set comparisons found one added pair and one removed pair. The manifest translation also caught one unmapped pair. Overlapping Region and Workzone grants produced one observed pair, and a stored structural Area grant yielded none. The probe did not import legacy user accounts.
+The isolated PostgreSQL 18.7 probe applied migrations `0000`–`0005`, exercising four inactive synthetic users and two Workzones below a structural Area. Two mapped expected and two observed pairs matched in count, while the set comparisons found one added pair and one removed pair. The manifest translation also caught one unmapped pair. Overlapping Region and Workzone grants produced one observed pair, and a stored structural Area grant yielded none. The probe did not import legacy user accounts. This result is historical evidence and does not supersede the owner's later decision to assign v3 scopes explicitly.
+
+### 2026-12-01 registered snapshot dry-run
+
+`bun run migration:legacy:dry-run` completed against the registered snapshot ID `dompis-v3-2026-11-29-111acc23-f81f-48d6-a811-5d1bf222b8c7`. It restored the artifact to isolated MySQL 8.0.46, verified its authenticated SQL checksum, all 12 source table counts, 84 ticket columns and schema SHA-256 `a5bc1b12b6c7301aacec9c830c987f815793fac13734926118214df2238481ca`, then streamed 500-row maximum keyset pages through the SELECT-only reader.
+
+| Reconciliation | Actual result |
+|---|---:|
+| Registered source ticket rows | 1,108,814 |
+| Rows processed / archive scalar rows validated | 1,108,814 / 1,108,814 |
+| Final source high-water ID | 114,851,586 |
+| Normalized core candidates | 1,108,772 |
+| Invalid incident rows | 42 (`invalid_characters`) |
+| Normalized incident collision groups | 0 |
+| Unmapped Workzone rows / blank Workzone rows | 7,171 / 16 |
+| PostgreSQL ticket writes | 0 |
+
+The corrected aggregate evidence is stored mode 0600 beside the protected snapshot artifact and is not committed. It validates the bounded snapshot reader, source/archive shape, incident normalization disposition count, and core Workzone/lifecycle flags. It does **not** validate the final target field projection, `source_vlookup` classification, a persistent 84-field encrypted archive, legacy ID→UUIDv7 mapping, PostgreSQL row writes/checkpoints, or user-scope parity. Thus MV01 source restore and the read-only portions of MV02/MV03/MV04 pass for this snapshot; their full migration gates remain open until persistent row-level dispositions and target reconciliation exist.
+
+### Latest full transform rerun — 2026-12-01
+
+The snapshot-backed dry-run was rerun after integrating legacy typed attributes, WIB parsing for offsetless status/booking text, and the snapshot-authoritative type/KPI projections. It exited successfully with `processedRows=archiveValidatedRows=1,108,814`, `candidateRows=1,108,772`, `invalidIncidentRows=42`, 0 normalized incident collision groups, 135 lookup rows, and high-water ID 114,851,586. Latest quality flags include `invalid_booking_date=7,329`, `unmapped_workzone=7,171`, `missing_workzone=16`, `closed_before_reported=409`, `closed_without_closed_at=9,975`, `missing_reported_at=8`, `open_with_legacy_closed_at=10,057`, `resolved_before_reported=7`, and `unknown_status=9`. Unsupported booking formats are not guessed: `booking_at` remains null with a quality flag, and the complete raw row remains covered by the encrypted archive contract. Historical row writes remain zero. This is all-row transform evidence, not acceptance of a full canonical field map, final manual/collision disposition plan, restricted writer, or persistent row reconciliation.
+
+After ADR-076/077 and migration 0007, the local snapshot dry-run was repeated and again completed all 1,108,814 rows, validating 1,108,814 archive shapes, 1,108,772 canonical candidates, 42 invalid incidents and 0 normalized-incident collision groups. The PostgreSQL importer integration test against a separate disposable database migrated through 0007 passed (1 test, 17 assertions), including the `description_actual_solution` → `actual_solution` stored value and NULL `c_description_serviceid` for historical input. No ticket/archive rows were written to persistent `dompis_v3` or to the registered MySQL source. These results describe the owner's local development snapshot only.
+
+### 2026-12-01 source_vlookup candidate-to-history audit
+
+The snapshot dry-run reads all 135 `source_vlookup` rows through the temporary SELECT-only MySQL reader and builds the existing shared resolver. It evaluates the shared v3 candidate classifier for every one of the 1,108,814 ticket rows and compares type 1/type 2 candidates to the stored legacy fields. Results are aggregate-only; no labels, ticket values, IDs, or customer data were printed or written. Candidate-vs-stored differences are a reconciliation baseline, not a source-validation failure; `sourceValidationStatus` is tied to complete source row accounting and normalized incident collisions. ADR-072 now defines the v3 canonical type projection while the archive retains exact old values.
+
+| Comparison | Matches | Differences / notes |
+|---|---:|---:|
+| Type 1 against stored field | 1,042,569 | 66,245; 36,124 stored values missing |
+| Type 2 against stored field | 968,203 | 140,611; 56 stored values missing |
+| Type 1 + type 2 pair | 965,364 | 143,450 |
+| Candidate decision reason | catalog 591,164 | catalog miss 157,652; override 320,863; unsupported route 39,135 |
+| Rows containing a stored `RESELLER` → candidate `INDIBIZ` difference | — | 9,363 (may overlap another field difference; not a partition) |
+
+This is a candidate-versus-stored-history comparison. It is different from the Phase 0C candidate-versus-legacy-evaluator parity result (1,097,734/1,108,814 agreement with only the approved 11,080 label consolidation). Stored historical values may reflect manual edits, old rule versions, or missing inputs; these differences are not permission to alter MySQL history. Under ADR-072 the v3 canonical projection uses the snapshot-pinned mapping/classifier, while the encrypted archive retains exact source values. The legacy snapshot omits `C_DESCRIPTION_SERVICEID`, so classification supplies `NULL` for the DATIN tier input, as in the prior snapshot evaluator. The dry-run remains non-writing; repeated runs produced identical row counts, type counts, reason counts, collision results, and `sourceValidationStatus=validated`, with different private `verifiedAt` timestamps.
+
+### 2026-12-01 KPI segment projection reconciliation
+
+`classifyTicketKpiSegment` (ADR-073) derives the v3 candidate from the snapshot-pinned type 2 output and uses `customer_segment` only for `PERMINTAAN`. The second full-snapshot dry-run ran with the final alias list. It processed 1,108,814/1,108,814 rows and all 135 lookup rows, found zero normalized incident collision groups, and produced no MySQL or PostgreSQL business writes.
+
+| Candidate `kpi_seg` | Candidate rows | Stored legacy rows |
+|---|---:|---:|
+| `b2c` | 780,770 | 433,462 |
+| `b2b` | 128,825 | 441,932 |
+| `netral` | 199,219 | 233,420 |
+| `unknown` | 0 | 0 |
+| Missing/invalid stored value | — | 0 |
+
+Candidate and stored values match for 690,545 rows and differ for 418,269. These are alternative rule outputs: the old stored column is generated from a simpler SQL expression, while v3 uses the observed v2 report classifier and the selected snapshot mapping. The exact legacy value remains in the protected archive; this delta does not authorize correction of MySQL history. Validate report population and scope parity before publishing segment metrics, and complete row-level archive/target reconciliation before any migration write.
+
+### 2026-12-01 compliance TTR projection audit
+
+The full dry-run now invokes the same type projection, legacy core timestamp transform, and shared compliance evaluator used by the importer. It emits aggregate counts only. The audit does not compare old `ttr_deadline_at`/`ttr_comply_status` values because their historical rule version and timestamp semantics are not a safe v3 input. `manualRows` is a subset of valid incident candidates and is excluded from TTR threshold/evaluation counts pending its quarantine review; invalid incidents have no canonical TTR projection.
+
+| Projection outcome | Rows |
+|---|---:|
+| Snapshot rows | 1,108,814 |
+| Valid incident candidates | 1,108,772 |
+| Invalid incident quarantine | 42 |
+| Manual candidates | 0 |
+| Applicable threshold known | 780,712 |
+| Threshold unknown / neutral / ineligible type | 328,060 |
+| Closed eligible compliance evaluated | 328,722 |
+| Comply | 214,568 |
+| Not comply | 114,154 |
+| Not evaluated (open, unknown, missing/invalid required input, or ineligible) | 780,050 |
+
+The full accounting invariants pass: threshold-known + threshold-unknown equals non-manual candidates; comply + not-comply equals evaluated; evaluated + not-evaluated equals all valid incident candidates. These are candidate-derived historical counts, not a published KPI or a validation of legacy stored results. In particular, the open/unknown/ineligible denominator remains unavailable rather than being counted as compliant. The projection preserves the six-decimal timestamp computation and only uses the UTC `reported_date_dt` companion already validated in the snapshot evidence. No historical target rows were written.
+
+### 2026-12-01 canonical ticket column contract
+
+`packages/db/src/legacy-ticket-target-contract.ts` gives each Drizzle `tickets` column exactly one historical-import disposition. Its test introspects `getTableConfig(tickets)` so a schema column addition or rename fails until the disposition is updated. Before inserting each ticket page, the importer also checks the projected row's column names against the reviewed `legacy_core_projection`, `legacy_field_projection`, and `derived_rule_projection` set; a missing or unexpected name aborts the transaction with a sanitized error. Test evidence: 3 contract tests/12 assertions passed, and the full PostgreSQL scratch suite passed 158 tests/638 assertions. This is schema/row-shape completeness evidence, not proof that every legacy field has a verified typed transform or that the entire source has been imported.
 
 ## 5. Sign-off record
 Snapshot ID/schema hash: ___; source/target counts: ___; exception counts and decision IDs: ___; rules version: ___; asOf/timezone: ___; tests/results: ___; performance: ___; rollback/restore proof: ___; business owner: ___; DBA: ___; security: ___; release decision: GO / NO-GO. Record actual outcome in Handover; never fill with assumed success.
@@ -155,7 +247,19 @@ Snapshot ID/schema hash: ___; source/target counts: ___; exception counts and de
 | ORG-M01 | every eligible old region/branch/area/service_area ID accounted for in target or approved exception; one deterministic structural Area parent is persisted in the manifest, is not inferred as a business grouping, and cannot be granted to ordinary users; admin API and import reject ordinary grants to this Area, scope queries ignore injected grants to it, and impact previews and pickers apply the same exclusion; exact descendant and explicit global grants stay valid; no Region-by-Region owner crosswalk required |
 | ORG-M02 | zero orphan active masters; exact parent chain and parent-scoped uniqueness; no ambiguous alias accepted |
 | ORG-M03 | every eligible user mapped; username collisions handled; password rehash/reset and role disposition approved; sessions not migrated |
-| ORG-M04 | each old direct/junction grant accounted for, duplicate/null/orphan/conflict recorded; per-user old vs new effective workzone set difference approved; zero unapproved privilege expansions |
+| ORG-M04 | legacy direct/junction grants are not imported under the owner-approved v3 policy; imported accounts are inactive with zero grants; User Management tests verify explicit v3 scope assignment and no implicit ancestor expansion |
 | ORG-M05 | per-level rollups reconcile (current hierarchy), distinct ticket counts across overlapping grants, unknown scope separately counted by privileged operator |
 | ORG-M06 | revoke and reparent tests invalidate cursor/SSE/export; no out-of-scope access across all endpoints; rollback rehearsal with master mapping preserved |
-Do not count an unmapped legacy row as successfully scoped. Compare source/target by fixed snapshot and approved old→new ID mapping, record accepted exclusions separately.
+Do not count an unmapped legacy row as successfully scoped. Legacy grant aggregates are discovery evidence only, not a migration target. Validate only the approved inactive/zero-scope import state here; Superadmin's later v3 assignments are tested through User Management.
+
+### Rehearsal writer for a registered ticket snapshot
+
+Run `bun --no-env-file scripts/legacy-ticket-import-rehearsal.ts` against an isolated PostgreSQL restore containing the verified organization UUIDs and migration 0006. The operator supplies the local socket in `LEGACY_IMPORT_SOCKET`, the disposable database in `DOMPIS_TEST_DATABASE_NAME`, a restricted login in `LEGACY_IMPORT_ROLE` and an owner-only 32-byte binary key file in `LEGACY_ARCHIVE_KEY_FILE`. Keep the key and its recovery copy outside the repository and application runtime. A repeat rehearsal must use the same snapshot, key and run UUID.
+
+Provision one `sync_runs` row for `legacy_migration` and one `sync_checkpoints` row for `legacy_migration:<snapshotId>` pointing to that run. Initialize checkpoint state with the fingerprint from the registered dry-run and numeric `lastCommittedLegacyTicketId` zero. Grant the importer read access to Workzone identity, migration run/checkpoint identity and archive reconciliation metadata, insert access for projected ticket and archive columns, and update access only to its checkpoint state. Scope the run/checkpoint grants to the rehearsal. The writer verifies the source before making batch writes. Restart verifies earlier batches against their original archive hashes. A conflicting existing incident aborts the transaction for reconciliation. No unreviewed overlap is merged.
+
+### 2026-12-01 full restricted-role snapshot execution
+
+The registered 1,108,814-row snapshot was written to an isolated PostgreSQL 18 scratch database after copying the exact five organization tables from `dompis_v3` read-only. The temporary migration role was non-elevated, had only column-level ticket INSERT privileges (no table-level INSERT), and had no SELECT privilege on the encrypted archive payload. The runner completed the initial import and then a second replay from source ID zero against the same run/checkpoint. Final query evidence: 1,108,772 tickets; 1,108,814 archive rows (1,108,772 imported and 42 quarantined as `invalid_characters`); 0 duplicate incidents; 0 imported archive mappings without a canonical ticket; 0 invalid quarantine mappings; checkpoint high-water `114851586`; no ticket version changed during replay. Target persistent `dompis_v3` remained unchanged at 3 demo tickets and 0 archives. Scratch, temporary role and key were removed.
+
+This closes full-snapshot first-pass accounting, encrypted archive persistence, resume from a committed mid-snapshot checkpoint, complete replay/idempotency on disposable PostgreSQL, and a one-row process-kill immediately after commit but before acknowledgment followed by successful replay. The `dompis_v3` schema-specific backup/restore gate for migration 0006 is also verified and applied; the durable artifact and Keychain recovery reference are recorded in `Database-Access.md`. It does not close MV02 canonical-field semantic parity, MV04 final invalid/manual-row disposition, MV08/09 report parity, MV14 signed load acceptance, or MV15 agreed RPO/RTO and complete rollback acceptance. MV06/ORG-M04 use the owner-approved v3 policy: migrated identities remain inactive and unscoped, and no legacy grant parity/import is required. Do not treat scratch evidence as permission to write historical data into `dompis_v3`; retaining real historical ciphertext still requires its separate recoverable archive key and verified operator grants.

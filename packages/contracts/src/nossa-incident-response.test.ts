@@ -13,14 +13,16 @@ test('correlates the sanitized open and closed observations without ordering the
 		ok: true, resource: 'nossa',
 		observation: {
 			incident: openRequest.incident, status: 'BACKEND',
-			sourceStatusDate: '2026-01-15T14:51:45+07:00', sourceLastUpdate: '2026-01-15T14:51:45+07:00'
+			sourceStatusDate: '2026-01-15T14:51:45+07:00', sourceLastUpdate: '2026-01-15T14:51:45+07:00',
+			cDescriptionServiceId: 'null'
 		}
 	});
 	expect(validateNossaExactIncidentResponse(closedRequest, fixture.closed)).toEqual({
 		ok: true, resource: 'nossa_closed',
 		observation: {
 			incident: closedRequest.incident, status: 'CLOSED',
-			sourceStatusDate: '2026-01-15T14:55:55+07:00', sourceLastUpdate: '2026-01-15T14:55:55+07:00'
+			sourceStatusDate: '2026-01-15T14:55:55+07:00', sourceLastUpdate: '2026-01-15T14:55:55+07:00',
+			cDescriptionServiceId: 'null'
 		}
 	});
 	expect(validateNossaExactIncidentResponse(openRequest, { ...fixture.closed, resource: 'nossa' }))
@@ -36,7 +38,8 @@ test('distinguishes empty observations, missing clocks and explicit null clocks'
 	})).toEqual({
 		ok: true, resource: 'nossa',
 		observation: {
-			incident: openRequest.incident, status: 'BACKEND', sourceStatusDate: null, sourceLastUpdate: undefined
+			incident: openRequest.incident, status: 'BACKEND', sourceStatusDate: null, sourceLastUpdate: undefined,
+			cDescriptionServiceId: undefined
 		}
 	});
 });

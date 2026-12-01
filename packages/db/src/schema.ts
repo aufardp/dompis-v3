@@ -213,6 +213,8 @@ export const tickets = pgTable('tickets', {
 	ttrPendingRaw: numeric('ttr_pending_raw'),
 	ttrSlgRaw: numeric('ttr_slg_raw'),
 	actualSolution: text('actual_solution'),
+	/** NOSSA input used by the v2-compatible DATIN K1/K2/K3 tier rule; omitted from user-facing DTOs. */
+	cDescriptionServiceId: text('c_description_serviceid'),
 	solutionCode: text('solution_code'),
 	solutionSegment: text('solution_segment'),
 	symptom: text('symptom'),

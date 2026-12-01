@@ -8,9 +8,9 @@ type LegacyTicketArchivePayload = Record<LegacyTicketArchiveField[0], LegacyTick
 
 const archiveDatePatterns = {
 	date: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/,
-	datetime: /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/,
+	datetime: /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?$/,
 	datetime_microseconds: /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}$/,
-	timestamp: /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/
+	timestamp: /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?$/
 };
 
 function isArchiveValue(value: unknown, kind: LegacyTicketArchiveFieldKind): value is string | number {

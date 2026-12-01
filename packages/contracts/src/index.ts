@@ -11,6 +11,10 @@ export { classifyOperationalBucket, OPERATIONAL_BUCKET_RULE_VERSION, resolveOper
 export type { OperationalBucket, OperationalBucketFacts } from './operational-bucket';
 export { createSourceVlookupResolver, DuplicateSourceVlookupKeyError } from './source-vlookup';
 export type { SourceVlookupCatalogRow, SourceVlookupKeyFamily } from './source-vlookup';
+export { classifyTicketTypeCandidate } from './ticket-type-candidate';
+export type { TicketTypeCandidate, TicketTypeFacts } from './ticket-type-candidate';
+export { classifyTicketKpiSegment } from './ticket-kpi-segment';
+export type { TicketKpiSegment, TicketKpiSegmentFacts } from './ticket-kpi-segment';
 export { classifyTicketLifecycle, isTicketReopen } from './ticket-lifecycle';
 export type { TicketLifecycle } from './ticket-lifecycle';
 export { decideNossaTicketRefresh } from './nossa-ticket-refresh';
@@ -30,6 +34,8 @@ export { evaluateB2bTicketTtrCompliance, resolveB2bTicketTtrThresholdHours } fro
 export type { B2bTtrComplianceFacts, B2bTtrComplianceResult } from './ticket-b2b-ttr-compliance';
 export { evaluateManjaTicketTtrCompliance } from './ticket-manja-ttr-compliance';
 export type { ManjaTtrComplianceFacts, ManjaTtrComplianceResult } from './ticket-manja-ttr-compliance';
+export { projectTicketTtrCompliance } from './ticket-ttr-compliance-projection';
+export type { TicketTtrComplianceProjection, TicketTtrComplianceProjectionFacts } from './ticket-ttr-compliance-projection';
 export { resolveTicketPriorityCountdown } from './ticket-priority-countdown';
 export type {
 	TicketPriorityCountdownBucket,

@@ -2,15 +2,11 @@ import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createSession, database, schema } from '@dompis/db';
+import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
 import { hashSessionToken } from './auth';
 import { createUserRoutes } from './users';
 
-const databaseUrl = Bun.env.DATABASE_URL;
-if (!databaseUrl) throw new Error('user_test_database_url_missing');
-const databaseAddress = new URL(databaseUrl);
-if (!['localhost', '127.0.0.1', '::1'].includes(databaseAddress.hostname) || databaseAddress.pathname !== '/dompis_v3') {
-	throw new Error('user_test_database_target_rejected');
-}
+getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
 if (!database) throw new Error('user_test_database_not_configured');
 const db = database;
 const appOrigin = 'https://dompis.example.test';

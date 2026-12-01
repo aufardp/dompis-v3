@@ -31,6 +31,7 @@ type NossaLookupResult =
 			readonly status: string;
 			readonly sourceStatusDate: string | null | undefined;
 			readonly sourceLastUpdate: string | null | undefined;
+			readonly cDescriptionServiceId: string | null | undefined;
 		} | null;
 	};
 
@@ -89,7 +90,11 @@ export function validateNossaExactIncidentResponse(
 	if (!matchesIncident(row.Incident, incident.incident)) {
 		return { ok: false, reason: 'incident_row_mismatch' };
 	}
-	if (!readNossaRowAliases(row).ok) return { ok: false, reason: 'invalid_row_alias' };
+	const rowAliases = readNossaRowAliases(row);
+	if (!rowAliases.ok) return { ok: false, reason: 'invalid_row_alias' };
+	const cDescriptionServiceId = rowAliases.fields.c_description_serviceid;
+	if (cDescriptionServiceId !== null && cDescriptionServiceId !== undefined &&
+		typeof cDescriptionServiceId !== 'string') return { ok: false, reason: 'invalid_row_alias' };
 	return {
 		ok: true,
 		resource: request.resource,
@@ -97,7 +102,8 @@ export function validateNossaExactIncidentResponse(
 			incident: incident.incident,
 			status: row.Status,
 			sourceStatusDate: row.Status_Date,
-			sourceLastUpdate: row.Last_Update_Ticket
+			sourceLastUpdate: row.Last_Update_Ticket,
+			cDescriptionServiceId
 		}
 	};
 }

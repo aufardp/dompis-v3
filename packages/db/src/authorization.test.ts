@@ -2,17 +2,9 @@ import { expect, test } from 'bun:test';
 import { and, asc, eq } from 'drizzle-orm';
 import { database, schema } from './index';
 import { loadAuthorizationContext, ticketAccessPredicate } from './authorization';
+import { getVerifiedTestDatabaseUrl } from './test-database-guard';
 
-const databaseUrl = Bun.env.DATABASE_URL;
-if (!databaseUrl) throw new Error('authorization_test_database_url_missing');
-
-const databaseAddress = new URL(databaseUrl);
-if (
-	!['localhost', '127.0.0.1', '::1'].includes(databaseAddress.hostname) ||
-	databaseAddress.pathname !== '/dompis_v3'
-) {
-	throw new Error('authorization_test_database_target_rejected');
-}
+getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
 
 if (!database) throw new Error('authorization_test_database_not_configured');
 const db = database;

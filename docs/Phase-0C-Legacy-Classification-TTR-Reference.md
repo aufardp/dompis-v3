@@ -2,6 +2,8 @@
 
 Status: **owner-provided legacy maximum-hour catalogue recorded; code-path parity and KPI calculations still require fixtures**. This page reorganizes the classification/TTR findings relayed by the application owner from an audit of `dompis_v2`. Counts/distributions remain snapshot-only evidence and have not been independently reproduced. Do not seed `source_vlookup`, calculate a KPI, or clean source values from count tables alone.
 
+**Environment boundary:** all full-snapshot candidate counts and stored-value comparisons below use the owner's local development snapshot, not production. Do not interpret them as production classification or data-quality results.
+
 ## 1. Provenance and count reconciliation
 
 The relayed report says it queried `dompis_db.ticket` (about 2.67 million rows) and reviewed `app/config/jenis-tiket.ts`, `app/config/customer-types.ts`, and `app/libs/tickets/ttr-comply.ts`. Exact SQL, filter predicates, snapshot identity, query timestamp, and output artifact were not supplied. Treat its figures as owner-provided secondary evidence, not a reproduced database result.
@@ -153,7 +155,7 @@ After matching TSEL/GAMAS/PREMAN marker rules, v2 unknown/REG fallbacks, and DAT
 | Former `RESELLER` output normalized to `INDIBIZ` | 11,080 | Owner-approved v3 label consolidation; expected difference from stored legacy label |
 | **Total** | **11,080** | No other exact-pair differences observed in this candidate/reference pass |
 
-The snapshot omits `ticket_raw_bridge_ext.c_description_serviceid`; the candidate/reference pass therefore supplied NULL to both implementations, and the verified v2 behavior selected K3 only for rows whose type 1 was DATIN. The owner-provided open and closed NOSSA examples both contain `C_DESCRIPTION_SERVICEID` (their value is the literal `null`). The alias extractor now recognizes that exact field and the pure classifier accepts it as an input. Their composition into the ongoing sync pipeline is not implemented yet; synthetic K1/K2/K3 tests cover the tier rule. Preserve raw legacy values.
+The snapshot omits `ticket_raw_bridge_ext.c_description_serviceid`; the candidate/reference pass therefore supplied NULL to both implementations, and the verified v2 behavior selected K3 only for rows whose type 1 was DATIN. The owner-provided open and closed NOSSA examples both contain `C_DESCRIPTION_SERVICEID` (their value is the literal `null`). The alias extractor and validated response observation now carry that field, and `tickets.c_description_serviceid` is the nullable canonical storage target. The live endpoint-to-ticket upsert is not implemented yet; synthetic K1/K2/K3 tests cover the tier rule. Preserve raw legacy values.
 
 The same pass recalculated bucket candidates over the full snapshot. Totals: `unknown` 564,763; `non_technical` 189,804; `kpi_proactive` 80,899; `non_kpi_unspec` 29,897; `sqm_update` 1,234; `obsolete` 72,703; `kpi_customer` 169,514. **325,328** stored bucket labels differ from the v3 candidate. This remains a separate candidate-vs-history reconciliation, not an acceptance: the owner-approved classifier intentionally changes legacy membership, and report scope predicates/denominators still need validation. No ticket or bucket was written.
 

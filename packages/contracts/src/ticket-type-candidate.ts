@@ -16,7 +16,7 @@ export interface TicketTypeFacts {
 
 type CatalogResolver = ReturnType<typeof createSourceVlookupResolver>;
 
-interface TicketTypeCandidate {
+export interface TicketTypeCandidate {
 	readonly ticketTypeOne: string | null;
 	readonly ticketTypeTwo: string | null;
 	readonly reason: 'override' | 'catalog' | 'catalog_miss' | 'unsupported_route';
@@ -39,17 +39,17 @@ const gamasSummaryMarkers = [
 	['ODP', 'GAMAS ODP']
 ] as const;
 
-function normalizeTicketTypeFact(value: string | null): string {
-	return value?.trim().toUpperCase() ?? '';
+function normalizeTicketTypeFact(ticketTypeFact: string | null): string {
+	return ticketTypeFact?.trim().toUpperCase() ?? '';
 }
 
-function containsFlexibleTicketTypeMarker(value: string, marker: string): boolean {
-	const normalizedValue = value.toUpperCase().replace(/[^A-Z0-9]+/g, '');
+function containsFlexibleTicketTypeMarker(ticketSummary: string, marker: string): boolean {
+	const normalizedTicketSummary = ticketSummary.toUpperCase().replace(/[^A-Z0-9]+/g, '');
 	const normalizedMarker = marker.toUpperCase().replace(/[^A-Z0-9]+/g, '');
-	return normalizedValue.includes(normalizedMarker);
+	return normalizedTicketSummary.includes(normalizedMarker);
 }
 
-function override(ticketTypeOne: string, ticketTypeTwo = ticketTypeOne): TicketTypeCandidate {
+function createTicketTypeOverrideCandidate(ticketTypeOne: string, ticketTypeTwo = ticketTypeOne): TicketTypeCandidate {
 	return { ticketTypeOne, ticketTypeTwo, reason: 'override' };
 }
 
@@ -61,45 +61,48 @@ function appendLegacyDatinTier(ticketTypeTwo: string, serviceIdDescription: stri
 }
 
 /** Evaluates verified candidates without rewriting stored history or assuming a DATIN tier. */
-export function classifyTicketTypeCandidate(facts: TicketTypeFacts, catalog: CatalogResolver): TicketTypeCandidate {
-	const segment = normalizeTicketTypeFact(facts.customerSegment);
-	const source = normalizeTicketTypeFact(facts.sourceTicket);
-	const serviceType = normalizeTicketTypeFact(facts.serviceType);
-	const symptom = normalizeTicketTypeFact(facts.symptom);
-	const summary = normalizeTicketTypeFact(facts.summary);
-	const classificationPath = normalizeTicketTypeFact(facts.classificationPath);
-	const isB2c = segment === 'DCS' || segment === 'PL-TSEL';
+export function classifyTicketTypeCandidate(
+	ticketTypeFacts: TicketTypeFacts,
+	sourceVlookupResolver: CatalogResolver
+): TicketTypeCandidate {
+	const normalizedCustomerSegment = normalizeTicketTypeFact(ticketTypeFacts.customerSegment);
+	const normalizedSourceTicket = normalizeTicketTypeFact(ticketTypeFacts.sourceTicket);
+	const normalizedServiceType = normalizeTicketTypeFact(ticketTypeFacts.serviceType);
+	const normalizedSymptom = normalizeTicketTypeFact(ticketTypeFacts.symptom);
+	const normalizedSummary = normalizeTicketTypeFact(ticketTypeFacts.summary);
+	const normalizedClassificationPath = normalizeTicketTypeFact(ticketTypeFacts.classificationPath);
+	const isBusinessToConsumerTicket = normalizedCustomerSegment === 'DCS' || normalizedCustomerSegment === 'PL-TSEL';
 
-	if (symptom.includes('C_KONTEN') || /\bNON[\s_-]*TECHNICAL\b/.test(symptom)) return override('PERMINTAAN');
-	if (serviceType === 'SITE') {
-		return override('TSEL', tselSeverityMarkers.find(([marker]) => containsFlexibleTicketTypeMarker(summary, marker))?.[1] ?? 'TSEL');
+	if (normalizedSymptom.includes('C_KONTEN') || /\bNON[\s_-]*TECHNICAL\b/.test(normalizedSymptom)) return createTicketTypeOverrideCandidate('PERMINTAAN');
+	if (normalizedServiceType === 'SITE') {
+		return createTicketTypeOverrideCandidate('TSEL', tselSeverityMarkers.find(([marker]) => containsFlexibleTicketTypeMarker(normalizedSummary, marker))?.[1] ?? 'TSEL');
 	}
-	if (segment === 'DWS') return override('TOP OLO');
-	if (source === 'GAMAS') {
-		return override('GAMAS', gamasSummaryMarkers.find(([marker]) => summary.includes(marker))?.[1] ?? 'GAMAS');
+	if (normalizedCustomerSegment === 'DWS') return createTicketTypeOverrideCandidate('TOP OLO');
+	if (normalizedSourceTicket === 'GAMAS') {
+		return createTicketTypeOverrideCandidate('GAMAS', gamasSummaryMarkers.find(([marker]) => normalizedSummary.includes(marker))?.[1] ?? 'GAMAS');
 	}
-	if (/PREMAN(?:[\s_-]?P?\d+)?\b/.test(summary)) return override('PREMAN');
-	if (summary.includes('[INFRACARE]')) return override('INFRACARE');
-	if (/^NON[ _-]NUMBERING$/.test(serviceType) || symptom === 'Z_NN_01_001' ||
-		normalizeTicketTypeFact(facts.serviceNo) === 'NN' || classificationPath.includes('Z_NN')) {
-		return override('NON NUMBERING');
+	if (/PREMAN(?:[\s_-]?P?\d+)?\b/.test(normalizedSummary)) return createTicketTypeOverrideCandidate('PREMAN');
+	if (normalizedSummary.includes('[INFRACARE]')) return createTicketTypeOverrideCandidate('INFRACARE');
+	if (/^NON[ _-]NUMBERING$/.test(normalizedServiceType) || normalizedSymptom === 'Z_NN_01_001' ||
+		normalizeTicketTypeFact(ticketTypeFacts.serviceNo) === 'NN' || normalizedClassificationPath.includes('Z_NN')) {
+		return createTicketTypeOverrideCandidate('NON NUMBERING');
 	}
-	if (/\bBILLING\b/.test(symptom)) return override('BILLING');
-	if (isB2c && (symptom === 'TECHNICAL' || symptom.includes('PROACTIVE MAINTENANCE UNSPEC'))) return override('UNSPEC');
+	if (/\bBILLING\b/.test(normalizedSymptom)) return createTicketTypeOverrideCandidate('BILLING');
+	if (isBusinessToConsumerTicket && (normalizedSymptom === 'TECHNICAL' || normalizedSymptom.includes('PROACTIVE MAINTENANCE UNSPEC'))) return createTicketTypeOverrideCandidate('UNSPEC');
 
-	const requestPath = classificationPath.includes('Z_PERMINTAAN');
-	const b2bUnspecPath = classificationPath.includes('C_PROACTIVE_005_009');
-	if (!isB2c && requestPath && b2bUnspecPath) {
+	const isRequestClassificationPath = normalizedClassificationPath.includes('Z_PERMINTAAN');
+	const isBusinessToBusinessUnspecPath = normalizedClassificationPath.includes('C_PROACTIVE_005_009');
+	if (!isBusinessToConsumerTicket && isRequestClassificationPath && isBusinessToBusinessUnspecPath) {
 		return { ticketTypeOne: 'PERMINTAAN', ticketTypeTwo: 'UNSPEC B2B', reason: 'override' };
 	}
-	if (isB2c && serviceType === 'DIGITAL_SPBU') return override('DIGITAL_SPBU');
-	if (requestPath) return override('PERMINTAAN');
+	if (isBusinessToConsumerTicket && normalizedServiceType === 'DIGITAL_SPBU') return createTicketTypeOverrideCandidate('DIGITAL_SPBU');
+	if (isRequestClassificationPath) return createTicketTypeOverrideCandidate('PERMINTAAN');
 
-	if (isB2c) {
-		const ticketTypeOne = catalog.findTypeOneByChannel(facts.channel);
+	if (isBusinessToConsumerTicket) {
+		const ticketTypeOne = sourceVlookupResolver.findTypeOneByChannel(ticketTypeFacts.channel);
 		const normalizedTypeOne = normalizeTicketTypeFact(ticketTypeOne);
 		const catalogTicketTypeTwo = (normalizedTypeOne === 'REGULER' || normalizedTypeOne === 'REGULAR')
-			? catalog.findTypeTwoByCustomerType(facts.customerType) : null;
+			? sourceVlookupResolver.findTypeTwoByCustomerType(ticketTypeFacts.customerType) : null;
 		const ticketTypeTwo = b2cPassThrough.has(normalizedTypeOne) ? ticketTypeOne :
 			(normalizedTypeOne === 'REGULER' || normalizedTypeOne === 'REGULAR')
 				? catalogTicketTypeTwo ?? 'REG' : null;
@@ -109,22 +112,22 @@ export function classifyTicketTypeCandidate(facts: TicketTypeFacts, catalog: Cat
 			reason: ticketTypeOne && (b2cPassThrough.has(normalizedTypeOne) || catalogTicketTypeTwo) ? 'catalog' : 'catalog_miss'
 		};
 	}
-	if (b2bUnspecPath) return override('UNSPEC B2B');
-	if (serviceType === 'DWDM') return override('DWDM');
-	if (serviceType === 'DIGITAL_SPBU') return override('DIGITAL_SPBU');
-	if (!facts.serviceNo?.trim()) return { ticketTypeOne: 'UNKNOWN', ticketTypeTwo: 'UNKNOWN', reason: 'unsupported_route' };
-	if (source === 'PROACTIVE') return override('SQM-CCAN');
-	if (source !== 'CUSTOMER') return { ticketTypeOne: 'UNKNOWN', ticketTypeTwo: 'UNKNOWN', reason: 'unsupported_route' };
+	if (isBusinessToBusinessUnspecPath) return createTicketTypeOverrideCandidate('UNSPEC B2B');
+	if (normalizedServiceType === 'DWDM') return createTicketTypeOverrideCandidate('DWDM');
+	if (normalizedServiceType === 'DIGITAL_SPBU') return createTicketTypeOverrideCandidate('DIGITAL_SPBU');
+	if (!ticketTypeFacts.serviceNo?.trim()) return { ticketTypeOne: 'UNKNOWN', ticketTypeTwo: 'UNKNOWN', reason: 'unsupported_route' };
+	if (normalizedSourceTicket === 'PROACTIVE') return createTicketTypeOverrideCandidate('SQM-CCAN');
+	if (normalizedSourceTicket !== 'CUSTOMER') return { ticketTypeOne: 'UNKNOWN', ticketTypeTwo: 'UNKNOWN', reason: 'unsupported_route' };
 
-	if (serviceType === 'VPN IP') {
+	if (normalizedServiceType === 'VPN IP') {
 		return { ticketTypeOne: 'VPN IP', ticketTypeTwo: 'VPN IP', reason: 'override' };
 	}
-	if (normalizeTicketTypeFact(facts.realm) === 'TELKOM.B2B') return override('NON DATIN', 'INDIBIZ');
-	const ticketTypeTwo = catalog.findTypeTwoByServiceType(facts.serviceType);
+	if (normalizeTicketTypeFact(ticketTypeFacts.realm) === 'TELKOM.B2B') return createTicketTypeOverrideCandidate('NON DATIN', 'INDIBIZ');
+	const ticketTypeTwo = sourceVlookupResolver.findTypeTwoByServiceType(ticketTypeFacts.serviceType);
 	const normalizedTypeTwo = normalizeTicketTypeFact(ticketTypeTwo);
 	const legacyDatinTypeOne = datinTypeOneLabels.has(normalizedTypeTwo.replaceAll('-', '_')) || normalizedTypeTwo.includes('DATIN');
 	if (ticketTypeTwo && legacyDatinTypeOne) {
-		return { ticketTypeOne: 'DATIN', ticketTypeTwo: appendLegacyDatinTier(ticketTypeTwo, facts.datinServiceIdDescription), reason: 'catalog' };
+		return { ticketTypeOne: 'DATIN', ticketTypeTwo: appendLegacyDatinTier(ticketTypeTwo, ticketTypeFacts.datinServiceIdDescription), reason: 'catalog' };
 	}
 	const ticketTypeOne = nonDatinCatalogLabels.has(normalizedTypeTwo) ? 'NON DATIN' : ticketTypeTwo;
 	return {

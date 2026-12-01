@@ -13,7 +13,7 @@ function createSyntheticLegacyTicketRow(legacyTicketId: number, overrides: Recor
 		incident: `INC${legacyTicketId}`,
 		status: 'CLOSED',
 		reported_date: '29/11/2026 10:00:00',
-		reported_date_dt: '2026-11-29 03:00:00',
+		reported_date_dt: '2026-11-29 03:00:00.000000',
 		resolve_date: '2026-11-29 04:00:00',
 		closed_at: '2026-11-29 04:02:00',
 		workzone: 'WZ-1',
@@ -96,4 +96,15 @@ test('rejects an unbounded source page before validating or retaining its rows',
 	});
 
 	expect(dryRunResult).toEqual({ ok: false, errors: ['source_batch_size_exceeded'] });
+});
+
+test('interprets offsetless status and booking dates as WIB', () => {
+	const result = transformLegacyTicketBatch({
+		sourceRows: [createSyntheticLegacyTicketRow(501, {
+			status_date: '2026-11-29 14:00:00', booking_date: '2026-11-29 13:00:00.0'
+		})],
+		lastCommittedLegacyTicketId: 500,
+		workzoneIdsByNormalizedKey: new Map([['WZ-1', workzoneId]])
+	});
+	expect(result.ok && result.qualityFlagCounts).toEqual([]);
 });

@@ -1,3 +1,4 @@
+import { projectLegacyTicketAttributes } from './legacy-ticket-attributes';
 import { encodeLegacyTicketArchive } from './legacy-ticket-archive';
 import { transformLegacyTicketCore } from './legacy-ticket-core';
 
@@ -7,7 +8,8 @@ export type LegacyTicketBatchTransformError =
 	| 'source_row_order_invalid'
 	| 'source_row_after_checkpoint_invalid'
 	| 'legacy_archive_invalid'
-	| 'core_projection_invalid';
+	| 'core_projection_invalid'
+	| 'attribute_projection_invalid';
 
 export interface LegacyTicketBatchTransformInput {
 	readonly sourceRows: readonly Readonly<Record<string, unknown>>[];
@@ -30,19 +32,19 @@ export type LegacyTicketBatchTransformResult =
 
 const maximumLegacyTicketBatchSize = 500;
 
-function readNullableText(row: Readonly<Record<string, unknown>>, fieldName: string): string | null | undefined {
-	const fieldValue = row[fieldName];
+function readNullableText(sourceRow: Readonly<Record<string, unknown>>, fieldName: string): string | null | undefined {
+	const fieldValue = sourceRow[fieldName];
 	return fieldValue === null ? null : typeof fieldValue === 'string' ? fieldValue : undefined;
 }
 
-function projectCoreFields(row: Readonly<Record<string, unknown>>) {
-	const incident = readNullableText(row, 'incident');
-	const status = readNullableText(row, 'status');
-	const reportedDateText = readNullableText(row, 'reported_date');
-	const reportedDateUtcCompanion = readNullableText(row, 'reported_date_dt');
-	const resolvedDateUtc = readNullableText(row, 'resolve_date');
-	const closedDateUtc = readNullableText(row, 'closed_at');
-	const sourceWorkzone = readNullableText(row, 'workzone');
+function projectCoreFields(sourceRow: Readonly<Record<string, unknown>>) {
+	const incident = readNullableText(sourceRow, 'incident');
+	const status = readNullableText(sourceRow, 'status');
+	const reportedDateText = readNullableText(sourceRow, 'reported_date');
+	const reportedDateUtcCompanion = readNullableText(sourceRow, 'reported_date_dt');
+	const resolvedDateUtc = readNullableText(sourceRow, 'resolve_date');
+	const closedDateUtc = readNullableText(sourceRow, 'closed_at');
+	const sourceWorkzone = readNullableText(sourceRow, 'workzone');
 	if (incident === null || incident === undefined || status === undefined || reportedDateText === undefined ||
 		reportedDateUtcCompanion === undefined || resolvedDateUtc === undefined || closedDateUtc === undefined ||
 		sourceWorkzone === undefined) return null;
@@ -103,15 +105,22 @@ export function transformLegacyTicketBatch(
 			errors.add('core_projection_invalid');
 			continue;
 		}
-		const transformedCore = transformLegacyTicketCore(coreProjection, input.workzoneIdsByNormalizedKey);
-		if (transformedCore.disposition === 'quarantined') {
+		const transformedCoreTicket = transformLegacyTicketCore(coreProjection, input.workzoneIdsByNormalizedKey);
+		if (transformedCoreTicket.disposition === 'quarantined') {
 			invalidIncidentRows += 1;
-			const incidentError = transformedCore.incidentError;
+			const incidentError = transformedCoreTicket.incidentError;
 			invalidIncidentErrorCounts.set(incidentError, (invalidIncidentErrorCounts.get(incidentError) ?? 0) + 1);
 			continue;
 		}
 		candidateRows += 1;
-		for (const qualityFlag of transformedCore.fields.qualityFlags) {
+		let attributeQualityFlags: readonly string[];
+		try {
+			attributeQualityFlags = projectLegacyTicketAttributes(sourceRow).quality_flags;
+		} catch {
+			errors.add('attribute_projection_invalid');
+			continue;
+		}
+		for (const qualityFlag of [...transformedCoreTicket.fields.qualityFlags, ...attributeQualityFlags]) {
 			qualityFlagCounts.set(qualityFlag, (qualityFlagCounts.get(qualityFlag) ?? 0) + 1);
 		}
 	}

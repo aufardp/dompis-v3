@@ -89,7 +89,7 @@ CREATE TABLE tickets (
  is_obsolete boolean, gaul_count integer CHECK(gaul_count>=0),
  last_work_log_at timestamptz, source_inserted_at timestamptz,
  ttr_customer_raw numeric, ttr_end_to_end_raw numeric, ttr_pending_raw numeric, ttr_slg_raw numeric,
- actual_solution text, solution_code text, solution_segment text, reported_by text,
+ actual_solution text, c_description_serviceid text, solution_code text, solution_segment text, reported_by text,
  symptom text, pending_reason text, sqm_update_reason text,
  flagging_manja text, flagging_datin text, needs_validation boolean NOT NULL DEFAULT false,
  validation_reason text, sla_seconds integer CHECK(sla_seconds>0),

@@ -29,6 +29,17 @@ test('uses the verified UTC companion and keeps closure and resolution distinct'
 	});
 });
 
+test('preserves six-digit source timestamp precision in core projections', () => {
+	const fields = transformedFields({
+		reportedDateUtcCompanion: '2026-11-29 03:00:00.123456',
+		resolvedDateUtc: '2026-11-29 04:00:00.234567',
+		closedDateUtc: '2026-11-29 04:02:00.345678'
+	});
+	expect(fields.reportedAt).toBe('2026-11-29T03:00:00.123456Z');
+	expect(fields.resolvedAt).toBe('2026-11-29T04:00:00.234567Z');
+	expect(fields.closedAt).toBe('2026-11-29T04:02:00.345678Z');
+});
+
 test('quarantines an invalid incident and preserves the caller input', () => {
 	const invalid = { ...source, incident: 'TEST/42' };
 	expect(transformLegacyTicketCore(invalid, workzoneIds)).toEqual({

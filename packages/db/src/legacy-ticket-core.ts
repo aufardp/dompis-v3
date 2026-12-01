@@ -41,13 +41,19 @@ type LegacyTicketCoreResult =
 	| { readonly disposition: 'quarantined'; readonly incidentError: IncidentNormalizationError }
 	| { readonly disposition: 'candidate'; readonly fields: LegacyTicketCoreFields };
 
-function parseLegacyUtcSecond(value: string | null): string | null {
-	if (value === null || value.length !== 19 || !/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/.test(value)) {
-		return null;
-	}
-	const iso = value.replace(' ', 'T') + '.000Z';
-	const timestamp = new Date(iso);
-	return Number.isFinite(timestamp.valueOf()) && timestamp.toISOString() === iso ? iso : null;
+function parseLegacyUtcTimestamp(legacyTimestampText: string | null): string | null {
+	if (legacyTimestampText === null) return null;
+	const timestampMatch = /^([1-9][0-9]{3}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,6}))?$/.exec(legacyTimestampText);
+	if (!timestampMatch) return null;
+	const timestampWithoutFraction = timestampMatch[1];
+	if (!timestampWithoutFraction) return null;
+	const isoTimestampWithoutFraction = `${timestampWithoutFraction.replace(' ', 'T')}.000Z`;
+	const timestamp = new Date(isoTimestampWithoutFraction);
+	if (!Number.isFinite(timestamp.valueOf()) || timestamp.toISOString() !== isoTimestampWithoutFraction) return null;
+	const fractionalSeconds = timestampMatch[2];
+	return fractionalSeconds
+		? `${timestampWithoutFraction.replace(' ', 'T')}.${fractionalSeconds.padEnd(6, '0')}Z`
+		: isoTimestampWithoutFraction;
 }
 
 /** Derives core fields from a verified snapshot. The caller separately retains every original value. */
@@ -63,15 +69,15 @@ export function transformLegacyTicketCore(
 	if (lifecycle === 'unknown') qualityFlags.push('unknown_status');
 
 	const reportTextPresent = Boolean(source.reportedDateText?.trim());
-	const reportedAt = reportTextPresent ? parseLegacyUtcSecond(source.reportedDateUtcCompanion) : null;
+	const reportedAt = reportTextPresent ? parseLegacyUtcTimestamp(source.reportedDateUtcCompanion) : null;
 	if (reportedAt === null) {
 		qualityFlags.push(reportTextPresent || source.reportedDateUtcCompanion !== null
 			? 'invalid_reported_at'
 			: 'missing_reported_at');
 	}
 
-	const resolvedAt = parseLegacyUtcSecond(source.resolvedDateUtc);
-	const sourceClosedAt = parseLegacyUtcSecond(source.closedDateUtc);
+	const resolvedAt = parseLegacyUtcTimestamp(source.resolvedDateUtc);
+	const sourceClosedAt = parseLegacyUtcTimestamp(source.closedDateUtc);
 	if (source.resolvedDateUtc !== null && resolvedAt === null) qualityFlags.push('invalid_resolved_at');
 	if (source.closedDateUtc !== null && sourceClosedAt === null) qualityFlags.push('invalid_closed_at');
 	if (lifecycle === 'open' && source.closedDateUtc !== null) qualityFlags.push('open_with_legacy_closed_at');
