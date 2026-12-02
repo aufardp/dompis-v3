@@ -7,12 +7,14 @@ import { createPermissionGuard } from './permission-guard';
 import { createTicketCursorCodec } from './ticket-cursor';
 import { getJakartaDayBounds } from './ticket-time';
 import { calculateTicketTtrView } from './ticket-ttr-view';
+import { getTicketSyncFreshness, type TicketSyncResource } from './ticket-sync-freshness';
 
 export const TICKET_READ_PERMISSION = 'tickets.read';
 const invalidRequestResponse = t.Object({ error: t.Literal('invalid_request'), requestId: t.String() });
 const internalErrorResponse = t.Object({ error: t.Literal('internal_error'), requestId: t.String() });
 const syncResourceResponse = t.Object({
 	status: t.Union([t.Literal('running'), t.Literal('succeeded'), t.Literal('partial'), t.Literal('failed'), t.Literal('unknown'), t.Literal('never')]),
+	freshness: t.Union([t.Literal('fresh'), t.Literal('stale'), t.Literal('unknown')]),
 	startedAt: t.Nullable(t.String()),
 	finishedAt: t.Nullable(t.String()),
 	rejected: t.Nullable(t.Number()),
@@ -84,14 +86,23 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				return { error: 'ticket_data_unavailable' as const };
 			}
 			const health = await getTicketSyncHealth(database, authorization.globalScope);
-			return { ...health, asOf: new Date().toISOString() };
+			const asOf = new Date();
+			const addFreshness = (resource: TicketSyncResource) => ({
+				...health.resources[resource],
+				freshness: getTicketSyncFreshness(resource, health.resources[resource].lastSuccessfulAt, asOf)
+			});
+			return {
+				...health,
+				resources: { nossa: addFreshness('nossa'), nossa_closed: addFreshness('nossa_closed') },
+				asOf: asOf.toISOString()
+			};
 		}, {
 			requirePermission: TICKET_READ_PERMISSION,
 			response: {
 				200: t.Object({
 					resources: t.Object({
-						nossa: syncResourceResponse,
-						nossa_closed: syncResourceResponse
+							nossa: syncResourceResponse,
+							nossa_closed: syncResourceResponse
 					}),
 					quarantinePending: t.Nullable(t.Number()),
 					asOf: t.String()

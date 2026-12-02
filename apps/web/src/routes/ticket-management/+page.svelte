@@ -42,6 +42,7 @@
 	};
 	type SyncResourceHealth = {
 		status: 'running' | 'succeeded' | 'partial' | 'failed' | 'unknown' | 'never';
+		freshness: 'fresh' | 'stale' | 'unknown';
 		startedAt: string | null;
 		finishedAt: string | null;
 		rejected: number | null;
@@ -422,6 +423,12 @@
 		return 'Tidak dikenal';
 	}
 
+	function syncFreshnessLabel(freshness: SyncResourceHealth['freshness']): string {
+		if (freshness === 'fresh') return 'data segar';
+		if (freshness === 'stale') return 'data tertunda';
+		return 'kesegaran belum diketahui';
+	}
+
 	function selectOverviewBucket(nextBucket: TicketBucket | ''): void {
 		bucket = nextBucket;
 		void applyFilters();
@@ -724,8 +731,8 @@
 				{#if syncHealthError}
 					<span role="status">Status sinkronisasi tidak tersedia.</span>
 				{:else if syncHealth}
-					<span>NOSSA: {syncStatusLabel(syncHealth.resources.nossa.status)} · percobaan {formatDate(syncHealth.resources.nossa.startedAt)} · sukses {formatDate(syncHealth.resources.nossa.lastSuccessfulAt)}{#if syncHealth.resources.nossa.rejected !== null} · ditolak terakhir {syncHealth.resources.nossa.rejected.toLocaleString('id-ID')}{/if}</span>
-					<span>NOSSA-closed: {syncStatusLabel(syncHealth.resources.nossa_closed.status)} · percobaan {formatDate(syncHealth.resources.nossa_closed.startedAt)} · sukses {formatDate(syncHealth.resources.nossa_closed.lastSuccessfulAt)}{#if syncHealth.resources.nossa_closed.rejected !== null} · ditolak terakhir {syncHealth.resources.nossa_closed.rejected.toLocaleString('id-ID')}{/if}</span>
+					<span>NOSSA: {syncStatusLabel(syncHealth.resources.nossa.status)} · {syncFreshnessLabel(syncHealth.resources.nossa.freshness)} · percobaan {formatDate(syncHealth.resources.nossa.startedAt)} · sukses {formatDate(syncHealth.resources.nossa.lastSuccessfulAt)}{#if syncHealth.resources.nossa.rejected !== null} · ditolak terakhir {syncHealth.resources.nossa.rejected.toLocaleString('id-ID')}{/if}</span>
+					<span>NOSSA-closed: {syncStatusLabel(syncHealth.resources.nossa_closed.status)} · {syncFreshnessLabel(syncHealth.resources.nossa_closed.freshness)} · percobaan {formatDate(syncHealth.resources.nossa_closed.startedAt)} · sukses {formatDate(syncHealth.resources.nossa_closed.lastSuccessfulAt)}{#if syncHealth.resources.nossa_closed.rejected !== null} · ditolak terakhir {syncHealth.resources.nossa_closed.rejected.toLocaleString('id-ID')}{/if}</span>
 					<span>{syncHealth.quarantinePending === null ? 'Hitungan quarantine hanya tersedia pada scope global.' : `Quarantine belum terselesaikan: ${syncHealth.quarantinePending.toLocaleString('id-ID')}`}</span>
 				{:else}
 					<span>Status sinkronisasi sedang dimuat.</span>

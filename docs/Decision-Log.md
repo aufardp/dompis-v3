@@ -759,3 +759,12 @@ Append ID/date/status/context/evidence/alternatives/decision/consequences/test/r
 - Decision: apply valid observations from either endpoint using the approved status groups. Record `CLOSED` from `/nossa` as closed and preserve `nossa` as source provenance. A valid unrecognized status maps to `unknown`. This rule also applies to future exact incident lookups. An empty lookup leaves the stored status as it was.
 - Evidence: the supplied `/nossa` sample contains closed statuses, and the owner confirmed that incident status governs lifecycle.
 - Rollout: apply the rule to subsequent observations. Existing quarantine records remain available for audit. Previously rejected tickets can update when observed again. Status groups and their version stay the same because the change is to observation acceptance.
+
+## ADR-082 — Label NOSSA sync freshness after two missed polling cycles (2026-12-02 WIB)
+
+- Status: implemented locally.
+- Context: Phase 4 requires per-source stale/degraded visibility. Architecture requires alerting after two missed planned cycles; the worker polls `/nossa` every 2 minutes and `/nossa-closed` every 5 minutes.
+- Decision: compute freshness separately per source from its last successful sync and the sync-health response `asOf`. Mark `stale` at or beyond two intervals (4 minutes for `nossa`, 10 minutes for `nossa_closed`); missing, invalid, or future success timestamps are `unknown`. Freshness does not overwrite the latest run status, and a successful sync does not imply source coverage completeness.
+- Consequences: UI describes stale source data as “data tertunda”, independently of whether the latest run is running, partial, failed, or succeeded. Revisit thresholds if the scheduler cadence or Architecture alert policy changes.
+- Validation: pure boundary tests cover both thresholds and unknown timestamps; full database-backed suite, typecheck, and build are required before completion.
+- Rollback: remove the freshness field and label; sync status and last-success metadata remain available.
