@@ -138,7 +138,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				...(query.flaggingDatin ? { flaggingDatin: query.flaggingDatin.trim() } : {}),
 				...(query.workzone ? { sourceWorkzone: query.workzone.trim() } : {}),
 				...(normalizedSearch?.ok ? { incident: normalizedSearch.incident } : {}),
-				...(search && !normalizedSearch?.ok ? { serviceNo: search } : {}),
+				...(search ? { serviceNo: search } : {}),
 				...(query.areaId ? { areaId: query.areaId } : {}), ...(query.regionId ? { regionId: query.regionId } : {}),
 				...(query.branchId ? { branchId: query.branchId } : {}),
 				...(query.serviceAreaId ? { serviceAreaId: query.serviceAreaId } : {}),

@@ -4653,3 +4653,29 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Rollback: none; runtime processes stopped, screenshot remains in `/private/tmp` only.
 - Next action: continue synthetic integration parity for scoped overview/list/drilldown; obtain the F01 output allowlist and stale-age policy before extending ticket fields or applying a stale label; repeat authenticated browser verification when an approved local test session is available.
 - Suggested commit for the existing Phase 4 code changes: `feat(tickets): show scope-safe sync health`.
+
+## 2026-12-02 WIB — Phase 4 overview/list scope parity coverage
+
+- Agent / branch / commit: Codex; current worktree; no commit created.
+- Task / AC IDs: Phase 4 AC05; scoped overview/list parity.
+- Status: completed for the tested synthetic cases; Phase 4 remains in progress.
+- Changes: extended `apps/api/src/auth.test.ts` with checks that overview total equals list membership for the same bucket/status filters, and that a requested sibling workzone outside the caller's scope yields zero overview rows. Existing test coverage also asserts exact incident search parity and detail returns 404 for an out-of-scope incident. No production code, schema, migration, or dependency changed.
+- Test: `bun --no-env-file test apps/api/src/auth.test.ts` on disposable local PostgreSQL `dompis_v3_test_ticket_phase4_20261202`: 1 test passed, 91 expectations. The test fixture rolls back; disposable database dropped afterward and absence verified (`0` matching databases). `bun run typecheck:api` passed; `git diff --check` passed.
+- Setup note: initial migration attempt failed because `dompis_api` lacked CREATE on the new disposable database. Temporary CREATE/USAGE grants were restricted to that DB and schema; the target DB was dropped after the test. Local development `dompis_v3` was not the test target.
+- Risks / remaining gates: this verifies representative filter and scope cases, not the complete F01 filter matrix or browser/SSE flow. An authenticated browser session, F01 output-field allowlist, and approved freshness threshold are still needed. No QOSMIC GET was made.
+- Rollback: revert only the added assertions if needed; no persistent database state remains.
+- Next action: continue completing the F01 filter/summary/drilldown parity matrix using synthetic cases. Do not release further DTO fields or label sync as stale without the corresponding owner decisions.
+- Suggested commit for the existing implementation changes: `feat(tickets): show scope-safe sync health`.
+
+## 2026-12-02 WIB — Fix overview parity for ambiguous exact search tokens
+
+- Agent / branch / commit: Codex; current worktree; no commit created.
+- Task / AC IDs: Phase 4 AC05; shared list/overview search predicate.
+- Status: completed for search and representative scoped filters; Phase 4 remains in progress.
+- Finding: `/tickets` adds both normalized `incident` and exact `serviceNo` for a search token accepted by the incident syntax; the shared DB predicate intentionally ORs those matches. `/tickets/overview` had only added `serviceNo` when the token was not incident-shaped. With uppercase input where a second synthetic ticket's service number equaled the incident token, the list returned two rows but overview counted one.
+- Change: `/tickets/overview` now supplies the exact `serviceNo` search alongside normalized incident exactly like `/tickets`. This preserves the existing list behavior and lets the shared predicate builder determine results consistently. It does not change DTO fields or search semantics in the list.
+- Test: added assertions for status+bucket parity, sibling workzone scope exclusion, and ambiguous search parity. The new search assertion failed against the old overview behavior (list count 2, overview count 1), then passed after the correction. Final disposable auth integration: 1 test, 96 expectations passed on `dompis_v3_test_ticket_phase4_20261202`. `bun run typecheck:api` passed. The disposable DB was dropped and absence verified; `git diff --check` passed.
+- Test setup: temporary CREATE/USAGE grants were limited to the disposable database/schema after the app role could not create the migration schema. No persistent development DB was used. Fixture is synthetic; no live NOSSA requests or dependency/schema changes.
+- Risk / next: ambiguous values that are valid under both incident and service-number syntax intentionally match either field, as they already do in `/tickets`; a separate precedence rule would require an explicit product contract. Continue the rest of the filter/drilldown parity matrix. Authenticated browser/SSE verification, F01 output allowlist and stale threshold remain open.
+- Rollback: revert the overview filter mapping and its regression assertions together; no persistent DB state remains.
+- Suggested commit: `fix(tickets): align overview exact search filters`.

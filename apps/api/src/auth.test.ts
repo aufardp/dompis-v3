@@ -331,6 +331,11 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(filteredResponse.status).toBe(200);
 			const filtered = await filteredResponse.json() as { items: Array<{ incident: string }> };
 			expect(filtered.items.map((item) => item.incident)).toEqual([olderIncident]);
+			const filteredOverviewResponse = await ticketApp.handle(new Request('http://localhost/tickets/overview?bucket=kpi_customer&status=BACKEND', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(filteredOverviewResponse.status).toBe(200);
+			expect((await filteredOverviewResponse.json() as { total: number }).total).toBe(filtered.items.length);
 
 			const collidingServiceIncident = `AUTH-SEARCH-COLLISION-${suffix}`.toUpperCase();
 			await tx.insert(schema.tickets).values({
@@ -339,6 +344,18 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				status: 'OPEN', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
 				operationalBucket: 'kpi_customer', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 			});
+			const uppercaseExactSearch = await ticketApp.handle(new Request(`http://localhost/tickets?search=${allowedIncident}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(uppercaseExactSearch.status).toBe(200);
+			const uppercaseSearchItems = (await uppercaseExactSearch.json() as { items: Array<{ incident: string }> }).items;
+			expect(uppercaseSearchItems.map((item) => item.incident)).toContain(allowedIncident);
+			expect(uppercaseSearchItems.map((item) => item.incident)).toContain(collidingServiceIncident);
+			const uppercaseExactOverview = await ticketApp.handle(new Request(`http://localhost/tickets/overview?population=all&search=${allowedIncident}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(uppercaseExactOverview.status).toBe(200);
+			expect((await uppercaseExactOverview.json() as { total: number }).total).toBe(uppercaseSearchItems.length);
 			const exactSearch = await ticketApp.handle(new Request(`http://localhost/tickets?search=${allowedIncident.toLowerCase()}`, {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
@@ -366,6 +383,11 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			}));
 			expect(deniedPathFilter.status).toBe(200);
 			expect((await deniedPathFilter.json() as { items: unknown[] }).items).toHaveLength(0);
+			const deniedOverviewFilter = await ticketApp.handle(new Request(`http://localhost/tickets/overview?population=all&workzoneId=${deniedWorkzone.id}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(deniedOverviewFilter.status).toBe(200);
+			expect((await deniedOverviewFilter.json() as { total: number }).total).toBe(0);
 
 			const changedFilterCursor = await ticketApp.handle(new Request(cursorUrl(pageOne.nextCursor, '&lifecycle=closed'), {
 				headers: { cookie: `__Host-dompis_session=${token}` }
