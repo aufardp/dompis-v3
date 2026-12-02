@@ -16,6 +16,14 @@ test('builds only the bounded date-window parameters and encodes provider filter
 	});
 });
 
+test('maps open and closed streams to the exact QOSMIC bridge paths', () => {
+	const common = { dateFrom: '2026-12-02', dateTo: '2026-12-02', limit: 100, offset: 0 };
+	const open = buildNossaWindowPageRequestTarget({ ...common, resource: 'nossa' });
+	const closed = buildNossaWindowPageRequestTarget({ ...common, resource: 'nossa_closed' });
+	expect(open.ok && open.target.split('?')[0]).toBe('/api/metabase-bridge/nossa');
+	expect(closed.ok && closed.target.split('?')[0]).toBe('/api/metabase-bridge/nossa-closed');
+});
+
 test('rejects unsupported resources, bounds, and malformed date filters', () => {
 	expect(buildNossaWindowPageRequestTarget({
 		resource: 'ticket-by-service' as 'nossa', dateFrom: '2026-01-15', dateTo: '2026-01-16', limit: 100, offset: 0

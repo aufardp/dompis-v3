@@ -4519,3 +4519,11 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Verification: focused driver tests passed (12 tests, 40 assertions); full contract suite passed (110 tests, 357 assertions); `bun run typecheck` passed; `git diff --check` passed. Worker suite ran 29 tests: 28 passed and its single DB integration test stopped at the expected `test_database_target_rejected` guard because no explicitly approved disposable test database was configured. No DB integration was attempted against a persistent target.
 - Runtime/gates: worker remains disabled; no database grants, persistent writes, or deployment occurred. Completeness strategy and intended-target runtime credentials/grants remain unresolved, so Phase 3B remains in progress and checkpoints must not advance.
 - Suggested commit message after full local verification: `fix(sync): reject NOSSA status date pagination regressions`.
+
+## 2026-12-02 WIB — Finish local Phase 3B pagination verification
+
+- Exact-path guard: added contract coverage for both supported stream resources. `nossa` maps to `/api/metabase-bridge/nossa`; `nossa_closed` maps to `/api/metabase-bridge/nossa-closed`.
+- Integration verification: created scratch database `dompis_v3_test_phase3b_probe_order_20261202` from `template0`, applied migrations 0000–0007, and ran the full repository suite with the explicit database-name guard. Result: 229 tests passed, 0 failed, 880 assertions. The scratch database was dropped after the run. No application database was used.
+- Final focused verification after adding exact-path assertions: 16 tests passed, 0 failed, 51 assertions across the window request, window scan, and worker driver suites. `bun run typecheck` passed (web: zero errors/warnings; API and worker TypeScript passed); `git diff --check` passed.
+- Phase state: local implementation/test work for observed offset ordering is complete. Phase 3B remains in progress because repeated GETs demonstrated a moving `/nossa` offset page and there is not yet a provider-approved completeness strategy. Worker remains disabled and checkpoint-ineligible. The approved QOSMIC GET budget is exhausted; no further live request, persistent worker-role grant, deployment, or commit occurred.
+- Suggested commit message: `fix(sync): reject NOSSA status date pagination regressions`.
