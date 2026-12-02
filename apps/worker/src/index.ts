@@ -2,6 +2,7 @@ import { SQL } from 'bun';
 import { readNossaRuntimeConfig } from './nossa-runtime-config';
 import { runNossaPollScheduler } from './nossa-poll-scheduler';
 import { checkNossaWorkerDatabaseReadiness } from './nossa-worker-database-readiness';
+import { evaluateNossaWorkerReadiness } from './nossa-worker-startup';
 
 async function main(): Promise<void> {
 	const config = readNossaRuntimeConfig(Bun.env);
@@ -16,11 +17,14 @@ async function main(): Promise<void> {
 	}
 
 	const database = new SQL(config.databaseUrl, { max: 1, connectionTimeout: 5 });
-	const databaseReadiness = await checkNossaWorkerDatabaseReadiness(database).catch(() => ({
-		ok: false as const, reason: 'worker_database_role_unsafe' as const
-	}));
+	const databaseReadiness = await evaluateNossaWorkerReadiness(() => checkNossaWorkerDatabaseReadiness(database));
 	if (!databaseReadiness.ok) {
-		console.error({ event: 'sync_worker_database_role_unsafe' });
+		console.error({
+			event: databaseReadiness.reason === 'worker_database_unavailable'
+				? 'sync_worker_database_unavailable' : 'sync_worker_database_role_unsafe',
+			...('errorCode' in databaseReadiness && databaseReadiness.errorCode
+				? { error_code: databaseReadiness.errorCode } : {})
+		});
 		await database.close();
 		process.exitCode = 1;
 		return;
