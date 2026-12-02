@@ -93,6 +93,10 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 					customerType: 'HVC Diamond',
 					jenisTiket1: 'Reguler',
 					jenisTiket2: 'HVC',
+					classificationFlag: `SYN-CLASS-${suffix}`,
+					ownerGroup: `SYN-GROUP-${suffix}`,
+					flaggingManja: 'YES',
+					flaggingDatin: 'YES',
 					reportedAt: new Date('2026-11-26T10:00:00.122Z'),
 					resolvedAt: new Date('2026-11-26T12:00:00Z'),
 					operationalBucket: 'kpi_customer', kpiSeg: 'unknown', ruleVersion: 'auth-test'
@@ -293,6 +297,19 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(overview.lifecycle).toEqual({ open: 2, closed: 0, unknown: 1 });
 			expect(Object.values(overview.kpiSeg).reduce((sum, count) => sum + count, 0)).toBe(overview.total);
 			expect(overview.kpiSeg.unknown).toBe(3);
+			for (const population of ['current', 'open', 'closed_today', 'unknown', 'anomaly', 'all'] as const) {
+				const populationQuery = new URLSearchParams({ population }).toString();
+				const populationListResponse = await ticketApp.handle(new Request(`http://localhost/tickets?${populationQuery}`, {
+					headers: { cookie: `__Host-dompis_session=${token}` }
+				}));
+				expect(populationListResponse.status).toBe(200);
+				const populationList = await populationListResponse.json() as { items: unknown[] };
+				const populationOverviewResponse = await ticketApp.handle(new Request(`http://localhost/tickets/overview?${populationQuery}`, {
+					headers: { cookie: `__Host-dompis_session=${token}` }
+				}));
+				expect(populationOverviewResponse.status).toBe(200);
+				expect((await populationOverviewResponse.json() as { total: number }).total).toBe(populationList.items.length);
+			}
 			const syncHealthResponse = await ticketApp.handle(new Request('http://localhost/tickets/sync-health', {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
@@ -336,6 +353,24 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			}));
 			expect(filteredOverviewResponse.status).toBe(200);
 			expect((await filteredOverviewResponse.json() as { total: number }).total).toBe(filtered.items.length);
+			const combinedFilters = new URLSearchParams({
+				population: 'all', lifecycle: 'open', bucket: 'kpi_customer', status: 'BACKEND',
+				jenisTiket1: 'Reguler', jenisTiket2: 'HVC', classificationFlag: `SYN-CLASS-${suffix}`,
+				ownerGroup: `SYN-GROUP-${suffix}`, flaggingManja: 'YES', flaggingDatin: 'YES',
+				workzone: allowedWorkzoneCode, areaId: area.id, regionId: region.id,
+				branchId: branch.id, serviceAreaId: serviceArea.id, workzoneId: allowedWorkzone.id
+			}).toString();
+			const combinedListResponse = await ticketApp.handle(new Request(`http://localhost/tickets?${combinedFilters}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(combinedListResponse.status).toBe(200);
+			const combinedList = await combinedListResponse.json() as { items: Array<{ incident: string }> };
+			expect(combinedList.items.map((item) => item.incident)).toEqual([olderIncident]);
+			const combinedOverviewResponse = await ticketApp.handle(new Request(`http://localhost/tickets/overview?${combinedFilters}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(combinedOverviewResponse.status).toBe(200);
+			expect((await combinedOverviewResponse.json() as { total: number }).total).toBe(combinedList.items.length);
 
 			const collidingServiceIncident = `AUTH-SEARCH-COLLISION-${suffix}`.toUpperCase();
 			await tx.insert(schema.tickets).values({

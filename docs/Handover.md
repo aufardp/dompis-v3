@@ -4679,3 +4679,16 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Risk / next: ambiguous values that are valid under both incident and service-number syntax intentionally match either field, as they already do in `/tickets`; a separate precedence rule would require an explicit product contract. Continue the rest of the filter/drilldown parity matrix. Authenticated browser/SSE verification, F01 output allowlist and stale threshold remain open.
 - Rollback: revert the overview filter mapping and its regression assertions together; no persistent DB state remains.
 - Suggested commit: `fix(tickets): align overview exact search filters`.
+
+## 2026-12-02 WIB — Expand synthetic Ticket Management parity matrix
+
+- Agent / branch / commit: Codex; current worktree; no commit created.
+- Task / AC IDs: Phase 4 AC05; list/overview population, filter, and scope parity.
+- Status: completed for representative population and combined-filter cases; Phase 4 remains in progress.
+- Changes: enriched an existing synthetic ticket with classification/owner/flag values; added a combined-filter assertion spanning lifecycle, bucket, status, both ticket-type fields, classification flag, owner group, MANJA/DATIN flags, source workzone, and all five hierarchy IDs. Added list-versus-overview count checks for `current`, `open`, `closed_today`, `unknown`, `anomaly`, and `all` populations. No runtime/schema/dependency changes this turn.
+- Verification: auth integration on disposable local PostgreSQL `dompis_v3_test_ticket_phase4_20261202` passed: 1 test, 118 expectations. `bun run typecheck:api` and `git diff --check` passed. Disposable database dropped and absence verified (`0` matching DBs); local development database was not the test target.
+- Test setup: temporary migration grants were scoped to the disposable DB/schema. Fixtures contain synthetic values and roll back. No QOSMIC requests or customer data.
+- Remaining: these representative checks do not complete report/export parity or authenticated UI/SSE verification. F01 output allowlist and freshness threshold remain owner decisions; don't infer either.
+- Rollback: revert the synthetic fixture fields and assertions; no persistent DB state remains.
+- Next action: inspect filter validation and list detail scope edge cases, then continue with authenticated SSE/UI verification when a valid test session is available.
+- Suggested commit for the changes from this stage: `test(tickets): expand overview parity matrix`.
