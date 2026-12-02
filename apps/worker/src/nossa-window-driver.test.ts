@@ -1,0 +1,86 @@
+import { describe, expect, test } from 'bun:test';
+import { readFile } from 'node:fs/promises';
+import type { NossaWindowPageResponseResult } from '@dompis/contracts';
+import type { NossaPageFetchInput, NossaPageFetchResult } from './nossa-client';
+import { scanNossaWindowPages } from './nossa-window-driver';
+
+const fixturePath = new URL('../../../docs/Phase-0C-NOSSA-Incident-Fixture-Sanitized.json', import.meta.url);
+const fixture = JSON.parse(await readFile(fixturePath, 'utf8')) as { readonly open: Record<string, unknown> };
+
+function page(offset: number, incidents: readonly string[], limit = 2): NossaPageFetchResult {
+	const template = fixture.open;
+	const sourceRow = template.data as readonly Record<string, unknown>[];
+	const observations = incidents.map((incident, index) => ({
+		incident,
+		status: 'BACKEND',
+		sourceStatusDate: null,
+		sourceLastUpdate: null,
+		sourceRow: sourceRow[index % sourceRow.length]!
+	}));
+	return {
+		ok: true,
+		page: {
+			ok: true,
+			requestedResource: 'nossa',
+			observedResource: 'nossa',
+			generatedAt: '2026-11-30T00:00:00+07:00',
+			limit,
+			offset,
+			observations
+		} as Extract<NossaWindowPageResponseResult, { readonly ok: true }>
+	};
+}
+
+const request: Omit<NossaPageFetchInput, 'offset'> = {
+	baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30', limit: 2
+};
+
+describe('scanNossaWindowPages', () => {
+	test('collects sequential pages but keeps observed-end coverage provisional', async () => {
+		const offsets: number[] = [];
+		const result = await scanNossaWindowPages(request, async (input) => {
+			offsets.push(input.offset);
+			return input.offset === 0 ? page(0, ['INC-1', 'INC-2']) : page(input.offset, ['INC-3']);
+		});
+
+		expect(offsets).toEqual([0, 2]);
+		expect(result.observations.map((item) => item.incident)).toEqual(['INC-1', 'INC-2', 'INC-3']);
+		expect(result.scanState).toBe('observed_end');
+		expect(result.coverageProven).toBe(false);
+		expect(result.checkpointEligible).toBe(false);
+	});
+
+	test('stops at the offset ceiling and requests a smaller window without losing observations', async () => {
+		const offsets: number[] = [];
+		const result = await scanNossaWindowPages({ ...request, limit: 1000 }, async (input) => {
+			offsets.push(input.offset);
+			return page(input.offset, Array.from({ length: 1000 }, (_, index) => `INC-${input.offset + index}`), 1000);
+		});
+
+		expect(offsets).toEqual([0, 1000, 2000, 3000, 4000, 5000]);
+		expect(result.scanState).toBe('split_required');
+		expect(result.observations).toHaveLength(6000);
+		expect(result.coverageProven).toBe(false);
+		expect(result.checkpointEligible).toBe(false);
+	});
+
+	test('returns partial observations and never advances checkpoint after a fetch error', async () => {
+		const result = await scanNossaWindowPages(request, async (input) =>
+			input.offset === 0 ? page(0, ['INC-1', 'INC-2']) : { ok: false, reason: 'unauthorized' });
+
+		expect(result.scanState).toBe('failed');
+		expect(result.observations.map((item) => item.incident)).toEqual(['INC-1', 'INC-2']);
+		expect(result.checkpointEligible).toBe(false);
+		expect(result.failureReason).toBe('unauthorized');
+	});
+
+	test('rejects repeated incidents across pages', async () => {
+		const result = await scanNossaWindowPages(request, async (input) =>
+			input.offset === 0 ? page(0, ['INC-1', 'INC-2']) : page(input.offset, ['INC-1']));
+
+		expect(result.scanState).toBe('invalid_sequence');
+		expect(result.failureReason).toBe('repeated_incident');
+		expect(result.observations.map((item) => item.incident)).toEqual(['INC-1', 'INC-2']);
+		expect(result.checkpointEligible).toBe(false);
+	});
+});

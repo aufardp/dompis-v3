@@ -67,6 +67,6 @@ bun run db:migrate
 
 ## Continue engineering work
 
-Read the latest [Handover](Handover.md), [Implementation Plan](Implementation-Plan.md), and [Execution Readiness](Execution-Readiness.md) before choosing a task. Phase 0C remains open for upstream contract evidence, unresolved report definitions, archive/PII retention, source snapshot provenance, least-privilege migration access, and isolated restore evidence. Do not start historical ETL, make live NOSSA calls, or perform production changes until the applicable gates and runbooks are satisfied.
+Read the latest [Handover](Handover.md), [Implementation Plan](Implementation-Plan.md), and [Execution Readiness](Execution-Readiness.md) before choosing a task. Phase 0C is complete as discovery; provider-backed scan completeness remains a Phase 3B release gate, report parity is a Phase 4 acceptance gate, and persistent history migration is a Phase 7 cutover gate. Keep sync disabled until the worker writer and checkpoint path are implemented and any live probe has an approved request budget. Do not perform production changes until the applicable gates and runbooks are satisfied.
 
 The local `AGENTS.md`, agent prompts, and skills are excluded from Git by repository policy. They are optional local agent instructions; this guide and the tracked product documentation are the shared project reference. The legacy project remains read-only evidence at `/Users/pakbreng/Projects/dompis_v2`.

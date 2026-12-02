@@ -19,6 +19,25 @@ export { classifyTicketLifecycle, isTicketReopen } from './ticket-lifecycle';
 export type { TicketLifecycle } from './ticket-lifecycle';
 export { decideNossaTicketRefresh } from './nossa-ticket-refresh';
 export type { NossaTicketIdentity, NossaTicketRefreshDecision } from './nossa-ticket-refresh';
+export { inspectNossaWindowScan, splitNossaWindowAtMaximumOffset } from './nossa-window-scan';
+export type { NossaWindowPage, NossaWindowSplitResult } from './nossa-window-scan';
+export { buildNossaWindowPageRequestTarget } from './nossa-window-request';
+export type {
+	NossaWindowPageRequestTargetInput,
+	NossaWindowPageRequestTargetResult
+} from './nossa-window-request';
+export { validateNossaWindowPageResponse } from './nossa-window-response';
+export type {
+	NossaWindowObservation,
+	NossaWindowPageRequest,
+	NossaWindowPageResponseError,
+	NossaWindowPageResponseResult,
+	NossaWindowResource
+} from './nossa-window-response';
+export { projectNossaTicketSourceFields } from './nossa-ticket-projection';
+export type { NossaTicketProjectionResult, NossaTicketSourceFields } from './nossa-ticket-projection';
+export { mergeNossaTicketObservation } from './nossa-ticket-merge';
+export type { NossaTicketObservationForMerge } from './nossa-ticket-merge';
 export { parseSourceTimestamp } from './source-timestamp';
 export type { SourceTimestampError, SourceTimestampResult } from './source-timestamp';
 export { resolveTicketDisplayedMaxTtrDeadline } from './ticket-displayed-max-ttr';

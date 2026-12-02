@@ -1,0 +1,168 @@
+import { describe, expect, test } from 'bun:test';
+import { readFile } from 'node:fs/promises';
+import { fetchNossaWindowPage } from './nossa-client';
+
+const fixturePath = new URL('../../../docs/Phase-0C-NOSSA-Incident-Fixture-Sanitized.json', import.meta.url);
+const fixture = JSON.parse(await readFile(fixturePath, 'utf8')) as { readonly open: unknown };
+
+describe('fetchNossaWindowPage', () => {
+	test('returns a validated page from injected transport', async () => {
+		let requestedUrl = '';
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async (input) => {
+				requestedUrl = String(input);
+				return Response.json(fixture.open);
+			},
+			wait: async () => {}
+		});
+
+		expect(result.ok).toBe(true);
+		expect(requestedUrl).toContain('/api/metabase-bridge/nossa?');
+	});
+
+	test('stops immediately on unauthorized response', async () => {
+		let attempts = 0;
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => { attempts += 1; return new Response(null, { status: 401 }); },
+			wait: async () => {}
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'unauthorized' });
+		expect(attempts).toBe(1);
+	});
+
+	test('retries transient gateway failures within the attempt bound', async () => {
+		let attempts = 0;
+		const delays: number[] = [];
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => {
+				attempts += 1;
+				return attempts < 3 ? new Response(null, { status: 502 }) : Response.json(fixture.open);
+			},
+			wait: async (milliseconds) => { delays.push(milliseconds); },
+			maxAttempts: 3,
+			retryBaseDelayMs: 100
+		});
+
+		expect(result.ok).toBe(true);
+		expect(attempts).toBe(3);
+		expect(delays).toEqual([100, 200]);
+	});
+
+	test('honors a valid Retry-After delay', async () => {
+		let attempts = 0;
+		const delays: number[] = [];
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa_closed', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => {
+				attempts += 1;
+				return attempts === 1
+					? new Response(null, { status: 429, headers: { 'Retry-After': '7' } })
+					: Response.json(fixture.open);
+			},
+			wait: async (milliseconds) => { delays.push(milliseconds); },
+			maxAttempts: 2
+		});
+
+		expect(result.ok).toBe(true);
+		expect(attempts).toBe(2);
+		expect(delays).toEqual([7000]);
+	});
+
+	test('returns long Retry-After delays so the scheduler can hold the shared request budget', async () => {
+		let attempts = 0;
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => {
+				attempts += 1;
+				return new Response(null, { status: 429, headers: { 'Retry-After': '600' } });
+			},
+			wait: async () => {},
+			maxAttempts: 3
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'rate_limited', retryAfterMs: 600_000 });
+		expect(attempts).toBe(1);
+	});
+
+	test('uses bounded backoff when Retry-After is malformed', async () => {
+		let attempts = 0;
+		const delays: number[] = [];
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => {
+				attempts += 1;
+				return attempts === 1
+					? new Response(null, { status: 429, headers: { 'Retry-After': '-1' } })
+					: new Response(null, { status: 401 });
+			},
+			wait: async (milliseconds) => { delays.push(milliseconds); },
+			maxAttempts: 2,
+			retryBaseDelayMs: 50
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'unauthorized' });
+		expect(delays).toEqual([50]);
+	});
+
+	test('does not retry early when Retry-After exceeds safe integer seconds', async () => {
+		let attempts = 0;
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => {
+				attempts += 1;
+				return new Response(null, { status: 429, headers: { 'Retry-After': '999999999999999999999999' } });
+			},
+			wait: async () => {},
+			maxAttempts: 3
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'rate_limited', retryAfterMs: Number.MAX_SAFE_INTEGER });
+		expect(attempts).toBe(1);
+	});
+
+	test('does not retry a non-retryable client error', async () => {
+		let attempts = 0;
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => { attempts += 1; return new Response(null, { status: 400 }); },
+			wait: async () => {}
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'upstream_rejected' });
+		expect(attempts).toBe(1);
+	});
+
+	test('rejects unsafe base URLs before transport', async () => {
+		let attempts = 0;
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://user:secret@bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => { attempts += 1; return Response.json(fixture.open); },
+			wait: async () => {}
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'invalid_config' });
+		expect(attempts).toBe(0);
+	});
+});

@@ -1,0 +1,45 @@
+import { describe, expect, test } from 'bun:test';
+import { classifyTicketLifecycle } from './ticket-lifecycle';
+import { mergeNossaTicketObservation } from './nossa-ticket-merge';
+
+describe('mergeNossaTicketObservation', () => {
+	test('preserves omitted facts and local metadata while applying explicit null and re-deriving fields', () => {
+		const result = mergeNossaTicketObservation({
+			id: 'stable-id', incident: 'INC-1', serviceNo: 'SERVICE-1', actualSolution: 'old',
+			legacyArchiveId: 'archive-1', status: 'BACKEND', lifecycle: 'open', derivedStatus: 'open'
+		}, { incident: 'INC-1', status: 'CLOSED', fields: { status: 'CLOSED', actualSolution: null } }, (state) => ({
+			lifecycle: classifyTicketLifecycle(String(state.status)),
+			derivedStatus: String(state.status).toLowerCase()
+		}));
+
+		expect(result.id).toBe('stable-id');
+		expect(result.incident).toBe('INC-1');
+		expect(result.serviceNo).toBe('SERVICE-1');
+		expect(result.actualSolution).toBe(null);
+		expect(result.legacyArchiveId).toBe('archive-1');
+		expect(result.lifecycle).toBe('closed');
+		expect(result.derivedStatus).toBe('closed');
+	});
+
+	test('applies a later open observation as a reopen without replacing ticket identity', () => {
+		const previous = {
+			id: 'stable-id', incident: 'INC-2', status: 'CLOSED', lifecycle: 'closed', version: 4
+		};
+		const result = mergeNossaTicketObservation(previous,
+			{ incident: 'INC-2', status: 'BACKEND', fields: { status: 'BACKEND' } }, (state) => ({
+			id: 'wrong-id', version: 99,
+			lifecycle: classifyTicketLifecycle(String(state.status))
+		}));
+
+		expect(result.id).toBe('stable-id');
+		expect(result.version).toBe(4);
+		expect(result.status).toBe('BACKEND');
+		expect(result.lifecycle).toBe('open');
+	});
+
+	test('refuses an observation for a different incident', () => {
+		expect(() => mergeNossaTicketObservation({ incident: 'INC-A' },
+			{ incident: 'INC-B', status: 'CLOSED', fields: { status: 'CLOSED' } }, () => ({})))
+			.toThrow('nossa_ticket_incident_mismatch');
+	});
+});

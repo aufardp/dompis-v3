@@ -1,4 +1,4 @@
-interface NossaWindowPage {
+export interface NossaWindowPage {
 	readonly offset: number;
 	readonly limit: number;
 	readonly count: number;
@@ -15,6 +15,52 @@ type NossaWindowScanResult =
 
 const maximumPageLimit = 1000;
 const maximumOffset = 5000;
+
+export type NossaWindowSplitResult =
+	| {
+		readonly ok: true;
+		readonly firstWindow: {
+			readonly startEpochSecond: number;
+			readonly endEpochSecondExclusive: number;
+		};
+		readonly secondWindow: {
+			readonly startEpochSecond: number;
+			readonly endEpochSecondExclusive: number;
+		};
+	}
+	| { readonly ok: false; readonly reason: 'invalid_window' | 'minimum_window_width_reached' };
+
+/** Splits a saturated half-open window on a whole-second boundary. */
+export function splitNossaWindowAtMaximumOffset(
+	startInclusiveEpochSecond: number,
+	endExclusiveEpochSecond: number
+): NossaWindowSplitResult {
+	const windowWidthSeconds = endExclusiveEpochSecond - startInclusiveEpochSecond;
+	if (!Number.isSafeInteger(startInclusiveEpochSecond) ||
+		!Number.isSafeInteger(endExclusiveEpochSecond) ||
+		!Number.isSafeInteger(windowWidthSeconds) ||
+		windowWidthSeconds < 1) {
+		return { ok: false, reason: 'invalid_window' };
+	}
+	if (windowWidthSeconds < 2) return { ok: false, reason: 'minimum_window_width_reached' };
+
+	const splitEpochSecond = startInclusiveEpochSecond + Math.floor(windowWidthSeconds / 2);
+	if (!Number.isSafeInteger(splitEpochSecond) || splitEpochSecond <= startInclusiveEpochSecond ||
+		splitEpochSecond >= endExclusiveEpochSecond) {
+		return { ok: false, reason: 'invalid_window' };
+	}
+	return {
+		ok: true,
+		firstWindow: {
+			startEpochSecond: startInclusiveEpochSecond,
+			endEpochSecondExclusive: splitEpochSecond
+		},
+		secondWindow: {
+			startEpochSecond: splitEpochSecond,
+			endEpochSecondExclusive: endExclusiveEpochSecond
+		}
+	};
+}
 
 /** Inspects observations from one window attempt. An observed end carries no coverage guarantee. */
 export function inspectNossaWindowScan(limit: number, pages: readonly NossaWindowPage[]): NossaWindowScanResult {

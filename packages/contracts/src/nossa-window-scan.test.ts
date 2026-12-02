@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { inspectNossaWindowScan } from './nossa-window-scan';
+import { inspectNossaWindowScan, splitNossaWindowAtMaximumOffset } from './nossa-window-scan';
 
 function observedPage(offset: number, incidents: string[], limit = 2) {
 	return { offset, limit, count: incidents.length, incidents };
@@ -38,4 +38,37 @@ test('splits a full window after the last allowed offset', () => {
 	expect(inspectNossaWindowScan(1000, fullPages)).toEqual({ kind: 'split_at_offset_limit' });
 	expect(inspectNossaWindowScan(1000, [...fullPages, observedPage(6000, [], 1000)]))
 		.toEqual({ kind: 'invalid_page_sequence' });
+});
+
+test('splits an offset-saturated half-open time window without a gap or overlap', () => {
+	const result = splitNossaWindowAtMaximumOffset(1_700_000_000, 1_700_000_007);
+
+	expect(result).toEqual({
+		ok: true,
+		firstWindow: { startEpochSecond: 1_700_000_000, endEpochSecondExclusive: 1_700_000_003 },
+		secondWindow: { startEpochSecond: 1_700_000_003, endEpochSecondExclusive: 1_700_000_007 }
+	});
+});
+
+test('allows a two-second window to split into two one-second windows', () => {
+	expect(splitNossaWindowAtMaximumOffset(1_700_000_000, 1_700_000_002)).toEqual({
+		ok: true,
+		firstWindow: { startEpochSecond: 1_700_000_000, endEpochSecondExclusive: 1_700_000_001 },
+		secondWindow: { startEpochSecond: 1_700_000_001, endEpochSecondExclusive: 1_700_000_002 }
+	});
+});
+
+test('refuses invalid and unsplittable one-second windows', () => {
+	expect(splitNossaWindowAtMaximumOffset(1_700_000_000, 1_700_000_001)).toEqual({
+		ok: false,
+		reason: 'minimum_window_width_reached'
+	});
+	expect(splitNossaWindowAtMaximumOffset(1_700_000_001, 1_700_000_000)).toEqual({
+		ok: false,
+		reason: 'invalid_window'
+	});
+	expect(splitNossaWindowAtMaximumOffset(1_700_000_000.5, 1_700_000_002)).toEqual({
+		ok: false,
+		reason: 'invalid_window'
+	});
 });

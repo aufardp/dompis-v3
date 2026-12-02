@@ -1,0 +1,60 @@
+import { describe, expect, test } from 'bun:test';
+import { projectNossaTicketSourceFields } from './nossa-ticket-projection';
+
+describe('projectNossaTicketSourceFields', () => {
+	test('maps only approved typed fields and normalizes source timestamps', () => {
+		const result = projectNossaTicketSourceFields({
+			Incident: ' inc-1 ', Status: 'BACKEND', Reported_Date: '2026-11-30 10:00:00',
+			C_RESOLVE_DATE: null, TTR_END_TO_END: '4.056', Segment: '2', Customer_Name: 'must not persist',
+			C_DESCRIPTION_SERVICEID: 'DATIN K1'
+		});
+
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(result.incident).toBe('INC-1');
+		expect(result.fields.status).toBe('BACKEND');
+		expect(result.fields.reportedAt).toBe('2026-11-30T03:00:00.000000Z');
+		expect(result.fields.resolvedAt).toBe(null);
+		expect(result.fields.ttrEndToEndRaw).toBe('4.056');
+		expect(result.fields.cDescriptionServiceId).toBe('DATIN K1');
+		expect(result.fields.sourceSegment).toBe(2);
+		expect(projectNossaTicketSourceFields({ Incident: 'INC-1', Status: 'OPEN', ISOBSOLETE: '0' }).ok).toBe(true);
+		expect(Object.hasOwn(result.fields, 'customerName')).toBe(false);
+		expect(result.omittedSourceFields).toContain('Actual_Solution');
+	});
+
+	test('preserves omitted versus explicit null for optional source fields', () => {
+		const omitted = projectNossaTicketSourceFields({ Incident: 'INC-2', Status: 'CLOSED' });
+		const explicitNull = projectNossaTicketSourceFields({
+			Incident: 'INC-2', Status: 'CLOSED', Actual_Solution: null
+		});
+		expect(omitted.ok).toBe(true);
+		expect(explicitNull.ok).toBe(true);
+		if (!omitted.ok || !explicitNull.ok) return;
+		expect(Object.hasOwn(omitted.fields, 'actualSolution')).toBe(false);
+		expect(Object.hasOwn(explicitNull.fields, 'actualSolution')).toBe(true);
+		expect(explicitNull.fields.actualSolution).toBe(null);
+	});
+
+	test('rejects invalid required and typed source values without coercion', () => {
+		expect(projectNossaTicketSourceFields({ Incident: 'INC-3', Status: 4 })).toEqual({
+			ok: false, reason: 'invalid_source_field', field: 'Status'
+		});
+		expect(projectNossaTicketSourceFields({ Incident: 'INC-3', Status: 'OPEN', ISOBSOLETE: 'true' })).toEqual({
+			ok: false, reason: 'invalid_source_field', field: 'ISOBSOLETE'
+		});
+		expect(projectNossaTicketSourceFields({ Incident: 'INC-3', Status: 'OPEN', TTR_Customer: '4x' })).toEqual({
+			ok: false, reason: 'invalid_source_field', field: 'TTR_Customer'
+		});
+		expect(projectNossaTicketSourceFields({ Incident: 'INC-3', Status: 'OPEN', Segment: '2.5' })).toEqual({
+			ok: false, reason: 'invalid_source_field', field: 'Segment'
+		});
+	});
+
+	test('rejects source numeric values whose JSON number precision is not bounded', () => {
+		const result = projectNossaTicketSourceFields({
+			Incident: 'INC-4', Status: 'OPEN', TTR_Customer: 1234567890123456
+		});
+		expect(result).toEqual({ ok: false, reason: 'invalid_source_field', field: 'TTR_Customer' });
+	});
+});
