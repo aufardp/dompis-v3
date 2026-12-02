@@ -20,6 +20,14 @@ export async function closeDatabase(): Promise<void> {
 	if (client) await client.close();
 }
 
+export function listenForTicketChanges(
+	onPayload: (payload: string) => void,
+	onReconnect: () => Promise<void>
+) {
+	if (!client) throw new Error('ticket_change_listener_unavailable');
+	return client.listen('tickets_changed', onPayload, onReconnect);
+}
+
 export { hasUserScopeGrant, loadAuthorizationContext, ticketAccessPredicate, type AuthorizationContext } from './authorization';
 export { appendAuditEvent, type AuditEventInput } from './audit';
 export { createSession, findActiveLoginIdentity, revokeSession } from './authentication';

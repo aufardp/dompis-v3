@@ -4,6 +4,7 @@ import { closeDatabase, database, pingDatabase } from '@dompis/db';
 import type { ReadinessState } from '@dompis/contracts';
 import { createAuthRoutes } from './auth';
 import { createTicketRoutes } from './tickets';
+import { createTicketRevisionEventRoutes } from './ticket-revision-events';
 import { createUserRoutes } from './users';
 import { createOrganizationImpactRoutes } from './organization-impact';
 import { createAuditRoutes } from './audit';
@@ -93,6 +94,7 @@ export function createApp() {
 		})
 		.use(createAuthRoutes(database, appOrigin))
 		.use(createTicketRoutes(database))
+		.use(createTicketRevisionEventRoutes(database))
 		.use(createUserRoutes(database, appOrigin))
 		.use(createOrganizationImpactRoutes(database, appOrigin))
 		.use(createAuditRoutes(database))

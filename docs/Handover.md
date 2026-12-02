@@ -4306,3 +4306,39 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Yang masih menghalangi penyelesaian Phase 3B: provenance loader source catalog; keputusan/kontrak field untuk classification flag/path dan clear/omission; bounded quarantine; checkpoint transaction yang hanya menerima proof coverage; runtime scan-to-writer/SSE; provider-inclusive child-window execution; serta provider pagination/completeness evidence. Worker tetap disabled. Probe NOSSA baru membutuhkan budget request/durasi yang disetujui; tidak ada percobaan live.
 - Rollback: hapus deriver dan test/export serta catatan dokumen; tidak ada schema/data rollback.
 - Langkah berikutnya: lanjutkan implementasi hanya pada input mapping yang sudah disahkan; jangan aktifkan checkpoint/runtime sampai sumber catalog dan provider completeness gate terbukti. Tidak membuat commit.
+
+## 2026-12-02 WIB — Phase 3B: follow-up probe authorized, credentials unavailable
+
+- Persetujuan: owner menyetujui maksimum 6 GET dalam 5 menit untuk pemeriksaan boundary dan pagination provider.
+- Preflight: konfigurasi lokal hanya memuat nama variabel `DATABASE_URL`, `SYNC_ENABLED`, `TZ`, dan `APP_ORIGIN`; `QOSMIC_BASE_URL`/`QOSMIC_API_KEY` tidak ada di `.env` atau environment proses. Pemeriksaan hanya mencetak nama variabel dan metadata aman; nilai secret tidak dibaca/dicetak.
+- Hasil: **0 GET dikirim**. Tidak ada retry, endpoint request, database access, atau payload NOSSA yang diambil. Perubahan scope hanya pada catatan `docs/Data-Contract.md` dan `docs/Execution-Readiness.md`; `dompis_v3` tidak disentuh.
+- Gate: budget approval tetap berlaku; untuk menjalankan probe, pemilik perlu mengonfigurasi base URL dan API key melalui secret store/environment lokal (jangan kirim credential ke chat). Probe dibatasi tepat 6 GET/5 menit, tanpa retries, hanya mencatat pagination/date metadata yang disanitasi. Hasil sample tetap tidak membuktikan completeness saat concurrent updates.
+- Verifikasi: belum ada test karena dokumentasi approval/preflight saja; `git diff --check` perlu dijalankan setelah entry ini.
+- Langkah berikutnya: jalankan probe setelah konfigurasi lokal tersedia; jangan mengaktifkan worker atau memajukan checkpoint berdasarkan approval saja.
+
+## 2026-12-02 WIB — Phase 3B: bounded NOSSA boundary/pagination probe
+
+- Approval/budget: owner authorized up to 6 GETs in 5 minutes. The local `.env` was then configured with bridge URL and key; neither value was printed, copied into output, or added to docs.
+- Requests: five upstream requests returned HTTP 200; one initial sandbox transport attempt failed before any HTTP response and was counted conservatively against the 6-operation ceiling. No retries. Queries used only `/nossa-closed`, the 2026-11-29 day window, and one exact WIB second; query shapes were page offsets 0/3, repeated 0, and exact-second offsets 0/1. No incident identifiers or source payload fields were logged or stored.
+- Sanitized result: page offsets 0 and 3 each returned 3 rows and matching `meta.count/limit/offset`; observed resource `nossa_closed`; offset-3 timestamps were nonincreasing. Repeated offset 0 returned 3 rows and the same first `Status_Date`, but incident identity/order was not retained for comparison. Exact-second boundary returned one row exactly at the requested second for offset 0; offset 1 was empty.
+- Conclusion/limit: this validates page metadata and one inclusive exact-second observation. It does not prove incident order stability, dense-tie behavior, offset-ceiling coverage, or completeness under concurrent updates. `checkpointEligible` remains false; Phase 3B is not complete/release-ready.
+- Database: none accessed. No ticket/customer/source payload was persisted. `.env` remains untracked/unchanged by agent.
+- Verifikasi: `git diff --check` will be run after this entry; no code or tests changed for the probe.
+- Next: continue offline work on runtime/checkpoint/quarantine/SSE gaps without advancing coverage. Any further provider probe requires a new bounded approval. No commit made.
+
+## 2026-12-02 WIB — Phase 3B: authenticated ticket revision SSE
+
+- Tindakan/file: menambahkan `packages/db/src/index.ts::listenForTicketChanges`, `apps/api/src/ticket-revision-stream.ts`, dan route `GET /api/tickets/events` di `apps/api/src/ticket-revision-events.ts`, lalu memasangnya di `apps/api/src/app.ts`. SSE memerlukan `tickets.read`, mengirim event ID/current revision saja, melakukan catch-up setelah reconnect, mengabaikan payload invalid/non-monotonic, menggabungkan antrean ke revision terbaru, dan melepas listener saat koneksi berakhir. Tidak ada ticket facts di stream; client tetap memakai route baca ber-scope.
+- Database target: PostgreSQL scratch `dompis_v3_test_phase3b_sse_20261202`, dibuat dari `template0`, dimigrasikan 0000–0007, digunakan untuk integration/full suite lalu dihapus. `dompis_v3` persisten tidak disentuh. Listener test memicu hanya `pg_notify` sintetis.
+- Verifikasi: test fokus stream + route auth + database LISTEN/NOTIFY lulus 5 tests/21 assertions; full suite lulus 199 tests/792 assertions; `bun run typecheck` lulus (Svelte 0 error/0 warning; API/worker TypeScript pass); `git diff --check` lulus sebelum entry ini.
+- Risiko/gap: browser EventSource consumer belum dibuat; worker scan-to-writer belum di-wire; checkpoint tetap tertahan. Provider probe 2026-12-02 hanya membuktikan page metadata dan satu inclusive second, bukan completeness. Worker tetap disabled.
+- Cleanup: scratch DB dihapus sesudah pengujian; tidak ada data ticket yang ditulis. Tidak ada live NOSSA call pada langkah SSE ini.
+- Langkah berikutnya: implementasikan checkpoint/quarantine dan worker pipeline hanya setelah mapping/catalog provenance tersedia; jangan memajukan coverage sampai bukti provider memadai. Tidak membuat commit.
+
+## 2026-12-02 WIB — Phase 3B: Ticket Management SSE consumer
+
+- Tindakan/file: `apps/web/src/routes/ticket-management/+page.svelte` kini membuka same-origin `EventSource` hanya setelah session memiliki `tickets.read`. Consumer memvalidasi revision numerik dan monotonic, me-refresh halaman list aktif serta detail yang sedang dipilih melalui endpoint scoped yang sudah ada, menggabungkan refresh bersamaan, dan menutup EventSource saat route dilepas.
+- Data boundary: SSE hanya dipakai sebagai sinyal perubahan; client tidak membaca payload ticket dari stream dan tidak mengubah scope/filter.
+- Verifikasi: `bun run typecheck` lulus termasuk Svelte 0 error/0 warning dan API/worker TypeScript; `git diff --check` lulus. API/DB/SSE suite penuh 199 tests/792 assertions lulus pada langkah sebelumnya sebelum perubahan consumer; tidak ada test browser khusus di repo.
+- Batas: worker belum memproduksi runtime writes; karena itu consumer belum menerima notifikasi sync NOSSA yang nyata. Coverage/checkpoint tetap fail-closed.
+- Langkah berikutnya: selesaikan worker-to-writer/quarantine/checkpoint only when catalog provenance, field clear semantics, and provider completeness gates are resolved. Tidak membuat commit.

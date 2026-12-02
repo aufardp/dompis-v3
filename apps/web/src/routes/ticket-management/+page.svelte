@@ -95,8 +95,13 @@
 	let theme = $state<'light' | 'dark'>('dark');
 	let pageNumber = $state(1);
 	let currentTimeMilliseconds = $state(Date.now());
+	let ticketRevisionSource: EventSource | undefined;
+	let pageMounted = false;
+	let revisionRefreshInProgress = false;
+	let revisionRefreshPending = false;
 
 	onMount(() => {
+		pageMounted = true;
 		const countdownRefreshInterval = window.setInterval(() => {
 			currentTimeMilliseconds = Date.now();
 		}, 1000);
@@ -104,7 +109,12 @@
 		const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
 		setTheme(storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : prefersLight ? 'light' : 'dark');
 		void initializePage();
-		return () => window.clearInterval(countdownRefreshInterval);
+		return () => {
+			pageMounted = false;
+			ticketRevisionSource?.close();
+			ticketRevisionSource = undefined;
+			window.clearInterval(countdownRefreshInterval);
+		};
 	});
 
 	async function initializePage(): Promise<void> {
@@ -127,10 +137,51 @@
 			readFiltersFromUrl();
 			await loadSelectedScopeOptions();
 			await loadTickets(undefined);
+			connectTicketRevisionFeed();
 		} catch {
 			errorMessage = 'Layanan ticket belum dapat dijangkau. Periksa API dan database lokal.';
 		} finally {
 			loading = false;
+		}
+	}
+
+	function connectTicketRevisionFeed(): void {
+		if (!pageMounted || typeof EventSource === 'undefined') return;
+		ticketRevisionSource?.close();
+		const source = new EventSource('/api/tickets/events');
+		ticketRevisionSource = source;
+		let highestRevision = -1;
+		source.addEventListener('tickets_changed', (event: MessageEvent<string>) => {
+			let payload: unknown;
+			try {
+				payload = JSON.parse(event.data) as unknown;
+			} catch {
+				return;
+			}
+			if (typeof payload !== 'object' || payload === null || !('revision' in payload) ||
+				typeof payload.revision !== 'number' || !Number.isSafeInteger(payload.revision) ||
+				payload.revision <= highestRevision) return;
+			highestRevision = payload.revision;
+			void refreshForTicketRevision();
+		});
+	}
+
+	async function refreshForTicketRevision(): Promise<void> {
+		if (revisionRefreshInProgress) {
+			revisionRefreshPending = true;
+			return;
+		}
+		revisionRefreshInProgress = true;
+		try {
+			do {
+				revisionRefreshPending = false;
+				const activeCursor = currentCursor;
+				const selectedIncident = selectedTicket?.incident;
+				await loadTickets(activeCursor);
+				if (selectedIncident) await openTicket(selectedIncident);
+			} while (revisionRefreshPending && pageMounted);
+		} finally {
+			revisionRefreshInProgress = false;
 		}
 	}
 

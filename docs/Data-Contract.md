@@ -47,6 +47,18 @@ The owner approved at most 12 GET requests and 10 per minute. Exactly 12 request
 
 The observed ordering and boundary results apply only to the queried windows. The probe cannot establish snapshot stability across concurrent updates, complete coverage near the offset ceiling, or dense-tie termination. ADR-068 settles v3 row writes by processing order, so authoritative source-clock ordering is not a write gate; it remains useful diagnostic data. Keep coverage unadvanced when completeness cannot be established. A stronger upstream contract or corroborating evidence remains necessary for scan-completeness claims.
 
+## Owner-authorized follow-up probe — 2026-12-02 WIB
+
+The owner approved at most 6 GET requests in 5 minutes to validate boundary and pagination behavior. Five requests returned HTTP 200 with valid page envelopes. One initial sandbox transport attempt failed before receiving an HTTP response; it was conservatively counted against the six-operation cap. No retries were made, and only pagination/date metadata was retained; no incident IDs, source rows, or credentials were printed or written.
+
+| Check | Observed result |
+|---|---|
+| Closed day window, 2026-11-29 | At `limit=3`, `offset=0` and `offset=3` each returned 3 rows; `meta.count`, `meta.limit`, and `meta.offset` matched each page. The observed resource was `nossa_closed`. The offset-3 page's three `Status_Date` values were nonincreasing. |
+| Repeated page start | Repeating `offset=0` returned 3 rows and the same first `Status_Date` as the earlier offset-0 response. Incident identity/order was not retained for comparison. |
+| Exact-second inclusive boundary | For `date_from=date_to=2026-11-29 23:59:15`, `limit=1`, `offset=0` returned one row whose `Status_Date` was exactly that second. `offset=1` returned zero rows. This window did not contain a second row at that timestamp. |
+
+This sample confirms request/page metadata correlation and one inclusive exact-second result. It does not prove stable incident ordering across repeated requests, dense-tie pagination, completeness near the offset ceiling, or coverage under concurrent updates. Keep checkpoints ineligible; the Phase 3B completeness gate remains open.
+
 An executable offline counterexample demonstrates the remaining coverage risk. A list starts as A, B, C, D and the client reads A and B. A leaves the window before the next request. The list is now B, C, D, so offset two returns only D. The scan sees a short final page and zero duplicates while missing C. This is a property of offsets over a changing list. Stable ordering alone does not prevent it. A source snapshot, a compatible immutable-key cursor, or another upstream confirmation of complete coverage is needed before advancing a durable coverage watermark.
 
 ## Release gates
