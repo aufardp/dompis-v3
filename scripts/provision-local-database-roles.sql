@@ -20,11 +20,43 @@ BEGIN
 END
 $guard$;
 
--- Stage every role with login disabled until its credentials and access are verified.
-CREATE ROLE dompis_api NOLOGIN NOINHERIT;
-CREATE ROLE dompis_worker NOLOGIN NOINHERIT;
-CREATE ROLE dompis_archive_writer NOLOGIN NOINHERIT;
-CREATE ROLE dompis_backup_operator NOLOGIN NOINHERIT;
+-- Create missing roles; fail closed if an existing role has unsafe attributes.
+DO $roles$
+DECLARE
+    target_role text;
+    role_state record;
+BEGIN
+    FOREACH target_role IN ARRAY ARRAY[
+        'dompis_api', 'dompis_worker', 'dompis_archive_writer', 'dompis_backup_operator'
+    ] LOOP
+        SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication,
+               rolbypassrls, rolinherit
+        INTO role_state
+        FROM pg_roles
+        WHERE rolname = target_role;
+
+        IF FOUND THEN
+            IF role_state.rolcanlogin OR role_state.rolsuper OR role_state.rolcreatedb OR
+               role_state.rolcreaterole OR role_state.rolreplication OR role_state.rolbypassrls OR
+               role_state.rolinherit THEN
+                RAISE EXCEPTION 'dompis_local_role_state_rejected';
+            END IF;
+        ELSE
+            EXECUTE format('CREATE ROLE %I NOLOGIN NOINHERIT', target_role);
+        END IF;
+    END LOOP;
+
+    IF EXISTS (
+        SELECT 1
+        FROM pg_auth_members m
+        JOIN pg_roles parent_role ON parent_role.oid = m.roleid
+        JOIN pg_roles worker_role ON worker_role.oid = m.member
+        WHERE worker_role.rolname = 'dompis_worker'
+    ) THEN
+        RAISE EXCEPTION 'dompis_local_worker_membership_rejected';
+    END IF;
+END
+$roles$;
 
 GRANT CONNECT ON DATABASE dompis_v3 TO dompis_api, dompis_worker, dompis_archive_writer, dompis_backup_operator;
 GRANT USAGE ON SCHEMA public TO dompis_api, dompis_worker, dompis_archive_writer, dompis_backup_operator;

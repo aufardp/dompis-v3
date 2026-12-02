@@ -735,3 +735,12 @@ Append ID/date/status/context/evidence/alternatives/decision/consequences/test/r
 - Evidence: owner direction in the project conversation on 2026-12-01; isolated full-snapshot writer/replay and dry-run evidence in `Phase-3A-Migration-Readiness.md` and `Migration-Validation.md`; current local database inventory remains 3 demo tickets and zero archive rows.
 - Consequences: Phase 3A exits without claiming that historical ticket data has been migrated. The next implementation phase can proceed using fixtures. The MySQL snapshot is not a runtime dependency and is not a production data-quality baseline. Production cutover remains blocked until the Phase 7 migration gates pass.
 - Rollback: supersede this ADR if the owner wants local historical rows copied before cutover. No database rollback is needed because this decision makes no persistent data change.
+
+## ADR-079 — Apply explicit JSON nulls from the full-row bridge response (2026-12-02 WIB)
+
+- Status: implementation contract inferred from the owner-provided bridge query/response shape; synthetic projection and merge tests pass. Revisit only if the provider documents a different meaning for JSON null.
+- Context: the bridge documents `SELECT *` for its ticket resources. The worker's typed projection distinguishes a missing property from a property whose JSON value is `null`, while the merge applies only fields present in the observation.
+- Decision: for nullable canonical fields mapped from NOSSA/NOSSA-closed, a present JSON `null` clears that source field; an omitted key leaves the previous value unchanged. Required fields remain validated, derived fields are recalculated from the effective merged state, and literal strings such as `"null"` remain text for their field-specific normalizer rather than being treated as JSON null.
+- Evidence: owner-provided API docs specify `SELECT *`; the supplied response contains explicit JSON nulls; `nossa-ticket-projection.test.ts` and `nossa-ticket-merge.test.ts` cover presence distinction and clearing.
+- Consequences: a valid full-row source observation cannot retain a stale nullable source value when the source reports SQL NULL. This contract does not assign meaning to omitted keys, legacy-only values, placeholder strings, or source fields absent from the API.
+- Rollback: supersede this ADR and adjust the generic merge only if the provider's response contract establishes that explicit JSON null is non-authoritative for mapped fields. No database rollback is needed.
