@@ -1,0 +1,69 @@
+import type { SQL } from 'bun';
+
+interface NossaWorkerDatabaseRole {
+	readonly roleName: string;
+	readonly roleCanLogin: boolean;
+	readonly roleIsSuperuser: boolean;
+	readonly roleBypassesRls: boolean;
+	readonly hasRoleMemberships: boolean;
+	readonly ownsSyncObjects: boolean;
+	readonly canReadCatalog: boolean;
+	readonly canReadTickets: boolean;
+	readonly canInsertTickets: boolean;
+	readonly canUpdateTickets: boolean;
+	readonly canReadRuns: boolean;
+	readonly canInsertRuns: boolean;
+	readonly canUpdateRuns: boolean;
+	readonly canInsertStatusEvents: boolean;
+	readonly canReadRevision: boolean;
+	readonly canInsertRevision: boolean;
+	readonly canUpdateRevision: boolean;
+	readonly canInsertQuarantine: boolean;
+}
+
+export type NossaWorkerDatabaseReadinessResult =
+	| { readonly ok: true }
+	| { readonly ok: false; readonly reason: 'worker_database_role_unsafe' };
+
+function isNossaWorkerDatabaseRole(input: unknown): input is NossaWorkerDatabaseRole {
+	if (typeof input !== 'object' || input === null || Array.isArray(input)) return false;
+	const row = input as Record<string, unknown>;
+	return typeof row.roleName === 'string' &&
+		['roleCanLogin', 'roleIsSuperuser', 'roleBypassesRls', 'hasRoleMemberships', 'ownsSyncObjects',
+			'canReadCatalog', 'canReadTickets', 'canInsertTickets', 'canUpdateTickets', 'canReadRuns',
+			'canInsertRuns', 'canUpdateRuns', 'canInsertStatusEvents', 'canReadRevision',
+			'canInsertRevision', 'canUpdateRevision', 'canInsertQuarantine'].every((key) => typeof row[key] === 'boolean');
+}
+
+/** Fails closed unless the session is the dedicated non-superuser worker with only the grants it needs. */
+export function validateNossaWorkerDatabaseRole(input: unknown): NossaWorkerDatabaseReadinessResult {
+	if (!isNossaWorkerDatabaseRole(input) || input.roleName !== 'dompis_worker' || !input.roleCanLogin ||
+		input.roleIsSuperuser || input.roleBypassesRls || input.hasRoleMemberships || input.ownsSyncObjects ||
+		!input.canReadCatalog || !input.canReadTickets || !input.canInsertTickets || !input.canUpdateTickets ||
+		!input.canReadRuns || !input.canInsertRuns || !input.canUpdateRuns || !input.canInsertStatusEvents ||
+		!input.canReadRevision || !input.canInsertRevision || !input.canUpdateRevision || !input.canInsertQuarantine) {
+		return { ok: false, reason: 'worker_database_role_unsafe' };
+	}
+	return { ok: true };
+}
+
+/** Inspect only role identity and required privileges; never returns credentials or ticket data. */
+export async function checkNossaWorkerDatabaseReadiness(database: SQL): Promise<NossaWorkerDatabaseReadinessResult> {
+	const [role] = await database`SELECT current_user AS "roleName", r.rolcanlogin AS "roleCanLogin", r.rolsuper AS "roleIsSuperuser", r.rolbypassrls AS "roleBypassesRls",
+		EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid) AS "hasRoleMemberships",
+		EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('tickets','sync_runs','ticket_status_events','sync_revision','sync_quarantine','source_vlookup') AND c.relowner=r.oid) AS "ownsSyncObjects",
+		has_table_privilege(current_user,'public.source_vlookup','SELECT') AS "canReadCatalog",
+		has_table_privilege(current_user,'public.tickets','SELECT') AS "canReadTickets",
+		has_table_privilege(current_user,'public.tickets','INSERT') AS "canInsertTickets",
+		has_table_privilege(current_user,'public.tickets','UPDATE') AS "canUpdateTickets",
+		has_table_privilege(current_user,'public.sync_runs','SELECT') AS "canReadRuns",
+		has_table_privilege(current_user,'public.sync_runs','INSERT') AS "canInsertRuns",
+		has_table_privilege(current_user,'public.sync_runs','UPDATE') AS "canUpdateRuns",
+		has_table_privilege(current_user,'public.ticket_status_events','INSERT') AS "canInsertStatusEvents",
+		has_table_privilege(current_user,'public.sync_revision','SELECT') AS "canReadRevision",
+		has_table_privilege(current_user,'public.sync_revision','INSERT') AS "canInsertRevision",
+		has_table_privilege(current_user,'public.sync_revision','UPDATE') AS "canUpdateRevision",
+		has_table_privilege(current_user,'public.sync_quarantine','INSERT') AS "canInsertQuarantine"
+		FROM pg_roles r WHERE r.rolname=current_user`;
+	return validateNossaWorkerDatabaseRole(role);
+}

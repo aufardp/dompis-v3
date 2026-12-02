@@ -1,0 +1,43 @@
+import { expect, test } from 'bun:test';
+import { validateNossaWorkerDatabaseRole } from './nossa-worker-database-readiness';
+
+const readyRole = {
+	roleName: 'dompis_worker',
+	roleCanLogin: true,
+	roleIsSuperuser: false,
+	roleBypassesRls: false,
+	hasRoleMemberships: false,
+	ownsSyncObjects: false,
+	canReadCatalog: true,
+	canReadTickets: true,
+	canInsertTickets: true,
+	canUpdateTickets: true,
+	canReadRuns: true,
+	canInsertRuns: true,
+	canUpdateRuns: true,
+	canInsertStatusEvents: true,
+	canReadRevision: true,
+	canInsertRevision: true,
+	canUpdateRevision: true,
+	canInsertQuarantine: true
+};
+
+test('accepts only the dedicated least-privilege worker role with required sync grants', () => {
+	expect(validateNossaWorkerDatabaseRole(readyRole)).toEqual({ ok: true });
+	expect(validateNossaWorkerDatabaseRole({ ...readyRole, roleName: 'pakbreng', roleIsSuperuser: true }))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+	expect(validateNossaWorkerDatabaseRole({ ...readyRole, roleName: 'dompis_api' }))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+	expect(validateNossaWorkerDatabaseRole({ ...readyRole, roleCanLogin: false }))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+	expect(validateNossaWorkerDatabaseRole({ ...readyRole, roleBypassesRls: true }))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+	expect(validateNossaWorkerDatabaseRole({ ...readyRole, hasRoleMemberships: true }))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+	expect(validateNossaWorkerDatabaseRole({ ...readyRole, ownsSyncObjects: true }))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+	expect(validateNossaWorkerDatabaseRole({ ...readyRole, canUpdateTickets: false }))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+	expect(validateNossaWorkerDatabaseRole(null))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+});

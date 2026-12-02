@@ -104,3 +104,11 @@ Before writes: identify target, inspect schema and dependencies, preview matchin
 - After backup verification, migration 0006 was applied to `dompis_v3`. Read-only post-check: seven migration entries; zero retired ticket columns/constraints; 3 tickets, 0 archives, 4,099 users, 394 workzones, 0 user scopes. No business row changed.
 - Rollback for this schema change: restore the encrypted backup into an isolated PostgreSQL 18 database and validate before considering restoration of `dompis_v3`. Never overwrite the persistent target as an automatic response. Because restore excludes owners/ACLs, re-provision reviewed roles separately if a full rollback is approved.
 - Historical ticket import remains prohibited until the separate archive-recovery key is recoverable and canonical field dispositions are resolved. This backup key is for PostgreSQL backup only and must not be reused as the archive key.
+
+## 2026-12-02 — Read-only Phase 3B runtime preflight
+
+- Target identity rechecked as the persistent local PostgreSQL 18.7 database `dompis_v3`; session was read-only with a 5-second statement timeout. No row values, credentials, or business payloads were emitted.
+- Aggregate catalog profile: `source_vlookup` 135 rows; `workzones` 394 rows; `regions` 4 rows; demo tickets 3. The catalog count matches the registered source snapshot count but does not establish content/hash parity.
+- Using only the 26 distinct Workzone codes present in the owner-provided API sample, each code matched exactly one local `workzones.code`; none had a parent `regions.code` of `REG-4` or `REG-5`. No local region row has either bridge scope code. This demonstrates a local hierarchy/scope mismatch, not a valid source-to-scope mapping.
+- `dompis_worker` exists but is NOLOGIN, non-superuser, and has no effective INSERT on `tickets`/`sync_runs` or SELECT on `source_vlookup`. No grants or hierarchy data were changed. The protected persistent target must not be made writable by this task.
+- Runtime consequence: worker startup now validates the connected role and required grants before any upstream request. It refuses unsafe identities, role memberships, sync-table ownership, RLS bypass, or missing privileges. Do not provision credentials/grants or repair hierarchy until the target roles and source-to-scope mapping are approved and reviewed under this access policy.
