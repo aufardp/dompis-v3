@@ -52,10 +52,12 @@ export async function scanNossaWindowPages(
 			offset: responsePage.offset,
 			limit: responsePage.limit,
 			count: responsePage.observations.length,
-			incidents: responsePage.observations.map((observation) => observation.incident)
+			incidents: responsePage.observations.map((observation) => observation.incident),
+			statusDates: responsePage.observations.map((observation) => observation.sourceStatusDate)
 		});
 		const inspected = inspectNossaWindowScan(request.limit, pages);
-		if (inspected.kind === 'repeated_incident' || inspected.kind === 'invalid_page_sequence') {
+		if (inspected.kind === 'repeated_incident' || inspected.kind === 'invalid_page_sequence' ||
+			inspected.kind === 'status_date_order_regression') {
 			return {
 				scanState: 'invalid_sequence', observations: keepLatestObservationPerIncident(observations), pagesFetched: pages.length,
 				coverageProven: false, checkpointEligible: false, failureReason: inspected.kind

@@ -4,6 +4,8 @@ export interface NossaWindowPage {
 	readonly count: number;
 	/** Rows already validated and normalized by the source adapter. */
 	readonly incidents: readonly string[];
+	/** Optional upstream Status_Date values in incident order, when available. */
+	readonly statusDates?: readonly (string | null | undefined)[];
 }
 
 type NossaWindowScanResult =
@@ -11,7 +13,8 @@ type NossaWindowScanResult =
 	| { readonly kind: 'split_at_offset_limit' }
 	| { readonly kind: 'observed_end' }
 	| { readonly kind: 'invalid_page_sequence' }
-	| { readonly kind: 'repeated_incident' };
+	| { readonly kind: 'repeated_incident' }
+	| { readonly kind: 'status_date_order_regression' };
 
 const maximumPageLimit = 1000;
 const maximumOffset = 5000;
@@ -68,15 +71,26 @@ export function inspectNossaWindowScan(limit: number, pages: readonly NossaWindo
 
 	const observedIncidents = new Set<string>();
 	let nextOffset = 0;
+	let previousStatusTimestamp: number | null = null;
 	for (const [pageIndex, page] of pages.entries()) {
 		if (nextOffset > maximumOffset || page.offset !== nextOffset ||
-			page.limit !== limit || page.count !== page.incidents.length || page.count > limit) {
+			page.limit !== limit || page.count !== page.incidents.length || page.count > limit ||
+			(page.statusDates !== undefined && page.statusDates.length !== page.incidents.length)) {
 			return { kind: 'invalid_page_sequence' };
 		}
 
 		for (const incident of page.incidents) {
 			if (observedIncidents.has(incident)) return { kind: 'repeated_incident' };
 			observedIncidents.add(incident);
+		}
+		for (const statusDate of page.statusDates ?? []) {
+			if (statusDate === null || statusDate === undefined) continue;
+			const statusTimestamp = Date.parse(statusDate);
+			if (!Number.isFinite(statusTimestamp)) continue;
+			if (previousStatusTimestamp !== null && statusTimestamp > previousStatusTimestamp) {
+				return { kind: 'status_date_order_regression' };
+			}
+			previousStatusTimestamp = statusTimestamp;
 		}
 
 		if (page.count < limit) {

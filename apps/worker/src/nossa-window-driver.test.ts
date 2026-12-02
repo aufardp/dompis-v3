@@ -7,13 +7,18 @@ import { scanNossaWindowPages } from './nossa-window-driver';
 const fixturePath = new URL('../../../docs/Phase-0C-NOSSA-Incident-Fixture-Sanitized.json', import.meta.url);
 const fixture = JSON.parse(await readFile(fixturePath, 'utf8')) as { readonly open: Record<string, unknown> };
 
-function page(offset: number, incidents: readonly string[], limit = 2): NossaPageFetchResult {
+function page(
+	offset: number,
+	incidents: readonly string[],
+	limit = 2,
+	statusDates: readonly (string | null | undefined)[] = []
+): NossaPageFetchResult {
 	const template = fixture.open;
 	const sourceRow = template.data as readonly Record<string, unknown>[];
 	const observations = incidents.map((incident, index) => ({
 		incident,
 		status: 'BACKEND',
-		sourceStatusDate: null,
+		sourceStatusDate: statusDates[index] ?? null,
 		sourceLastUpdate: null,
 		sourceRow: sourceRow[index % sourceRow.length]!
 	}));
@@ -81,6 +86,18 @@ describe('scanNossaWindowPages', () => {
 		expect(result.scanState).toBe('invalid_sequence');
 		expect(result.failureReason).toBe('repeated_incident');
 		expect(result.observations.map((item) => item.incident)).toEqual(['INC-1', 'INC-2']);
+		expect(result.checkpointEligible).toBe(false);
+	});
+
+	test('marks a Status_Date page-boundary regression invalid and retains observations', async () => {
+		const result = await scanNossaWindowPages(request, async (input) =>
+			input.offset === 0
+				? page(0, ['INC-1', 'INC-2'], 2, ['2026-12-02T13:41:00+07:00', '2026-12-02T13:40:00+07:00'])
+				: page(input.offset, ['INC-3'], 2, ['2026-12-02T13:40:30+07:00']));
+
+		expect(result.scanState).toBe('invalid_sequence');
+		expect(result.failureReason).toBe('status_date_order_regression');
+		expect(result.observations.map((item) => item.incident)).toEqual(['INC-1', 'INC-2', 'INC-3']);
 		expect(result.checkpointEligible).toBe(false);
 	});
 });

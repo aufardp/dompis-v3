@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { inspectNossaWindowScan, splitNossaWindowAtMaximumOffset } from './nossa-window-scan';
 
-function observedPage(offset: number, incidents: string[], limit = 2) {
-	return { offset, limit, count: incidents.length, incidents };
+function observedPage(offset: number, incidents: string[], limit = 2, statusDates?: readonly (string | null | undefined)[]) {
+	return { offset, limit, count: incidents.length, incidents, ...(statusDates ? { statusDates } : {}) };
 }
 
 test('reports an observed end when an offset scan may still have missed a ticket', () => {
@@ -27,6 +27,17 @@ test('stops when any incident repeats or a response does not match requested pag
 		.toEqual({ kind: 'invalid_page_sequence' });
 	expect(inspectNossaWindowScan(2, [observedPage(0, []), observedPage(2, [])]))
 		.toEqual({ kind: 'invalid_page_sequence' });
+});
+
+test('detects Status_Date regressions within a page and across page boundaries', () => {
+	const earlier = '2026-12-02T13:40:00+07:00';
+	const later = '2026-12-02T13:41:00+07:00';
+	expect(inspectNossaWindowScan(2, [observedPage(0, ['INC-A', 'INC-B'], 2, [earlier, later])]))
+		.toEqual({ kind: 'status_date_order_regression' });
+	expect(inspectNossaWindowScan(2, [
+		observedPage(0, ['INC-A', 'INC-B'], 2, [later, earlier]),
+		observedPage(2, ['INC-C'], 2, [later])
+	])).toEqual({ kind: 'status_date_order_regression' });
 });
 
 test('splits a full window after the last allowed offset', () => {
