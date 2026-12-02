@@ -166,3 +166,17 @@ describe('fetchNossaWindowPage', () => {
 		expect(attempts).toBe(0);
 	});
 });
+
+test('requests an exact incident without date limits and rejects an unrelated result', async () => {
+	const request = { resource: 'nossa_closed' as const, incident: 'INC-TEST', baseUrl: 'https://bridge.example',
+		dateFrom: '2026-12-02', dateTo: '2026-12-02', limit: 1000, offset: 0 };
+	const result = await fetchNossaWindowPage(request, { fetchImpl: async input => {
+		const url = new URL(String(input));
+		expect(url.pathname).toBe('/api/metabase-bridge/nossa-closed');
+		expect(Object.fromEntries(url.searchParams)).toEqual({ incident: 'INC-TEST', limit: '1000', offset: '0' });
+		return Response.json({ ok: true, resource: 'nossa_closed', filters: { incident: 'INC-TEST' },
+			generated_at: '2026-12-02', meta: { count: 1, limit: 1000, offset: 0 },
+			data: [{ Incident: 'INC-OTHER', Status: 'CLOSED' }] });
+	} });
+	expect(result).toEqual({ ok: false, reason: 'invalid_response' });
+});

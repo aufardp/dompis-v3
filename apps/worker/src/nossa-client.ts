@@ -1,6 +1,7 @@
 import {
 	buildNossaWindowPageRequestTarget,
-	validateNossaWindowPageResponse
+	validateNossaWindowPageResponse,
+	validateNossaExactIncidentResponse
 } from '@dompis/contracts';
 import type {
 	NossaWindowPageRequest,
@@ -10,11 +11,12 @@ import type {
 
 export type NossaPageFetchResult =
 	| { readonly ok: true; readonly page: Extract<NossaWindowPageResponseResult, { readonly ok: true }> }
-	| { readonly ok: false; readonly reason: 'invalid_config' | 'unauthorized' | 'upstream_rejected' | 'invalid_response' | 'transport_exhausted' }
+	| { readonly ok: false; readonly reason: 'invalid_config' | 'unauthorized' | 'upstream_rejected' | 'invalid_response' | 'transport_exhausted' | 'review_page_budget' }
 	| { readonly ok: false; readonly reason: 'rate_limited'; readonly retryAfterMs: number | null };
 
 export interface NossaPageFetchInput extends NossaWindowPageRequestTargetInput {
 	readonly baseUrl: string;
+	readonly incident?: string;
 }
 
 type NossaFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -76,7 +78,13 @@ export async function fetchNossaWindowPage(
 		return { ok: false, reason: 'invalid_config' };
 	}
 
-	const url = new URL(target.target, request.baseUrl).toString();
+	const url = new URL(target.target, request.baseUrl);
+	if (request.incident !== undefined) {
+		if (!/^[A-Z0-9_-]{1,32}$/.test(request.incident)) return { ok: false, reason: 'invalid_config' };
+		url.searchParams.delete('date_from');
+		url.searchParams.delete('date_to');
+		url.searchParams.set('incident', request.incident);
+	}
 	const fetchImpl = options.fetchImpl ?? fetch;
 	const wait = options.wait ?? defaultWait;
 	const now = options.now ?? Date.now;
@@ -91,7 +99,7 @@ export async function fetchNossaWindowPage(
 	for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
 		let response: Response;
 		try {
-			response = await fetchImpl(url, { method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs) });
+			response = await fetchImpl(url.toString(), { redirect: 'error', method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs) });
 		} catch {
 			if (attempt === maxAttempts) return { ok: false, reason: 'transport_exhausted' };
 			await wait(retryBaseDelayMs * (2 ** (attempt - 1)));
@@ -121,6 +129,10 @@ export async function fetchNossaWindowPage(
 		try {
 			payload = await response.json();
 		} catch {
+			return { ok: false, reason: 'invalid_response' };
+		}
+		if (request.incident !== undefined &&
+			!validateNossaExactIncidentResponse({ ...responseRequest, incident: request.incident }, payload).ok) {
 			return { ok: false, reason: 'invalid_response' };
 		}
 		const page = validateNossaWindowPageResponse(responseRequest, payload);

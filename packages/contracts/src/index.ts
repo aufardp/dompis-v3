@@ -64,3 +64,4 @@ export type {
 	TicketPriorityCountdownResult,
 	TicketPriorityCountdownState
 } from './ticket-priority-countdown';
+export { validateNossaExactIncidentResponse } from './nossa-incident-response';

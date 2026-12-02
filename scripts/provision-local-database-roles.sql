@@ -65,6 +65,13 @@ GRANT USAGE ON SCHEMA public TO dompis_api, dompis_worker, dompis_archive_writer
 
 -- The sync writer reads canonical rows to merge sparse observations and writes current facts atomically.
 -- The worker never receives access to ticket_legacy_archive or user/session administration tables.
+INSERT INTO public.sync_checkpoints(stream) VALUES ('nossa_incident_review'), ('nossa_week_review')
+ON CONFLICT (stream) DO NOTHING;
+CREATE OR REPLACE VIEW public.nossa_review_positions AS
+SELECT stream, state FROM public.sync_checkpoints
+WHERE stream IN ('nossa_incident_review','nossa_week_review') WITH LOCAL CHECK OPTION;
+GRANT SELECT, UPDATE (state) ON public.nossa_review_positions TO dompis_worker;
+
 GRANT SELECT ON source_vlookup, tickets, sync_runs, sync_revision TO dompis_worker;
 GRANT INSERT, UPDATE ON tickets, sync_runs, sync_revision TO dompis_worker;
 GRANT INSERT ON ticket_status_events, sync_quarantine TO dompis_worker;

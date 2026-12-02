@@ -4580,3 +4580,10 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - ADR-081 removes endpoint-based lifecycle rejection from polling. Valid observations use their incident status and retain their endpoint as provenance. A valid unrecognized status maps to `unknown`. Existing quarantine entries remain audit records. Tickets previously rejected by the old rule can update on a later valid observation.
 - Three new regression cases failed under the old rule. Focused cycle and lifecycle suites passed after the change (13 tests, 51 assertions). The PostgreSQL integration test with synthetic responses verified OPEN → CLOSED with the same UUID, a status event, and provenance `nossa` (1 test, 8 assertions). The isolated test database was dropped and its PostgreSQL instance stopped.
 - Scope: this corrects the current polling path and defines the rule for future incident lookups. The local cursors and exact-incident scheduler are separate work. Suggested commit: `fix(sync): derive NOSSA lifecycle from incident status`.
+
+## Local NOSSA reconciliation cursors
+
+- Wired old-incident lookup and seven-day review into the serial polling scheduler. Applied local cursor provisioning and restarted the worker with the status-based lifecycle rule.
+- The PostgreSQL regression test found a JSON double-encoding error during resume. The corrected writer passed the scratch integration test for retry, window splitting, resource switching, fallback and missing-ticket preservation.
+- Previously unknown open tickets whose Status_Date is outside seven days still require broader discovery. Source coverage remains provisional.
+- Runtime verification after restart: the open scan projected 6,757 observations with zero rejects. Both local cursor rows contained their expected JSON object position and NULL covered_until. Complete suite: 234 tests passed, 901 assertions. Workspace typecheck, build and diff whitespace checks passed. No seven-day pass or upstream completeness is claimed.

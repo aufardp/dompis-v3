@@ -6,7 +6,7 @@ import { writeNossaRejections, writeNossaTicketBatch } from '@dompis/db';
 import type { NossaRejectionReason, NossaSyncStream, NossaTicketWriteObservation } from '@dompis/db';
 import type { NossaPageFetchInput } from './nossa-client';
 import { scanNossaAdaptiveWindowPages } from './nossa-adaptive-window';
-import type { NossaPageFetcher, NossaWindowDriverResult } from './nossa-window-driver';
+import { scanNossaWindowPages, type NossaPageFetcher, type NossaWindowDriverResult } from './nossa-window-driver';
 
 export interface NossaSyncCycleInput {
 	readonly runId: string;
@@ -56,7 +56,9 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 	if (input.request.resource !== input.sourceEndpoint || input.stream !== (input.sourceEndpoint === 'nossa' ? 'open' : 'closed')) {
 		throw new Error('nossa_sync_stream_resource_mismatch');
 	}
-	const scan = await scanNossaAdaptiveWindowPages(input.request, input.fetchPage);
+	const scan = input.request.incident === undefined
+		? await scanNossaAdaptiveWindowPages(input.request, input.fetchPage)
+		: await scanNossaWindowPages(input.request, input.fetchPage);
 	const observations: NossaTicketWriteObservation[] = [];
 	let rejected = 0;
 	for (const observation of scan.observations) {
