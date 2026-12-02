@@ -4430,3 +4430,11 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: `validateNossaExactIncidentResponse` kini menerima multi-row child response, mengecek konsistensi metadata induk dan seluruh row, serta mengembalikan daftar observasi plus parent context. Lookup exact biasa tetap memastikan incident row cocok; respons induk menolak incident induk muncul sebagai tiket anak.
 - Verifikasi: tes red mengonfirmasi parser lama menolak fallback dengan `unexpected_lookup_mode`; setelah implementasi `bun test packages/contracts/src/nossa-incident-response.test.ts` lulus 6 tests/20 assertions.
 - Batas: exact-incident helper tidak dipakai oleh periodic sync; tidak menambah budget, melakukan request live, atau menyentuh database. Semantik relasi selain metadata API yang eksplisit tidak diasumsikan.
+
+## 2026-12-02 WIB — Reconcile Phase 3B docs and regression pass
+
+- Audit: menghapus pernyataan lama yang menyiratkan `/nossa` boleh memuat status closed dan memperbarui catatan bahwa scan-to-writer sudah dirangkai namun tetap provisional. Menjaga gate yang belum terbukti tetap tercantum.
+- Verifikasi kumulatif offline: NOSSA contracts, adaptive windows, HTTP scheduler/config, sync-cycle, run lifecycle, dan lifecycle tests lulus `bun test` terarah — 52 tests/193 assertions; `bun run typecheck` lulus (web 0 errors/0 warnings; API/worker TypeScript pass); `git diff --check` lulus.
+- Tidak dijalankan: full suite karena integration tests mensyaratkan target PostgreSQL disposable eksplisit yang belum disiapkan pada giliran ini. Tidak ada DB, endpoint, atau worker runtime yang dijalankan.
+- Status/gate: Phase 3B belum selesai. Masih diperlukan bukti pagination/completeness provider untuk checkpoint; keputusan sumber yang otoritatif untuk `classification_flag/path` dan clear semantics; verifikasi provenance katalog/workzone mapping serta role runtime di deployment target. Worker tetap disabled, run tetap partial, checkpoint tetap tidak eligible.
+- Berikutnya: minta keputusan/bukti untuk gate tersebut, lalu jalankan DB-backed integration dan bounded provider verification sesuai budget baru sebelum mengaktifkan runtime. Tidak ada commit.
