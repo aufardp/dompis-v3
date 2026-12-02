@@ -36,7 +36,9 @@ BEGIN
         WHERE rolname = target_role;
 
         IF FOUND THEN
-            IF role_state.rolcanlogin OR role_state.rolsuper OR role_state.rolcreatedb OR
+            IF (target_role = 'dompis_api' AND NOT role_state.rolcanlogin) OR
+               (target_role IN ('dompis_archive_writer', 'dompis_backup_operator') AND role_state.rolcanlogin) OR
+               role_state.rolsuper OR role_state.rolcreatedb OR
                role_state.rolcreaterole OR role_state.rolreplication OR role_state.rolbypassrls OR
                role_state.rolinherit THEN
                 RAISE EXCEPTION 'dompis_local_role_state_rejected';
