@@ -4439,13 +4439,19 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Status/gate: Phase 3B belum selesai. Masih diperlukan bukti pagination/completeness provider untuk checkpoint; keputusan sumber yang otoritatif untuk `classification_flag/path` dan clear semantics; verifikasi provenance katalog/workzone mapping serta role runtime di deployment target. Worker tetap disabled, run tetap partial, checkpoint tetap tidak eligible.
 - Berikutnya: minta keputusan/bukti untuk gate tersebut, lalu jalankan DB-backed integration dan bounded provider verification sesuai budget baru sebelum mengaktifkan runtime. Tidak ada commit.
 
-## 2026-12-02 WIB — Guard worker DB identity and profile local scope blocker
+## 2026-12-02 WIB — Guard worker DB identity and profile local role blocker
 
 - Read-only target: PostgreSQL 18.7 `dompis_v3`, `BEGIN READ ONLY`, statement timeout 5 seconds; no data changes or endpoint requests.
-- Aggregate evidence: `source_vlookup` 135 rows, `workzones` 394, `regions` 4, demo tickets 3. The 26 distinct Workzone codes from the owner-provided sample resolve uniquely by local workzone code, but zero resolve to a parent region code REG-4/REG-5; local region catalog has zero bridge-scope rows. Count parity for source_vlookup does not prove exact content provenance.
+- Aggregate evidence: `source_vlookup` 135 rows, `workzones` 394, `regions` 4, demo tickets 3. The 26 distinct Workzone codes from the owner-provided sample resolve uniquely by local workzone code. Count parity for source_vlookup does not prove exact content provenance.
 - Runtime-role evidence: `dompis_worker` exists but is NOLOGIN, non-superuser, and lacks required catalog/ticket/run privileges. No privilege or hierarchy changes were authorized or made.
 - Implementation: added `nossa-worker-database-readiness.ts`; worker startup now fails before starting scheduler unless `current_user` is exactly `dompis_worker`, LOGIN, non-superuser/non-BYPASSRLS, not a member of other roles, does not own sync tables, and has the required source catalog/ticket/run/status-event/revision/quarantine privileges. Errors log a fixed event only.
 - Tests: worker role validator passed 1 test/9 assertions; worker typecheck passed. Cumulative NOSSA regression suite is recorded separately; worker bundle check and `git diff --check` are pending after documentation edits.
-- Gate/status: this prevents unsafe activation but does not provision the absent grants or fix the hierarchy. Source-to-scope mapping remains unresolved; provider completeness, classification flag/path and explicit-null clear semantics remain open. Worker stays disabled and no checkpoint can advance.
+- Gate/status: this prevents unsafe activation but does not provision the absent grants. Provider completeness, classification flag/path and explicit-null clear semantics remain open. Worker stays disabled and no checkpoint can advance.
 - Full disposable verification: created `dompis_v3_test_phase3b_final_20261202` from `template0`, applied migrations 0000–0007, ran the complete suite outside the sandbox after sandbox socket access was refused, then dropped the scratch DB. Result: `bun --no-env-file test` — 220 tests/860 assertions pass; no live/local business database was used. The earlier sandbox attempts are not the final test result.
 - Final build: `bun run typecheck` passed (Svelte 0 errors/0 warnings; API/worker TypeScript pass); `bun run build` passed for web/API; `bun build apps/worker/src/index.ts --target bun --outdir /private/tmp/dompis-v3-worker-build` passed; `git diff --check` passed. Build emitted only the existing NO_COLOR/FORCE_COLOR environment warning.
+
+## 2026-12-02 WIB — Correct bridge scope interpretation
+
+- Owner clarification: REG-4/REG-5 are labels in the NOSSA bridge API's fixed Area-3 filter, not identifiers in the application's region hierarchy.
+- Correction: removed the mistaken local hierarchy compatibility gate from active Phase 3B readiness docs. The read-only mapping count above is historical diagnostic evidence only; it is not an application blocker or a reason to alter local master data.
+- Remaining blockers are the runtime database role/grants, upstream completeness evidence, unresolved field semantics, and authoritative catalog provenance. No hierarchy or grants were changed.
