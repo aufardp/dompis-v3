@@ -4692,3 +4692,28 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Rollback: revert the synthetic fixture fields and assertions; no persistent DB state remains.
 - Next action: inspect filter validation and list detail scope edge cases, then continue with authenticated SSE/UI verification when a valid test session is available.
 - Suggested commit for the changes from this stage: `test(tickets): expand overview parity matrix`.
+
+## 2026-12-02 WIB — Prepare F01 output allowlist for owner review
+
+- Agent / branch / commit: Codex; current worktree; no commit created.
+- Task / AC IDs: Phase 4 F01 output-field allowlist gate.
+- Status: proposal prepared; approval pending; no API/UI behavior changed.
+- Actions: audited the fields emitted by ticket list/detail and the fields the current Svelte page reads. Added a proposed minimal output set and explicit exclusions to `docs/Field-Mapping.md`. The proposal keeps fields needed for visible status, classification, dates, SLA/countdown behavior, quality notices, and workzone display; it proposes removing the internal row UUID, source fallback, row-level KPI segment, unused countdown duplicates, workzone UUID, and data-version line after corresponding UI changes. It calls out `customerType` for explicit category visibility approval.
+- Evidence: confirmed current UI references in `apps/web/src/routes/ticket-management/+page.svelte` and response schemas/mapping in `apps/api/src/tickets.ts`. No test, API call, database action, or source-data handling was performed; docs-only diff passed `git diff --check`.
+- Decision needed: owner approval or edits to the exact proposed list before changing DTO/UI output. Do not interpret the draft as approval or release authorization.
+- Next action: after owner decision, implement and test the approved DTO/UI field set; then settle the source freshness threshold before labeling status as stale.
+- Rollback: revert the proposal section; no application or database state changed.
+- Suggested commit if accepted and implemented: `feat(tickets): minimize F01 output fields`.
+
+## 2026-12-02 WIB — Implement owner-approved F01 DTO allowlist
+
+- Agent / branch / commit: Codex; current worktree; no commit created.
+- Task / AC IDs: Phase 4 Ticket Management, F01 output-field allowlist.
+- Status: implemented and verified locally; Phase 4 remains in progress.
+- Actions: applied the owner-approved exact list/detail DTO key set in `apps/api/src/tickets.ts`; removed internal ticket/workzone IDs, source-workzone fallback, row-level KPI segment, duplicate countdown fields, and version from ticket DTOs. Updated the ticket-management UI to key rows by unique incident, display mapped workzone code, and omit the version line. Kept `customerType` and overview aggregate `kpiSeg`. Added exact-key API regression assertions for list, detail, and nested workzone; updated Field-Mapping and Implementation-Plan.
+- Evidence: `bun --env-file=.env -e '…'` ran `bun test apps/api/src/auth.test.ts` against disposable database `dompis_v3_test_ticket_allowlist_20261202`: 1 pass, 0 fail, 120 expect calls. `bun run typecheck:api` and `bun run typecheck:web` passed; `bun run build` passed. `git diff --check` passed. `bun run lint` did not run a project linter: there is no `lint` script in root `package.json`, and the bare executable exited with usage code 2. No live bridge calls or production data were used.
+- Database: the dedicated disposable regression database was dropped after verification; no persistent schema/data change.
+- Risks / remaining gates: exact DTO allowlist is now covered, but Phase 4 still needs broader filter/detail/export parity, a documented freshness threshold for `stale`, quality presentation, and authenticated SSE/UI verification. Provider completeness remains a Phase 3B release gate. Build output is generated locally by the existing scripts.
+- Rollback: revert the API schema/mapping, UI contract updates, assertions, and corresponding docs together; no migration is needed.
+- Next action: proceed with the remaining Phase 4 acceptance gates; do not mark Phase 4 complete until they are verified.
+- Suggested commit: `feat(tickets): minimize F01 output fields`.

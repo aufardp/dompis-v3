@@ -252,15 +252,22 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(ticketResponse.status).toBe(200);
 			const ticketDto = await ticketResponse.json() as Record<string, unknown>;
 			expect(ticketDto.incident).toBe(allowedIncident);
-			expect(ticketDto).not.toHaveProperty('serviceNo');
-			expect(ticketDto).not.toHaveProperty('detail');
+			expect(Object.keys(ticketDto).sort()).toEqual([
+				'bookingAt', 'classificationFlag', 'closedAt', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource',
+				'incident', 'jenisTiket1', 'jenisTiket2', 'lifecycle', 'manjaTtrComplianceStatus', 'operationalBucket',
+				'priorityCountdownAt', 'priorityCountdownNearThresholdMilliseconds', 'qualityFlags', 'reportedAt', 'resolvedAt',
+				'sourceUpdatedAt', 'status', 'statusAt', 'ttrComplianceStatus', 'workzone'
+			].sort());
+			expect(Object.keys(ticketDto.workzone as Record<string, unknown>).sort()).toEqual([
+				'area', 'branch', 'code', 'name', 'region', 'serviceArea'
+			].sort());
 			const ttrDetailResponse = await ticketApp.handle(new Request(`http://localhost/tickets/${olderIncident}`, {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(ttrDetailResponse.status).toBe(200);
 			const ttrDetail = await ttrDetailResponse.json() as Record<string, unknown>;
 			expect(ttrDetail.displayedMaxTtrSource).toBe('compliance_threshold');
-			expect(ttrDetail.priorityCountdownBucket).toBe('diamond_vvip');
+			expect(ttrDetail).not.toHaveProperty('priorityCountdownBucket');
 			expect(ttrDetail.ttrComplianceStatus).toBeNull();
 			expect(ttrDetail).not.toHaveProperty('ttrDeadlineAt');
 			expect(ttrDetail).not.toHaveProperty('ttrComplyStatus');
@@ -282,8 +289,16 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(pageOne.items[0]).not.toHaveProperty('serviceNo');
 			expect(pageOne.items[0]).not.toHaveProperty('summary');
 			expect(pageOne.items[0]).not.toHaveProperty('detail');
+			expect(Object.keys(pageOne.items[0] ?? {}).sort()).toEqual([
+				'bookingAt', 'classificationFlag', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource', 'incident',
+				'jenisTiket1', 'jenisTiket2', 'lifecycle', 'manjaTtrComplianceStatus', 'operationalBucket', 'priorityCountdownAt',
+				'priorityCountdownNearThresholdMilliseconds', 'qualityFlags', 'reportedAt', 'status', 'statusAt', 'ttrComplianceStatus', 'workzone'
+			].sort());
+			expect(Object.keys(pageOne.items[0]?.workzone ?? {}).sort()).toEqual([
+				'area', 'branch', 'code', 'name', 'region', 'serviceArea'
+			].sort());
 			expect(pageOne.items[0]?.displayedMaxTtrSource).toBe('compliance_threshold');
-			expect(pageOne.items[0]?.priorityCountdownBucket).toBe('diamond_vvip');
+			expect(pageOne.items[0]).not.toHaveProperty('priorityCountdownBucket');
 			const overviewResponse = await ticketApp.handle(new Request('http://localhost/tickets/overview?population=all', {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));

@@ -5,38 +5,32 @@
 	type TicketPopulation = 'current' | 'open' | 'closed_today' | 'unknown' | 'anomaly' | 'all';
 	type TicketBucket = 'kpi_customer' | 'kpi_proactive' | 'non_kpi_unspec' | 'non_technical' | 'sqm_update' | 'obsolete' | 'unknown';
 	type TicketListItem = {
-		id: string;
 		incident: string;
 		status: string;
 		lifecycle: string;
-		sourceWorkzone: string | null;
 		reportedAt: string | null;
 		statusAt: string | null;
 		bookingAt: string | null;
 		operationalBucket: string;
-		kpiSeg: string;
 		jenisTiket1: string | null;
 		jenisTiket2: string | null;
 		customerType: string | null;
 		classificationFlag: string | null;
 		displayedMaxTtrAt: string | null;
 		displayedMaxTtrSource: string | null;
-		priorityCountdownBucket: string | null;
 		priorityCountdownAt: string | null;
-		priorityCountdownState: 'safe' | 'near' | 'over' | null;
-		priorityCountdownRemainingMilliseconds: number | null;
 		priorityCountdownNearThresholdMilliseconds: number | null;
 		ttrComplianceStatus: 'comply' | 'not_comply' | null;
 		manjaTtrComplianceStatus: 'comply' | 'not_comply' | null;
 		qualityFlags: string[];
-		workzone: { id: string; code: string; name: string; serviceArea: string; branch: string; region: string; area: string };
+		workzone: { code: string; name: string; serviceArea: string; branch: string; region: string; area: string };
 	};
 	type TicketDetail = TicketListItem & {
 		sourceUpdatedAt: string | null;
 		resolvedAt: string | null;
 		closedAt: string | null;
-		version: number;
 	};
+	type CountdownState = 'safe' | 'near' | 'over' | null;
 	type TicketListResponse = { items: TicketListItem[]; nextCursor: string | null };
 	type TicketOverview = {
 		total: number;
@@ -514,14 +508,14 @@
 		return 'Belum dikenal';
 	}
 
-	function countdownLabel(value: TicketListItem['priorityCountdownState']): string {
+	function countdownLabel(value: CountdownState): string {
 		if (value === 'near') return 'Mendekati';
 		if (value === 'over') return 'Lewat';
 		if (value === 'safe') return 'Aman';
 		return '—';
 	}
 
-	function currentCountdownState(ticket: TicketListItem): TicketListItem['priorityCountdownState'] {
+	function currentCountdownState(ticket: TicketListItem): CountdownState {
 		if (!ticket.priorityCountdownAt || ticket.priorityCountdownNearThresholdMilliseconds === null) return null;
 		const remainingMilliseconds = new Date(ticket.priorityCountdownAt).getTime() - currentTimeMilliseconds;
 		if (!Number.isFinite(remainingMilliseconds)) return null;
@@ -765,13 +759,13 @@
 							<th scope="col">Max TTR</th><th scope="col">Countdown</th><th scope="col">Compliance</th><th scope="col">Usia</th>
 						</tr></thead>
 						<tbody>
-							{#each tickets as ticket (ticket.id)}
+							{#each tickets as ticket (ticket.incident)}
 								<tr class:priority-row={isPriorityTicket(ticket)}>
 									<td><button class="incident-link" type="button" onclick={() => void openTicket(ticket.incident)}>{ticket.incident}</button>{#if isPriorityTicket(ticket)}<span class="priority-tag">Prioritas</span>{/if}</td>
 									<td><span class="status-pill" class:status-open={ticket.lifecycle === 'open'} class:status-closed={ticket.lifecycle === 'closed'} class:status-unknown={ticket.lifecycle === 'unknown'}><i></i>{ticket.status || lifecycleLabel(ticket.lifecycle)}</span></td>
 									<td><span class={`bucket-mark bucket-${ticket.operationalBucket}`}></span>{bucketLabel(ticket.operationalBucket)}</td>
 									<td><span>{ticket.jenisTiket1 ?? '—'}</span>{#if ticket.jenisTiket2}<small class="cell-subtitle">{ticket.jenisTiket2}</small>{/if}</td>
-									<td><span>{ticket.workzone.code || ticket.sourceWorkzone || '—'}</span><small class="cell-subtitle">{ticket.workzone.name}</small></td>
+									<td><span>{ticket.workzone.code || '—'}</span><small class="cell-subtitle">{ticket.workzone.name}</small></td>
 									<td>{formatDate(ticket.reportedAt)}</td>
 									<td>{formatDate(ticket.displayedMaxTtrAt)}<small class="cell-subtitle">{maxTtrSourceLabel(ticket.displayedMaxTtrSource)}</small></td>
 									<td><span class:warning-text={currentCountdownState(ticket) === 'near'} class:danger-text={currentCountdownState(ticket) === 'over'}>{countdownLabel(currentCountdownState(ticket))}</span>{#if ticket.priorityCountdownAt}<small class="cell-subtitle">{countdownRemainingLabel(ticket.priorityCountdownAt)}</small>{/if}</td>
@@ -828,7 +822,6 @@
 					<div><dt>Countdown</dt><dd>{countdownLabel(currentCountdownState(selectedTicket))} · {countdownRemainingLabel(selectedTicket.priorityCountdownAt)} · {formatDate(selectedTicket.priorityCountdownAt)}</dd></div>
 					<div><dt>Compliance SLA</dt><dd>{complianceLabel(selectedTicket.ttrComplianceStatus)}</dd></div>
 					<div><dt>Compliance MANJA</dt><dd>{manjaComplianceLabel(selectedTicket.manjaTtrComplianceStatus)}</dd></div>
-					<div><dt>Versi data</dt><dd>{selectedTicket.version}</dd></div>
 				</dl></section>
 				<p class="drawer-footnote">Rincian ini hanya memuat field operasional yang diizinkan. Kontak pelanggan dan arsip historis tidak ditampilkan.</p>
 			{/if}

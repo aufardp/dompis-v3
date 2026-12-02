@@ -10,6 +10,23 @@ Scope reconciliation with PRD: `service_no` is a typed exact-search key because 
 
 A typed storage candidate is not automatically API output approval. In particular, `summary`, `Symptom`, `Actual_Solution`, and solution/diagnostic text can contain incidental personal or infrastructure identifiers. Keep them out of list/export DTOs and logs until a field-level output allowlist and handling rule is reviewed; do not copy their raw values into `detail` as a workaround.
 
+## F01 output allowlist — owner approved 2026-12-02
+
+The owner approved this minimal list for ticket row/detail DTOs on 2026-12-02. It is implemented locally; this approval does not imply production release authorization.
+
+| Surface | Approved output fields |
+|---|---|
+| List and detail identity/status | `incident`, `status`, `lifecycle` |
+| Classification | `operationalBucket`, `jenisTiket1`, `jenisTiket2`, `customerType`, `classificationFlag` |
+| Times | `reportedAt`, `statusAt`, `bookingAt`; detail also `sourceUpdatedAt`, `resolvedAt`, `closedAt` |
+| TTR view | `displayedMaxTtrAt`, `displayedMaxTtrSource`, `priorityCountdownAt`, `priorityCountdownNearThresholdMilliseconds`, `ttrComplianceStatus`, `manjaTtrComplianceStatus` |
+| Data quality | `qualityFlags` |
+| Workzone path | `workzone.code`, `workzone.name`, `workzone.serviceArea`, `workzone.branch`, `workzone.region`, `workzone.area` |
+
+The DTO excludes `summary`, service number, customer name/contact, work logs, diagnostic/free text, internal ticket UUID, `workzone.id`, row-level `kpiSeg`, source-only workzone fallback, countdown bucket/state/remaining-value duplicates, and backend `version`. The UI now keys rows by `incident`, displays mapped workzone code, and omits the version line. `customerType` remains because the priority marker depends on its category and the drawer displays it.
+
+The overview aggregate still returns its separately scoped `kpiSeg` counts. This approval concerns ticket-row and detail DTOs only. Synthetic regression assertions require exact keys for both DTOs and nested workzone.
+
 | Source key | Target | Handling | Non-null sample rows* |
 |---|---|---|---:|
 | `Incident` | `incident` | typed column | 100 |

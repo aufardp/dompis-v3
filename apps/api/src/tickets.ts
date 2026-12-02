@@ -50,32 +50,26 @@ const listQuery = t.Object({
 });
 
 const ticketListItem = t.Object({
-	id: t.String(),
 	incident: t.String(),
 	status: t.String(),
 	lifecycle: t.String(),
-	sourceWorkzone: t.Nullable(t.String()),
 	reportedAt: t.Nullable(t.Date()),
 	statusAt: t.Nullable(t.Date()),
 	bookingAt: t.Nullable(t.Date()),
 	operationalBucket: t.String(),
-	kpiSeg: t.String(),
 	jenisTiket1: t.Nullable(t.String()),
 	jenisTiket2: t.Nullable(t.String()),
 	customerType: t.Nullable(t.String()),
 	classificationFlag: t.Nullable(t.String()),
 	displayedMaxTtrAt: t.Nullable(t.String()),
 	displayedMaxTtrSource: t.Nullable(t.String()),
-	priorityCountdownBucket: t.Nullable(t.String()),
 	priorityCountdownAt: t.Nullable(t.String()),
-	priorityCountdownState: t.Nullable(t.Union([t.Literal('safe'), t.Literal('near'), t.Literal('over')])),
-	priorityCountdownRemainingMilliseconds: t.Nullable(t.Number()),
 	priorityCountdownNearThresholdMilliseconds: t.Nullable(t.Number()),
 	ttrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
 	manjaTtrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
 	qualityFlags: t.Array(t.String()),
 	workzone: t.Object({
-		id: t.String(), code: t.String(), name: t.String(), serviceArea: t.String(),
+		code: t.String(), name: t.String(), serviceArea: t.String(),
 		branch: t.String(), region: t.String(), area: t.String()
 	})
 });
@@ -255,22 +249,8 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				: null;
 			const currentTime = new Date();
 			return {
-				items: page.map((ticket) => ({
-					id: ticket.id,
-					incident: ticket.incident,
-					status: ticket.status,
-					lifecycle: ticket.lifecycle,
-					sourceWorkzone: ticket.sourceWorkzone,
-					reportedAt: ticket.reportedAt,
-					statusAt: ticket.statusAt,
-					bookingAt: ticket.bookingAt,
-					operationalBucket: ticket.operationalBucket,
-					kpiSeg: ticket.kpiSeg,
-					jenisTiket1: ticket.jenisTiket1,
-					jenisTiket2: ticket.jenisTiket2,
-					customerType: ticket.customerType,
-					classificationFlag: ticket.classificationFlag,
-					...calculateTicketTtrView({
+				items: page.map((ticket) => {
+					const ttrView = calculateTicketTtrView({
 						status: ticket.status,
 						customerSegment: ticket.customerSegment,
 						customerType: ticket.customerType,
@@ -282,18 +262,36 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 						resolveDateUtc: ticket.resolvedAtTtr,
 						guaranteeStatus: ticket.guaranteeStatus,
 						flaggingManja: ticket.flaggingManja
-					}, currentTime),
-					qualityFlags: ticket.qualityFlags,
-					workzone: {
-						id: ticket.workzoneId,
-						code: ticket.workzoneCode,
-						name: ticket.workzoneName,
-						serviceArea: ticket.serviceAreaName,
-						branch: ticket.branchName,
-						region: ticket.regionName,
-						area: ticket.areaName
-					}
-				})),
+					}, currentTime);
+					return {
+						incident: ticket.incident,
+						status: ticket.status,
+						lifecycle: ticket.lifecycle,
+						reportedAt: ticket.reportedAt,
+						statusAt: ticket.statusAt,
+						bookingAt: ticket.bookingAt,
+						operationalBucket: ticket.operationalBucket,
+						jenisTiket1: ticket.jenisTiket1,
+						jenisTiket2: ticket.jenisTiket2,
+						customerType: ticket.customerType,
+						classificationFlag: ticket.classificationFlag,
+						displayedMaxTtrAt: ttrView.displayedMaxTtrAt,
+						displayedMaxTtrSource: ttrView.displayedMaxTtrSource,
+						priorityCountdownAt: ttrView.priorityCountdownAt,
+						priorityCountdownNearThresholdMilliseconds: ttrView.priorityCountdownNearThresholdMilliseconds,
+						ttrComplianceStatus: ttrView.ttrComplianceStatus,
+						manjaTtrComplianceStatus: ttrView.manjaTtrComplianceStatus,
+						qualityFlags: ticket.qualityFlags,
+						workzone: {
+							code: ticket.workzoneCode,
+							name: ticket.workzoneName,
+							serviceArea: ticket.serviceAreaName,
+							branch: ticket.branchName,
+							region: ticket.regionName,
+							area: ticket.areaName
+						}
+					};
+				}),
 				nextCursor
 			};
 		}, {
@@ -341,11 +339,9 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				flaggingManja: ticket.flaggingManja
 			}, new Date());
 			return {
-				id: ticket.id,
 				incident: ticket.incident,
 				status: ticket.status,
 				lifecycle: ticket.lifecycle,
-				sourceWorkzone: ticket.sourceWorkzone,
 				statusAt: ticket.statusAt,
 				sourceUpdatedAt: ticket.sourceUpdatedAt,
 				reportedAt: ticket.reportedAt,
@@ -353,16 +349,18 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				resolvedAt: ticket.resolvedAt,
 				closedAt: ticket.closedAt,
 				operationalBucket: ticket.operationalBucket,
-				kpiSeg: ticket.kpiSeg,
 				jenisTiket1: ticket.jenisTiket1,
 				jenisTiket2: ticket.jenisTiket2,
 				customerType: ticket.customerType,
 				classificationFlag: ticket.classificationFlag,
-				...ticketTtrView,
+				displayedMaxTtrAt: ticketTtrView.displayedMaxTtrAt,
+				displayedMaxTtrSource: ticketTtrView.displayedMaxTtrSource,
+				priorityCountdownAt: ticketTtrView.priorityCountdownAt,
+				priorityCountdownNearThresholdMilliseconds: ticketTtrView.priorityCountdownNearThresholdMilliseconds,
+				ttrComplianceStatus: ticketTtrView.ttrComplianceStatus,
+				manjaTtrComplianceStatus: ticketTtrView.manjaTtrComplianceStatus,
 				qualityFlags: ticket.qualityFlags,
-				version: ticket.version,
 				workzone: {
-					id: ticket.workzoneId,
 					code: ticket.workzoneCode,
 					name: ticket.workzoneName,
 					serviceArea: ticket.serviceAreaName,
@@ -376,11 +374,9 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			requirePermission: TICKET_READ_PERMISSION,
 			response: {
 				200: t.Object({
-					id: t.String(),
 					incident: t.String(),
 					status: t.String(),
 					lifecycle: t.String(),
-					sourceWorkzone: t.Nullable(t.String()),
 					statusAt: t.Nullable(t.Date()),
 					sourceUpdatedAt: t.Nullable(t.Date()),
 					reportedAt: t.Nullable(t.Date()),
@@ -388,24 +384,19 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					resolvedAt: t.Nullable(t.Date()),
 					closedAt: t.Nullable(t.Date()),
 					operationalBucket: t.String(),
-					kpiSeg: t.String(),
 					jenisTiket1: t.Nullable(t.String()),
 					jenisTiket2: t.Nullable(t.String()),
 					customerType: t.Nullable(t.String()),
 					classificationFlag: t.Nullable(t.String()),
 					displayedMaxTtrAt: t.Nullable(t.String()),
 					displayedMaxTtrSource: t.Nullable(t.String()),
-					priorityCountdownBucket: t.Nullable(t.String()),
 					priorityCountdownAt: t.Nullable(t.String()),
-					priorityCountdownState: t.Nullable(t.Union([t.Literal('safe'), t.Literal('near'), t.Literal('over')])),
-					priorityCountdownRemainingMilliseconds: t.Nullable(t.Number()),
 					priorityCountdownNearThresholdMilliseconds: t.Nullable(t.Number()),
 					ttrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
 					manjaTtrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
 					qualityFlags: t.Array(t.String()),
-					version: t.Number(),
 					workzone: t.Object({
-						id: t.String(), code: t.String(), name: t.String(), serviceArea: t.String(),
+						code: t.String(), name: t.String(), serviceArea: t.String(),
 						branch: t.String(), region: t.String(), area: t.String()
 					})
 				}),
