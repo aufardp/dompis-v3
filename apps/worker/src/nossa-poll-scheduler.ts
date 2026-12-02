@@ -13,6 +13,7 @@ const closedPollIntervalMs = 5 * 60_000;
 const openOverlapSeconds = 15 * 60;
 const closedLookbackSeconds = 24 * 60 * 60;
 const pageLimit = 1000;
+export const nossaReviewIntervalMs = 10_000;
 
 type EnabledNossaRuntimeConfig = Extract<NossaRuntimeConfigResult, { readonly ok: true; readonly enabled: true }>;
 type FetchFunction = NonNullable<NossaPageFetchOptions['fetchImpl']>;
@@ -144,7 +145,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				console.error({ event: 'nossa_review_failed', task: reviewIncidentNext ? 'incident' : 'week' });
 			}
 			reviewIncidentNext = !reviewIncidentNext;
-			nextReviewAt = now() + 15_000;
+			nextReviewAt = now() + nossaReviewIntervalMs;
 		}
 		const nextRunAt = Math.min(nextOpenAt, nextClosedAt, nextReviewAt);
 		await wait(Math.max(1, Math.min(1000, nextRunAt - now())));

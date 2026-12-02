@@ -4614,3 +4614,11 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Full verification: `bun --no-env-file test` against the disposable target passed 238 tests and 905 assertions. Focused worker suites passed 22 tests/66 assertions; `bun run typecheck` and `bun run build` passed; `git diff --check` passed.
 - Phase 3B local operation is restored and cursor review is progressing. It remains provisional because the bridge's moving offset pages prevent proof of complete coverage; checkpoints remain ineligible. The prior manual GET probe budget remains exhausted; no manual QOSMIC GET was sent in this work.
 - Suggested commit message: `fix(sync): distinguish worker database startup failures`.
+
+## 2026-12-02 WIB — Increase reconciliation turn cadence
+
+- The pinned seven-day review was advancing one hourly slice slowly because the serial scheduler alternated old-incident and weekly review every 15 seconds, giving each review stream a turn every 30 seconds. Changed the shared review-task interval to 10 seconds. The existing single 20-GET/minute limiter remains authoritative and applies to routine polls, exact incident checks, and weekly slices together.
+- Added a cadence regression assertion. `bun test apps/worker/src/nossa-poll-scheduler.test.ts`: 3 tests, 4 assertions passed. `bun run typecheck:worker` and `git diff --check` passed.
+- Restarted exactly one worker through the approved inline Bun invocation. Startup passed; latest logged open scan returned successfully with `coverage_proven=false`. The restricted cursor check showed the weekly cursor eight hours into its pinned seven-day range, currently on the open-resource slice. Fourteen local old-open tickets matched the exact-incident review predicate; the queue is dynamic.
+- The cadence change uses remaining capacity under the shared limiter, which still ensures the upstream ceiling is not exceeded. This prioritizes reconciliation responsiveness but cannot prove global coverage from moving offset pages. No manual GET was sent.
+- Phase 3B local reconciliation remains active and provisional. Suggested commit message: `perf(sync): increase reconciliation review cadence`.

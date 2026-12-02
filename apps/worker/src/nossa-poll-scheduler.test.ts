@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildNossaPollRequests, buildNossaRunLogFields } from './nossa-poll-scheduler';
+import { buildNossaPollRequests, buildNossaRunLogFields, nossaReviewIntervalMs } from './nossa-poll-scheduler';
 import type { NossaSyncCycleResult } from './nossa-sync-cycle';
 
 test('builds the overlapping open window and rolling 24-hour closed window in WIB', () => {
@@ -21,4 +21,8 @@ test('includes only the sanitized internal scan failure code in run log fields',
 		resource: 'nossa_closed', scan_state: 'failed', failure_reason: 'status_date_order_regression',
 		pages_fetched: 0, projected: 0, rejected: 0, coverage_proven: false
 	});
+});
+
+test('schedules reconciliation turns at ten-second intervals under the shared request limiter', () => {
+	expect(nossaReviewIntervalMs).toBe(10_000);
 });
