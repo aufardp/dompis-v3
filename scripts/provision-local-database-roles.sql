@@ -29,6 +29,12 @@ CREATE ROLE dompis_backup_operator NOLOGIN NOINHERIT;
 GRANT CONNECT ON DATABASE dompis_v3 TO dompis_api, dompis_worker, dompis_archive_writer, dompis_backup_operator;
 GRANT USAGE ON SCHEMA public TO dompis_api, dompis_worker, dompis_archive_writer, dompis_backup_operator;
 
+-- The sync writer reads canonical rows to merge sparse observations and writes current facts atomically.
+-- The worker never receives access to ticket_legacy_archive or user/session administration tables.
+GRANT SELECT ON source_vlookup, tickets, sync_runs, sync_revision TO dompis_worker;
+GRANT INSERT, UPDATE ON tickets, sync_runs, sync_revision TO dompis_worker;
+GRANT INSERT ON ticket_status_events, sync_quarantine TO dompis_worker;
+
 GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessions,
     areas, regions, branches, service_areas, workzones, tickets, audit_events TO dompis_api;
 GRANT INSERT, UPDATE ON users, sessions TO dompis_api;

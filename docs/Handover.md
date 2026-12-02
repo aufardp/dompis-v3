@@ -4455,3 +4455,11 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Owner clarification: REG-4/REG-5 are labels in the NOSSA bridge API's fixed Area-3 filter, not identifiers in the application's region hierarchy.
 - Correction: removed the mistaken local hierarchy compatibility gate from active Phase 3B readiness docs. The read-only mapping count above is historical diagnostic evidence only; it is not an application blocker or a reason to alter local master data.
 - Remaining blockers are the runtime database role/grants, upstream completeness evidence, unresolved field semantics, and authoritative catalog provenance. No hierarchy or grants were changed.
+
+## 2026-12-02 WIB — Stage least-privilege worker grants
+
+- Audit finding: `scripts/provision-local-database-roles.sql` created `dompis_worker` as NOLOGIN but omitted the table grants required by the implemented worker preflight and writers.
+- Change: added only `source_vlookup`, `tickets`, `sync_runs`, `sync_revision`, `ticket_status_events`, and `sync_quarantine` privileges. The script grants no archive, user, or session access. `dompis_worker` remains NOLOGIN.
+- Docs: updated `Execution-Readiness.md` and `Sync-Engine.md`; clarified the stale source-profile note in `Database-Access.md` that incorrectly described the API's REG labels as a local hierarchy mismatch.
+- Verification: `git diff --check` passed. No database grant script was executed; the script's explicit guard targets persistent local `dompis_v3`, and its changes are only staged in source until role credentials are provisioned and effective privileges verified.
+- Remaining Phase 3B gates: registered catalog content parity, per-field explicit-null semantics, provider pagination/completeness evidence, and runtime role credential/provisioning verification. The API's REG-4/REG-5 labels are not app region identifiers. Worker remains disabled and checkpoints remain ineligible.
