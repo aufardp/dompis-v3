@@ -68,6 +68,8 @@ GRANT USAGE ON SCHEMA public TO dompis_api, dompis_worker, dompis_archive_writer
 GRANT SELECT ON source_vlookup, tickets, sync_runs, sync_revision TO dompis_worker;
 GRANT INSERT, UPDATE ON tickets, sync_runs, sync_revision TO dompis_worker;
 GRANT INSERT ON ticket_status_events, sync_quarantine TO dompis_worker;
+-- ON CONFLICT + RETURNING needs only these technical columns; incident and payload remain unreadable.
+GRANT SELECT (id, run_id, fingerprint, reason) ON sync_quarantine TO dompis_worker;
 
 GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessions,
     areas, regions, branches, service_areas, workzones, tickets, audit_events TO dompis_api;

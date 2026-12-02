@@ -19,6 +19,7 @@ interface NossaWorkerDatabaseRole {
 	readonly canInsertRevision: boolean;
 	readonly canUpdateRevision: boolean;
 	readonly canInsertQuarantine: boolean;
+	readonly canReadQuarantineWriteMetadata: boolean;
 }
 
 export type NossaWorkerDatabaseReadinessResult =
@@ -32,7 +33,8 @@ function isNossaWorkerDatabaseRole(input: unknown): input is NossaWorkerDatabase
 		['roleCanLogin', 'roleIsSuperuser', 'roleBypassesRls', 'hasRoleMemberships', 'ownsSyncObjects',
 			'canReadCatalog', 'canReadTickets', 'canInsertTickets', 'canUpdateTickets', 'canReadRuns',
 			'canInsertRuns', 'canUpdateRuns', 'canInsertStatusEvents', 'canReadRevision',
-			'canInsertRevision', 'canUpdateRevision', 'canInsertQuarantine'].every((key) => typeof row[key] === 'boolean');
+			'canInsertRevision', 'canUpdateRevision', 'canInsertQuarantine', 'canReadQuarantineWriteMetadata']
+			.every((key) => typeof row[key] === 'boolean');
 }
 
 /** Fails closed unless the session is the dedicated non-superuser worker with only the grants it needs. */
@@ -41,7 +43,8 @@ export function validateNossaWorkerDatabaseRole(input: unknown): NossaWorkerData
 		input.roleIsSuperuser || input.roleBypassesRls || input.hasRoleMemberships || input.ownsSyncObjects ||
 		!input.canReadCatalog || !input.canReadTickets || !input.canInsertTickets || !input.canUpdateTickets ||
 		!input.canReadRuns || !input.canInsertRuns || !input.canUpdateRuns || !input.canInsertStatusEvents ||
-		!input.canReadRevision || !input.canInsertRevision || !input.canUpdateRevision || !input.canInsertQuarantine) {
+		!input.canReadRevision || !input.canInsertRevision || !input.canUpdateRevision || !input.canInsertQuarantine ||
+		!input.canReadQuarantineWriteMetadata) {
 		return { ok: false, reason: 'worker_database_role_unsafe' };
 	}
 	return { ok: true };
@@ -63,7 +66,11 @@ export async function checkNossaWorkerDatabaseReadiness(database: SQL): Promise<
 		has_table_privilege(current_user,'public.sync_revision','SELECT') AS "canReadRevision",
 		has_table_privilege(current_user,'public.sync_revision','INSERT') AS "canInsertRevision",
 		has_table_privilege(current_user,'public.sync_revision','UPDATE') AS "canUpdateRevision",
-		has_table_privilege(current_user,'public.sync_quarantine','INSERT') AS "canInsertQuarantine"
+		has_table_privilege(current_user,'public.sync_quarantine','INSERT') AS "canInsertQuarantine",
+		(has_column_privilege(current_user,'public.sync_quarantine','id','SELECT') AND
+		 has_column_privilege(current_user,'public.sync_quarantine','run_id','SELECT') AND
+		 has_column_privilege(current_user,'public.sync_quarantine','fingerprint','SELECT') AND
+		 has_column_privilege(current_user,'public.sync_quarantine','reason','SELECT')) AS "canReadQuarantineWriteMetadata"
 		FROM pg_roles r WHERE r.rolname=current_user`;
 	return validateNossaWorkerDatabaseRole(role);
 }
