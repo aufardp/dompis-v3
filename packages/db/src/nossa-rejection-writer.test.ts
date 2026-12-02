@@ -15,12 +15,15 @@ test('stores safe quarantine metadata once and increments rejected only for new 
 		expect(await writeNossaRejections(database, { runId, stream: 'open', rejections: [rejection] })).toEqual({ inserted: 1 });
 		expect(await writeNossaRejections(database, { runId, stream: 'open', rejections: [rejection] })).toEqual({ inserted: 0 });
 		const [quarantine] = await database`SELECT incident,reason,payload FROM sync_quarantine WHERE run_id=${runId}::uuid`;
-		const [counters] = await database`SELECT rejected FROM sync_runs WHERE id=${runId}::uuid`;
+		const [counters] = await database`SELECT fetched,rejected FROM sync_runs WHERE id=${runId}::uuid`;
 		expect(quarantine).toEqual({ incident: 'REJECT-1', reason: 'invalid_source_field', payload: null });
-		expect(counters.rejected).toBe('1');
+		expect(counters).toEqual({ fetched: '2', rejected: '1' });
 	} finally {
 		try {
-			if (runId) await database`DELETE FROM sync_runs WHERE id=${runId}::uuid`;
+			if (runId) await database.begin(async (transaction) => {
+				await transaction`DELETE FROM sync_quarantine WHERE run_id=${runId}::uuid`;
+				await transaction`DELETE FROM sync_runs WHERE id=${runId}::uuid`;
+			});
 		} finally {
 			await database.close();
 		}

@@ -25,6 +25,8 @@ export interface NossaTicketWriteBatchInput {
 	readonly stream: NossaSyncStream;
 	readonly sourceEndpoint: 'nossa' | 'nossa_closed';
 	readonly observations: readonly NossaTicketWriteObservation[];
+	/** Set false when the caller records the actual provider-page count after a multi-page scan. */
+	readonly countPage?: boolean;
 	/** Resolve all derived columns from merged state and the approved reference snapshot. */
 	readonly derive: (state: Readonly<Record<string, unknown>>) => TicketDerivedFields;
 }
@@ -196,11 +198,11 @@ export async function writeNossaTicketBatch(
 			const [revision] = await transaction`INSERT INTO public.sync_revision(singleton,revision) VALUES(true,1) ON CONFLICT(singleton) DO UPDATE SET revision=public.sync_revision.revision+1,updated_at=transaction_timestamp() RETURNING revision`;
 			if (!revision) throw new Error('nossa_sync_revision_update_failed');
 			await transaction`SELECT pg_notify('tickets_changed',${String(revision.revision)})`;
-			const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+1,fetched=fetched+${rows.length},inserted=inserted+${inserted},updated=updated+${updated},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
+			const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${rows.length},inserted=inserted+${inserted},updated=updated+${updated},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
 			if (updatedRun.length !== 1) throw new Error('nossa_sync_run_changed');
 			return { inserted, updated, unchanged, revision: Number(revision.revision), revisionAdvanced: true };
 		}
-		const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+1,fetched=fetched+${rows.length},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
+		const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${rows.length},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
 		if (updatedRun.length !== 1) throw new Error('nossa_sync_run_changed');
 		return { inserted, updated, unchanged, revision: null, revisionAdvanced: false };
 	});

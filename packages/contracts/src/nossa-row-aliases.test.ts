@@ -32,6 +32,12 @@ test('preserves null and significant text without rewriting unknown keys', () =>
 	})).toEqual({ ok: true, fields: { summary: null, service_no: '00021', c_description_serviceid: 'K2', TOTAL_INTERNET_INDIHOME: '' } });
 });
 
+test('normalizes the observed closed Induk_Gamas spelling to the open alias', () => {
+	expect(readNossaRowAliases({ Induk_Gamas: 'INC-SYNTHETIC' })).toEqual({
+		ok: true, fields: { Induk_gamas: 'INC-SYNTHETIC' }
+	});
+});
+
 test('accepts identical aliases and rejects conflicts without exposing their values', () => {
 	expect(readNossaRowAliases({ witel: 'DEMO', Witel: 'DEMO' }))
 		.toEqual({ ok: true, fields: { witel: 'DEMO' } });

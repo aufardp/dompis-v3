@@ -21,89 +21,111 @@ type NossaLookupError =
 	| 'invalid_row_alias'
 	| 'incident_row_mismatch';
 
+interface NossaIncidentObservation {
+	readonly incident: string;
+	readonly status: string;
+	readonly sourceStatusDate: string | null | undefined;
+	readonly sourceLastUpdate: string | null | undefined;
+	readonly cDescriptionServiceId: string | null | undefined;
+}
+
 type NossaLookupResult =
 	| { readonly ok: false; readonly reason: NossaLookupError }
 	| {
 		readonly ok: true;
 		readonly resource: NossaLookupResource;
-		readonly observation: {
-			readonly incident: string;
-			readonly status: string;
-			readonly sourceStatusDate: string | null | undefined;
-			readonly sourceLastUpdate: string | null | undefined;
-			readonly cDescriptionServiceId: string | null | undefined;
-		} | null;
+		readonly matchedBy: string | null;
+		readonly isInduk: boolean;
+		readonly indukGamas: string | null;
+		readonly observations: readonly NossaIncidentObservation[];
 	};
 
 function isObject(input: unknown): input is Record<string, unknown> {
 	return typeof input === 'object' && input !== null && !Array.isArray(input);
 }
 
-function matchesIncident(value: unknown, expectedIncident: string): boolean {
-	const normalized = normalizeIncident(value);
-	return normalized.ok && normalized.incident === expectedIncident;
+function normalizedIncident(value: unknown): string | null {
+	const result = normalizeIncident(value);
+	return result.ok && result.incident.length <= 32 ? result.incident : null;
 }
 
 function isOptionalSourceText(value: unknown): value is string | null | undefined {
 	return value === null || value === undefined || typeof value === 'string';
 }
 
-function isExactLookupMode(envelope: Record<string, unknown>): boolean {
-	return (envelope.matched_by === undefined || envelope.matched_by === null || envelope.matched_by === 'incident')
-		&& (envelope.is_induk === undefined || envelope.is_induk === false)
-		&& (envelope.induk_gamas === undefined || envelope.induk_gamas === null);
+function readObservation(row: unknown): NossaIncidentObservation | NossaLookupError {
+	if (!isObject(row) || typeof row.Status !== 'string' || row.Status.trim().length === 0 ||
+		!isOptionalSourceText(row.Status_Date) || !isOptionalSourceText(row.Last_Update_Ticket)) return 'invalid_row';
+	const incident = normalizedIncident(row.Incident);
+	if (incident === null) return 'invalid_row';
+	const rowAliases = readNossaRowAliases(row);
+	if (!rowAliases.ok) return 'invalid_row_alias';
+	const cDescriptionServiceId = rowAliases.fields.c_description_serviceid;
+	if (cDescriptionServiceId !== null && cDescriptionServiceId !== undefined && typeof cDescriptionServiceId !== 'string') {
+		return 'invalid_row_alias';
+	}
+	return {
+		incident,
+		status: row.Status,
+		sourceStatusDate: row.Status_Date,
+		sourceLastUpdate: row.Last_Update_Ticket,
+		cDescriptionServiceId
+	};
 }
 
-/** Checks exact-incident response correlation. Source clock values stay raw and unordered. */
+/** Validates exact incident lookup and the documented multi-row parent GAMAS fallback. */
 export function validateNossaExactIncidentResponse(
 	request: NossaExactIncidentRequest,
 	input: unknown
 ): NossaLookupResult {
-	const incident = normalizeIncident(request.incident);
-	if (!incident.ok || incident.incident.length > 32 ||
-		!Number.isInteger(request.limit) || request.limit < 1 || request.limit > 1000 ||
+	const incident = normalizedIncident(request.incident);
+	if (incident === null || !Number.isInteger(request.limit) || request.limit < 1 || request.limit > 1000 ||
 		!Number.isInteger(request.offset) || request.offset < 0 || request.offset > 5000) {
 		return { ok: false, reason: 'invalid_request' };
 	}
 	if (!isObject(input) || input.ok !== true || !Array.isArray(input.data) ||
-		typeof input.generated_at !== 'string' || input.generated_at.length === 0) {
-		return { ok: false, reason: 'invalid_envelope' };
-	}
+		typeof input.generated_at !== 'string' || input.generated_at.length === 0) return { ok: false, reason: 'invalid_envelope' };
 	if (input.resource !== request.resource) return { ok: false, reason: 'unexpected_resource' };
-	if (!isExactLookupMode(input)) return { ok: false, reason: 'unexpected_lookup_mode' };
-	if (!isObject(input.filters) || !matchesIncident(input.filters.incident, incident.incident)) {
+	if (!isObject(input.filters) || normalizedIncident(input.filters.incident) !== incident) {
 		return { ok: false, reason: 'incident_filter_mismatch' };
+	}
+	const topIsInduk = input.is_induk;
+	const topIndukGamas = input.induk_gamas;
+	if ((topIsInduk !== undefined && typeof topIsInduk !== 'boolean') ||
+		(topIndukGamas !== undefined && topIndukGamas !== null && normalizedIncident(topIndukGamas) === null)) {
+		return { ok: false, reason: 'unexpected_lookup_mode' };
+	}
+	const isInduk = topIsInduk === true;
+	const indukGamas = topIndukGamas == null ? null : normalizedIncident(topIndukGamas);
+	if ((!isInduk && indukGamas !== null) || (isInduk && indukGamas !== incident)) {
+		return { ok: false, reason: 'unexpected_lookup_mode' };
+	}
+	if (input.matched_by !== undefined && input.matched_by !== null &&
+		(typeof input.matched_by !== 'string' || input.matched_by.trim().length === 0)) {
+		return { ok: false, reason: 'unexpected_lookup_mode' };
 	}
 	const metadata = input.meta;
 	if (!isObject(metadata) || metadata.count !== input.data.length || metadata.limit !== request.limit ||
-		metadata.offset !== request.offset || input.data.length > 1 ||
-		(metadata.is_induk !== undefined && metadata.is_induk !== false)) {
+		metadata.offset !== request.offset || input.data.length > request.limit ||
+		(metadata.is_induk !== undefined && metadata.is_induk !== isInduk)) {
 		return { ok: false, reason: 'invalid_metadata' };
 	}
-	if (input.data.length === 0) return { ok: true, resource: request.resource, observation: null };
-
-	const row: unknown = input.data[0];
-	if (!isObject(row) || typeof row.Status !== 'string' || row.Status.trim().length === 0 ||
-		!isOptionalSourceText(row.Status_Date) || !isOptionalSourceText(row.Last_Update_Ticket)) {
-		return { ok: false, reason: 'invalid_row' };
+	if (!isInduk && input.data.length > 1) return { ok: false, reason: 'invalid_metadata' };
+	const observations: NossaIncidentObservation[] = [];
+	for (const row of input.data) {
+		const observation = readObservation(row);
+		if (typeof observation === 'string') return { ok: false, reason: observation };
+		if ((!isInduk && observation.incident !== incident) || (isInduk && observation.incident === incident)) {
+			return { ok: false, reason: 'incident_row_mismatch' };
+		}
+		observations.push(observation);
 	}
-	if (!matchesIncident(row.Incident, incident.incident)) {
-		return { ok: false, reason: 'incident_row_mismatch' };
-	}
-	const rowAliases = readNossaRowAliases(row);
-	if (!rowAliases.ok) return { ok: false, reason: 'invalid_row_alias' };
-	const cDescriptionServiceId = rowAliases.fields.c_description_serviceid;
-	if (cDescriptionServiceId !== null && cDescriptionServiceId !== undefined &&
-		typeof cDescriptionServiceId !== 'string') return { ok: false, reason: 'invalid_row_alias' };
 	return {
 		ok: true,
 		resource: request.resource,
-		observation: {
-			incident: incident.incident,
-			status: row.Status,
-			sourceStatusDate: row.Status_Date,
-			sourceLastUpdate: row.Last_Update_Ticket,
-			cDescriptionServiceId
-		}
+		matchedBy: typeof input.matched_by === 'string' ? input.matched_by : null,
+		isInduk,
+		indukGamas,
+		observations
 	};
 }

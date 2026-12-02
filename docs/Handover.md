@@ -4352,3 +4352,81 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Status/gap: implementasi quarantine kini tersedia tetapi belum dihubungkan ke scanner worker. Phase 3B belum selesai: katalog `source_vlookup` berprovenance snapshot, semantik `classification_flag/path` dan clear/omission, worker scan-to-writer, checkpoint yang membuktikan coverage, child-window execution, serta bukti provider completeness masih terbuka. Worker tetap disabled dan probe budget sebelumnya tetap exhausted.
 - Rollback: revert file writer/test, export, baris readiness, dan entry handover ini; tidak ada perubahan schema/data.
 - Langkah berikutnya: siapkan scratch PostgreSQL terverifikasi untuk menjalankan test; lanjutkan integrasi worker menggunakan dependency catalog yang tervalidasi. Jangan hidupkan worker atau checkpoint sebelum gate mapping dan coverage ditutup. Tidak membuat commit.
+
+## 2026-12-02 WIB — Reconcile owner-provided NOSSA response shape
+
+- Tindakan: menambahkan alias eksplisit `Induk_Gamas` → `Induk_gamas` untuk variasi spelling pada resource closed. Menambahkan tes alias sintetis dan mencatat bahwa kedua contoh owner menunjukkan page pertama penuh (100/100), sehingga belum membuktikan pagination lengkap.
+- Data: hanya bentuk key/metadata yang dipakai; isi payload pelanggan tidak disalin ke repository, fixture, atau log.
+- Verifikasi: `bun test packages/contracts/src/nossa-row-aliases.test.ts packages/contracts/src/nossa-ticket-projection.test.ts packages/contracts/src/nossa-window-response.test.ts` lulus (12 tests, 48 assertions); `git diff --check` lulus.
+- Status: parser shape tambahan siap. Refresh realtime belum aktif: worker entrypoint masih disabled/not implemented; scan-to-writer belum dirangkai; snapshot `source_vlookup`, omission/clear semantics, dan bukti pagination masih menjadi gate. Tidak ada live HTTP request atau database write pada tugas ini.
+- Langkah berikutnya: tutup gate tersebut, hubungkan worker scan ke transactional writer, lalu jalankan worker dengan interval polling yang dikonfigurasi; SSE akan membuat layar aktif memuat ulang sesudah commit. Tidak membuat commit.
+
+## 2026-12-02 WIB — Compose bounded NOSSA scan and projection cycle
+
+- Tindakan: menambahkan `apps/worker/src/nossa-sync-cycle.ts` untuk menyusun pemindaian halaman berurutan, projection allowlist, batching maksimum 500 observasi melalui `writeNossaTicketBatch`, serta rejection melalui `writeNossaRejections` yang hanya menyimpan incident, reason code, dan SHA-256 digest. Hasil coverage driver tidak diubah dan checkpoint tetap selalu tidak eligible.
+- Tes: menambahkan tes sintetis untuk dispatch observasi dan sink rejection; `bun test apps/worker/src/nossa-sync-cycle.test.ts` lulus 2 tests/9 assertions; `bun run typecheck:worker` lulus.
+- Batas: cycle kini terikat ke writer database, tetapi belum runtime-to-DB activation. Entry point tetap `sync_worker_not_implemented`; pembuatan/penyelesaian run, loader snapshot katalog, polling schedule, provider completeness, child windows, dan checkpoint transaction belum selesai. Tidak ada database atau endpoint live yang diakses.
+- Perubahan docs: `docs/Sync-Engine.md` menjelaskan cakupan helper dan gap aktivasi.
+- Next: sambungkan dependency injection ke worker runtime setelah katalog lookup dan pembuktian cakupan ditutup; minta batas request live baru sebelum validasi/aktivasi terhadap endpoint.
+
+## 2026-12-02 WIB — Add bounded NOSSA derivation catalog snapshot
+
+- Tindakan: menambahkan `apps/worker/src/nossa-catalog.ts`. Loader mengambil maksimum 1.000 baris `source_vlookup` dalam satu query terurut; snapshot kosong, oversize, malformed, atau key lookup duplikat ditolak. Row diurutkan dan dibekukan di memori, lalu SHA-256 snapshot dimasukkan ke `rule_version` setiap derivasi.
+- Tes: `bun test apps/worker/src/nossa-catalog.test.ts` lulus 2 tests/5 assertions; `bun run typecheck:worker` lulus.
+- Batas: PostgreSQL loader belum dijalankan terhadap DB karena layanan PG lokal belum terverifikasi tersedia; snapshot belum disambungkan ke sync run atau worker entrypoint. Tidak ada DB/HTTP live access.
+- Validasi skema: `rule_version` bertipe `text`, jadi digest tidak dibatasi panjang `varchar`.
+- Next: verifikasi batas kolom `rule_version`, uji loader pada scratch PostgreSQL, lalu rangkai run lifecycle/poll scheduler dengan auth header NOSSA yang terverifikasi. Endpoint belum boleh dipanggil tanpa batas GET baru.
+
+## 2026-12-02 WIB — Phase 3B: wire disabled polling runtime and adaptive child scans
+
+- Tindakan/file: worker kini memiliki `nossa-adaptive-window.ts` untuk membagi window jenuh menjadi child request inclusive per detik (maksimal 16 window), `nossa-catalog.ts` untuk snapshot `source_vlookup` yang deterministik dan hash-versioned, `nossa-sync-run.ts` untuk lifecycle durable run, `nossa-poll-scheduler.ts` untuk poll open 2 menit dengan overlap 15 menit dan closed 5 menit dengan lookback 7 hari, serta `apps/worker/src/index.ts` yang tetap disabled-by-default. Sync cycle menghubungkan projection ke transactional ticket writer dan digest-only rejection writer. `packages/db` mengekspor boundary writer yang dipakai worker. `.env.example` mendokumentasikan variabel tanpa credential.
+- Semantik coverage: page offset yang jenuh memicu pemindaian child ranges tanpa gap/overlap pada detik integer; dedupe mempertahankan observasi terakhir yang diproses. Semua hasil tetap `coverageProven=false`, `checkpointEligible=false`, dan run berstatus `partial`, termasuk bila hasil child tampak lengkap. Tidak ada checkpoint write.
+- Verifikasi aktual: `bun run typecheck` lulus (web: 0 error/0 warning, API dan worker TypeScript lulus); `bun test apps/worker/src/nossa-runtime-config.test.ts apps/worker/src/nossa-poll-scheduler.test.ts apps/worker/src/nossa-adaptive-window.test.ts apps/worker/src/nossa-sync-run.test.ts apps/worker/src/nossa-sync-cycle.test.ts apps/worker/src/nossa-catalog.test.ts packages/contracts/src/nossa-row-aliases.test.ts` lulus 16 tests/48 assertions; `git diff --check` lulus. Test DB untuk run/writer/quarantine belum berjalan; `pg_isready` sebelumnya tidak menemukan PostgreSQL lokal pada `/tmp:5432`.
+- Batas/gate: worker tidak dijalankan. Tidak ada koneksi database, perubahan data, atau request live di tahap ini. Batas header auth NOSSA belum terverifikasi; `classification_flag/path`, clear semantics field, resolusi workzone ke scope kanonik, provenance katalog otoritatif, dan bukti pagination/completeness belum tuntas. Probe 6 operasi sebelumnya membuktikan metadata halaman dan satu inclusive second saja; budget itu sudah habis. Child-window encoding tidak membuktikan kelengkapan saat offset bergeser atau data berubah bersamaan.
+- Status: Phase 3B tetap **in progress**, belum memenuhi gate selesai/release. Ticket Management akan reload list/detail scoped saat revision SSE berubah setelah commit, tetapi runtime belum menghasilkan update nyata karena tetap disabled dan belum diuji dengan DB.
+- Rollback: revert runtime/scheduler/catalog/adaptive-scan/sync-run/cycle files, perubahan export/dependency/config sample, dan catatan docs; tidak ada migrasi atau data rollback.
+- Langkah berikutnya: verifikasi loader dan run lifecycle di scratch PostgreSQL; selesaikan mapping auth/workzone dan semantik null/omission dari kontrak otoritatif; baru setelah persetujuan budget baru, lakukan probe bounded untuk stabilitas pagination/completeness. Jangan enable worker atau checkpoint sebelum gate tersebut tertutup. Tidak membuat commit.
+
+## 2026-12-02 WIB — Phase 3B: integration verification availability check
+
+- Pemeriksaan: `pg_isready` mengembalikan `/tmp:5432 - no response`; perintah lanjutan tidak dijalankan karena tidak ada server PostgreSQL disposable untuk test. Tidak mencoba membuat database, menyalakan service, mengakses `dompis_v3`, atau menjalankan runtime worker.
+- Status kerja: typecheck dan unit suite offline dari entry sebelumnya tetap menjadi verifikasi terakhir yang tersedia; DB integration belum terverifikasi. Tidak ada perubahan kode pada pemeriksaan ini.
+- Gate yang memerlukan input/bukti eksternal tetap: koneksi scratch PostgreSQL yang eksplisit, kontrak header NOSSA/workzone dan null/omission yang otoritatif, serta batas GET baru untuk probe pagination/completeness. Tidak ada live request dikirim.
+
+## 2026-12-02 WIB — Phase 3B: offline production bundle verification
+
+- Verifikasi: `bun run build` lulus untuk SvelteKit static build dan API bundle; `bun build apps/worker/src/index.ts --target bun --outdir /private/tmp/dompis-v3-worker-build` lulus untuk worker bundle. `git diff --check` lulus. Build web mengeluarkan warning environment NO_COLOR/FORCE_COLOR, tanpa kegagalan.
+- Batas: ini hanya membuktikan compile/bundle. Worker tidak dieksekusi, sehingga tidak ada kemungkinan DB/API request yang dibuat oleh runtime. PostgreSQL tetap tidak tersedia di `/tmp:5432`; DB integration, live auth, mapping dan completeness masih belum terbukti.
+- Status: Phase 3B tetap in progress dan runtime tetap disabled-by-default; tidak ada deployment/commit.
+
+## 2026-12-02 WIB — Phase 3B: disposable PostgreSQL integration pass
+
+- Infrastruktur: membuat cluster PostgreSQL 18.7 sementara dan database `dompis_v3_test_phase3b`, menjalankan migrasi 0000–0007, lalu menghapus database, menghentikan cluster, dan membersihkan direktori/bundle temporary. Database persisten `dompis_v3` tidak disentuh; tidak ada NOSSA HTTP call.
+- Perubahan yang dipicu tes: `nossa-rejection-writer.test.ts` kini menghapus baris quarantine sebelum sync run agar memenuhi FK; `nossa-rejection-writer.ts` menghitung semua rejection observations ke `fetched` pada replay, sementara `rejected` tetap hanya menghitung quarantine row baru. Menambahkan integration test `apps/worker/src/nossa-sync-run.integration.test.ts` yang menjalankan loader katalog→scan fake→projection→ticket writer→finalisasi run dan memastikan hasil `partial` tanpa checkpoint.
+- Verifikasi aktual: integrasi writer/quarantine lulus 3 tests/16 assertions; integrasi worker run lulus 1 test/4 assertions; full `bun --no-env-file test` pada DB disposable lulus 215 tests/841 assertions; `bun run typecheck` lulus (web 0 error/0 warning, API/worker pass); `bun run build` lulus untuk web/API dan `bun build apps/worker/src/index.ts --target bun` lulus; `git diff --check` lulus.
+- Dokumen diperbarui: `Sync-Engine.md`, `Implementation-Plan.md`, `Execution-Readiness.md` kini membedakan integrasi disposable yang sudah terbukti dari runtime/bridge live yang belum diuji.
+- Temuan awal: tes pertama mengungkap urutan cleanup quarantine yang salah dan counter replay `fetched` yang kurang; keduanya diperbaiki dan tes diulang hijau. Tes awal guard juga menolak nama database yang tidak mengikuti pola `dompis_v3_test_*`; tes kemudian dijalankan di database terverifikasi yang benar.
+- Batas/gate: Phase 3B **belum complete/release-ready**. Tidak ada bukti live bahwa pagination stabil/lengkap saat concurrent updates; budget GET terdahulu sudah habis. Auth header NOSSA, explicit-null clear semantics, `classification_flag/path`, registered catalog provenance, workzone-to-scope mapping dan runtime deployment config/role belum diverifikasi. Worker tetap disabled; hasil scan selalu partial dan checkpoint tidak maju.
+- Next: minta budget GET bounded baru untuk mengumpulkan bukti pagination/completeness; tetapkan kontrak auth-header dan field semantics dari sumber otoritatif; validasi workzone mapping/catalog provenance; setelah itu jalankan rehearsal runtime dengan konfigurasi non-production dan tetap non-checkpoint sampai seluruh coverage gate terbukti. Tidak membuat commit.
+## 2026-12-02 WIB — Reconcile NOSSA bridge documentation
+
+- Sumber kontrak: dokumentasi bridge yang ditempel pemilik untuk `/nossa`, `/nossa-closed`, dan `/ticket-by-service`; tidak ada request live.
+- Perubahan: runtime kini membentuk `Authorization: Bearer <key>` tetap, mempertahankan default konservatif lokal 20 request/menit (di bawah batas provider 50/menit), base URL contoh memakai origin, dan builder window `nossa_closed` menolak tanggal sebelum 2026-01-01 serta window lebih dari 31 tanggal kalender. Batas limit 1.000/offset 5.000 dan scope provider REG-4/REG-5 tetap sesuai kontrak. Polling berkala tidak mengirim filter incident/status.
+- Verifikasi: test fokus request-window dan runtime-config lulus 7 tests/16 assertions; `bun run typecheck` lulus; `git diff --check` lulus.
+- Kontrak terbuka: deskripsi `/nossa` menyebut open/in-progress, tetapi respons GET nyata yang diberikan pemilik berisi CLOSED/RESOLVED. Tanpa konfirmasi semantik populasi dan bukti pagination stabil/completeness, hasil run tetap partial dan checkpoint dilarang. Dokumentasi juga mendefinisikan fallback exact incident untuk induk GAMAS; jalur polling window tidak memakai fallback tersebut.
+- Keamanan/status: worker tetap disabled; tidak ada endpoint live, database, payload pelanggan, atau credential yang diakses/disalin. Tidak ada deployment atau cutover.
+- Berikutnya: tutup semantik source population/status dan mapping/catalog/clear rules; validasi role deployment; baru susun bounded provider completeness plan dan aktivasi terkontrol. Phase 3B masih berjalan. Tidak membuat commit.
+## 2026-12-02 WIB — Enforce confirmed NOSSA stream lifecycle
+
+- Keputusan owner: `/nossa` membawa status open; `/nossa-closed` membawa status closed. Lifecycle yang dipakai tetap daftar eksplisit BR-01; status lain unknown.
+- Temuan: payload GET `/nossa` yang diberikan owner mencakup status `CLOSED`/`RESOLVED`, bertentangan dengan kontrak stream. Ini diperlakukan sebagai anomali per-row, bukan alasan mengubah definisi stream.
+- Perubahan: sync cycle sekarang memverifikasi status hasil projection terhadap stream. Baris unknown atau beda lifecycle tidak ditulis; quarantine hanya menyimpan reason `stream_lifecycle_mismatch`, incident ternormalisasi, dan digest SHA-256. Tidak ada migrasi karena `sync_quarantine.reason` sudah bertipe text tanpa enum/check allowlist.
+- Verifikasi: test sintetis membuktikan baris closed pada stream open tidak mencapai writer dan masuk rejection sink. Hasil typecheck dan focused tests dicatat setelah dijalankan.
+- Batas: mismatch masih membuat coverage/checkpoint tidak layak; pagination completeness, clear semantics, mapping/catalog provenance, dan konfigurasi role deployment tetap terbuka. Worker disabled; tidak ada endpoint live/DB runtime yang dipanggil.
+
+## 2026-12-02 WIB — Support exact-incident GAMAS parent fallback
+
+- Kontrak: docs bridge menyatakan pencarian incident dapat fallback ke induk GAMAS dan mengembalikan tiket-tiket anak dengan `is_induk=true`.
+- Perubahan: `validateNossaExactIncidentResponse` kini menerima multi-row child response, mengecek konsistensi metadata induk dan seluruh row, serta mengembalikan daftar observasi plus parent context. Lookup exact biasa tetap memastikan incident row cocok; respons induk menolak incident induk muncul sebagai tiket anak.
+- Verifikasi: tes red mengonfirmasi parser lama menolak fallback dengan `unexpected_lookup_mode`; setelah implementasi `bun test packages/contracts/src/nossa-incident-response.test.ts` lulus 6 tests/20 assertions.
+- Batas: exact-incident helper tidak dipakai oleh periodic sync; tidak menambah budget, melakukan request live, atau menyentuh database. Semantik relasi selain metadata API yang eksplisit tidak diasumsikan.

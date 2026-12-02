@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@dompis/contracts": "workspace:*"
+    "@dompis/contracts": "workspace:*",
+    "@dompis/db": "workspace:*"
   },
   "scripts": {
     "dev": "bun --watch src/index.ts",

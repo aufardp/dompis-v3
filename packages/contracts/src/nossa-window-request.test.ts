@@ -30,3 +30,13 @@ test('rejects unsupported resources, bounds, and malformed date filters', () => 
 		resource: 'nossa', dateFrom: '2026-01-15', dateTo: '2026-01-16', limit: 1001, offset: 0
 	})).toEqual({ ok: false, reason: 'invalid_request' });
 });
+
+test('enforces the documented closed history floor and 31 day window', () => {
+	const request = { resource: 'nossa_closed' as const, limit: 100, offset: 0 };
+	expect(buildNossaWindowPageRequestTarget({ ...request, dateFrom: '2025-12-31', dateTo: '2026-01-01' }).ok).toBe(false);
+	expect(buildNossaWindowPageRequestTarget({ ...request, dateFrom: '2026-01-01', dateTo: '2026-02-01' }).ok).toBe(false);
+	expect(buildNossaWindowPageRequestTarget({ ...request, dateFrom: '2026-01-01', dateTo: '2026-01-31' }).ok).toBe(true);
+	expect(buildNossaWindowPageRequestTarget({
+		...request, dateFrom: '2026-01-01 00:00:00', dateTo: '2026-01-31 23:59:59'
+	}).ok).toBe(true);
+});

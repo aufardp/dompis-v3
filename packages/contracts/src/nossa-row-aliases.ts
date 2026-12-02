@@ -5,6 +5,7 @@ const observedNossaAliases = [
 	['service_id', 'Service_ID', 'text'],
 	['service_no', 'Service_No', 'text'],
 	['service_type', 'Service_Type', 'text'],
+	['Induk_gamas', 'Induk_Gamas', 'text'],
 	['c_description_serviceid', 'C_DESCRIPTION_SERVICEID', 'text'],
 	['witel', 'Witel', 'text'],
 	['last_updated_work_log', 'Last_Updated_Work_Log', 'text'],

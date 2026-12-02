@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import type { SQL } from 'bun';
 import { normalizeIncident } from '../../contracts/src/incident';
 
-export type NossaRejectionReason = 'invalid_source_field' | 'invalid_incident' | 'invalid_alias';
+export type NossaRejectionReason = 'invalid_source_field' | 'invalid_incident' | 'invalid_alias' | 'stream_lifecycle_mismatch';
 
 export interface NossaRejection {
 	readonly incident?: string;
@@ -22,7 +22,7 @@ export async function writeNossaRejections(
 		!['open', 'closed', 'backfill', 'lookup'].includes(input.stream) || input.rejections.length < 1 ||
 		input.rejections.length > maximumRejectionBatchSize) throw new Error('invalid_nossa_rejection_batch');
 	for (const rejection of input.rejections) {
-		if (!['invalid_source_field', 'invalid_incident', 'invalid_alias'].includes(rejection.reason) ||
+		if (!['invalid_source_field', 'invalid_incident', 'invalid_alias', 'stream_lifecycle_mismatch'].includes(rejection.reason) ||
 			!(rejection.fingerprint instanceof Uint8Array) || rejection.fingerprint.byteLength !== 32 ||
 			(rejection.incident !== undefined && !normalizeIncident(rejection.incident).ok)) {
 			throw new Error('invalid_nossa_rejection');
@@ -40,10 +40,8 @@ export async function writeNossaRejections(
 			fingerprint: `\\x${Buffer.from(entry.fingerprint).toString('hex')}`
 		}));
 		const inserted = await transaction.unsafe(`INSERT INTO public.sync_quarantine(run_id,incident,reason,fingerprint,payload) SELECT run_id::uuid,incident,reason,fingerprint,payload FROM jsonb_to_recordset($1::jsonb) AS q(run_id text,incident text,reason text,fingerprint bytea,payload jsonb) ON CONFLICT(run_id,fingerprint,reason) DO NOTHING RETURNING id`, [rows]);
-		if (inserted.length > 0) {
-			const updated = await transaction`UPDATE public.sync_runs SET rejected=rejected+${inserted.length} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
-			if (updated.length !== 1) throw new Error('nossa_sync_run_changed');
-		}
+		const updated = await transaction`UPDATE public.sync_runs SET fetched=fetched+${input.rejections.length},rejected=rejected+${inserted.length} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
+		if (updated.length !== 1) throw new Error('nossa_sync_run_changed');
 		return { inserted: inserted.length };
 	});
 }
