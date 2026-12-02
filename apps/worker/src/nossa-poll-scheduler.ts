@@ -1,9 +1,11 @@
 import { reviewOldIncident, reviewWeek, type ReviewRequest } from './nossa-review';
 import type { SQL } from 'bun';
+import type { NossaWindowResource } from '@dompis/contracts';
 import type { NossaPageFetchInput, NossaPageFetchOptions } from './nossa-client';
 import { fetchNossaWindowPage } from './nossa-client';
 import { formatNossaWibSecond } from './nossa-adaptive-window';
 import { runNossaSyncStream } from './nossa-sync-run';
+import type { NossaSyncCycleResult } from './nossa-sync-cycle';
 import type { NossaRuntimeConfigResult } from './nossa-runtime-config';
 
 const openPollIntervalMs = 2 * 60_000;
@@ -32,6 +34,18 @@ export function buildNossaPollRequests(nowMilliseconds: number) {
 			dateTo: formatNossaWibSecond(end),
 			limit: pageLimit
 		}
+	};
+}
+
+export function buildNossaRunLogFields(resource: NossaWindowResource, result: NossaSyncCycleResult) {
+	return {
+		resource,
+		scan_state: result.scanState,
+		failure_reason: result.failureReason ?? null,
+		pages_fetched: result.pagesFetched,
+		projected: result.projected,
+		rejected: result.rejected,
+		coverage_proven: result.coverageProven
 	};
 }
 
@@ -102,12 +116,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 					fetchImpl
 				})
 			});
-			console.info({
-				event: 'nossa_sync_run_finished', resource: request.resource,
-				scan_state: result.scanState, pages_fetched: result.pagesFetched,
-				projected: result.projected, rejected: result.rejected,
-				coverage_proven: result.coverageProven
-			});
+			console.info({ event: 'nossa_sync_run_finished', ...buildNossaRunLogFields(request.resource, result) });
 			return result;
 		} catch {
 			console.error({ event: 'nossa_sync_run_failed', resource: request.resource, error: 'sync_run_failed' });

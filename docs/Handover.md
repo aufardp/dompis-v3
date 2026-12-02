@@ -4587,3 +4587,20 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - The PostgreSQL regression test found a JSON double-encoding error during resume. The corrected writer passed the scratch integration test for retry, window splitting, resource switching, fallback and missing-ticket preservation.
 - Previously unknown open tickets whose Status_Date is outside seven days still require broader discovery. Source coverage remains provisional.
 - Runtime verification after restart: the open scan projected 6,757 observations with zero rejects. Both local cursor rows contained their expected JSON object position and NULL covered_until. Complete suite: 234 tests passed, 901 assertions. Workspace typecheck, build and diff whitespace checks passed. No seven-day pass or upstream completeness is claimed.
+
+## 2026-12-02 WIB — Continue local Phase 3B reconciliation
+
+- Confirmed the existing worker session is still running; did not start a second worker or issue a manual QOSMIC request. Its live polling output showed successful `nossa` and `nossa_closed` observations with `coverage_proven=false`, alongside occasional closed scan failures. Logs do not include source rows or ticket identifiers.
+- Confirmed both local review cursor rows exist via the restricted worker view. The weekly cursor has a pinned seven-day range and resource position; cursor progress/completion is not inferred from row existence. The incident cursor stores its opaque resume key, which was not read into output.
+- Updated `Execution-Readiness.md` to remove the stale instruction to keep the worker disabled and to reflect the owner-approved local polling, exact-incident review, weekly two-resource review, and status-based lifecycle. The prior bounded manual GET budget remains exhausted; the separately approved local worker continues under its 20 requests/minute limit.
+- Phase 3B remains open as a completeness/release gate. Offset drift was observed upstream; all local runs remain provisional and checkpoints do not advance. Occasional closed scan failures are not yet classified from runtime logs, so investigate sanitized failure reasons before relying on that stream's reconciliation progress.
+- Validation: `git diff --check` passed. Documentation-only update; no schema, code, manual upstream request, or additional ticket write was made.
+- Suggested commit message: `docs(sync): reconcile Phase 3B runtime status`.
+
+## 2026-12-02 WIB — Add sanitized scan failure reason and record restart blocker
+
+- Added `failure_reason` to the structured sync-run summary and a focused test. Only the internally generated scan reason is logged; response bodies and ticket identifiers are excluded. The existing long-running worker was stopped to load the change.
+- Restart attempts using both `bun --env-file=.env apps/worker/src/index.ts` and `bun --env-file=.env run dev:worker` exited before polling with `sync_worker_database_role_unsafe`. A direct call to `checkNossaWorkerDatabaseReadiness` using the same `SYNC_DATABASE_URL` returned `{ok:true}`. The entrypoint currently collapses a thrown readiness query and failed validation into the same event; the discrepancy is unresolved. Worker is currently stopped. Do not weaken the role gate or infer it is active.
+- No manual QOSMIC GET was sent. Existing observed runs before shutdown were provisional (`coverage_proven=false`). Local ticket data and review cursor rows were not modified by the restart attempts.
+- Verification: targeted offline worker suites passed 22 tests/66 assertions; workspace typecheck passed; `git diff --check` passed. Production web/API build passed. The review cursor integration test was not run in this invocation because its mandatory disposable-database guard rejected the missing test target. It must be rerun on an explicitly disposable DB. A readiness-only direct check passed separately.
+- Phase 3B is not complete: runtime entrypoint readiness discrepancy and unproven provider pagination coverage remain. Suggested commit message for tracked changes: `fix(sync): expose sanitized scan failure reasons`.
