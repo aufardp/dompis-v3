@@ -269,6 +269,19 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(pageOne.items[0]).not.toHaveProperty('detail');
 			expect(pageOne.items[0]?.displayedMaxTtrSource).toBe('compliance_threshold');
 			expect(pageOne.items[0]?.priorityCountdownBucket).toBe('diamond_vvip');
+			const overviewResponse = await ticketApp.handle(new Request('http://localhost/tickets/overview?population=all', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(overviewResponse.status).toBe(200);
+			const overview = await overviewResponse.json() as {
+				total: number;
+				lifecycle: { open: number; closed: number; unknown: number };
+				kpiSeg: { b2c: number; b2b: number; netral: number; unknown: number };
+			};
+			expect(overview.total).toBe(3);
+			expect(overview.lifecycle).toEqual({ open: 2, closed: 0, unknown: 1 });
+			expect(Object.values(overview.kpiSeg).reduce((sum, count) => sum + count, 0)).toBe(overview.total);
+			expect(overview.kpiSeg.unknown).toBe(3);
 			if (!pageOne.nextCursor) throw new Error('synthetic_ticket_cursor_missing');
 
 			const cursorUrl = (cursor: string, extra = '') =>

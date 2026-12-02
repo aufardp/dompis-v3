@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, gt, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, gt, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import { ticketAccessPredicate, type AuthorizationContext } from './authorization';
 import * as schema from './schema';
@@ -32,6 +32,48 @@ export interface TicketListPosition {
 	readonly priority: 0 | 1;
 	readonly reportedAt: string | null;
 	readonly id: string;
+}
+
+function buildTicketPredicates(context: AuthorizationContext, filters: TicketListFilters): SQL[] {
+	const predicates: SQL[] = [ticketAccessPredicate(context, 'tickets.read')];
+	if (filters.population === 'open') predicates.push(eq(schema.tickets.lifecycle, 'open'));
+	if (filters.population === 'unknown') predicates.push(eq(schema.tickets.lifecycle, 'unknown'));
+	if (filters.population === 'anomaly') predicates.push(or(
+		eq(schema.tickets.lifecycle, 'unknown'), eq(schema.tickets.operationalBucket, 'unknown'),
+		and(eq(schema.tickets.lifecycle, 'closed'), isNull(schema.tickets.closedAt))
+	)!);
+	if (filters.population === 'closed_today' || filters.population === 'current') {
+		if (!filters.closedAtFrom || !filters.closedAtBefore) throw new Error('ticket_population_bounds_required');
+		const closedToday = and(
+			eq(schema.tickets.lifecycle, 'closed'),
+			gte(schema.tickets.closedAt, filters.closedAtFrom),
+			lt(schema.tickets.closedAt, filters.closedAtBefore)
+		)!;
+		predicates.push(filters.population === 'closed_today' ? closedToday : or(
+			eq(schema.tickets.lifecycle, 'open'), closedToday
+		)!);
+	}
+	if (filters.lifecycle) predicates.push(eq(schema.tickets.lifecycle, filters.lifecycle));
+	if (filters.bucket) predicates.push(eq(schema.tickets.operationalBucket, filters.bucket));
+	if (filters.status) predicates.push(eq(schema.tickets.status, filters.status));
+	if (filters.jenisTiket1) predicates.push(eq(schema.tickets.jenisTiket1, filters.jenisTiket1));
+	if (filters.jenisTiket2) predicates.push(eq(schema.tickets.jenisTiket2, filters.jenisTiket2));
+	if (filters.classificationFlag) predicates.push(eq(schema.tickets.classificationFlag, filters.classificationFlag));
+	if (filters.ownerGroup) predicates.push(eq(schema.tickets.ownerGroup, filters.ownerGroup));
+	if (filters.flaggingManja) predicates.push(eq(schema.tickets.flaggingManja, filters.flaggingManja));
+	if (filters.flaggingDatin) predicates.push(eq(schema.tickets.flaggingDatin, filters.flaggingDatin));
+	if (filters.sourceWorkzone) predicates.push(eq(schema.tickets.sourceWorkzone, filters.sourceWorkzone));
+	if (filters.areaId) predicates.push(eq(schema.areas.id, filters.areaId));
+	if (filters.regionId) predicates.push(eq(schema.regions.id, filters.regionId));
+	if (filters.branchId) predicates.push(eq(schema.branches.id, filters.branchId));
+	if (filters.serviceAreaId) predicates.push(eq(schema.serviceAreas.id, filters.serviceAreaId));
+	if (filters.workzoneId) predicates.push(eq(schema.workzones.id, filters.workzoneId));
+	if (filters.incident && filters.serviceNo) predicates.push(or(
+		eq(schema.tickets.incident, filters.incident), eq(schema.tickets.serviceNo, filters.serviceNo)
+	)!);
+	else if (filters.incident) predicates.push(eq(schema.tickets.incident, filters.incident));
+	else if (filters.serviceNo) predicates.push(eq(schema.tickets.serviceNo, filters.serviceNo));
+	return predicates;
 }
 
 /** Exact incident lookup with permission and current hierarchy scope in SQL. */
@@ -102,58 +144,7 @@ export async function listTickets(
 		OR upper(btrim(${schema.tickets.customerType})) IN
 			('HVC_DIAMOND', 'HVC DIAMOND', 'DIAMOND', 'HVC_PLATINUM', 'HVC PLATINUM', 'PLATINUM')
 		THEN 0 ELSE 1 END`;
-	const predicates: SQL[] = [ticketAccessPredicate(context, 'tickets.read')];
-	if (filters.population === 'open') predicates.push(eq(schema.tickets.lifecycle, 'open'));
-	if (filters.population === 'unknown') predicates.push(eq(schema.tickets.lifecycle, 'unknown'));
-	if (filters.population === 'anomaly') predicates.push(or(
-		eq(schema.tickets.lifecycle, 'unknown'),
-		eq(schema.tickets.operationalBucket, 'unknown'),
-		and(eq(schema.tickets.lifecycle, 'closed'), isNull(schema.tickets.closedAt))
-	)!);
-	if (filters.population === 'closed_today') {
-		if (!filters.closedAtFrom || !filters.closedAtBefore) throw new Error('closed_today_bounds_required');
-		predicates.push(and(
-			eq(schema.tickets.lifecycle, 'closed'),
-			gte(schema.tickets.closedAt, filters.closedAtFrom),
-			lt(schema.tickets.closedAt, filters.closedAtBefore)
-		)!);
-	}
-	if (filters.population === 'current') {
-		if (!filters.closedAtFrom || !filters.closedAtBefore) throw new Error('current_population_bounds_required');
-		predicates.push(or(
-			eq(schema.tickets.lifecycle, 'open'),
-			and(
-				eq(schema.tickets.lifecycle, 'closed'),
-				gte(schema.tickets.closedAt, filters.closedAtFrom),
-				lt(schema.tickets.closedAt, filters.closedAtBefore)
-			)
-		)!);
-	}
-	if (filters.lifecycle) predicates.push(eq(schema.tickets.lifecycle, filters.lifecycle));
-	if (filters.bucket) predicates.push(eq(schema.tickets.operationalBucket, filters.bucket));
-	if (filters.status) predicates.push(eq(schema.tickets.status, filters.status));
-	if (filters.jenisTiket1) predicates.push(eq(schema.tickets.jenisTiket1, filters.jenisTiket1));
-	if (filters.jenisTiket2) predicates.push(eq(schema.tickets.jenisTiket2, filters.jenisTiket2));
-	if (filters.classificationFlag) predicates.push(eq(schema.tickets.classificationFlag, filters.classificationFlag));
-	if (filters.ownerGroup) predicates.push(eq(schema.tickets.ownerGroup, filters.ownerGroup));
-	if (filters.flaggingManja) predicates.push(eq(schema.tickets.flaggingManja, filters.flaggingManja));
-	if (filters.flaggingDatin) predicates.push(eq(schema.tickets.flaggingDatin, filters.flaggingDatin));
-	if (filters.sourceWorkzone) predicates.push(eq(schema.tickets.sourceWorkzone, filters.sourceWorkzone));
-	if (filters.areaId) predicates.push(eq(schema.areas.id, filters.areaId));
-	if (filters.regionId) predicates.push(eq(schema.regions.id, filters.regionId));
-	if (filters.branchId) predicates.push(eq(schema.branches.id, filters.branchId));
-	if (filters.serviceAreaId) predicates.push(eq(schema.serviceAreas.id, filters.serviceAreaId));
-	if (filters.workzoneId) predicates.push(eq(schema.workzones.id, filters.workzoneId));
-	if (filters.incident && filters.serviceNo) {
-		predicates.push(or(
-			eq(schema.tickets.incident, filters.incident),
-			eq(schema.tickets.serviceNo, filters.serviceNo)
-		)!);
-	} else if (filters.incident) {
-		predicates.push(eq(schema.tickets.incident, filters.incident));
-	} else if (filters.serviceNo) {
-		predicates.push(eq(schema.tickets.serviceNo, filters.serviceNo));
-	}
+	const predicates = buildTicketPredicates(context, filters);
 
 	if (position) {
 		const idBefore = lt(schema.tickets.id, position.id);
@@ -217,4 +208,54 @@ export async function listTickets(
 		.where(and(...predicates))
 		.orderBy(asc(priority), sql`${schema.tickets.reportedAt} DESC NULLS LAST`, desc(schema.tickets.id))
 		.limit(limit + 1);
+}
+
+/** Single-query scoped overview; its population and filters are identical to listTickets. */
+export async function getTicketOverview(
+	database: TicketReader,
+	context: AuthorizationContext,
+	filters: TicketListFilters
+) {
+	const count = (condition?: SQL) => condition
+		? sql<number>`count(*) FILTER (WHERE ${condition})::int`
+		: sql<number>`count(*)::int`;
+	const [row] = await database.select({
+		total: count(),
+		open: count(eq(schema.tickets.lifecycle, 'open')),
+		closed: count(eq(schema.tickets.lifecycle, 'closed')),
+		unknownLifecycle: count(eq(schema.tickets.lifecycle, 'unknown')),
+		kpiCustomer: count(eq(schema.tickets.operationalBucket, 'kpi_customer')),
+		kpiProactive: count(eq(schema.tickets.operationalBucket, 'kpi_proactive')),
+		nonKpiUnspec: count(eq(schema.tickets.operationalBucket, 'non_kpi_unspec')),
+		nonTechnical: count(eq(schema.tickets.operationalBucket, 'non_technical')),
+		sqmUpdate: count(eq(schema.tickets.operationalBucket, 'sqm_update')),
+		obsolete: count(eq(schema.tickets.operationalBucket, 'obsolete')),
+		unknownBucket: count(eq(schema.tickets.operationalBucket, 'unknown')),
+		b2c: count(eq(schema.tickets.kpiSeg, 'b2c')),
+		b2b: count(eq(schema.tickets.kpiSeg, 'b2b')),
+		netral: count(eq(schema.tickets.kpiSeg, 'netral')),
+		unknownKpi: count(eq(schema.tickets.kpiSeg, 'unknown')),
+		manja: count(isNotNull(schema.tickets.flaggingManja)),
+		datin: count(isNotNull(schema.tickets.flaggingDatin))
+	})
+		.from(schema.tickets)
+		.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
+		.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
+		.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
+		.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+		.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+		.where(and(...buildTicketPredicates(context, filters)))
+		.limit(1);
+	if (!row) throw new Error('ticket_overview_query_returned_no_row');
+	return {
+		total: row.total,
+		lifecycle: { open: row.open, closed: row.closed, unknown: row.unknownLifecycle },
+		buckets: {
+			kpi_customer: row.kpiCustomer, kpi_proactive: row.kpiProactive,
+			non_kpi_unspec: row.nonKpiUnspec, non_technical: row.nonTechnical,
+			sqm_update: row.sqmUpdate, obsolete: row.obsolete, unknown: row.unknownBucket
+		},
+		kpiSeg: { b2c: row.b2c, b2b: row.b2b, netral: row.netral, unknown: row.unknownKpi },
+		flagOverlays: { manja: row.manja, datin: row.datin }
+	};
 }

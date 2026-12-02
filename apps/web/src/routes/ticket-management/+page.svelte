@@ -38,6 +38,14 @@
 		version: number;
 	};
 	type TicketListResponse = { items: TicketListItem[]; nextCursor: string | null };
+	type TicketOverview = {
+		total: number;
+		lifecycle: { open: number; closed: number; unknown: number };
+		buckets: Record<TicketBucket, number>;
+		kpiSeg: { b2c: number; b2b: number; netral: number; unknown: number };
+		flagOverlays: { manja: number; datin: number };
+		asOf: string;
+	};
 	type SessionResponse = { displayName?: unknown; globalScope?: unknown; permissions?: unknown };
 	type ScopeLevel = 'area' | 'region' | 'branch' | 'service_area';
 	type ScopeOption = { id: string; code: string; name: string; grantable?: boolean };
@@ -82,6 +90,10 @@
 	let serviceAreaOptions = $state<ScopeOption[]>([]);
 	let scopeOptionsError = $state('');
 	let tickets = $state<TicketListItem[]>([]);
+	let ticketOverview = $state<TicketOverview | null>(null);
+	let overviewLoading = $state(false);
+	let overviewError = $state(false);
+	let overviewRequest = 0;
 	let selectedTicket = $state<TicketDetail | null>(null);
 	let nextCursor = $state<string | null>(null);
 	let currentCursor = $state<string | undefined>(undefined);
@@ -310,6 +322,7 @@
 	async function loadTickets(cursor: string | undefined): Promise<void> {
 		loading = true;
 		errorMessage = '';
+		void loadTicketOverview();
 		const parameters = buildFilterParameters();
 		parameters.set('limit', String(pageSize));
 		if (cursor) parameters.set('cursor', cursor);
@@ -338,6 +351,34 @@
 		} finally {
 			loading = false;
 		}
+	}
+
+	async function loadTicketOverview(): Promise<void> {
+		const request = ++overviewRequest;
+		overviewLoading = true;
+		overviewError = false;
+		const parameters = buildFilterParameters();
+		try {
+			const response = await fetch(`/tickets/overview?${parameters.toString()}`, {
+				credentials: 'same-origin', cache: 'no-store'
+			});
+			if (response.status === 401) {
+				await goto('/');
+				return;
+			}
+			if (!response.ok) throw new Error('ticket_overview_failed');
+			const payload = await response.json() as TicketOverview;
+			if (request === overviewRequest) ticketOverview = payload;
+		} catch {
+			if (request === overviewRequest) overviewError = true;
+		} finally {
+			if (request === overviewRequest) overviewLoading = false;
+		}
+	}
+
+	function selectOverviewBucket(nextBucket: TicketBucket | ''): void {
+		bucket = nextBucket;
+		void applyFilters();
 	}
 
 	async function goToNextPage(): Promise<void> {
@@ -607,6 +648,34 @@
 			{/each}
 		</div>
 
+		<section class="overview-panel" aria-label="Ringkasan ticket sesuai cakupan dan filter aktif" aria-busy={overviewLoading}>
+			{#if overviewError}
+				<p class="overview-state" role="status">Ringkasan belum dapat dimuat.</p>
+			{:else if ticketOverview}
+				<div class="overview-topline">
+					<div class="overview-total"><span>Total hasil filter</span><strong>{ticketOverview.total.toLocaleString('id-ID')}</strong></div>
+					<div class="overview-lifecycle" aria-label="Ringkasan lifecycle">
+						<span>Open <strong>{ticketOverview.lifecycle.open.toLocaleString('id-ID')}</strong></span>
+						<span>Closed <strong>{ticketOverview.lifecycle.closed.toLocaleString('id-ID')}</strong></span>
+						<span>Unknown <strong>{ticketOverview.lifecycle.unknown.toLocaleString('id-ID')}</strong></span>
+					</div>
+				</div>
+				<div class="overview-buckets" role="group" aria-label="Jumlah ticket per kelompok">
+					{#each bucketOptions as option (option.value)}
+						<button type="button" class:overview-chip-active={bucket === option.value} aria-pressed={bucket === option.value} onclick={() => selectOverviewBucket(bucket === option.value ? '' : option.value)}>
+							<span>{option.label}</span><strong>{ticketOverview.buckets[option.value].toLocaleString('id-ID')}</strong>
+						</button>
+					{/each}
+				</div>
+				<div class="overview-footnote">
+					<span>B2C {ticketOverview.kpiSeg.b2c.toLocaleString('id-ID')} · B2B {ticketOverview.kpiSeg.b2b.toLocaleString('id-ID')} · Netral {ticketOverview.kpiSeg.netral.toLocaleString('id-ID')} · Unknown {ticketOverview.kpiSeg.unknown.toLocaleString('id-ID')}</span>
+					<span>Flag overlay: MANJA {ticketOverview.flagOverlays.manja.toLocaleString('id-ID')} · DATIN {ticketOverview.flagOverlays.datin.toLocaleString('id-ID')}</span>
+				</div>
+			{:else}
+				<p class="overview-state">Memuat ringkasan cakupan…</p>
+			{/if}
+		</section>
+
 		{#if errorMessage}
 			<section class="state-card error-state" role="alert">
 				<span class="state-symbol" aria-hidden="true">!</span>
@@ -790,6 +859,19 @@
 	.view-tabs button { min-height: 37px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; white-space: nowrap; }
 	.view-tabs button:hover { color: var(--text); }
 	.view-tabs button.tab-active { border-bottom-color: var(--primary); color: var(--text); }
+	.overview-panel { margin-bottom: 13px; padding: 13px 14px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+	.overview-topline { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+	.overview-total, .overview-lifecycle { display: flex; align-items: baseline; gap: 11px; }
+	.overview-total > span, .overview-lifecycle, .overview-footnote, .overview-state { color: var(--muted); font-size: 11px; }
+	.overview-total strong { color: var(--text); font-size: 22px; font-variant-numeric: tabular-nums; }
+	.overview-lifecycle span { white-space: nowrap; }
+	.overview-lifecycle strong { color: var(--text); font-variant-numeric: tabular-nums; }
+	.overview-buckets { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
+	.overview-buckets button { min-height: 34px; display: inline-flex; align-items: center; gap: 10px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); color: var(--muted); cursor: pointer; font-size: 11px; }
+	.overview-buckets button:hover, .overview-buckets button.overview-chip-active { border-color: var(--primary); color: var(--text); }
+	.overview-buckets strong { color: var(--text); font-variant-numeric: tabular-nums; }
+	.overview-footnote { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 14px; margin-top: 9px; font-size: 10px; }
+	.overview-state { margin: 0; }
 	.table-panel { overflow: hidden; }
 	.table-scroll { width: 100%; overflow-x: auto; }
 	table { width: 100%; min-width: 920px; border-collapse: collapse; text-align: left; }
@@ -843,6 +925,6 @@
 	.drawer-footnote, .drawer-loading, .drawer-error { margin: 12px 0; color: var(--muted); font-size: 11px; }
 	.drawer-error { color: var(--danger-text); }
 	@media (max-width: 1100px) { .workspace { grid-template-columns: 200px minmax(0, 1fr); }.main-content { padding: 0 18px 22px; }.filter-form { grid-template-columns: minmax(220px, 1.4fr) minmax(150px, .9fr) minmax(150px, .9fr); }.filter-form .primary-button { grid-column: 3; }.more-filter-grid { grid-template-columns: repeat(3, minmax(130px, 1fr)); } }
-	@media (max-width: 760px) { .workspace { display: block; }.sidebar { position: relative; width: 100%; height: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }.brand { padding: 0 2px; }.sidebar-caption, .secondary-caption, .navigation-divider, .navigation-link.unavailable, .sidebar-bottom .admin-link, .account-name { display: none; }.main-navigation { display: flex; margin-top: 9px; overflow-x: auto; }.navigation-link { min-height: 36px; white-space: nowrap; }.navigation-link.active { box-shadow: inset 0 -2px var(--primary); }.sidebar-bottom { position: absolute; top: 10px; right: 10px; margin: 0; }.account-row { margin: 0; padding: 0; border: 0; }.avatar { width: 29px; height: 29px; }.logout-button { display: none; }.main-content { padding: 0 12px 22px; }.topbar { height: 48px; }.local-status { display: none; }.page-heading { padding: 22px 0 16px; }.page-summary { display: none; }.filter-form { grid-template-columns: 1fr 1fr; }.filter-form .search-field { grid-column: 1 / -1; }.filter-form .primary-button { grid-column: 1 / -1; }.more-filter-grid { grid-template-columns: 1fr 1fr; }.view-tabs { margin-top: 12px; }.table-footer { align-items: flex-start; flex-direction: column; }.pagination { width: 100%; justify-content: space-between; }.state-card { align-items: flex-start; flex-wrap: wrap; }.state-card > div { min-width: calc(100% - 52px); }.state-card .secondary-button { margin-left: 48px; }.ticket-drawer { padding: 15px 16px 22px; } }
+	@media (max-width: 760px) { .workspace { display: block; }.sidebar { position: relative; width: 100%; height: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }.brand { padding: 0 2px; }.sidebar-caption, .secondary-caption, .navigation-divider, .navigation-link.unavailable, .sidebar-bottom .admin-link, .account-name { display: none; }.main-navigation { display: flex; margin-top: 9px; overflow-x: auto; }.navigation-link { min-height: 36px; white-space: nowrap; }.navigation-link.active { box-shadow: inset 0 -2px var(--primary); }.sidebar-bottom { position: absolute; top: 10px; right: 10px; margin: 0; }.account-row { margin: 0; padding: 0; border: 0; }.avatar { width: 29px; height: 29px; }.logout-button { display: none; }.main-content { padding: 0 12px 22px; }.topbar { height: 48px; }.local-status { display: none; }.page-heading { padding: 22px 0 16px; }.page-summary { display: none; }.filter-form { grid-template-columns: 1fr 1fr; }.filter-form .search-field { grid-column: 1 / -1; }.filter-form .primary-button { grid-column: 1 / -1; }.more-filter-grid { grid-template-columns: 1fr 1fr; }.view-tabs { margin-top: 12px; }.overview-topline { align-items: flex-start; flex-direction: column; gap: 4px; }.overview-lifecycle { width: 100%; justify-content: space-between; }.overview-footnote { display: grid; }.table-footer { align-items: flex-start; flex-direction: column; }.pagination { width: 100%; justify-content: space-between; }.state-card { align-items: flex-start; flex-wrap: wrap; }.state-card > div { min-width: calc(100% - 52px); }.state-card .secondary-button { margin-left: 48px; }.ticket-drawer { padding: 15px 16px 22px; } }
 	@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
 </style>

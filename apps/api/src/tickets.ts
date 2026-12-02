@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Elysia, t } from 'elysia';
-import { findTicketDetail, listTickets, type TicketListFilters } from '@dompis/db';
+import { findTicketDetail, getTicketOverview, listTickets, type TicketListFilters } from '@dompis/db';
 import { normalizeIncident } from '@dompis/contracts';
 import { database } from '@dompis/db';
 import { createPermissionGuard } from './permission-guard';
@@ -77,6 +77,67 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 	const cursorCodec = createTicketCursorCodec(cursorSecret);
 	return new Elysia({ name: 'dompis-ticket-routes' })
 		.use(createPermissionGuard(database))
+		.get('/tickets/overview', async ({ authorization, query, set }) => {
+			const search = query.search?.trim();
+			const inputValues = [search, query.status, query.jenisTiket1, query.jenisTiket2,
+				query.classificationFlag, query.ownerGroup, query.flaggingManja, query.flaggingDatin,
+				query.workzone];
+			if (inputValues.some((value) => value !== undefined && (!value || /[\u0000-\u001f\u007f]/.test(value)))) {
+				set.status = 400;
+				return { error: 'invalid_request' as const, requestId: String(set.headers['x-request-id'] ?? randomUUID()) };
+			}
+			if (!database) {
+				set.status = 503;
+				return { error: 'ticket_data_unavailable' as const };
+			}
+			const population = query.population ?? 'current';
+			const dayBounds = population === 'current' || population === 'closed_today'
+				? getJakartaDayBounds(new Date()) : undefined;
+			const normalizedSearch = search ? normalizeIncident(search) : undefined;
+			const ticketFilters: TicketListFilters = {
+				population,
+				...(dayBounds ? { closedAtFrom: dayBounds.from, closedAtBefore: dayBounds.before } : {}),
+				...(query.lifecycle ? { lifecycle: query.lifecycle } : {}), ...(query.bucket ? { bucket: query.bucket } : {}),
+				...(query.status ? { status: query.status.trim() } : {}),
+				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
+				...(query.jenisTiket2 ? { jenisTiket2: query.jenisTiket2.trim() } : {}),
+				...(query.classificationFlag ? { classificationFlag: query.classificationFlag.trim() } : {}),
+				...(query.ownerGroup ? { ownerGroup: query.ownerGroup.trim() } : {}),
+				...(query.flaggingManja ? { flaggingManja: query.flaggingManja.trim() } : {}),
+				...(query.flaggingDatin ? { flaggingDatin: query.flaggingDatin.trim() } : {}),
+				...(query.workzone ? { sourceWorkzone: query.workzone.trim() } : {}),
+				...(normalizedSearch?.ok ? { incident: normalizedSearch.incident } : {}),
+				...(search && !normalizedSearch?.ok ? { serviceNo: search } : {}),
+				...(query.areaId ? { areaId: query.areaId } : {}), ...(query.regionId ? { regionId: query.regionId } : {}),
+				...(query.branchId ? { branchId: query.branchId } : {}),
+				...(query.serviceAreaId ? { serviceAreaId: query.serviceAreaId } : {}),
+				...(query.workzoneId ? { workzoneId: query.workzoneId } : {})
+			};
+			const data = await getTicketOverview(database, authorization, ticketFilters);
+			return { ...data, asOf: new Date().toISOString() };
+		}, {
+			query: listQuery,
+			requirePermission: TICKET_READ_PERMISSION,
+			response: {
+				200: t.Object({
+					total: t.Number(),
+					lifecycle: t.Object({ open: t.Number(), closed: t.Number(), unknown: t.Number() }),
+					buckets: t.Object({
+						kpi_customer: t.Number(), kpi_proactive: t.Number(), non_kpi_unspec: t.Number(),
+						non_technical: t.Number(), sqm_update: t.Number(), obsolete: t.Number(), unknown: t.Number()
+					}),
+					kpiSeg: t.Object({ b2c: t.Number(), b2b: t.Number(), netral: t.Number(), unknown: t.Number() }),
+					flagOverlays: t.Object({ manja: t.Number(), datin: t.Number() }),
+					asOf: t.String()
+				}),
+				400: invalidRequestResponse,
+				401: t.Object({ error: t.Literal('unauthenticated') }),
+				403: t.Object({ error: t.Literal('forbidden') }),
+				503: t.Union([t.Object({ error: t.Literal('authorization_unavailable') }), t.Object({ error: t.Literal('ticket_data_unavailable') })]),
+				422: invalidRequestResponse,
+				500: internalErrorResponse
+			}
+		})
 		.get('/tickets', async ({ authorization, query, set }) => {
 			const search = query.search?.trim();
 			const filtersContainControlCharacter = [search, query.status, query.jenisTiket1, query.jenisTiket2,

@@ -33,7 +33,7 @@ export { writeNossaRejections, type NossaRejection, type NossaRejectionReason } 
 export { writeNossaTicketBatch, type NossaSyncStream, type NossaTicketWriteBatchInput, type NossaTicketWriteBatchResult, type NossaTicketWriteObservation } from './nossa-ticket-writer';
 export { appendAuditEvent, type AuditEventInput } from './audit';
 export { createSession, findActiveLoginIdentity, revokeSession } from './authentication';
-export { findTicketDetail, listTickets, type TicketListFilters, type TicketListPosition } from './tickets';
+export { findTicketDetail, getTicketOverview, listTickets, type TicketListFilters, type TicketListPosition } from './tickets';
 export {
 	createLegacyWorkzoneIdByNormalizedName,
 	DuplicateLegacyWorkzoneNameError,
