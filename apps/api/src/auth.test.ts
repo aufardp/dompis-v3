@@ -110,6 +110,17 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 					operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				}
 			]);
+			const openSyncRun = firstInserted(await tx.insert(schema.syncRuns).values({
+				stream: 'open', status: 'partial', startedAt: new Date('2026-12-02T03:00:00Z'),
+				finishedAt: new Date('2026-12-02T03:01:00Z'), rejected: 2n
+			}).returning({ id: schema.syncRuns.id }), 'open_sync_run');
+			await tx.insert(schema.syncRuns).values({
+				stream: 'closed', status: 'succeeded', startedAt: new Date('2026-12-02T03:02:00Z'),
+				finishedAt: new Date('2026-12-02T03:03:00Z')
+			});
+			await tx.insert(schema.syncQuarantine).values({
+				runId: openSyncRun.id, reason: 'invalid_source_field', fingerprint: randomBytes(32)
+			});
 			const app = new Elysia().use(createAuthRoutes(tx, 'https://dompis.example.test'));
 			const csrfResponse = await app.handle(new Request('http://localhost/auth/csrf'));
 			expect(csrfResponse.status).toBe(200);
@@ -282,6 +293,17 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(overview.lifecycle).toEqual({ open: 2, closed: 0, unknown: 1 });
 			expect(Object.values(overview.kpiSeg).reduce((sum, count) => sum + count, 0)).toBe(overview.total);
 			expect(overview.kpiSeg.unknown).toBe(3);
+			const syncHealthResponse = await ticketApp.handle(new Request('http://localhost/tickets/sync-health', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(syncHealthResponse.status).toBe(200);
+			expect(await syncHealthResponse.json()).toMatchObject({
+				resources: {
+					nossa: { status: 'partial', rejected: null },
+					nossa_closed: { status: 'succeeded', rejected: null }
+				},
+				quarantinePending: null
+			});
 			if (!pageOne.nextCursor) throw new Error('synthetic_ticket_cursor_missing');
 
 			const cursorUrl = (cursor: string, extra = '') =>
@@ -310,12 +332,24 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			const filtered = await filteredResponse.json() as { items: Array<{ incident: string }> };
 			expect(filtered.items.map((item) => item.incident)).toEqual([olderIncident]);
 
+			const collidingServiceIncident = `AUTH-SEARCH-COLLISION-${suffix}`.toUpperCase();
+			await tx.insert(schema.tickets).values({
+				incident: collidingServiceIncident, serviceNo: allowedIncident,
+				workzoneId: allowedWorkzone.id, sourceWorkzone: allowedWorkzoneCode,
+				status: 'OPEN', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
+				operationalBucket: 'kpi_customer', kpiSeg: 'unknown', ruleVersion: 'auth-test'
+			});
 			const exactSearch = await ticketApp.handle(new Request(`http://localhost/tickets?search=${allowedIncident.toLowerCase()}`, {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(exactSearch.status).toBe(200);
 			expect((await exactSearch.json() as { items: Array<{ incident: string }> }).items.map((item) => item.incident))
 				.toEqual([allowedIncident]);
+			const exactSearchOverview = await ticketApp.handle(new Request(`http://localhost/tickets/overview?population=all&search=${allowedIncident.toLowerCase()}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(exactSearchOverview.status).toBe(200);
+			expect((await exactSearchOverview.json() as { total: number }).total).toBe(1);
 			const exactServiceSearch = await ticketApp.handle(new Request(`http://localhost/tickets?search=SYN-SERVICE-${suffix}`, {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));

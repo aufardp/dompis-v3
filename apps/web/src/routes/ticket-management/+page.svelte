@@ -46,6 +46,18 @@
 		flagOverlays: { manja: number; datin: number };
 		asOf: string;
 	};
+	type SyncResourceHealth = {
+		status: 'running' | 'succeeded' | 'partial' | 'failed' | 'unknown' | 'never';
+		startedAt: string | null;
+		finishedAt: string | null;
+		rejected: number | null;
+		lastSuccessfulAt: string | null;
+	};
+	type TicketSyncHealth = {
+		resources: { nossa: SyncResourceHealth; nossa_closed: SyncResourceHealth };
+		quarantinePending: number | null;
+		asOf: string;
+	};
 	type SessionResponse = { displayName?: unknown; globalScope?: unknown; permissions?: unknown };
 	type ScopeLevel = 'area' | 'region' | 'branch' | 'service_area';
 	type ScopeOption = { id: string; code: string; name: string; grantable?: boolean };
@@ -94,6 +106,10 @@
 	let overviewLoading = $state(false);
 	let overviewError = $state(false);
 	let overviewRequest = 0;
+	let syncHealth = $state<TicketSyncHealth | null>(null);
+	let syncHealthError = $state(false);
+	let syncHealthLoading = $state(false);
+	let syncHealthRequest = 0;
 	let selectedTicket = $state<TicketDetail | null>(null);
 	let nextCursor = $state<string | null>(null);
 	let currentCursor = $state<string | undefined>(undefined);
@@ -108,6 +124,7 @@
 	let pageNumber = $state(1);
 	let currentTimeMilliseconds = $state(Date.now());
 	let ticketRevisionSource: EventSource | undefined;
+	let syncHealthRefreshInterval: number | undefined;
 	let pageMounted = false;
 	let revisionRefreshInProgress = false;
 	let revisionRefreshPending = false;
@@ -126,6 +143,7 @@
 			ticketRevisionSource?.close();
 			ticketRevisionSource = undefined;
 			window.clearInterval(countdownRefreshInterval);
+			if (syncHealthRefreshInterval !== undefined) window.clearInterval(syncHealthRefreshInterval);
 		};
 	});
 
@@ -149,6 +167,8 @@
 			readFiltersFromUrl();
 			await loadSelectedScopeOptions();
 			await loadTickets(undefined);
+			await loadTicketSyncHealth();
+			syncHealthRefreshInterval = window.setInterval(() => void loadTicketSyncHealth(), 30_000);
 			connectTicketRevisionFeed();
 		} catch {
 			errorMessage = 'Layanan ticket belum dapat dijangkau. Periksa API dan database lokal.';
@@ -190,6 +210,7 @@
 				const activeCursor = currentCursor;
 				const selectedIncident = selectedTicket?.incident;
 				await loadTickets(activeCursor);
+				await loadTicketSyncHealth();
 				if (selectedIncident) await openTicket(selectedIncident);
 			} while (revisionRefreshPending && pageMounted);
 		} finally {
@@ -374,6 +395,37 @@
 		} finally {
 			if (request === overviewRequest) overviewLoading = false;
 		}
+	}
+
+	async function loadTicketSyncHealth(): Promise<void> {
+		const request = ++syncHealthRequest;
+		syncHealthLoading = true;
+		syncHealthError = false;
+		try {
+			const response = await fetch('/tickets/sync-health', {
+				credentials: 'same-origin', cache: 'no-store'
+			});
+			if (response.status === 401) {
+				await goto('/');
+				return;
+			}
+			if (!response.ok) throw new Error('ticket_sync_health_failed');
+			const payload = await response.json() as TicketSyncHealth;
+			if (request === syncHealthRequest) syncHealth = payload;
+		} catch {
+			if (request === syncHealthRequest) syncHealthError = true;
+		} finally {
+			if (request === syncHealthRequest) syncHealthLoading = false;
+		}
+	}
+
+	function syncStatusLabel(statusValue: SyncResourceHealth['status']): string {
+		if (statusValue === 'running') return 'Berjalan';
+		if (statusValue === 'succeeded') return 'Selesai';
+		if (statusValue === 'partial') return 'Terbatas';
+		if (statusValue === 'failed') return 'Gagal';
+		if (statusValue === 'never') return 'Belum sinkron';
+		return 'Tidak dikenal';
 	}
 
 	function selectOverviewBucket(nextBucket: TicketBucket | ''): void {
@@ -674,6 +726,17 @@
 			{:else}
 				<p class="overview-state">Memuat ringkasan cakupan…</p>
 			{/if}
+			<div class="sync-health" aria-live="polite" aria-busy={syncHealthLoading}>
+				{#if syncHealthError}
+					<span role="status">Status sinkronisasi tidak tersedia.</span>
+				{:else if syncHealth}
+					<span>NOSSA: {syncStatusLabel(syncHealth.resources.nossa.status)} · percobaan {formatDate(syncHealth.resources.nossa.startedAt)} · sukses {formatDate(syncHealth.resources.nossa.lastSuccessfulAt)}{#if syncHealth.resources.nossa.rejected !== null} · ditolak terakhir {syncHealth.resources.nossa.rejected.toLocaleString('id-ID')}{/if}</span>
+					<span>NOSSA-closed: {syncStatusLabel(syncHealth.resources.nossa_closed.status)} · percobaan {formatDate(syncHealth.resources.nossa_closed.startedAt)} · sukses {formatDate(syncHealth.resources.nossa_closed.lastSuccessfulAt)}{#if syncHealth.resources.nossa_closed.rejected !== null} · ditolak terakhir {syncHealth.resources.nossa_closed.rejected.toLocaleString('id-ID')}{/if}</span>
+					<span>{syncHealth.quarantinePending === null ? 'Hitungan quarantine hanya tersedia pada scope global.' : `Quarantine belum terselesaikan: ${syncHealth.quarantinePending.toLocaleString('id-ID')}`}</span>
+				{:else}
+					<span>Status sinkronisasi sedang dimuat.</span>
+				{/if}
+			</div>
 		</section>
 
 		{#if errorMessage}
@@ -872,6 +935,8 @@
 	.overview-buckets strong { color: var(--text); font-variant-numeric: tabular-nums; }
 	.overview-footnote { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 14px; margin-top: 9px; font-size: 10px; }
 	.overview-state { margin: 0; }
+	.sync-health { display: flex; flex-wrap: wrap; gap: 5px 16px; margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+	.sync-health span { font-variant-numeric: tabular-nums; }
 	.table-panel { overflow: hidden; }
 	.table-scroll { width: 100%; overflow-x: auto; }
 	table { width: 100%; min-width: 920px; border-collapse: collapse; text-align: left; }
@@ -925,6 +990,6 @@
 	.drawer-footnote, .drawer-loading, .drawer-error { margin: 12px 0; color: var(--muted); font-size: 11px; }
 	.drawer-error { color: var(--danger-text); }
 	@media (max-width: 1100px) { .workspace { grid-template-columns: 200px minmax(0, 1fr); }.main-content { padding: 0 18px 22px; }.filter-form { grid-template-columns: minmax(220px, 1.4fr) minmax(150px, .9fr) minmax(150px, .9fr); }.filter-form .primary-button { grid-column: 3; }.more-filter-grid { grid-template-columns: repeat(3, minmax(130px, 1fr)); } }
-	@media (max-width: 760px) { .workspace { display: block; }.sidebar { position: relative; width: 100%; height: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }.brand { padding: 0 2px; }.sidebar-caption, .secondary-caption, .navigation-divider, .navigation-link.unavailable, .sidebar-bottom .admin-link, .account-name { display: none; }.main-navigation { display: flex; margin-top: 9px; overflow-x: auto; }.navigation-link { min-height: 36px; white-space: nowrap; }.navigation-link.active { box-shadow: inset 0 -2px var(--primary); }.sidebar-bottom { position: absolute; top: 10px; right: 10px; margin: 0; }.account-row { margin: 0; padding: 0; border: 0; }.avatar { width: 29px; height: 29px; }.logout-button { display: none; }.main-content { padding: 0 12px 22px; }.topbar { height: 48px; }.local-status { display: none; }.page-heading { padding: 22px 0 16px; }.page-summary { display: none; }.filter-form { grid-template-columns: 1fr 1fr; }.filter-form .search-field { grid-column: 1 / -1; }.filter-form .primary-button { grid-column: 1 / -1; }.more-filter-grid { grid-template-columns: 1fr 1fr; }.view-tabs { margin-top: 12px; }.overview-topline { align-items: flex-start; flex-direction: column; gap: 4px; }.overview-lifecycle { width: 100%; justify-content: space-between; }.overview-footnote { display: grid; }.table-footer { align-items: flex-start; flex-direction: column; }.pagination { width: 100%; justify-content: space-between; }.state-card { align-items: flex-start; flex-wrap: wrap; }.state-card > div { min-width: calc(100% - 52px); }.state-card .secondary-button { margin-left: 48px; }.ticket-drawer { padding: 15px 16px 22px; } }
+	@media (max-width: 760px) { .workspace { display: block; }.sidebar { position: relative; width: 100%; height: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }.brand { padding: 0 2px; }.sidebar-caption, .secondary-caption, .navigation-divider, .navigation-link.unavailable, .sidebar-bottom .admin-link, .account-name { display: none; }.main-navigation { display: flex; margin-top: 9px; overflow-x: auto; }.navigation-link { min-height: 36px; white-space: nowrap; }.navigation-link.active { box-shadow: inset 0 -2px var(--primary); }.sidebar-bottom { position: absolute; top: 10px; right: 10px; margin: 0; }.account-row { margin: 0; padding: 0; border: 0; }.avatar { width: 29px; height: 29px; }.logout-button { display: none; }.main-content { padding: 0 12px 22px; }.topbar { height: 48px; }.local-status { display: none; }.page-heading { padding: 22px 0 16px; }.page-summary { display: none; }.filter-form { grid-template-columns: 1fr 1fr; }.filter-form .search-field { grid-column: 1 / -1; }.filter-form .primary-button { grid-column: 1 / -1; }.more-filter-grid { grid-template-columns: 1fr 1fr; }.view-tabs { margin-top: 12px; }.overview-topline { align-items: flex-start; flex-direction: column; gap: 4px; }.overview-lifecycle { width: 100%; justify-content: space-between; }.overview-footnote, .sync-health { display: grid; }.table-footer { align-items: flex-start; flex-direction: column; }.pagination { width: 100%; justify-content: space-between; }.state-card { align-items: flex-start; flex-wrap: wrap; }.state-card > div { min-width: calc(100% - 52px); }.state-card .secondary-button { margin-left: 48px; }.ticket-drawer { padding: 15px 16px 22px; } }
 	@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
 </style>

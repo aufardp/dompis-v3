@@ -80,6 +80,9 @@ GRANT SELECT (id, run_id, fingerprint, reason) ON sync_quarantine TO dompis_work
 
 GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessions,
     areas, regions, branches, service_areas, workzones, tickets, audit_events TO dompis_api;
+-- Ticket readers may see run status and pending counts, but not incident or payload columns.
+GRANT SELECT (id, stream, status, started_at, finished_at, rejected) ON sync_runs TO dompis_api;
+GRANT SELECT (run_id, resolved_at) ON sync_quarantine TO dompis_api;
 GRANT INSERT, UPDATE ON users, sessions TO dompis_api;
 GRANT INSERT, DELETE ON user_scopes TO dompis_api;
 GRANT INSERT ON areas, regions, branches, service_areas, workzones, audit_events TO dompis_api;

@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Elysia, t } from 'elysia';
-import { findTicketDetail, getTicketOverview, listTickets, type TicketListFilters } from '@dompis/db';
+import { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, type TicketListFilters } from '@dompis/db';
 import { normalizeIncident } from '@dompis/contracts';
 import { database } from '@dompis/db';
 import { createPermissionGuard } from './permission-guard';
@@ -11,6 +11,13 @@ import { calculateTicketTtrView } from './ticket-ttr-view';
 export const TICKET_READ_PERMISSION = 'tickets.read';
 const invalidRequestResponse = t.Object({ error: t.Literal('invalid_request'), requestId: t.String() });
 const internalErrorResponse = t.Object({ error: t.Literal('internal_error'), requestId: t.String() });
+const syncResourceResponse = t.Object({
+	status: t.Union([t.Literal('running'), t.Literal('succeeded'), t.Literal('partial'), t.Literal('failed'), t.Literal('unknown'), t.Literal('never')]),
+	startedAt: t.Nullable(t.String()),
+	finishedAt: t.Nullable(t.String()),
+	rejected: t.Nullable(t.Number()),
+	lastSuccessfulAt: t.Nullable(t.String())
+});
 type TicketDatabase = NonNullable<typeof database>;
 const lifecycleQuery = t.Union([t.Literal('open'), t.Literal('closed'), t.Literal('unknown')]);
 const bucketQuery = t.Union([
@@ -77,6 +84,30 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 	const cursorCodec = createTicketCursorCodec(cursorSecret);
 	return new Elysia({ name: 'dompis-ticket-routes' })
 		.use(createPermissionGuard(database))
+		.get('/tickets/sync-health', async ({ authorization, set }) => {
+			if (!database) {
+				set.status = 503;
+				return { error: 'ticket_data_unavailable' as const };
+			}
+			const health = await getTicketSyncHealth(database, authorization.globalScope);
+			return { ...health, asOf: new Date().toISOString() };
+		}, {
+			requirePermission: TICKET_READ_PERMISSION,
+			response: {
+				200: t.Object({
+					resources: t.Object({
+						nossa: syncResourceResponse,
+						nossa_closed: syncResourceResponse
+					}),
+					quarantinePending: t.Nullable(t.Number()),
+					asOf: t.String()
+				}),
+				401: t.Object({ error: t.Literal('unauthenticated') }),
+				403: t.Object({ error: t.Literal('forbidden') }),
+				503: t.Union([t.Object({ error: t.Literal('authorization_unavailable') }), t.Object({ error: t.Literal('ticket_data_unavailable') })]),
+				500: internalErrorResponse
+			}
+		})
 		.get('/tickets/overview', async ({ authorization, query, set }) => {
 			const search = query.search?.trim();
 			const inputValues = [search, query.status, query.jenisTiket1, query.jenisTiket2,

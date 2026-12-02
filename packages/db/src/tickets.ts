@@ -34,6 +34,13 @@ export interface TicketListPosition {
 	readonly id: string;
 }
 
+type SyncRunStatus = 'running' | 'succeeded' | 'partial' | 'failed' | 'unknown';
+
+function normalizeSyncRunStatus(value: string): SyncRunStatus {
+	if (value === 'running' || value === 'succeeded' || value === 'partial' || value === 'failed') return value;
+	return 'unknown';
+}
+
 function buildTicketPredicates(context: AuthorizationContext, filters: TicketListFilters): SQL[] {
 	const predicates: SQL[] = [ticketAccessPredicate(context, 'tickets.read')];
 	if (filters.population === 'open') predicates.push(eq(schema.tickets.lifecycle, 'open'));
@@ -257,5 +264,51 @@ export async function getTicketOverview(
 		},
 		kpiSeg: { b2c: row.b2c, b2b: row.b2b, netral: row.netral, unknown: row.unknownKpi },
 		flagOverlays: { manja: row.manja, datin: row.datin }
+	};
+}
+
+/** Read only operational sync state; this projection never includes ticket identity or payload data. */
+export async function getTicketSyncHealth(database: TicketReader, includeGlobalCounts: boolean) {
+	const latestRuns = await database.select({
+		stream: schema.syncRuns.stream,
+		status: schema.syncRuns.status,
+		startedAt: schema.syncRuns.startedAt,
+		finishedAt: schema.syncRuns.finishedAt,
+		rejected: sql<number>`${schema.syncRuns.rejected}::int`,
+		lastSuccessfulAt: sql<Date | null>`(
+			SELECT MAX(success.finished_at) FROM public.sync_runs AS success
+			WHERE success.stream = ${schema.syncRuns.stream} AND success.status = 'succeeded'
+		)`
+	})
+		.from(schema.syncRuns)
+		.where(sql`${schema.syncRuns.id} = (
+			SELECT latest.id FROM public.sync_runs AS latest
+			WHERE latest.stream = ${schema.syncRuns.stream}
+				AND latest.stream IN ('open', 'closed')
+			ORDER BY latest.started_at DESC, latest.id DESC
+			LIMIT 1
+		)`);
+	let quarantinePending: number | null = null;
+	if (includeGlobalCounts) {
+		const [quarantine] = await database.select({
+			pending: sql<number>`count(${schema.syncQuarantine.runId})::int`
+		})
+			.from(schema.syncQuarantine)
+			.where(isNull(schema.syncQuarantine.resolvedAt));
+		quarantinePending = quarantine?.pending ?? 0;
+	}
+	const resource = (stream: 'open' | 'closed') => {
+		const row = latestRuns.find((candidate) => candidate.stream === stream);
+		return row ? {
+			status: normalizeSyncRunStatus(row.status),
+			startedAt: row.startedAt.toISOString(),
+			finishedAt: row.finishedAt?.toISOString() ?? null,
+			rejected: includeGlobalCounts ? row.rejected : null,
+			lastSuccessfulAt: row.lastSuccessfulAt?.toISOString() ?? null
+		} : { status: 'never' as const, startedAt: null, finishedAt: null, rejected: includeGlobalCounts ? 0 : null, lastSuccessfulAt: null };
+	};
+	return {
+		resources: { nossa: resource('open'), nossa_closed: resource('closed') },
+		quarantinePending
 	};
 }
