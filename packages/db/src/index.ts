@@ -29,6 +29,7 @@ export function listenForTicketChanges(
 }
 
 export { hasUserScopeGrant, loadAuthorizationContext, ticketAccessPredicate, type AuthorizationContext } from './authorization';
+export { writeNossaRejections, type NossaRejection, type NossaRejectionReason } from './nossa-rejection-writer';
 export { appendAuditEvent, type AuditEventInput } from './audit';
 export { createSession, findActiveLoginIdentity, revokeSession } from './authentication';
 export { findTicketDetail, listTickets, type TicketListFilters, type TicketListPosition } from './tickets';
