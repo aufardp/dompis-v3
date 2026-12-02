@@ -17,8 +17,6 @@ export { classifyTicketKpiSegment } from './ticket-kpi-segment';
 export type { TicketKpiSegment, TicketKpiSegmentFacts } from './ticket-kpi-segment';
 export { classifyTicketLifecycle, isTicketReopen } from './ticket-lifecycle';
 export type { TicketLifecycle } from './ticket-lifecycle';
-export { doesNossaStatusMatchStream } from './nossa-ticket-lifecycle-mismatch';
-export type { NossaTicketStream } from './nossa-ticket-lifecycle-mismatch';
 export { decideNossaTicketRefresh } from './nossa-ticket-refresh';
 export type { NossaTicketIdentity, NossaTicketRefreshDecision } from './nossa-ticket-refresh';
 export { inspectNossaWindowScan, splitNossaWindowAtMaximumOffset } from './nossa-window-scan';

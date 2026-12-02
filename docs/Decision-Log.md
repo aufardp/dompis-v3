@@ -753,3 +753,9 @@ Append ID/date/status/context/evidence/alternatives/decision/consequences/test/r
 - Version and reclassification: increment operational bucket and composed NOSSA derived rule versions. Existing tickets are re-derived when they next receive an accepted NOSSA observation. No bulk historical reclassification is authorized by this decision; any full reclassification must be a separately bounded, measured task.
 - Evidence: owner approval in the 2026-12-02 project conversation. Synthetic tests cover label position, normalization, unknowns, source flag precedence, and resulting bucket/version.
 - Rollback: supersede this ADR and bump rule versions if the source Symptom category layout or approved mapping changes. No database rollback is needed; ticket rows retain their version until the next accepted observation.
+
+## ADR-081 — Derive lifecycle from the incident status on both NOSSA resources (2026-12-02 WIB)
+
+- Decision: apply valid observations from either endpoint using the approved status groups. Record `CLOSED` from `/nossa` as closed and preserve `nossa` as source provenance. A valid unrecognized status maps to `unknown`. This rule also applies to future exact incident lookups. An empty lookup leaves the stored status as it was.
+- Evidence: the supplied `/nossa` sample contains closed statuses, and the owner confirmed that incident status governs lifecycle.
+- Rollout: apply the rule to subsequent observations. Existing quarantine records remain available for audit. Previously rejected tickets can update when observed again. Status groups and their version stay the same because the change is to observation acceptance.

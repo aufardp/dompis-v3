@@ -5,9 +5,9 @@ import { runNossaSyncCycle } from './nossa-sync-cycle';
 
 const baseRow = { Incident: 'INC-SYNTHETIC-1', Status: 'BACKEND', summary: 'synthetic' };
 
-function page(offset: number, rows: readonly Record<string, unknown>[]): NossaPageFetchResult {
+function page(offset: number, rows: readonly Record<string, unknown>[], resource: 'nossa' | 'nossa_closed' = 'nossa'): NossaPageFetchResult {
 	return { ok: true, page: {
-		ok: true, requestedResource: 'nossa', observedResource: 'nossa', generatedAt: '2026-12-02T00:00:00+07:00',
+		ok: true, requestedResource: resource, observedResource: resource, generatedAt: '2026-12-02T00:00:00+07:00',
 		limit: 10, offset,
 		observations: rows.map((sourceRow) => ({ incident: String(sourceRow.Incident), status: String(sourceRow.Status), sourceStatusDate: null, sourceLastUpdate: null, sourceRow }))
 	} as Extract<NossaWindowPageResponseResult, { readonly ok: true }> };
@@ -50,20 +50,23 @@ test('quarantines invalid projections by digest without passing source values to
 	expect(rejected[0]?.fingerprint).toHaveLength(32);
 });
 
-test('quarantines rows whose lifecycle does not belong to the requested endpoint stream', async () => {
-	const rejected: Array<{ incident: string | null; reason: string; fingerprint: Uint8Array }> = [];
-	let writeCount = 0;
+test.each([
+	['nossa', 'open', 'CLOSED'],
+	['nossa_closed', 'closed', 'BACKEND'],
+	['nossa', 'open', 'UNMAPPED']
+] as const)('passes a valid %s observation with status %s/%s to the writer', async (resource, stream, status) => {
+	const writes: unknown[] = [];
 	const result = await runNossaSyncCycle({
 		runId: '00000000-0000-4000-8000-000000000001',
-		stream: 'open', sourceEndpoint: 'nossa',
-		request: { baseUrl: 'https://bridge.example', resource: 'nossa', limit: 10, dateFrom: '2026-12-02', dateTo: '2026-12-03' },
-		fetchPage: async ({ offset }) => page(offset, offset === 0 ? [{ ...baseRow, Status: 'CLOSED' }] : []),
-		derive: () => ({}), writeBatch: async () => { writeCount += 1; },
-		onRejected: async (entry) => { rejected.push(entry); }
+		stream, sourceEndpoint: resource,
+		request: { baseUrl: 'https://bridge.example', resource, limit: 10, dateFrom: '2026-12-02', dateTo: '2026-12-03' },
+		fetchPage: async ({ offset }) => page(offset, [{ ...baseRow, Status: status }], resource),
+		derive: () => ({}),
+		writeBatch: async (batch) => { writes.push(batch); },
+		onRejected: async () => {}
 	});
 
-	expect(writeCount).toBe(0);
-	expect(result.projected).toBe(0);
-	expect(result.rejected).toBe(1);
-	expect(rejected[0]).toMatchObject({ incident: 'INC-SYNTHETIC-1', reason: 'stream_lifecycle_mismatch' });
+	expect(result).toMatchObject({ projected: 1, rejected: 0, checkpointEligible: false });
+	expect(writes).toHaveLength(1);
+	expect(writes[0]).toMatchObject({ sourceEndpoint: resource, stream, observations: [{ incident: baseRow.Incident, status }] });
 });

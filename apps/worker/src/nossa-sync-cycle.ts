@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { doesNossaStatusMatchStream, projectNossaTicketSourceFields } from '@dompis/contracts';
+import { projectNossaTicketSourceFields } from '@dompis/contracts';
 import type { NossaTicketSourceFields, NossaWindowResource } from '@dompis/contracts';
 import type { SQL } from 'bun';
 import { writeNossaRejections, writeNossaTicketBatch } from '@dompis/db';
@@ -65,12 +65,6 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 			rejected += 1;
 			const fingerprint = createHash('sha256').update(JSON.stringify(observation.sourceRow)).digest();
 			await input.onRejected({ incident: observation.incident, reason: projected.reason, fingerprint });
-			continue;
-		}
-		if (!doesNossaStatusMatchStream(projected.status, input.stream)) {
-			rejected += 1;
-			const fingerprint = createHash('sha256').update(JSON.stringify(observation.sourceRow)).digest();
-			await input.onRejected({ incident: observation.incident, reason: 'stream_lifecycle_mismatch', fingerprint });
 			continue;
 		}
 		observations.push({ incident: projected.incident, status: projected.status, fields: projected.fields as NossaTicketSourceFields });

@@ -4565,3 +4565,18 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Latest observed run: open 11 pages, 6,098 fetched, 34 inserted, 141 updated, 254 quarantined; closed 15 pages, 7,377 fetched, 752 inserted, 0 rejected. Both remain provisional; closed ended `coverage_unproven`. Aggregate local totals at that check: 45,725 tickets and 2,057 quarantine rows. One worker process remains active.
 - Verification: targeted sync suites passed 27 tests/83 assertions, `bun run typecheck` passed for web/API/worker, and `git diff --check` passed. No extra GET was used for the code change itself; live responses came from the owner-approved polling process.
 - Phase 3B still cannot claim complete source coverage or advance checkpoints because offsets can move under live updates. No commit made. Suggested messages: `fix(sync): grant quarantine conflict column reads`; `perf(sync): narrow live closed polling window`.
+
+
+## 2026-12-02 WIB — Phase 3B local polling follow-up
+
+- Reconciled `Implementation-Plan.md` with actual local state: the default remains disabled, but the separately configured owner-approved development worker is active with `QOSMIC_API_KEY`. Polling is strictly local; no manual diagnostic GET was sent.
+- Confirmed the existing worker session remains active. Subsequent cycles observed open runs of 13–14 pages (6,619–6,659 projected; 146–227 rejected) and closed runs of 15 pages (7,299 projected; 0 rejected). These results remain provisional with `coverage_proven=false`; they do not justify a checkpoint.
+- Fresh validation: `git diff --check`; six targeted test files, 27 tests/83 assertions; `bun run typecheck` across web, API, and worker. All passed.
+- Phase 3B local polling and write integration is operational. The phase cannot be marked complete under its documented coverage gate because the bridge exposes offset pagination without a stable snapshot/cursor, and observed live offset drift remains. Keep all scans partial and checkpoints disabled. No commit made.
+- Suggested commit messages: `fix(sync): grant quarantine conflict column reads`; `perf(sync): narrow live closed polling window`.
+
+## 2026-12-02 WIB — Apply incident status across both NOSSA endpoints
+
+- ADR-081 removes endpoint-based lifecycle rejection from polling. Valid observations use their incident status and retain their endpoint as provenance. A valid unrecognized status maps to `unknown`. Existing quarantine entries remain audit records. Tickets previously rejected by the old rule can update on a later valid observation.
+- Three new regression cases failed under the old rule. Focused cycle and lifecycle suites passed after the change (13 tests, 51 assertions). The PostgreSQL integration test with synthetic responses verified OPEN → CLOSED with the same UUID, a status event, and provenance `nossa` (1 test, 8 assertions). The isolated test database was dropped and its PostgreSQL instance stopped.
+- Scope: this corrects the current polling path and defines the rule for future incident lookups. The local cursors and exact-incident scheduler are separate work. Suggested commit: `fix(sync): derive NOSSA lifecycle from incident status`.
