@@ -368,6 +368,27 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			}));
 			expect(filteredOverviewResponse.status).toBe(200);
 			expect((await filteredOverviewResponse.json() as { total: number }).total).toBe(filtered.items.length);
+			const paddedStatusFilter = new URLSearchParams({ population: 'all', bucket: 'kpi_customer', status: ' BACKEND ' });
+			const paddedStatusListResponse = await ticketApp.handle(new Request(`http://localhost/tickets?${paddedStatusFilter}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(paddedStatusListResponse.status).toBe(200);
+			const paddedStatusList = await paddedStatusListResponse.json() as { items: Array<{ incident: string }> };
+			expect(paddedStatusList.items.map((item) => item.incident)).toEqual([olderIncident]);
+			const paddedStatusOverviewResponse = await ticketApp.handle(new Request(`http://localhost/tickets/overview?${paddedStatusFilter}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(paddedStatusOverviewResponse.status).toBe(200);
+			expect((await paddedStatusOverviewResponse.json() as { total: number }).total).toBe(paddedStatusList.items.length);
+			const blankStatusFilter = new URLSearchParams({ population: 'all', status: '   ' });
+			const blankStatusListResponse = await ticketApp.handle(new Request(`http://localhost/tickets?${blankStatusFilter}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(blankStatusListResponse.status).toBe(400);
+			const blankStatusOverviewResponse = await ticketApp.handle(new Request(`http://localhost/tickets/overview?${blankStatusFilter}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(blankStatusOverviewResponse.status).toBe(400);
 			const combinedFilters = new URLSearchParams({
 				population: 'all', lifecycle: 'open', bucket: 'kpi_customer', status: 'BACKEND',
 				jenisTiket1: 'Reguler', jenisTiket2: 'HVC', classificationFlag: `SYN-CLASS-${suffix}`,

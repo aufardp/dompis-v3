@@ -4713,7 +4713,30 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Actions: applied the owner-approved exact list/detail DTO key set in `apps/api/src/tickets.ts`; removed internal ticket/workzone IDs, source-workzone fallback, row-level KPI segment, duplicate countdown fields, and version from ticket DTOs. Updated the ticket-management UI to key rows by unique incident, display mapped workzone code, and omit the version line. Kept `customerType` and overview aggregate `kpiSeg`. Added exact-key API regression assertions for list, detail, and nested workzone; updated Field-Mapping and Implementation-Plan.
 - Evidence: `bun --env-file=.env -e '…'` ran `bun test apps/api/src/auth.test.ts` against disposable database `dompis_v3_test_ticket_allowlist_20261202`: 1 pass, 0 fail, 120 expect calls. `bun run typecheck:api` and `bun run typecheck:web` passed; `bun run build` passed. `git diff --check` passed. `bun run lint` did not run a project linter: there is no `lint` script in root `package.json`, and the bare executable exited with usage code 2. No live bridge calls or production data were used.
 - Database: the dedicated disposable regression database was dropped after verification; no persistent schema/data change.
-- Risks / remaining gates: exact DTO allowlist is now covered, but Phase 4 still needs broader filter/detail/export parity, a documented freshness threshold for `stale`, quality presentation, and authenticated SSE/UI verification. Provider completeness remains a Phase 3B release gate. Build output is generated locally by the existing scripts.
+- Risks / remaining gates: exact DTO allowlist is now covered. Phase 4 still needs broader filter/detail/export parity, an owner-defined freshness threshold for `stale`, and authenticated SSE/UI verification. Quality flags already appear in the list and detail UI (see the follow-up audit below). Provider completeness remains a Phase 3B release gate. Build output is generated locally by the existing scripts.
 - Rollback: revert the API schema/mapping, UI contract updates, assertions, and corresponding docs together; no migration is needed.
 - Next action: proceed with the remaining Phase 4 acceptance gates; do not mark Phase 4 complete until they are verified.
 - Suggested commit: `feat(tickets): minimize F01 output fields`.
+
+## 2026-12-02 WIB — Reconcile Phase 4 quality-flag checklist
+
+- Agent / branch / commit: Codex; current worktree; no commit created.
+- Task / AC IDs: Phase 4 quality presentation status.
+- Status: audit complete; no application change required.
+- Findings: the ticket list already shows “Perlu pemeriksaan” when `qualityFlags` is non-empty, and the detail drawer displays each flag with underscores converted to spaces. Updated `docs/Implementation-Plan.md` to remove quality presentation from the remaining gates.
+- Verification: source inspection only; no new test needed because no code changed. `git diff --check` is the final documentation check.
+- Remaining Phase 4 gates: broader filter/detail/export parity, owner-defined freshness threshold for `stale`, and authenticated SSE/UI verification. Do not infer the stale threshold.
+- Rollback: revert the checklist wording only.
+- Suggested commit remains: `feat(tickets): minimize F01 output fields`.
+
+## 2026-12-02 WIB — Align status normalization between ticket list and overview
+
+- Agent / branch / commit: Codex; current worktree; no commit created.
+- Task / AC IDs: Phase 4 AC05; identical list and overview filters.
+- Status: fix implemented; representative filter parity verified; Phase 4 remains in progress.
+- Change: both `GET /tickets` and `GET /tickets/overview` trim status before validation/query. Both reject status values that become empty after trimming. The list cursor filter signature uses the normalized status so equivalent whitespace-padded requests cannot bind a cursor to different filter semantics.
+- Regression evidence: the padded-status list/overview test failed against the old behavior (list count 0 while overview matched); it passed after the fix. A whitespace-only status test also failed against the old behavior (200 instead of expected 400) and passed after validation was added. The disposable full suite recorded 71 files, 239 passed, 0 failed, 954 expectations. Fresh `bun run typecheck` passed for web/API/worker; `bun run build` passed for web and API; `git diff --check` passed.
+- Browser gate: authenticated UI/SSE verification remains unverified. The approved local Chrome executable exists, but the agent-browser CLI is absent and local PostgreSQL `127.0.0.1:5432` was not accepting connections for the synthetic login fixture. Previous unauthenticated login-shell check is not evidence for authenticated behavior. No upstream endpoint was called.
+- Remaining Phase 4 gates: complete detail/report/export predicate parity where those surfaces are in scope; owner decision for the numeric freshness threshold before adding a `stale` label; authenticated UI/SSE rendered-state verification. Export/report work that belongs to Phase 5 remains a separate phase acceptance item and should not be introduced into Phase 4 without matching product scope.
+- Rollback: revert status normalization/validation and the two corresponding regression cases together; no schema or data migration.
+- Suggested commit: `fix(tickets): align status filters across list and overview`.

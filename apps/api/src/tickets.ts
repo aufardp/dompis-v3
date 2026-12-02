@@ -104,7 +104,8 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 		})
 		.get('/tickets/overview', async ({ authorization, query, set }) => {
 			const search = query.search?.trim();
-			const inputValues = [search, query.status, query.jenisTiket1, query.jenisTiket2,
+			const status = query.status?.trim();
+			const inputValues = [search, status, query.jenisTiket1, query.jenisTiket2,
 				query.classificationFlag, query.ownerGroup, query.flaggingManja, query.flaggingDatin,
 				query.workzone];
 			if (inputValues.some((value) => value !== undefined && (!value || /[\u0000-\u001f\u007f]/.test(value)))) {
@@ -123,7 +124,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				population,
 				...(dayBounds ? { closedAtFrom: dayBounds.from, closedAtBefore: dayBounds.before } : {}),
 				...(query.lifecycle ? { lifecycle: query.lifecycle } : {}), ...(query.bucket ? { bucket: query.bucket } : {}),
-				...(query.status ? { status: query.status.trim() } : {}),
+				...(status ? { status } : {}),
 				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
 				...(query.jenisTiket2 ? { jenisTiket2: query.jenisTiket2.trim() } : {}),
 				...(query.classificationFlag ? { classificationFlag: query.classificationFlag.trim() } : {}),
@@ -165,10 +166,11 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 		})
 		.get('/tickets', async ({ authorization, query, set }) => {
 			const search = query.search?.trim();
-			const filtersContainControlCharacter = [search, query.status, query.jenisTiket1, query.jenisTiket2,
+			const status = query.status?.trim();
+			const filtersContainControlCharacter = [search, status, query.jenisTiket1, query.jenisTiket2,
 				query.classificationFlag, query.ownerGroup, query.flaggingManja, query.flaggingDatin,
 				query.workzone].some((value) => value !== undefined && /[\u0000-\u001f\u007f]/.test(value));
-			if ((query.search !== undefined && !search) || filtersContainControlCharacter) {
+			if ((query.search !== undefined && !search) || (query.status !== undefined && !status) || filtersContainControlCharacter) {
 				set.status = 400;
 				return { error: 'invalid_request' as const, requestId: String(set.headers['x-request-id'] ?? randomUUID()) };
 			}
@@ -183,7 +185,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				population,
 				lifecycle: query.lifecycle ?? null,
 				bucket: query.bucket ?? null,
-				status: query.status ?? null,
+				status: status ?? null,
 				jenisTiket1: query.jenisTiket1 ?? null,
 				jenisTiket2: query.jenisTiket2 ?? null,
 				classificationFlag: query.classificationFlag ?? null,
@@ -221,7 +223,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				...(dayBounds ? { closedAtFrom: dayBounds.from, closedAtBefore: dayBounds.before } : {}),
 				...(query.lifecycle ? { lifecycle: query.lifecycle } : {}),
 				...(query.bucket ? { bucket: query.bucket } : {}),
-				...(query.status ? { status: query.status } : {}),
+				...(status ? { status } : {}),
 				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
 				...(query.jenisTiket2 ? { jenisTiket2: query.jenisTiket2.trim() } : {}),
 				...(query.classificationFlag ? { classificationFlag: query.classificationFlag.trim() } : {}),
