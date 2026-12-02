@@ -1,4 +1,4 @@
-export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v1';
+export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v2';
 
 const operationalBucketPrecedence = [
 	'obsolete',

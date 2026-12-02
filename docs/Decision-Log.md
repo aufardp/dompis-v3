@@ -744,3 +744,12 @@ Append ID/date/status/context/evidence/alternatives/decision/consequences/test/r
 - Evidence: owner-provided API docs specify `SELECT *`; the supplied response contains explicit JSON nulls; `nossa-ticket-projection.test.ts` and `nossa-ticket-merge.test.ts` cover presence distinction and clearing.
 - Consequences: a valid full-row source observation cannot retain a stale nullable source value when the source reports SQL NULL. This contract does not assign meaning to omitted keys, legacy-only values, placeholder strings, or source fields absent from the API.
 - Rollback: supersede this ADR and adjust the generic merge only if the provider's response contract establishes that explicit JSON null is non-authoritative for mapped fields. No database rollback is needed.
+
+## ADR-080 — Derive ticket technical category from the explicit NOSSA Symptom segment (2026-12-02 WIB)
+
+- Status: owner-approved and implemented; focused synthetic regression tests pass.
+- Context: the bridge response provides `Symptom` values shaped like `null | TECHNICAL | ...` and `null | NONTECHNICAL | ...`, while it does not provide `classification_flag`. Operational bucket derivation currently uses `classificationFlag`.
+- Decision: when a non-empty `classificationFlag` is already present, keep it authoritative. Otherwise parse only the second pipe-delimited segment of `Symptom`, normalize case and whitespace, and map exact `TECHNICAL` to `TECHNICAL`, and exact `NONTECHNICAL` or `NON TECHNICAL` to `NONTECHNICAL`. Missing, malformed, or other labels do not produce a category; do not search description text or infer from other fields. Feed this fallback into the existing operational-bucket rules; do not persist an inferred `classification_flag` value.
+- Version and reclassification: increment operational bucket and composed NOSSA derived rule versions. Existing tickets are re-derived when they next receive an accepted NOSSA observation. No bulk historical reclassification is authorized by this decision; any full reclassification must be a separately bounded, measured task.
+- Evidence: owner approval in the 2026-12-02 project conversation. Synthetic tests cover label position, normalization, unknowns, source flag precedence, and resulting bucket/version.
+- Rollback: supersede this ADR and bump rule versions if the source Symptom category layout or approved mapping changes. No database rollback is needed; ticket rows retain their version until the next accepted observation.

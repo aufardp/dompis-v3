@@ -19,7 +19,37 @@ test('derives lifecycle, source_vlookup ticket types, KPI and version from appro
 		lifecycle: 'open', jenisTiket1: 'REGULER', jenisTiket2: 'HVC',
 		kpiSeg: 'b2c', operationalBucket: 'kpi_customer'
 	});
-	expect(result.ruleVersion).toBe('nossa-derived-v1+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v1');
+	expect(result.ruleVersion).toBe('nossa-derived-v2+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v2');
+});
+
+test('derives technical category from Symptom when no source classification flag exists', () => {
+	const result = deriveNossaTicketFields({
+		status: 'BACKEND', customerSegment: 'DCS', channel: '10', customerType: 'HVC_GOLD',
+		sourceTicket: 'CUSTOMER', serviceType: 'REG', serviceNo: '00123', realm: null,
+		symptom: 'null | TECHNICAL | Jaringan Tidak Layak', summary: null, cDescriptionServiceId: null,
+		classificationFlag: null, classificationPath: null, sqmUpdateReason: null
+	}, resolver);
+	expect(result.operationalBucket).toBe('kpi_customer');
+});
+
+test('derives non-technical category from Symptom when no source classification flag exists', () => {
+	const result = deriveNossaTicketFields({
+		status: 'ANALYSIS', customerSegment: 'DCS', channel: '10', customerType: 'HVC_GOLD',
+		sourceTicket: 'CUSTOMER', serviceType: 'REG', serviceNo: '00123', realm: null,
+		symptom: 'null | NON TECHNICAL | Permintaan Isolir', summary: null, cDescriptionServiceId: null,
+		classificationFlag: null, classificationPath: null, sqmUpdateReason: null
+	}, resolver);
+	expect(result.operationalBucket).toBe('non_technical');
+});
+
+test('unknown Symptom category does not infer technical classification from description', () => {
+	const result = deriveNossaTicketFields({
+		status: 'BACKEND', customerSegment: 'DCS', channel: '10', customerType: 'HVC_GOLD',
+		sourceTicket: 'CUSTOMER', serviceType: 'REG', serviceNo: '00123', realm: null,
+		symptom: 'null | UNKNOWN | TECHNICAL network issue', summary: null, cDescriptionServiceId: null,
+		classificationFlag: null, classificationPath: null, sqmUpdateReason: null
+	}, resolver);
+	expect(result.operationalBucket).toBe('unknown');
 });
 
 	test('applies explicit UNKNOWN type rules without inferring technical facts', () => {

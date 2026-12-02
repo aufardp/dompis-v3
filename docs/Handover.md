@@ -4480,3 +4480,11 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Local status: implementation and disposable PostgreSQL role-grant verification are committed; persistent `dompis_worker` remains NOLOGIN/ungranted, and the worker remains disabled. Latest recorded full verification is 220 tests/860 assertions, typecheck and builds passing; this change is docs-only.
 - Remaining external gates: provider-backed stable pagination/completeness evidence sufficient to make a coverage/checkpoint claim, requiring a fresh bounded GET authorization and credential; runtime credential provisioning and effective worker grants on the intended non-production target. Current runs must remain `partial`; no checkpoint may advance and no live endpoint/worker activation was performed.
 - Next action: resume after the GET request budget/credential and target provisioning method are supplied/authorized, then execute bounded provider and target-runtime rehearsal. Suggested commit message: `docs(sync): reconcile Phase 3B contract status`.
+
+## 2026-12-02 WIB — Derive technical category from Symptom
+
+- Owner decision: parse only the exact category in the second `|`-delimited `Symptom` segment; `TECHNICAL`, `NONTECHNICAL`, and `NON TECHNICAL` are recognized after case/whitespace normalization. Missing/other category remains unknown. Existing non-empty source `classificationFlag` has precedence.
+- Implementation: added `classifyNossaSymptomCategory` and `resolveNossaClassificationCategory`; derived operational buckets now use Symptom only as a fallback. No inferred `classification_flag` is persisted. Bumped `operational-bucket-v2` and `nossa-derived-v2`.
+- Reclassification: an existing ticket gets the new derived result on its next accepted NOSSA observation. No bulk history reclassification or DB mutation was performed; any broad reclassification needs a separate bounded plan and approval.
+- Verification: focused tests passed 25 tests/38 assertions; full contract suite passed 109 tests/355 assertions; `bun run typecheck`, `bun run build`, worker bundle, and `git diff --check` passed. Build emitted only the existing NO_COLOR/FORCE_COLOR warning. No live NOSSA request or persistent DB operation.
+- Commit message: `feat(sync): derive ticket category from NOSSA symptom`.

@@ -2,12 +2,13 @@ import { classifyOperationalBucket, OPERATIONAL_BUCKET_RULE_VERSION } from './op
 import { classifyTicketKpiSegment, TICKET_KPI_SEGMENT_RULE_VERSION } from './ticket-kpi-segment';
 import { classifyTicketLifecycle, TICKET_LIFECYCLE_RULE_VERSION } from './ticket-lifecycle';
 import { classifyTicketTypeCandidate, TICKET_TYPE_CANDIDATE_RULE_VERSION } from './ticket-type-candidate';
+import { resolveNossaClassificationCategory } from './nossa-symptom-classification';
 import type { createSourceVlookupResolver } from './source-vlookup';
 
 type SourceVlookupResolver = ReturnType<typeof createSourceVlookupResolver>;
 
 export const NOSSA_TICKET_DERIVED_RULE_VERSION = [
-	'nossa-derived-v1', TICKET_TYPE_CANDIDATE_RULE_VERSION, TICKET_KPI_SEGMENT_RULE_VERSION,
+	'nossa-derived-v2', TICKET_TYPE_CANDIDATE_RULE_VERSION, TICKET_KPI_SEGMENT_RULE_VERSION,
 	TICKET_LIFECYCLE_RULE_VERSION, OPERATIONAL_BUCKET_RULE_VERSION
 ].join('+');
 
@@ -45,7 +46,7 @@ export function deriveNossaTicketFields(
 	const lifecycle = classifyTicketLifecycle(status);
 	const kpiSeg = classifyTicketKpiSegment({ ticketTypeTwo: classification.ticketTypeTwo, customerSegment });
 	const operationalBucket = classifyOperationalBucket({
-		sourceTicket, channel, classificationFlag, classificationPath,
+		sourceTicket, channel, classificationFlag: resolveNossaClassificationCategory(classificationFlag, symptom), classificationPath,
 		ticketTypeOne: classification.ticketTypeOne, sqmUpdateReason
 	});
 
