@@ -8,7 +8,7 @@ import type { NossaRuntimeConfigResult } from './nossa-runtime-config';
 const openPollIntervalMs = 2 * 60_000;
 const closedPollIntervalMs = 5 * 60_000;
 const openOverlapSeconds = 15 * 60;
-const closedLookbackSeconds = 7 * 24 * 60 * 60;
+const closedLookbackSeconds = 24 * 60 * 60;
 const pageLimit = 1000;
 
 type EnabledNossaRuntimeConfig = Extract<NossaRuntimeConfigResult, { readonly ok: true; readonly enabled: true }>;

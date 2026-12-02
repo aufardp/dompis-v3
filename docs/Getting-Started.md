@@ -18,7 +18,7 @@ From the repository root:
 bun install --frozen-lockfile
 ```
 
-Configure the ignored `.env` with the local PostgreSQL connection and `APP_ORIGIN=http://localhost:5173`. Ordinary local app startup keeps `SYNC_ENABLED=false`; the worker is separate from login/UI development. For the owner-approved local sync run, `.env` may set `SYNC_ENABLED=true` with `QOSMIC_API_KEY`, `QOSMIC_BASE_URL`, and the dedicated `SYNC_DATABASE_URL`; start it from `apps/worker` with `bun --env-file=../../.env src/index.ts`. The local cap is 20 requests/minute and all runs remain provisional without checkpoints. Do not run this worker against production. The API validates the database and authentication origin at readiness. See [Security](Security.md) for cookie/origin requirements.
+Configure the ignored `.env` with the local PostgreSQL connection and `APP_ORIGIN=http://localhost:5173`. Ordinary local app startup keeps `SYNC_ENABLED=false`; the worker is separate from login/UI development. For the owner-approved local sync run, `.env` may set `SYNC_ENABLED=true` with `QOSMIC_API_KEY`, `QOSMIC_BASE_URL`, and the dedicated `SYNC_DATABASE_URL`; start it from `apps/worker` with `bun --env-file=../../.env src/index.ts`. The local cap is 20 requests/minute; open polls use a 15-minute overlap and closed polls use a rolling 24-hour window. Runs remain provisional without checkpoints. Do not run this worker against production. The API validates the database and authentication origin at readiness. See [Security](Security.md) for cookie/origin requirements.
 
 ## Run the application
 
