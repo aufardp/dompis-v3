@@ -37,6 +37,7 @@ export type {
 export { projectNossaTicketSourceFields } from './nossa-ticket-projection';
 export type { NossaTicketProjectionResult, NossaTicketSourceFields } from './nossa-ticket-projection';
 export { mergeNossaTicketObservation } from './nossa-ticket-merge';
+export { deriveNossaTicketFields, NOSSA_TICKET_DERIVED_RULE_VERSION } from './nossa-ticket-derived';
 export type { NossaTicketObservationForMerge } from './nossa-ticket-merge';
 export { parseSourceTimestamp } from './source-timestamp';
 export type { SourceTimestampError, SourceTimestampResult } from './source-timestamp';

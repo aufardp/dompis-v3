@@ -76,7 +76,7 @@ A typed storage candidate is not automatically API output approval. In particula
 | `C_RESOLVE_DATE` | `resolved_at` | typed column | 26 |
 | `C_PENDING_STATUS` | `pending_reason` | typed column | 0 |
 | `C_DESCRIPTION_ASSIGMENT` | — | assignment metadata; technician assignment is out of scope | 59 |
-| `C_DESCRIPTION_SERVICEID` | `tickets.c_description_serviceid` | The validated NOSSA response observation captures this nullable source text; the canonical column is ready to store it for the v2-compatible DATIN K1/K2/K3 tier rule. Historical MySQL ticket rows do not contain this field, so it remains NULL on legacy imports. The live endpoint-to-ticket upsert is not implemented yet. Keep it out of API/UI output. | 94 |
+| `C_DESCRIPTION_SERVICEID` | `tickets.c_description_serviceid` | The validated NOSSA response observation captures this nullable source text; the canonical column stores it for the v2-compatible DATIN K1/K2/K3 tier rule. Historical MySQL ticket rows do not contain this field, so it remains NULL on legacy imports. The offline transactional batch writer is implemented, but the runtime endpoint-to-ticket sync is not wired or enabled. Keep it out of API/UI output. | 94 |
 | `TTR_END_TO_END` | `ttr_end_to_end_raw` | typed column | 76 |
 | `C_MYCX_RESULT` | — | diagnostic free text; no initial PRD use | 88 |
 | `C_HOSTNAME_OLT` | — | internal host identifier; no initial PRD use | 81 |

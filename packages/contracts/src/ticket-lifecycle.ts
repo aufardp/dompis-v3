@@ -1,3 +1,5 @@
+export const TICKET_LIFECYCLE_RULE_VERSION = 'ticket-lifecycle-v1';
+
 const openTicketStatuses: ReadonlySet<string> = new Set([
 	'NEW', 'DRAFT', 'ANALYSIS', 'PENDING', 'BACKEND'
 ]);

@@ -1,6 +1,7 @@
 import { SQL } from 'bun';
 import { expect, test } from 'bun:test';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { createSourceVlookupResolver, deriveNossaTicketFields } from '../../contracts/src/index';
 import { writeNossaTicketBatch } from './nossa-ticket-writer';
 import { getVerifiedTestDatabaseUrl } from './test-database-guard';
 
@@ -13,10 +14,8 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 	try {
 		const [run] = await database`INSERT INTO sync_runs(stream,status) VALUES(${runStream},'running') RETURNING id`;
 		runId = run.id as string;
-		const derive = (state: Readonly<Record<string, unknown>>) => ({
-			lifecycle: state.status === 'CLOSED' ? 'closed' : 'open',
-			operationalBucket: 'kpi_customer', kpiSeg: 'b2c', ruleVersion: 'nossa-v1'
-		} as const);
+		const derive = (state: Readonly<Record<string, unknown>>) =>
+			deriveNossaTicketFields(state, createSourceVlookupResolver([]));
 		const first = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa',
 			observations: [{ incident, status: 'BACKEND', fields: { status: 'BACKEND', summary: 'SYNTHETIC SUMMARY' } }],

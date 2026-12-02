@@ -1,0 +1,60 @@
+import { classifyOperationalBucket, OPERATIONAL_BUCKET_RULE_VERSION } from './operational-bucket';
+import { classifyTicketKpiSegment, TICKET_KPI_SEGMENT_RULE_VERSION } from './ticket-kpi-segment';
+import { classifyTicketLifecycle, TICKET_LIFECYCLE_RULE_VERSION } from './ticket-lifecycle';
+import { classifyTicketTypeCandidate, TICKET_TYPE_CANDIDATE_RULE_VERSION } from './ticket-type-candidate';
+import type { createSourceVlookupResolver } from './source-vlookup';
+
+type SourceVlookupResolver = ReturnType<typeof createSourceVlookupResolver>;
+
+export const NOSSA_TICKET_DERIVED_RULE_VERSION = [
+	'nossa-derived-v1', TICKET_TYPE_CANDIDATE_RULE_VERSION, TICKET_KPI_SEGMENT_RULE_VERSION,
+	TICKET_LIFECYCLE_RULE_VERSION, OPERATIONAL_BUCKET_RULE_VERSION
+].join('+');
+
+function nullableText(state: Readonly<Record<string, unknown>>, key: string): string | null {
+	const value = state[key];
+	if (value === undefined || value === null) return null;
+	if (typeof value !== 'string') throw new Error('invalid_nossa_derived_state');
+	return value;
+}
+
+/** Derive only rule outputs whose inputs have explicit mappings or preserved canonical facts. */
+export function deriveNossaTicketFields(
+	state: Readonly<Record<string, unknown>>,
+	resolver: SourceVlookupResolver
+) {
+	const status = nullableText(state, 'status');
+	const sourceTicket = nullableText(state, 'sourceTicket');
+	const channel = nullableText(state, 'channel');
+	const customerSegment = nullableText(state, 'customerSegment');
+	const customerType = nullableText(state, 'customerType');
+	const serviceType = nullableText(state, 'serviceType');
+	const serviceNo = nullableText(state, 'serviceNo');
+	const realm = nullableText(state, 'realm');
+	const symptom = nullableText(state, 'symptom');
+	const summary = nullableText(state, 'summary');
+	const classificationPath = nullableText(state, 'classificationPath');
+	const classificationFlag = nullableText(state, 'classificationFlag');
+	const sqmUpdateReason = nullableText(state, 'sqmUpdateReason');
+	const datinServiceIdDescription = nullableText(state, 'cDescriptionServiceId');
+
+	const classification = classifyTicketTypeCandidate({
+		customerSegment, sourceTicket, serviceType, serviceNo, realm, channel, customerType,
+		symptom, summary, classificationPath, datinServiceIdDescription
+	}, resolver);
+	const lifecycle = classifyTicketLifecycle(status);
+	const kpiSeg = classifyTicketKpiSegment({ ticketTypeTwo: classification.ticketTypeTwo, customerSegment });
+	const operationalBucket = classifyOperationalBucket({
+		sourceTicket, channel, classificationFlag, classificationPath,
+		ticketTypeOne: classification.ticketTypeOne, sqmUpdateReason
+	});
+
+	return {
+		lifecycle,
+		jenisTiket1: classification.ticketTypeOne,
+		jenisTiket2: classification.ticketTypeTwo,
+		kpiSeg,
+		operationalBucket,
+		ruleVersion: NOSSA_TICKET_DERIVED_RULE_VERSION
+	} as const;
+}

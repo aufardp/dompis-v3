@@ -1,3 +1,5 @@
+export const TICKET_KPI_SEGMENT_RULE_VERSION = 'ticket-kpi-segment-v1';
+
 export type TicketKpiSegment = 'b2c' | 'b2b' | 'netral' | 'unknown';
 
 export interface TicketKpiSegmentFacts {

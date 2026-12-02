@@ -1,5 +1,7 @@
 import type { createSourceVlookupResolver } from './source-vlookup';
 
+export const TICKET_TYPE_CANDIDATE_RULE_VERSION = 'ticket-type-candidate-v1';
+
 export interface TicketTypeFacts {
 	readonly customerSegment: string | null;
 	readonly sourceTicket: string | null;

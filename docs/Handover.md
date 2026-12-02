@@ -4295,3 +4295,14 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Cleanup: scratch DB masih ada pada saat entry ini ditulis dan harus dihapus setelah final verifikasi. Tidak ada persistent schema/data changes.
 - Rollback: hapus writer dan test serta dokumentasi status implementasi; tidak ada schema/data rollback.
 - Langkah berikutnya: setelah verifikasi akhir, hapus scratch; lanjutkan offline derive/checkpoint/SSE only where contracts are settled. Provider completeness gate stays open pending bounded authorization and evidence. Tidak membuat commit.
+
+## 2026-12-02 WIB — Phase 3B: approved canonical derivation
+
+- Phase: Phase 3B masih **in progress**.
+- Tindakan/file: menambahkan `packages/contracts/src/nossa-ticket-derived.ts` beserta fixture sintetis dan export publik. Deriver menggabungkan lifecycle, `source_vlookup` ticket-type, KPI segment, dan operational-bucket rules; `rule_version` menyertakan versi semua classifier. Tes writer integrasi memakai deriver ini. `docs/Field-Mapping.md`, `docs/Sync-Engine.md`, `docs/Implementation-Plan.md`, dan `docs/Execution-Readiness.md` kini membedakan derivasi offline yang siap dari sync runtime yang belum siap.
+- Batas semantik: tidak mengarang NOSSA mapping untuk `classification_flag`, `classification_path`, atau `sqm_update_reason`; classifier menggunakan fakta kanonik yang telah ada dan input hilang mengikuti aturan explicit-match/unknown. Catalog harus diberikan dari `source_vlookup` snapshot otoritatif; runtime loader dengan bukti snapshot belum dibuat.
+- Database target: scratch PostgreSQL `dompis_v3_test_phase3b_derived_20261202`, dibuat dari `template0`, dimigrasikan 0000–0007, dipakai untuk writer test dan full suite, lalu dihapus. Database persisten `dompis_v3` tidak disentuh; tidak ada endpoint live dipanggil.
+- Verifikasi aktual: domain derivation tests lulus 3 tests/4 assertions; writer integration lulus 1 test/11 assertions; full suite lulus 194 tests/771 assertions; `bun run typecheck` lulus (Svelte 0 error/0 warning); strict TS untuk derivation/writer lulus; `git diff --check` lulus sebelum entry ini.
+- Yang masih menghalangi penyelesaian Phase 3B: provenance loader source catalog; keputusan/kontrak field untuk classification flag/path dan clear/omission; bounded quarantine; checkpoint transaction yang hanya menerima proof coverage; runtime scan-to-writer/SSE; provider-inclusive child-window execution; serta provider pagination/completeness evidence. Worker tetap disabled. Probe NOSSA baru membutuhkan budget request/durasi yang disetujui; tidak ada percobaan live.
+- Rollback: hapus deriver dan test/export serta catatan dokumen; tidak ada schema/data rollback.
+- Langkah berikutnya: lanjutkan implementasi hanya pada input mapping yang sudah disahkan; jangan aktifkan checkpoint/runtime sampai sumber catalog dan provider completeness gate terbukti. Tidak membuat commit.
