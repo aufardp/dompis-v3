@@ -605,9 +605,9 @@
 			</a>
 			<div class="navigation-divider"></div>
 			<p class="sidebar-caption secondary-caption">MENU LAINNYA</p>
-			<span class="navigation-link unavailable"><span class="nav-dot"></span><span>Semesta</span><small>Segera</small></span>
-			<span class="navigation-link unavailable"><span class="nav-dot"></span><span>Rekap Workorder</span><small>Segera</small></span>
-			<span class="navigation-link unavailable"><span class="nav-dot"></span><span>Detail WO HI</span><small>Segera</small></span>
+			<a class="navigation-link" href="/reports?view=semesta"><span class="nav-dot"></span><span>Semesta</span></a>
+			<a class="navigation-link" href="/reports?view=rekap"><span class="nav-dot"></span><span>Rekap Workorder</span></a>
+			<a class="navigation-link" href="/reports?view=detail"><span class="nav-dot"></span><span>Detail WO HI</span></a>
 		</nav>
 		<div class="sidebar-bottom">
 			{#if canManageUsers}
@@ -870,8 +870,6 @@
 	.navigation-link.active svg { color: #e75d70; }
 	.navigation-divider { height: 1px; margin: 12px 5px; background: var(--line); }
 	.secondary-caption { margin-top: 0; }
-	.navigation-link.unavailable { cursor: default; opacity: .58; font-size: 13px; }
-	.navigation-link small { margin-left: auto; font-size: 10px; color: var(--muted); }
 	.nav-dot { width: 6px; height: 6px; border-radius: 50%; border: 1px solid currentColor; }
 	.sidebar-bottom { display: grid; gap: 4px; margin-top: auto; }
 	.admin-link { padding: 7px 10px; color: var(--muted); font-size: 12px; text-decoration: none; border-radius: 5px; }

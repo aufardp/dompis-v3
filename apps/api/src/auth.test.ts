@@ -259,10 +259,49 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(rekap.summary.total).toBe(2);
 			expect(rekap.rows.every((row) => row.workzoneCode === allowedWorkzoneCode)).toBe(true);
 			expect(rekap.rows.reduce((sum, row) => sum + row.count, 0)).toBe(rekap.summary.total);
+			const semestaTicketsResponse = await reportApp.handle(new Request('http://localhost/reports/semesta/tickets?dateFrom=2026-11-26&dateTo=2026-11-26', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(semestaTicketsResponse.status).toBe(200);
+			const semestaTickets = await semestaTicketsResponse.json() as { items: Array<Record<string, unknown>>; nextCursor: string | null };
+			expect(semestaTickets.items).toHaveLength(2);
+			expect(semestaTickets.nextCursor).toBeNull();
+			expect(semestaTickets.items[0]).not.toHaveProperty('summary');
+			expect(semestaTickets.items[0]).not.toHaveProperty('serviceNo');
+			const detailWoResponse = await reportApp.handle(new Request('http://localhost/reports/detail-wo-hi', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(detailWoResponse.status).toBe(200);
+			const detailWo = await detailWoResponse.json() as { total: number; items: Array<Record<string, unknown>> };
+			expect(detailWo.total).toBe(2);
+			expect(detailWo.items).toHaveLength(2);
+			const cellResponse = await reportApp.handle(new Request(`http://localhost/reports/rekap-workorder/drilldown?workzoneId=${allowedWorkzone.id}&bucket=kpi_customer&lifecycle=open`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(cellResponse.status).toBe(200);
+			expect((await cellResponse.json() as { total: number }).total).toBe(2);
+			const unknownLifecycleCell = await reportApp.handle(new Request(`http://localhost/reports/rekap-workorder/drilldown?workzoneId=${allowedWorkzone.id}&bucket=kpi_customer&lifecycle=unknown`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(unknownLifecycleCell.status).toBe(422);
+			const semestaCsvResponse = await reportApp.handle(new Request('http://localhost/reports/semesta.csv?dateFrom=2026-11-26&dateTo=2026-11-26', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(semestaCsvResponse.status).toBe(200);
+			expect(semestaCsvResponse.headers.get('content-type')).toContain('text/csv');
+			expect(semestaCsvResponse.headers.get('content-disposition')).toContain('semesta.csv');
+			const semestaCsv = await semestaCsvResponse.text();
+			expect(semestaCsv).toContain(allowedIncident);
+			expect(semestaCsv).toContain(olderIncident);
+			expect(semestaCsv).not.toContain(deniedIncident);
 			const invalidSemestaRange = await reportApp.handle(new Request('http://localhost/reports/semesta?dateFrom=2026-11-01&dateTo=2026-12-02', {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(invalidSemestaRange.status).toBe(400);
+			const partialSemestaRange = await reportApp.handle(new Request('http://localhost/reports/semesta?dateFrom=2026-11-26', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(partialSemestaRange.status).toBe(400);
 			const deniedTicketDetail = await ticketApp.handle(new Request(`http://localhost/tickets/${allowedIncident}`, {
 				headers: { cookie: `__Host-dompis_session=${noPermissionToken}` }
 			}));

@@ -189,6 +189,7 @@ export async function listTickets(
 			statusAt: schema.tickets.statusAt,
 			bookingAt: schema.tickets.bookingAt,
 			resolvedAt: schema.tickets.resolvedAt,
+			closedAt: schema.tickets.closedAt,
 			bookingAtTtr: sql<string | null>`CASE WHEN ${schema.tickets.bookingAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.bookingAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
 			resolvedAtTtr: sql<string | null>`CASE WHEN ${schema.tickets.resolvedAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.resolvedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
 			operationalBucket: schema.tickets.operationalBucket,
