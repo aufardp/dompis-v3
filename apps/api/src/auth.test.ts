@@ -7,6 +7,7 @@ import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-databa
 import { createAuthRoutes, hashSessionToken } from './auth';
 import { createPermissionGuard } from './permission-guard';
 import { createTicketRoutes, TICKET_READ_PERMISSION } from './tickets';
+import { createReportRoutes } from './reports';
 
 getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
 if (!database) throw new Error('auth_test_database_not_configured');
@@ -234,6 +235,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(missingPermission.status).toBe(403);
 
 			const ticketApp = new Elysia().use(createTicketRoutes(tx));
+			const reportApp = new Elysia().use(createReportRoutes(tx));
 			const unauthenticatedTicketList = await ticketApp.handle(new Request('http://localhost/tickets'));
 			expect(unauthenticatedTicketList.status).toBe(401);
 			const deniedTicketList = await ticketApp.handle(new Request('http://localhost/tickets', {
@@ -241,6 +243,26 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			}));
 			expect(deniedTicketList.status).toBe(403);
 			expect(deniedTicketList.headers.get('cache-control')).toBe('private, no-store');
+			const semestaResponse = await reportApp.handle(new Request('http://localhost/reports/semesta?dateFrom=2026-11-26&dateTo=2026-11-26', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(semestaResponse.status).toBe(200);
+			const semesta = await semestaResponse.json() as { total: number; kpiSeg: Record<string, number>; byType: Array<{ count: number }> };
+			expect(semesta.total).toBe(2);
+			expect(Object.values(semesta.kpiSeg).reduce((sum, count) => sum + count, 0)).toBe(semesta.total);
+			expect(semesta.byType.reduce((sum, item) => sum + item.count, 0)).toBe(semesta.total);
+			const rekapResponse = await reportApp.handle(new Request('http://localhost/reports/rekap-workorder', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(rekapResponse.status).toBe(200);
+			const rekap = await rekapResponse.json() as { summary: { total: number }; rows: Array<{ count: number; workzoneCode: string }> };
+			expect(rekap.summary.total).toBe(2);
+			expect(rekap.rows.every((row) => row.workzoneCode === allowedWorkzoneCode)).toBe(true);
+			expect(rekap.rows.reduce((sum, row) => sum + row.count, 0)).toBe(rekap.summary.total);
+			const invalidSemestaRange = await reportApp.handle(new Request('http://localhost/reports/semesta?dateFrom=2026-11-01&dateTo=2026-12-02', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(invalidSemestaRange.status).toBe(400);
 			const deniedTicketDetail = await ticketApp.handle(new Request(`http://localhost/tickets/${allowedIncident}`, {
 				headers: { cookie: `__Host-dompis_session=${noPermissionToken}` }
 			}));

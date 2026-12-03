@@ -26,6 +26,8 @@ export interface TicketListFilters {
 	readonly workzoneId?: string;
 	readonly closedAtFrom?: Date;
 	readonly closedAtBefore?: Date;
+	readonly reportedAtFrom?: Date;
+	readonly reportedAtBefore?: Date;
 }
 
 export interface TicketListPosition {
@@ -41,7 +43,7 @@ function normalizeSyncRunStatus(value: string): SyncRunStatus {
 	return 'unknown';
 }
 
-function buildTicketPredicates(context: AuthorizationContext, filters: TicketListFilters): SQL[] {
+export function buildTicketPredicates(context: AuthorizationContext, filters: TicketListFilters): SQL[] {
 	const predicates: SQL[] = [ticketAccessPredicate(context, 'tickets.read')];
 	if (filters.population === 'open') predicates.push(eq(schema.tickets.lifecycle, 'open'));
 	if (filters.population === 'unknown') predicates.push(eq(schema.tickets.lifecycle, 'unknown'));
@@ -70,6 +72,8 @@ function buildTicketPredicates(context: AuthorizationContext, filters: TicketLis
 	if (filters.flaggingManja) predicates.push(eq(schema.tickets.flaggingManja, filters.flaggingManja));
 	if (filters.flaggingDatin) predicates.push(eq(schema.tickets.flaggingDatin, filters.flaggingDatin));
 	if (filters.sourceWorkzone) predicates.push(eq(schema.tickets.sourceWorkzone, filters.sourceWorkzone));
+	if (filters.reportedAtFrom) predicates.push(gte(schema.tickets.reportedAt, filters.reportedAtFrom));
+	if (filters.reportedAtBefore) predicates.push(lt(schema.tickets.reportedAt, filters.reportedAtBefore));
 	if (filters.areaId) predicates.push(eq(schema.areas.id, filters.areaId));
 	if (filters.regionId) predicates.push(eq(schema.regions.id, filters.regionId));
 	if (filters.branchId) predicates.push(eq(schema.branches.id, filters.branchId));

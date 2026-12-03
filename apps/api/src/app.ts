@@ -9,6 +9,7 @@ import { createUserRoutes } from './users';
 import { createOrganizationImpactRoutes } from './organization-impact';
 import { createAuditRoutes } from './audit';
 import { createOrganizationMoveRoutes } from './organization-move';
+import { createReportRoutes } from './reports';
 
 const MAX_REQUEST_BODY_BYTES = 16 * 1024;
 
@@ -94,6 +95,7 @@ export function createApp() {
 		})
 		.use(createAuthRoutes(database, appOrigin))
 		.use(createTicketRoutes(database))
+		.use(createReportRoutes(database))
 		.use(createTicketRevisionEventRoutes(database))
 		.use(createUserRoutes(database, appOrigin))
 		.use(createOrganizationImpactRoutes(database, appOrigin))

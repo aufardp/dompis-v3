@@ -4753,3 +4753,14 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Remaining gates: Phase 5 report/drilldown/export parity and Phase 3B provider completeness. These do not block completion of the F01 Ticket Management implementation; do not describe upstream sync as complete or fully current based on local polling.
 - Rollback: revert `ticket-sync-freshness.ts`, its test, the sync-health/API and UI freshness fields, ADR-082, and the phase/handover updates together. Existing run status and last-success timestamps remain independently available.
 - Suggested commit: `feat(tickets): surface source freshness and align filters`.
+
+## 2026-12-02 WIB — Phase 5 scoped Semesta and Rekap API foundation
+
+- Agent / branch / commit: Codex; current worktree; no commit created.
+- Status: Phase 5 remains in progress. This change does not satisfy the full report phase gate.
+- Changes: added WIB Semesta range normalization (30-day default, 31-day maximum, invalid/incomplete range rejection), scoped Semesta headline and KPI segment counts, and SQL trends by ticket type and workzone using the same authorization and date predicates. Added a daily Rekap Workorder aggregate by workzone, operational bucket and canonical lifecycle, plus hourly close counts based on `closed_at` WIB. Unknown lifecycle is not coerced into open or closed. Routes require `tickets.read` and are no-store.
+- Verification: `bun run typecheck` passed; `bun run build` passed; `git diff --check` passed. The auth/API integration test passed on disposable database `dompis_v3_test_reports_phase5_20261202` (1 test, 135 assertions), including child-scope exclusion, Semesta segment/trend total parity, 31-day rejection, and Rekap matrix parity. The disposable database was created and migrated locally for this test; `dompis_v3` was not the test target. No live NOSSA GET or customer payload was used.
+- Remaining Phase 5 gates: Detail WO HI list and filters, Rekap cell drilldown parity, streaming CSV implementation with 50,000-row preflight and safe fields/formula handling, Semesta list integration, report UI/navigation, cross-report parity tests and browser verification. No CSV endpoint was added because a bounded in-memory response would violate the approved streaming export contract.
+- Schema / dependencies: no migration or dependency changes. No query-plan-based index changes.
+- Rollback: revert `apps/api/src/reports.ts`, `apps/api/src/report-time.ts` and its test, `packages/db/src/reports.ts`, ticket predicate date support, app registration, integration assertions, package exports and this documentation entry as one report-foundation change set.
+- Suggested commit message: `feat(reports): add scoped Semesta and workorder aggregates`.
