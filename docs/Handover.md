@@ -5636,3 +5636,22 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Limits: mode consistency diuji sintetis. Kelengkapan semua child rows, page lanjutan, stable pagination, dan hasil live independen belum terbukti; GAMAS/API tetap PARTIAL.
 - Rollback: revert perubahan parser/client/scanner dan test/docs ini; tidak ada migration atau data restore.
 - Next: bila budget baru disetujui, validasi satu parent di kedua endpoint dengan limit/offset yang eksplisit dan bandingkan child set. Jangan nyatakan coverage lengkap atau mengubah status/KPI berdasarkan parent.
+## 2026-12-07 WIB, parent fallback sampai ke mock writer
+- Objective: membuktikan response fallback yang disanitasi mengalir utuh melewati client, scanner dan proyeksi sebelum writer menerima fakta ticket.
+- Test: satu sync-cycle test menjalankan payload sintetis parent fallback lewat request client untuk `nossa` dan `nossa_closed`; response body tetap memakai `resource=nossa`. Writer harus menerima hanya dua child incidents dengan `fields.gamasIncident` menunjuk parent dan stream tetap mengikuti endpoint yang diminta. Assertion memastikan parent tidak menjadi canonical ticket dan coverage tetap provisional.
+- Result: focused sync-cycle suite 7/7 pass, 33 expectations. DASE offline suite 101 pass/0 fail/374 expectations across 20 files. Root `bun run typecheck` lulus (Svelte 0 error/0 warning; API/worker TypeScript lulus); final `git diff --check` lulus.
+- Files: `apps/worker/src/nossa-sync-cycle.test.ts`, Sync Test Plan, dan Handover. Tidak mengubah production writer, database, ataupun status ticket.
+- Data/API: fixture memakai incident sintetis; tidak ada DB access/mutation atau upstream GET.
+- Limits: mock writer memverifikasi isi batch, belum menjalankan PostgreSQL transaction/replay khusus untuk fallback. Page completeness dan stable pagination tetap belum diketahui.
+- Rollback: revert test dan catatan; tidak ada data/schema rollback.
+- Next: jalankan typecheck/diff validation akhir. Untuk menguji kelengkapan child set pada provider diperlukan jatah GET baru; jangan menebak dari `meta.count`.
+## 2026-12-07 WIB, parent fallback tersimpan pada PostgreSQL disposable
+- Objective: membuktikan relation GAMAS dari response closed fallback benar-benar tersimpan melalui client, scanner, projection dan writer PostgreSQL, bukan hanya sampai mock writer.
+- Test: `nossa-gamas.integration.test.ts` menjalankan `runNossaSyncCycleWithDatabase` di `dompis_v3_test_migration_reconcile` dengan endpoint `/nossa-closed`, response sintetis ber-resource `nossa`, dua child incidents, dan parent relation. Kueri sesudah commit memastikan dua child rows punya `gamas_incident` serta `source_endpoint=nossa_closed`, dan tidak ada parent ticket.
+- Results: final integration run 1/1 pass, 5 expectations. Test menghapus 2 ticket, 1 sync run, 1 source catalog row, dan quarantine (0 row); test memeriksa seluruh sisa bernilai 0 serta mengembalikan revision ke snapshot sebelumnya. Percobaan awal gagal karena derive kosong dan catalog fixture kosong; fixture diperbaiki menggunakan catalog resolver runtime dan satu catalog row sintetis. Typecheck sempat menemukan `toSorted()` tidak didukung target project; test memakai `[...children].sort()` dan `bun run typecheck` kemudian lulus (Svelte 0 error/0 warning; API/worker TypeScript lulus). `git diff --check` lulus.
+- Command: `DATABASE_URL='postgresql://pakbreng@localhost/dompis_v3_test_migration_reconcile?host=%2Ftmp' DOMPIS_TEST_DATABASE_NAME=dompis_v3_test_migration_reconcile bun --no-env-file test apps/worker/src/nossa-gamas.integration.test.ts`. Sandbox pertama menolak socket PostgreSQL; pengulangan dengan akses eskalasi berhasil.
+- Files: `apps/worker/src/nossa-gamas.integration.test.ts`, Sync Test Plan, Handover.
+- Safety: database hanya disposable; tidak ada persistent `dompis_v3` mutation atau upstream GET. Identitas dan payload memakai data sintetis.
+- Limits: membuktikan satu response page di PostgreSQL, bukan kelengkapan semua anak atau pagination provider. API/GAMAS tetap PARTIAL.
+- Rollback: cleanup dijalankan dan diverifikasi oleh tes; tidak ada migration.
+- Next: page continuation tetap memerlukan budget upstream yang baru; performance and operational-readiness gates tetap terbuka.

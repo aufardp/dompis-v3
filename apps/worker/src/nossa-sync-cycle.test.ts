@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { NossaWindowPageResponseResult } from '@dompis/contracts';
-import type { NossaPageFetchResult } from './nossa-client';
+import { fetchNossaWindowPage, type NossaPageFetchResult } from './nossa-client';
 import { runNossaSyncCycle } from './nossa-sync-cycle';
 
 const baseRow = { Incident: 'INC-SYNTHETIC-1', Status: 'BACKEND', summary: 'synthetic' };
@@ -102,4 +102,46 @@ test.each([
 	expect(result).toMatchObject({ projected: 1, rejected: 0, checkpointEligible: false });
 	expect(writes).toHaveLength(1);
 	expect(writes[0]).toMatchObject({ sourceEndpoint: resource, stream, observations: [{ incident: baseRow.Incident, status }] });
+});
+
+test('ingests parent fallback children from both endpoints without creating a parent ticket', async () => {
+	const parent = 'INC-PARENT';
+	const children = ['INC-CHILD-1', 'INC-CHILD-2'];
+	const fallbackResponse = {
+		ok: true,
+		resource: 'nossa',
+		matched_by: 'induk_gamas',
+		is_induk: true,
+		induk_gamas: parent,
+		filters: { incident: parent },
+		meta: { count: 2, limit: 100, offset: 0, is_induk: true },
+		data: children.map((Incident) => ({ Incident, Induk_gamas: parent, Status: 'BACKEND',
+			Status_Date: '2026-12-07T16:00:00+07:00', Last_Update_Ticket: '2026-12-07T16:00:00+07:00' })),
+		generated_at: '2026-12-07T16:01:00+07:00'
+	};
+
+	for (const resource of ['nossa', 'nossa_closed'] as const) {
+		const writes: Array<{ sourceEndpoint: string; stream: string; observations: readonly { incident: string; fields: Readonly<Record<string, unknown>> }[] }> = [];
+		const result = await runNossaSyncCycle({
+			runId: '00000000-0000-4000-8000-000000000001',
+			stream: resource === 'nossa' ? 'open' : 'closed', sourceEndpoint: resource,
+			request: { baseUrl: 'https://bridge.example', resource, incident: parent, limit: 100,
+				dateFrom: '2026-12-07', dateTo: '2026-12-07' },
+			fetchPage: (request) => fetchNossaWindowPage(request, {
+				fetchImpl: async () => Response.json(fallbackResponse)
+			}),
+			derive: () => ({}),
+			writeBatch: async ({ sourceEndpoint, stream, observations }) => { writes.push({ sourceEndpoint, stream, observations }); },
+			onRejected: async () => {}
+		});
+
+		expect(result).toMatchObject({ scanState: 'observed_end', projected: 2, rejected: 0, checkpointEligible: false });
+		expect(writes).toHaveLength(1);
+		expect(writes[0]).toMatchObject({
+			sourceEndpoint: resource,
+			stream: resource === 'nossa' ? 'open' : 'closed',
+			observations: children.map((incident) => ({ incident, status: 'BACKEND', fields: { gamasIncident: parent } }))
+		});
+		expect(writes[0]?.observations.map(({ incident }) => incident)).not.toContain(parent);
+	}
 });
