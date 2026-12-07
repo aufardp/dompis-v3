@@ -387,3 +387,44 @@ Pada mixed workload tanpa profiler, fixture 100k/393, kandidat query LATERAL + d
 Pool sweep pada workload 80 VU/direct filter tidak mendukung perubahan pool default. Pool 16 memberi 1.092 request/10 error; pool 32 memberi 1.161/7; pool 48 memberi 751/105 dan banyak route mencapai timeout 3 detik. Hasil pool48 memperlihatkan sampel DB aktif rendah tetapi CPU API lebih tinggi; bukti ini belum cukup untuk menyebut akar CPU atau connection acquisition. Pertahankan 32 sebagai konfigurasi benchmark saat ini, bukan klaim optimum production.
 
 Kesimpulan operasional: bottleneck 80 VU bukan writer trigger (writer query mean sekitar 1 ms/call), melainkan query read yang mengulang ranking/aggregate pada concurrent load. Prioritas kerja berikutnya adalah mengurangi jumlah scan atau mempersempit kandidat dan membuktikan dengan EXPLAIN/query-plan pada workload yang sama; ukur CPU PostgreSQL/host dan instrumentasikan pool acquisition sebelum menyebut CPU atau pool sebagai akar tunggal. Jangan menambahkan index baru sebelum plan menunjukkan scan path yang harus diperbaiki.
+
+## Eksperimen tambahan priority top-N, 2026-12-07 WIB
+
+Eksperimen SQL-only membandingkan query global top-51 dengan kandidat `CROSS JOIN LATERAL` yang mengambil top-51 per Workzone lalu mengurutkan hasil gabungannya. Kedua halaman pertama dan kedua menghasilkan 51 ID dengan urutan identik. Fixture terdiri dari 500.000 ticket sintetis open dan satu Area; query memakai urutan priority, `reported_at DESC NULLS LAST`, lalu UUID DESC. Masing-masing query dijalankan lima kali memakai `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)`.
+
+| Workzone dalam scope | Halaman | Global top-N median (ms) | LATERAL per Workzone median (ms) | Shared hits global / LATERAL | Hasil ID dan urutan |
+|---:|---:|---:|---:|---:|---|
+| 32 | 1 | 152,9 | 1,3 | 12.238 / 1.670 | Sama |
+| 32 | 2 | 173,8 | 1,2 | 12.237 / 1.718 | Sama |
+| 393 | 1 | 152,9 | 21,0 | 14.281 / 22.116 | Sama |
+| 393 | 2 | 178,3 | 20,5 | 14.281 / 22.165 | Sama |
+
+Pada query terisolasi, kandidat tetap lebih cepat saat scope melebar ke 393 Workzone, tetapi memakai lebih banyak buffer hits pada scope tersebut. Ini menunjukkan biaya kandidat ikut bertambah terhadap cardinality scope; hasil 32 Workzone tidak boleh dipakai sebagai proyeksi untuk semua Area. Eksperimen belum melibatkan closed-today union, seluruh filter, grant pada setiap tingkat hierarchy, dan beban pengguna bersamaan. Karena itu kandidat belum diaktifkan pada `listTickets` dan tidak dianggap lolos parity aplikasi.
+
+Untuk endpoint penuh, baseline Phase 6 pada 100.000 ticket/393 Workzone, Area grant, pool 32, writer 375 ticket per tier, dan route set `list,detail` memberi hasil berikut:
+
+| VU | Request / error | List p95 (ms) | Detail p95 (ms) | Maksimum backend aktif / menunggu | Rollup mismatch |
+|---:|---:|---:|---:|---:|---:|
+| 20 | 300 / 0 | 228,1 | 57,7 | 11 / 0 | 0 |
+| 80 | 1.200 / 0 | 725,3 | 614,9 | 26 / 1 | 0 |
+
+## Candidate implementation follow-up, 2026-12-07 WIB
+
+An isolated worktree (`/private/tmp/dompis-v3-dase-priority-current`) implemented a guarded area-scoped LATERAL candidate. The subquery returns ticket ID and ordering fields per Workzone; the outer query fetches the full projection. PostgreSQL integration compared open/current populations, first and keyset pages, and shadow mode: 3 tests passed, 12 assertions. API shadow parity passed six filter/cursor variants on 100k synthetic tickets/393 Workzones; rollup mismatch was 0.
+
+Matched API+writer measurements used Area grant, pool 32, 100k synthetic tickets/393 Workzones, 375 writer rows, 15 seconds and 20 VU, routes List and Detail:
+
+| Mode | Requests / errors | List p95 | Detail p95 | API CPU p95 | RSS max | Rollup mismatch |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline | 300 / 0 | 391 ms | 366 ms | 15.2% | 47.9 MiB | 0 |
+| Candidate | 139 / 39 | 3,001 ms | 3,001 ms | 8.16% | 43.8 MiB | 0 |
+
+Pengulangan diagnostik kandidat dengan pengelompokan jenis error menghasilkan 148 request/43 error: List 75/28 error dan Detail 73/15 error. Seluruh 43 error adalah `TimeoutError` dari batas 3 detik pada client benchmark; p95 kedua route 3.001 ms. Writer tetap menyelesaikan 375 row, CPU API p95 9,53%, RSS maksimum 46,7 MiB, maksimum empat backend aktif dan tidak ada sampel backend menunggu, rollup mismatch 0. Ini memastikan kegagalan yang terlihat merupakan request timeout, bukan HTTP 5xx yang teramati. Penyebab query/pool/API di balik timeout masih belum diketahui; sampel backend sesaat tidak cukup mengesampingkan wait yang lebih singkat atau query execution yang mahal.
+
+Each run started from a freshly migrated disposable DB. Baseline exceeded the 350 ms threshold but had no request errors. Candidate performed worse and the harness stopped before 80 VU. The harness reports error totals, not their exact status or cause; p95 near the three-second client timeout is consistent with requests stalling but does not prove the specific cause. SQL-only results and API-level results therefore disagree. Candidate performance is **FAIL** and must not be integrated or enabled. Full scope parity, DB/host CPU and I/O measurements, and root-cause attribution remain NOT TESTED. The runtime prototype exists only in the scratch worktree, not `main`.
+
+The first parity-only run had a harness preflight issue: it required Semesta summary although the selected routes were only List and Detail. The scratch harness was corrected to condition summary parity on the Semesta route being selected; the repeated parity run passed. This failed attempt is excluded from benchmark results.
+
+Ambang kedua route adalah 350 ms. Tier 20 lulus; tier 80 gagal latency meski tidak mengembalikan HTTP error. Sampling `pg_stat_activity` menemukan setidaknya satu sesi menunggu pada 3 dari 14 sampel, maksimum satu; ini bukan pengukuran waktu antre connection pool. RSS API maksimum 72,7 MiB dan CPU proses API p95 18,71% pada tier 80; CPU PostgreSQL/host dan disk I/O tetap tidak diukur. Hasil endpoint baseline ini menegaskan masalah pada beban yang diuji, tetapi belum membuktikan LATERAL menyelesaikannya.
+
+Harness benchmark mengharuskan seluruh preflight route ada pada candidate API. Percobaan pada worktree `main` berhenti sebelum load karena route Phase 6 `/reports/semesta/workzones` tidak tersedia; fixture disposable dibuang. Percobaan SQL-only pada worktree baru tanpa migration rollup juga dihentikan sebelum query karena fungsi rebuild belum tersedia; database disposable itu dibuang. Pengukuran yang dicatat berasal dari worktree Phase 6 yang memuat route dan schema yang sesuai. Tidak ada endpoint provider atau database aplikasi yang digunakan.
