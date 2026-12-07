@@ -11,7 +11,8 @@ function page(
 	offset: number,
 	incidents: readonly string[],
 	limit = 2,
-	statusDates: readonly (string | null | undefined)[] = []
+	statusDates: readonly (string | null | undefined)[] = [],
+	incidentLookupMode?: 'incident' | 'induk_gamas'
 ): NossaPageFetchResult {
 	const template = fixture.open;
 	const sourceRow = template.data as readonly Record<string, unknown>[];
@@ -32,6 +33,7 @@ function page(
 			limit,
 			offset,
 			rowCount: incidents.length,
+			...(incidentLookupMode === undefined ? {} : { incidentLookupMode }),
 			observations,
 			rejections: []
 		} as Extract<NossaWindowPageResponseResult, { readonly ok: true }>
@@ -115,6 +117,17 @@ describe('scanNossaWindowPages', () => {
 		expect(result.scanState).toBe('invalid_sequence');
 		expect(result.failureReason).toBe('repeated_incident');
 		expect(result.observations.map((item) => item.incident)).toEqual(['INC-1', 'INC-2']);
+		expect(result.checkpointEligible).toBe(false);
+	});
+
+	test('marks an exact-incident scan invalid when the upstream changes from children to the exact parent', async () => {
+		const result = await scanNossaWindowPages({ ...request, incident: 'INC-PARENT' }, async (input) =>
+			input.offset === 0
+				? page(0, ['INC-CHILD-1', 'INC-CHILD-2'], 2, [], 'induk_gamas')
+				: page(input.offset, ['INC-PARENT'], 2, [], 'incident'));
+
+		expect(result.scanState).toBe('invalid_sequence');
+		expect(result.failureReason).toBe('lookup_mode_changed');
 		expect(result.checkpointEligible).toBe(false);
 	});
 

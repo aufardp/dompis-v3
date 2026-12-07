@@ -54,10 +54,13 @@ export async function scanNossaWindowPages(
 		}
 		const responsePage = result.page;
 		if (responsePage.limit !== request.limit || responsePage.offset !== offset ||
-			responsePage.requestedResource !== request.resource) {
+			responsePage.requestedResource !== request.resource ||
+			(request.incident !== undefined && responsePage.incidentLookupMode === undefined)) {
 			return {
 				scanState: 'invalid_sequence', observations, rejections, pagesFetched: pages.length,
-				coverageProven: false, checkpointEligible: false, failureReason: 'page_request_mismatch'
+				coverageProven: false, checkpointEligible: false,
+				failureReason: request.incident !== undefined && responsePage.incidentLookupMode === undefined
+					? 'incident_lookup_mode_missing' : 'page_request_mismatch'
 			};
 		}
 		observations.push(...responsePage.observations);
@@ -76,10 +79,12 @@ export async function scanNossaWindowPages(
 				...responsePage.observations.map((observation) => observation.incident),
 				...responsePage.rejections.flatMap((rejection) => rejection.incident === null ? [] : [rejection.incident])
 			],
-			statusDates: responsePage.observations.map((observation) => observation.sourceStatusDate)
+			statusDates: responsePage.observations.map((observation) => observation.sourceStatusDate),
+			...(responsePage.incidentLookupMode === undefined ? {} : { incidentLookupMode: responsePage.incidentLookupMode })
 		});
 		const inspected = inspectNossaWindowScan(request.limit, pages);
 		if (inspected.kind === 'repeated_incident' || inspected.kind === 'invalid_page_sequence' ||
+			inspected.kind === 'lookup_mode_changed' ||
 			inspected.kind === 'status_date_order_regression') {
 			return {
 				scanState: 'invalid_sequence', observations: keepLatestObservationPerIncident(observations), rejections, pagesFetched: pages.length,

@@ -101,6 +101,23 @@ test('accepts documented parent GAMAS fallback and returns all correlated child 
 	});
 });
 
+test('accepts the nossa response resource alias for parent lookup requested from nossa-closed', () => {
+	const parent = 'INC-PARENT';
+	const response = {
+		...fixture.open,
+		resource: 'nossa',
+		filters: { incident: parent },
+		matched_by: 'induk_gamas',
+		is_induk: true,
+		induk_gamas: parent,
+		meta: { ...fixture.open.meta, is_induk: true },
+		data: [{ ...fixture.open.data[0], Incident: 'INC-CHILD-1', Induk_gamas: parent }]
+	};
+
+	expect(validateNossaExactIncidentResponse({ resource: 'nossa_closed', incident: parent, limit: 100, offset: 0 }, response))
+		.toMatchObject({ ok: true, resource: 'nossa_closed', isInduk: true, indukGamas: parent });
+});
+
 test('rejects a GAMAS fallback child linked to a different parent', () => {
 	const parentResponse = {
 		...fixture.open,

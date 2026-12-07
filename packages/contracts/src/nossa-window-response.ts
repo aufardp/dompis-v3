@@ -44,6 +44,8 @@ export type NossaWindowPageResponseResult =
 		readonly limit: number;
 		readonly offset: number;
 		readonly rowCount: number;
+		/** Present only for exact incident lookup; carried through pagination for mode consistency checks. */
+		readonly incidentLookupMode?: 'incident' | 'induk_gamas';
 		readonly observations: readonly NossaWindowObservation[];
 		readonly rejections: readonly NossaWindowPageRejection[];
 	};

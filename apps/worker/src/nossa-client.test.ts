@@ -295,10 +295,8 @@ test('requests an exact incident without date limits and rejects an unrelated re
 test('keeps a validated parent fallback as child incidents with their parent relation', async () => {
 	const parent = 'INC-PARENT';
 	const children = ['INC-CHILD-1', 'INC-CHILD-2'];
-	const result = await fetchNossaWindowPage({
-		resource: 'nossa', incident: parent, baseUrl: 'https://bridge.example',
-		dateFrom: '2026-12-07', dateTo: '2026-12-07', limit: 100, offset: 0
-	}, { fetchImpl: async () => Response.json({
+	const requestedPaths: string[] = [];
+	const fallbackResponse = {
 		ok: true,
 		resource: 'nossa',
 		matched_by: 'induk_gamas',
@@ -311,12 +309,26 @@ test('keeps a validated parent fallback as child incidents with their parent rel
 			Status_Date: '2026-12-07T16:00:00+07:00', Last_Update_Ticket: '2026-12-07T16:00:00+07:00'
 		})),
 		generated_at: '2026-12-07T16:01:00+07:00'
-	}) });
+	};
 
-	if (!result.ok) throw new Error(`validated_parent_fallback_expected:${result.reason}`);
-	expect(result.page.observations.map((observation) => observation.incident)).toEqual(children);
-	const projections = result.page.observations.map((observation) => projectNossaTicketSourceFields(observation.sourceRow));
-	expect(projections.map((projection) => projection.ok
-		? { incident: projection.incident, gamasIncident: projection.fields.gamasIncident }
-		: projection)).toEqual(children.map((incident) => ({ incident, gamasIncident: parent })));
+	for (const resource of ['nossa', 'nossa_closed'] as const) {
+		const result = await fetchNossaWindowPage({
+			resource, incident: parent, baseUrl: 'https://bridge.example',
+			dateFrom: '2026-12-07', dateTo: '2026-12-07', limit: 100, offset: 0
+		}, { fetchImpl: async (input) => {
+			requestedPaths.push(new URL(String(input)).pathname);
+			return Response.json(fallbackResponse);
+		} });
+
+		if (!result.ok) throw new Error(`validated_parent_fallback_expected:${result.reason}`);
+		expect(result.page.incidentLookupMode).toBe('induk_gamas');
+		expect(result.page.requestedResource).toBe(resource);
+		expect(result.page.observedResource).toBe('nossa');
+		expect(result.page.observations.map((observation) => observation.incident)).toEqual(children);
+		const projections = result.page.observations.map((observation) => projectNossaTicketSourceFields(observation.sourceRow));
+		expect(projections.map((projection) => projection.ok
+			? { incident: projection.incident, gamasIncident: projection.fields.gamasIncident }
+			: projection)).toEqual(children.map((incident) => ({ incident, gamasIncident: parent })));
+	}
+	expect(requestedPaths).toEqual(['/api/metabase-bridge/nossa', '/api/metabase-bridge/nossa-closed']);
 });

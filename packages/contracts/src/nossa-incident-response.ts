@@ -89,7 +89,11 @@ export function validateNossaExactIncidentResponse(
 	}
 	if (!isObject(input) || input.ok !== true || !Array.isArray(input.data) ||
 		typeof input.generated_at !== 'string' || input.generated_at.length === 0) return { ok: false, reason: 'invalid_envelope' };
-	if (input.resource !== request.resource) return { ok: false, reason: 'unexpected_resource' };
+	const knownClosedResourceAlias = request.resource === 'nossa_closed' && input.resource === 'nossa';
+	if ((input.resource !== 'nossa' && input.resource !== 'nossa_closed') ||
+		(input.resource !== request.resource && !knownClosedResourceAlias)) {
+		return { ok: false, reason: 'unexpected_resource' };
+	}
 	if (!isObject(input.filters) || normalizedIncident(input.filters.incident) !== incident) {
 		return { ok: false, reason: 'incident_filter_mismatch' };
 	}

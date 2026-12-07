@@ -2,7 +2,7 @@
 
 ## Bukti saat ini
 
-Probe live agent sebelumnya hanya memperlihatkan exact incident match pada dua kandidat parent. Pada 2026-12-07 pemilik membagikan satu respons parent fallback: `matched_by=induk_gamas`, `is_induk=true`, parent envelope konsisten, dan dua row anak masing-masing membawa `Induk_gamas` yang sama dengan parent. Identitas dan payload asli tidak disimpan. Ini membuktikan jalur fallback muncul pada setidaknya satu respons, bukan bahwa hasilnya lengkap. Paginasi anak, keberadaan anak tambahan, batas umur parent, dan perilaku kedua endpoint masih **belum diketahui**. Parser kontrak dan client kini menolak fallback yang metadata atau hubungan row-to-parent-nya tidak cocok. Lihat [API behavior evidence](API-Behavior-Report.md).
+Probe live agent sebelumnya hanya memperlihatkan exact incident match pada dua kandidat parent. Pada 2026-12-07 pemilik membagikan satu respons parent fallback dan mengonfirmasi pola itu berlaku ketika parameter incident dipakai di `/nossa` maupun `/nossa-closed`: `matched_by=induk_gamas`, `is_induk=true`, dan dua row anak membawa `Induk_gamas` yang sama dengan parent. Contoh respons dapat menulis `resource=nossa` walaupun endpoint yang dipanggil `/nossa-closed`; client menyimpan `requestedResource` dan `observedResource` secara terpisah. Identitas dan payload asli tidak disimpan. Ini membuktikan fallback teramati di kedua jalur, bukan bahwa hasilnya lengkap. Paginasi anak, keberadaan anak tambahan, dan batas umur parent masih **belum diketahui**. Parser menolak metadata/relasi yang tidak cocok; pemindai juga menggagalkan scan jika mode lookup berubah di antara offset pages. Lihat [API behavior evidence](API-Behavior-Report.md).
 
 ## Aturan aman untuk implementasi berikutnya
 

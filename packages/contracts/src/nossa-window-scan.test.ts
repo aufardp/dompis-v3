@@ -29,6 +29,12 @@ test('stops when any incident repeats or a response does not match requested pag
 		.toEqual({ kind: 'invalid_page_sequence' });
 });
 
+test('rejects exact and parent-GAMAS lookup modes changing between pages', () => {
+	const childPage = { ...observedPage(0, ['INC-CHILD-1', 'INC-CHILD-2']), incidentLookupMode: 'induk_gamas' as const };
+	const parentPage = { ...observedPage(2, ['INC-PARENT']), incidentLookupMode: 'incident' as const };
+	expect(inspectNossaWindowScan(2, [childPage, parentPage])).toEqual({ kind: 'lookup_mode_changed' });
+});
+
 test('detects Status_Date regressions within a page and across page boundaries', () => {
 	const earlier = '2026-12-02T13:40:00+07:00';
 	const later = '2026-12-02T13:41:00+07:00';

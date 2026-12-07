@@ -6,6 +6,8 @@ export interface NossaWindowPage {
 	readonly incidents: readonly string[];
 	/** Optional upstream Status_Date values in incident order, when available. */
 	readonly statusDates?: readonly (string | null | undefined)[];
+	/** Present for exact-incident scans; fallback mode must remain stable across pages. */
+	readonly incidentLookupMode?: 'incident' | 'induk_gamas';
 }
 
 type NossaWindowScanResult =
@@ -14,6 +16,7 @@ type NossaWindowScanResult =
 	| { readonly kind: 'observed_end' }
 	| { readonly kind: 'invalid_page_sequence' }
 	| { readonly kind: 'repeated_incident' }
+	| { readonly kind: 'lookup_mode_changed' }
 	| { readonly kind: 'status_date_order_regression' };
 
 const maximumPageLimit = 1000;
@@ -72,12 +75,15 @@ export function inspectNossaWindowScan(limit: number, pages: readonly NossaWindo
 	const observedIncidents = new Set<string>();
 	let nextOffset = 0;
 	let previousStatusTimestamp: number | null = null;
+	const initialLookupMode = pages[0]?.incidentLookupMode;
 	for (const [pageIndex, page] of pages.entries()) {
 		if (nextOffset > maximumOffset || page.offset !== nextOffset ||
 			page.limit !== limit || page.count < page.incidents.length || page.count > limit ||
-			(page.statusDates !== undefined && page.statusDates.length > page.incidents.length)) {
+			(page.statusDates !== undefined && page.statusDates.length > page.incidents.length) ||
+			(page.incidentLookupMode !== undefined && page.incidentLookupMode !== 'incident' && page.incidentLookupMode !== 'induk_gamas')) {
 			return { kind: 'invalid_page_sequence' };
 		}
+		if (pageIndex > 0 && page.incidentLookupMode !== initialLookupMode) return { kind: 'lookup_mode_changed' };
 
 		for (const incident of page.incidents) {
 			if (observedIncidents.has(incident)) return { kind: 'repeated_incident' };
