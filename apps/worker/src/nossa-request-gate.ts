@@ -11,13 +11,22 @@ export interface NossaRequestGateOptions {
 	readonly leaseMs?: number;
 	readonly circuitCooldownMs?: number;
 	readonly onGateError?: (phase: 'admission' | 'completion') => void;
+	readonly onGateEvent?: (event: NossaRequestGateEvent) => void;
 }
+
+export type NossaRequestGateEvent =
+	| { readonly type: 'request_gate_admitted'; readonly wait_ms: number }
+	| { readonly type: 'request_gate_lease_expired' }
+	| { readonly type: 'request_gate_auth_paused' }
+	| { readonly type: 'request_gate_circuit_open'; readonly retry_after_seconds: number }
+	| { readonly type: 'request_gate_retry_after'; readonly retry_after_seconds: number };
 
 interface GateClaim {
 	readonly token: string | null;
 	readonly waitMs: number;
 	readonly authPaused: boolean;
 	readonly circuitOpen: boolean;
+	readonly leaseExpired: boolean;
 }
 
 interface GateRow {
@@ -25,6 +34,7 @@ interface GateRow {
 	readonly leaseWaitMs: number | string;
 	readonly authPaused: boolean;
 	readonly circuitActive: boolean;
+	readonly leaseExpired: boolean;
 }
 
 function retryAfterMs(value: string | null, responseDate: string | null): number {
@@ -55,6 +65,17 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 	const onGateError = options.onGateError ?? ((phase: 'admission' | 'completion') => {
 		console.error({ event: 'nossa_request_gate_failed', phase });
 	});
+	const onGateEvent = options.onGateEvent ?? ((event: NossaRequestGateEvent) => {
+		const { type, ...fields } = event;
+		console.info({ event: type, ...fields });
+	});
+	const emitGateEvent = (event: NossaRequestGateEvent): void => {
+		try {
+			onGateEvent(event);
+		} catch {
+			console.error({ event: 'nossa_request_gate_telemetry_failed', source: event.type });
+		}
+	};
 	let locallyPaused = false;
 	let locallyCircuitOpen = false;
 
@@ -65,29 +86,30 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 					CEIL(EXTRACT(EPOCH FROM (next_allowed_at - clock_timestamp())) * 1000)::bigint ELSE 0 END AS "spacingWaitMs",
 				CASE WHEN lease_until > clock_timestamp() THEN
 					CEIL(EXTRACT(EPOCH FROM (lease_until - clock_timestamp())) * 1000)::bigint ELSE 0 END AS "leaseWaitMs",
-				COALESCE(circuit_until > clock_timestamp(), false) AS "circuitActive"
+				COALESCE(circuit_until > clock_timestamp(), false) AS "circuitActive",
+				lease_token IS NOT NULL AND lease_until <= clock_timestamp() AS "leaseExpired"
 				FROM public.sync_request_gate WHERE gate_key='nossa' FOR UPDATE`;
 			if (!row) throw new Error('nossa_request_gate_row_missing');
-			if (row.authPaused) return { token: null, waitMs: 0, authPaused: true, circuitOpen: false };
+			if (row.authPaused) return { token: null, waitMs: 0, authPaused: true, circuitOpen: false, leaseExpired: false };
 			if (row.circuitActive) {
-				return { token: null, waitMs: 0, authPaused: false, circuitOpen: true };
+				return { token: null, waitMs: 0, authPaused: false, circuitOpen: true, leaseExpired: false };
 			}
 			const delay = Math.max(Number(row.leaseWaitMs), Number(row.spacingWaitMs));
-			if (delay > 0) return { token: null, waitMs: Math.ceil(delay), authPaused: false, circuitOpen: false };
+			if (delay > 0) return { token: null, waitMs: Math.ceil(delay), authPaused: false, circuitOpen: false, leaseExpired: false };
 			const [reserved] = await transaction`UPDATE public.sync_request_gate SET
 				lease_token=gen_random_uuid(), lease_until=clock_timestamp() + (${leaseMs}::integer * interval '1 millisecond'),
 				next_allowed_at=clock_timestamp() + (${spacingMs}::integer * interval '1 millisecond'), updated_at=clock_timestamp()
 				WHERE gate_key='nossa' RETURNING lease_token AS token`;
 			if (!reserved?.token) throw new Error('nossa_request_gate_reservation_failed');
-			return { token: String(reserved.token), waitMs: 0, authPaused: false, circuitOpen: false };
+			return { token: String(reserved.token), waitMs: 0, authPaused: false, circuitOpen: false, leaseExpired: row.leaseExpired };
 		});
 	}
 
-	async function complete(token: string, response: Response | null, retryAfter: string | null = null, retryDate: string | null = null): Promise<void> {
-		await database.begin(async (transaction) => {
+	async function complete(token: string, response: Response | null, retryAfter: string | null = null, retryDate: string | null = null): Promise<boolean> {
+		return database.begin(async (transaction) => {
 			const [row] = await transaction`SELECT consecutive_failures AS failures FROM public.sync_request_gate
 				WHERE gate_key='nossa' AND lease_token=${token}::uuid FOR UPDATE`;
-			if (!row) return; // A newer lease owns state; stale completion must not clear or overwrite it.
+			if (!row) return false; // A newer lease owns state; stale completion must not clear or overwrite it.
 			const status = response?.status ?? 599;
 			const failures = status === 599 || status >= 500 ? Number(row.failures) + 1 : 0;
 			const opensCircuit = failures >= 3;
@@ -100,10 +122,12 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 				next_allowed_at=GREATEST(next_allowed_at, clock_timestamp() + (${retryDelay}::bigint * interval '1 millisecond'),
 					CASE WHEN ${opensCircuit} THEN clock_timestamp() + (${circuitCooldownMs}::integer * interval '1 millisecond') ELSE '-infinity'::timestamptz END),
 				updated_at=clock_timestamp() WHERE gate_key='nossa' AND lease_token=${token}::uuid`;
+			return opensCircuit;
 		});
 	}
 
 	const fetchImpl: FetchFunction = async (input, init) => {
+		const waitingStartedAt = Date.now();
 		for (;;) {
 			if (init?.signal?.aborted) {
 				throw init.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
@@ -116,10 +140,14 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 				return createNossaRequestGateFailureResponse();
 			}
 			if (admission.authPaused) {
+				if (!locallyPaused) emitGateEvent({ type: 'request_gate_auth_paused' });
 				locallyPaused = true;
 				return new Response(null, { status: 401 });
 			}
 			if (admission.circuitOpen) {
+				if (!locallyCircuitOpen) {
+					emitGateEvent({ type: 'request_gate_circuit_open', retry_after_seconds: Math.ceil(circuitCooldownMs / 1000) });
+				}
 				locallyCircuitOpen = true;
 				return createNossaCircuitOpenResponse(Math.ceil(circuitCooldownMs / 1000));
 			}
@@ -129,6 +157,8 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 				await wait(Math.max(1, Math.min(500, admission.waitMs)));
 				continue;
 			}
+			emitGateEvent({ type: 'request_gate_admitted', wait_ms: Math.max(0, Date.now() - waitingStartedAt) });
+			if (admission.leaseExpired) emitGateEvent({ type: 'request_gate_lease_expired' });
 			if (init?.signal?.aborted) {
 				await complete(admission.token, new Response(null, { status: 499 }));
 				throw init.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
@@ -138,7 +168,7 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 				response = await rawFetch(input, init);
 			} catch (error) {
 				try {
-					await complete(admission.token, init?.signal?.aborted ? new Response(null, { status: 499 }) : null);
+				await complete(admission.token, init?.signal?.aborted ? new Response(null, { status: 499 }) : null);
 				} catch {
 					onGateError('completion');
 					return createNossaRequestGateFailureResponse();
@@ -147,12 +177,23 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 			}
 			// Completion errors are fail-closed and must not be reclassified as transport errors.
 			try {
-				await complete(admission.token, response, response.headers.get('retry-after'), response.headers.get('date'));
+				const retryDelay = retryAfterMs(response.headers.get('retry-after'), response.headers.get('date'));
+				const circuitOpened = await complete(admission.token, response, response.headers.get('retry-after'), response.headers.get('date'));
+				if (retryDelay > 0) {
+					emitGateEvent({ type: 'request_gate_retry_after', retry_after_seconds: Math.ceil(retryDelay / 1000) });
+				}
+				if (circuitOpened) {
+					emitGateEvent({ type: 'request_gate_circuit_open', retry_after_seconds: Math.ceil(circuitCooldownMs / 1000) });
+					locallyCircuitOpen = true;
+				}
 			} catch {
 				onGateError('completion');
 				return createNossaRequestGateFailureResponse();
 			}
-			if (response.status === 401) locallyPaused = true;
+			if (response.status === 401) {
+				if (!locallyPaused) emitGateEvent({ type: 'request_gate_auth_paused' });
+				locallyPaused = true;
+			}
 			if (response.status >= 500) locallyCircuitOpen = true;
 			else locallyCircuitOpen = false;
 			return response;

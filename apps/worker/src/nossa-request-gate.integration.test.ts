@@ -200,6 +200,30 @@ test('does not reserve or send an API request after the caller has aborted', asy
 	}
 });
 
+test('emits sanitized admission timing and Retry-After telemetry', async () => {
+	await resetGate();
+	const database = await connectAsWorker();
+	const events: unknown[] = [];
+	try {
+		const gate = createNossaRequestGate(database, {
+			requestsPerMinute: 60_000,
+			fetchImpl: async () => new Response(null, { status: 429, headers: { 'retry-after': '1' } }),
+			onGateEvent: (event) => events.push(event)
+		});
+		const response = await gate('https://fixture.invalid');
+		expect(response.status).toBe(429);
+		expect(events).toEqual([
+			expect.objectContaining({ type: 'request_gate_admitted', wait_ms: expect.any(Number) }),
+			{ type: 'request_gate_retry_after', retry_after_seconds: 1 }
+		]);
+		expect(JSON.stringify(events)).not.toMatch(/fixture\.invalid|incident|authorization|payload/i);
+	} finally {
+		await database`RESET ROLE`;
+		await database.close();
+		await resetGate();
+	}
+});
+
 test('allows expired-lease takeover and ignores stale completion from the prior token', async () => {
 	await resetGate();
 	const firstDb = await connectAsWorker();
@@ -245,12 +269,14 @@ test('waits while a lease is live and admits after the lease expires', async () 
 	const workerDatabase = await connectAsWorker();
 	const adminDatabase = new SQL(databaseUrl, { max: 1 });
 	let physicalRequests = 0;
+	const events: unknown[] = [];
 	try {
 		await adminDatabase`UPDATE public.sync_request_gate SET lease_token=gen_random_uuid(),
 			lease_until=clock_timestamp() + interval '300 milliseconds', next_allowed_at='-infinity'::timestamptz
 			WHERE gate_key='nossa'`;
 		const gate = createNossaRequestGate(workerDatabase, {
 			requestsPerMinute: 60_000,
+			onGateEvent: (event) => events.push(event),
 			fetchImpl: async () => {
 				physicalRequests += 1;
 				return new Response(null, { status: 200 });
@@ -263,6 +289,7 @@ test('waits while a lease is live and admits after the lease expires', async () 
 		expect((await request).status).toBe(200);
 		expect(Date.now() - startedAt).toBeGreaterThanOrEqual(250);
 		expect(physicalRequests).toBe(1);
+		expect(events).toContainEqual({ type: 'request_gate_lease_expired' });
 	} finally {
 		await workerDatabase`RESET ROLE`;
 		await workerDatabase.close();
@@ -395,11 +422,12 @@ test('persists a 401 pause for all worker sessions until operator reset', async 
 	const firstDb = await connectAsWorker();
 	const secondDb = await connectAsWorker();
 	let requests = 0;
+	const events: unknown[] = [];
 	try {
 		const first = createNossaRequestGate(firstDb, { requestsPerMinute: 60_000, fetchImpl: async () => {
 			requests += 1;
 			return new Response(null, { status: 401 });
-		} });
+		}, onGateEvent: (event) => events.push(event) });
 		const second = createNossaRequestGate(secondDb, { requestsPerMinute: 60_000, fetchImpl: async () => {
 			requests += 1;
 			return new Response(null, { status: 200 });
@@ -408,6 +436,7 @@ test('persists a 401 pause for all worker sessions until operator reset', async 
 		expect((await second('https://fixture.invalid')).status).toBe(401);
 		expect(second.isAuthPaused()).toBe(true);
 		expect(requests).toBe(1);
+		expect(events).toContainEqual({ type: 'request_gate_auth_paused' });
 	} finally {
 		await firstDb`RESET ROLE`;
 		await secondDb`RESET ROLE`;
@@ -421,9 +450,11 @@ test('shares the three-failure circuit and respects durable Retry-After', async 
 	await resetGate();
 	const database = await connectAsWorker();
 	let requests = 0;
+	const events: unknown[] = [];
 	try {
 		const gate = createNossaRequestGate(database, {
 			requestsPerMinute: 60_000,
+			onGateEvent: (event) => events.push(event),
 			fetchImpl: async () => {
 				requests += 1;
 				return new Response(null, { status: 502 });
@@ -435,6 +466,7 @@ test('shares the three-failure circuit and respects durable Retry-After', async 
 		const blocked = await gate('https://fixture.invalid');
 		expect(blocked.status).toBe(503);
 		expect(requests).toBe(3);
+		expect(events).toContainEqual({ type: 'request_gate_circuit_open', retry_after_seconds: 30 });
 		const [circuit] = await database`SELECT consecutive_failures AS failures,
 			circuit_until > clock_timestamp() AS is_open FROM public.sync_request_gate WHERE gate_key='nossa'`;
 		expect(circuit).toEqual({ failures: 3, is_open: true });
