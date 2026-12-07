@@ -114,7 +114,8 @@ export function validateNossaExactIncidentResponse(
 	}
 	if (isInduk && input.matched_by !== 'induk_gamas') return { ok: false, reason: 'unexpected_lookup_mode' };
 	const metadata = input.meta;
-	if (!isObject(metadata) || metadata.count !== input.data.length || metadata.limit !== request.limit ||
+	if (!isObject(metadata) || !Number.isSafeInteger(metadata.count) || (metadata.count as number) < input.data.length ||
+		metadata.limit !== request.limit ||
 		metadata.offset !== request.offset || input.data.length > request.limit ||
 		(metadata.is_induk !== undefined && metadata.is_induk !== isInduk) || (isInduk && metadata.is_induk !== true)) {
 		return { ok: false, reason: 'invalid_metadata' };

@@ -95,7 +95,7 @@ export function validateNossaWindowPageResponse(
 	}
 	if (!hasSupportedFiltersShape(input.filters)) return { ok: false, reason: 'invalid_filters' };
 	const metadata = input.meta;
-	if (!isObject(metadata) || metadata.count !== input.data.length ||
+	if (!isObject(metadata) || !Number.isSafeInteger(metadata.count) || (metadata.count as number) < input.data.length ||
 		metadata.limit !== request.limit || metadata.offset !== request.offset ||
 		input.data.length > request.limit) {
 		return { ok: false, reason: 'invalid_metadata' };

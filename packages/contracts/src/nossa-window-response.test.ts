@@ -86,6 +86,26 @@ test('rejects wrong request bounds, resource, and page metadata', () => {
 	})).toEqual({ ok: false, reason: 'invalid_metadata' });
 });
 
+test('accepts page-local rows when meta.count may describe the full result set', () => {
+	const result = validateNossaWindowPageResponse({ ...pageRequest, limit: 2, offset: 2 }, {
+		...fixture.open,
+		data: [{ ...fixture.open.data[0], Incident: 'INC00000003' }],
+		meta: { count: 3, limit: 2, offset: 2 }
+	});
+
+	expect(result).toMatchObject({ ok: true, rowCount: 1, observations: [{ incident: 'INC00000003' }] });
+});
+
+test('rejects invalid or undersized meta.count without using it as page row count', () => {
+	for (const count of [-1, 1.5, '2', 0]) {
+		expect(validateNossaWindowPageResponse({ ...pageRequest, limit: 2 }, {
+			...fixture.open,
+			data: [fixture.open.data[0], { ...fixture.open.data[0], Incident: 'INC00000003' }],
+			meta: { count, limit: 2, offset: 0 }
+		})).toEqual({ ok: false, reason: 'invalid_metadata' });
+	}
+});
+
 test('classifies invalid row identity, status, clocks, and conflicting aliases for quarantine', () => {
 	const baseRow = fixture.open.data[0] as Record<string, unknown>;
 	const responseWithRow = (row: unknown) => ({

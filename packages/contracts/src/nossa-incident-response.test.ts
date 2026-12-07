@@ -118,6 +118,23 @@ test('accepts the nossa response resource alias for parent lookup requested from
 		.toMatchObject({ ok: true, resource: 'nossa_closed', isInduk: true, indukGamas: parent });
 });
 
+test('accepts a later GAMAS child page when meta.count may represent total children', () => {
+	const parent = 'INC-PARENT';
+	const children = ['INC-CHILD-3', 'INC-CHILD-4'];
+	const response = {
+		...fixture.open,
+		filters: { incident: parent },
+		matched_by: 'induk_gamas',
+		is_induk: true,
+		induk_gamas: parent,
+		meta: { count: 5, limit: 2, offset: 2, is_induk: true },
+		data: children.map((Incident) => ({ ...fixture.open.data[0], Incident, Induk_gamas: parent }))
+	};
+
+	expect(validateNossaExactIncidentResponse({ resource: 'nossa', incident: parent, limit: 2, offset: 2 }, response))
+		.toMatchObject({ ok: true, isInduk: true, observations: children.map((incident) => ({ incident })) });
+});
+
 test('rejects a GAMAS fallback child linked to a different parent', () => {
 	const parentResponse = {
 		...fixture.open,

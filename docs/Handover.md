@@ -5655,3 +5655,13 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Limits: membuktikan satu response page di PostgreSQL, bukan kelengkapan semua anak atau pagination provider. API/GAMAS tetap PARTIAL.
 - Rollback: cleanup dijalankan dan diverifikasi oleh tes; tidak ada migration.
 - Next: page continuation tetap memerlukan budget upstream yang baru; performance and operational-readiness gates tetap terbuka.
+
+## 2026-12-07 WIB, cardinality anak GAMAS bervariasi dan metadata count tidak diasumsikan total
+- Objective: menindaklanjuti klarifikasi pemilik bahwa dua anak pada response sebelumnya hanya kebetulan; jumlah anak GAMAS berubah-ubah.
+- Change: validator halaman biasa dan exact-incident kini menerima `meta.count` sebagai safe integer yang sekurangnya jumlah row yang dikirim pada page. Nilai itu tidak digunakan untuk menghentikan pagination atau membuktikan jumlah total. Ditambahkan coverage parent fallback dengan 1, 2, dan 5 anak sintetis memakai page size 2; kasus lima anak melewati tiga halaman dan setiap anak ditulis sekali, parent tidak ditulis sebagai ticket. Ditambahkan juga exact child-page offset 2 dengan meta count 5 dan row count 2.
+- TDD/verification: tes baru mula-mula gagal terhadap validator equality lama (`meta.count === data.length`), kemudian lulus setelah perubahan. Suite offline DASE 103 pass, 0 fail, 368 expectations across 19 files; focused contracts/sync-cycle 26 pass, 0 fail, 95 expectations. `bun run typecheck` lulus (web 0 error/0 warning, API/worker TS pass). `git diff --check` dijalankan pada penutupan.
+- Files: `packages/contracts/src/nossa-window-response.ts` dan test; `packages/contracts/src/nossa-incident-response.ts` dan test; `apps/worker/src/nossa-sync-cycle.test.ts`; `docs/synchronization/GAMAS-Strategy.md`, `API-Behavior-Report.md`, `Sync-Test-Plan.md`, dan Handover.
+- API/DB: tidak ada GET dan tidak ada database access/mutation. Hanya synthetic fixture. Budget GET sebelumnya tetap habis.
+- Evidence/limits: hasil pemilik tetap satu sampel live berisi dua anak. Tes 1/2/5 membuktikan aplikasi tidak hardcode jumlah anak dan bisa memproses lanjutan menurut offset simulasi; ini bukan bukti provider mengembalikan semua anak, `meta.count` semantics, stable pagination, atau complete coverage. GAMAS/API gates tetap PARTIAL.
+- Rollback: revert validator, tests, dan dokumentasi follow-up; tidak ada data/schema rollback.
+- Next: untuk mengonfirmasi pagination provider perlu budget GET baru; lanjutkan review DASE lain tanpa menandai coverage GAMAS complete. Tidak ada production rollout.

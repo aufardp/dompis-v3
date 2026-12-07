@@ -145,3 +145,41 @@ test('ingests parent fallback children from both endpoints without creating a pa
 		expect(writes[0]?.observations.map(({ incident }) => incident)).not.toContain(parent);
 	}
 });
+
+test.each([1, 2, 5])('ingests a variable GAMAS child count across pages (%i children)', async (childCount) => {
+	const parent = 'INC-PARENT';
+	const children = Array.from({ length: childCount }, (_, index) => `INC-CHILD-${index + 1}`);
+	const writes: string[] = [];
+	const result = await runNossaSyncCycle({
+		runId: '00000000-0000-4000-8000-000000000001',
+		stream: 'open', sourceEndpoint: 'nossa',
+		request: { baseUrl: 'https://bridge.example', resource: 'nossa', incident: parent, limit: 2,
+			dateFrom: '2026-12-07', dateTo: '2026-12-07' },
+		fetchPage: (request) => fetchNossaWindowPage(request, {
+			fetchImpl: async (input) => {
+				const url = new URL(String(input));
+				const offset = Number(url.searchParams.get('offset'));
+				const limit = Number(url.searchParams.get('limit'));
+				return Response.json({
+				ok: true,
+				resource: 'nossa',
+				matched_by: 'induk_gamas',
+				is_induk: true,
+				induk_gamas: parent,
+				filters: { incident: parent },
+				meta: { count: childCount, limit, offset, is_induk: true },
+				data: children.slice(offset, offset + limit).map((Incident) => ({ Incident, Induk_gamas: parent,
+					Status: 'BACKEND', Status_Date: null, Last_Update_Ticket: null })),
+				generated_at: '2026-12-07T16:01:00+07:00'
+				});
+			}
+		}),
+		derive: () => ({}),
+		writeBatch: async ({ observations }) => { writes.push(...observations.map(({ incident }) => incident)); },
+		onRejected: async () => {}
+	});
+
+	expect(result).toMatchObject({ scanState: 'observed_end', projected: childCount, rejected: 0 });
+	expect(writes).toEqual(children);
+	expect(writes).not.toContain(parent);
+});
