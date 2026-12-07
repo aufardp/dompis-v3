@@ -2,7 +2,7 @@
 
 ## Bukti saat ini
 
-Probe API Phase B hanya memperlihatkan exact incident match. Dua sesi live (11 GET pada 2026-12-04 dan 20 GET pada 2026-12-07) menguji dua kode yang dirujuk sebagai parent oleh data lokal; pada kedua hasil yang tercatat, provider mengembalikan exact incident, tanpa `is_induk=true` atau bukti fallback ke anak. Jadi auto-fallback anak, paginasi anak, batas umur parent, dan kelengkapan hasil masih **belum diketahui**. Lihat [API behavior evidence](API-Behavior-Report.md).
+Probe live agent sebelumnya hanya memperlihatkan exact incident match pada dua kandidat parent. Pada 2026-12-07 pemilik membagikan satu respons parent fallback: `matched_by=induk_gamas`, `is_induk=true`, parent envelope konsisten, dan dua row anak masing-masing membawa `Induk_gamas` yang sama dengan parent. Identitas dan payload asli tidak disimpan. Ini membuktikan jalur fallback muncul pada setidaknya satu respons, bukan bahwa hasilnya lengkap. Paginasi anak, keberadaan anak tambahan, batas umur parent, dan perilaku kedua endpoint masih **belum diketahui**. Parser kontrak dan client kini menolak fallback yang metadata atau hubungan row-to-parent-nya tidak cocok. Lihat [API behavior evidence](API-Behavior-Report.md).
 
 ## Aturan aman untuk implementasi berikutnya
 

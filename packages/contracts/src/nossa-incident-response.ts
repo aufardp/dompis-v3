@@ -19,6 +19,7 @@ export type NossaExactIncidentResponseError =
 	| 'invalid_metadata'
 	| 'invalid_row'
 	| 'invalid_row_alias'
+	| 'gamas_parent_mismatch'
 	| 'incident_row_mismatch';
 
 interface NossaIncidentObservation {
@@ -28,6 +29,8 @@ interface NossaIncidentObservation {
 	readonly sourceLastUpdate: string | null | undefined;
 	readonly cDescriptionServiceId: string | null | undefined;
 }
+
+type ValidatedNossaIncidentObservation = NossaIncidentObservation & { readonly gamasIncident: string | null };
 
 type NossaLookupResult =
 	| { readonly ok: false; readonly reason: NossaExactIncidentResponseError }
@@ -53,7 +56,7 @@ function isOptionalSourceText(value: unknown): value is string | null | undefine
 	return value === null || value === undefined || typeof value === 'string';
 }
 
-function readObservation(row: unknown): NossaIncidentObservation | NossaExactIncidentResponseError {
+function readObservation(row: unknown): ValidatedNossaIncidentObservation | NossaExactIncidentResponseError {
 	if (!isObject(row) || typeof row.Status !== 'string' || row.Status.trim().length === 0 ||
 		!isOptionalSourceText(row.Status_Date) || !isOptionalSourceText(row.Last_Update_Ticket)) return 'invalid_row';
 	const incident = normalizedIncident(row.Incident);
@@ -69,7 +72,8 @@ function readObservation(row: unknown): NossaIncidentObservation | NossaExactInc
 		status: row.Status,
 		sourceStatusDate: row.Status_Date,
 		sourceLastUpdate: row.Last_Update_Ticket,
-		cDescriptionServiceId
+		cDescriptionServiceId,
+		gamasIncident: rowAliases.fields.Induk_gamas == null ? null : normalizedIncident(rowAliases.fields.Induk_gamas)
 	};
 }
 
@@ -104,10 +108,11 @@ export function validateNossaExactIncidentResponse(
 		(typeof input.matched_by !== 'string' || input.matched_by.trim().length === 0)) {
 		return { ok: false, reason: 'unexpected_lookup_mode' };
 	}
+	if (isInduk && input.matched_by !== 'induk_gamas') return { ok: false, reason: 'unexpected_lookup_mode' };
 	const metadata = input.meta;
 	if (!isObject(metadata) || metadata.count !== input.data.length || metadata.limit !== request.limit ||
 		metadata.offset !== request.offset || input.data.length > request.limit ||
-		(metadata.is_induk !== undefined && metadata.is_induk !== isInduk)) {
+		(metadata.is_induk !== undefined && metadata.is_induk !== isInduk) || (isInduk && metadata.is_induk !== true)) {
 		return { ok: false, reason: 'invalid_metadata' };
 	}
 	if (!isInduk && input.data.length > 1) return { ok: false, reason: 'invalid_metadata' };
@@ -118,7 +123,14 @@ export function validateNossaExactIncidentResponse(
 		if ((!isInduk && observation.incident !== incident) || (isInduk && observation.incident === incident)) {
 			return { ok: false, reason: 'incident_row_mismatch' };
 		}
-		observations.push(observation);
+		if (isInduk && observation.gamasIncident !== incident) return { ok: false, reason: 'gamas_parent_mismatch' };
+		observations.push({
+			incident: observation.incident,
+			status: observation.status,
+			sourceStatusDate: observation.sourceStatusDate,
+			sourceLastUpdate: observation.sourceLastUpdate,
+			cDescriptionServiceId: observation.cDescriptionServiceId
+		});
 	}
 	return {
 		ok: true,

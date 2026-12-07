@@ -79,10 +79,11 @@ test('rejects malformed envelope, inconsistent pagination and invalid status or 
 });
 
 test('accepts documented parent GAMAS fallback and returns all correlated child observations', () => {
-	const childA = { ...fixture.open.data[0], Incident: 'INC00000011' };
-	const childB = { ...fixture.open.data[0], Incident: 'INC00000012', Status: 'PENDING' };
+	const childA = { ...fixture.open.data[0], Incident: 'INC00000011', Induk_gamas: openRequest.incident };
+	const childB = { ...fixture.open.data[0], Incident: 'INC00000012', Induk_gamas: openRequest.incident, Status: 'PENDING' };
 	const parentResponse = {
 		...fixture.open,
+		matched_by: 'induk_gamas',
 		is_induk: true,
 		induk_gamas: openRequest.incident,
 		meta: { ...fixture.open.meta, count: 2, is_induk: true },
@@ -100,9 +101,23 @@ test('accepts documented parent GAMAS fallback and returns all correlated child 
 	});
 });
 
+test('rejects a GAMAS fallback child linked to a different parent', () => {
+	const parentResponse = {
+		...fixture.open,
+		matched_by: 'induk_gamas',
+		is_induk: true,
+		induk_gamas: openRequest.incident,
+		meta: { ...fixture.open.meta, is_induk: true },
+		data: [{ ...fixture.open.data[0], Incident: 'INC00000011', Induk_gamas: 'INC00000099' }]
+	};
+	expect(validateNossaExactIncidentResponse(openRequest, parentResponse))
+		.toEqual({ ok: false, reason: 'gamas_parent_mismatch' });
+});
+
 test('rejects inconsistent GAMAS parent metadata and parent row returned as its own child', () => {
 	const parentResponse = {
 		...fixture.open,
+		matched_by: 'induk_gamas',
 		is_induk: true,
 		induk_gamas: openRequest.incident,
 		meta: { ...fixture.open.meta, is_induk: true }

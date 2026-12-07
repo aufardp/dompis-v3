@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
+import { projectNossaTicketSourceFields } from '@dompis/contracts';
 import { createNossaCircuitOpenResponse, createNossaRequestGateFailureResponse, fetchNossaWindowPage } from './nossa-client';
 
 const fixturePath = new URL('../../../docs/Phase-0C-NOSSA-Incident-Fixture-Sanitized.json', import.meta.url);
@@ -289,4 +290,33 @@ test('requests an exact incident without date limits and rejects an unrelated re
 			data: [{ Incident: 'INC-OTHER', Status: 'CLOSED' }] });
 	} });
 	expect(result).toEqual({ ok: false, reason: 'exact_incident_row_mismatch' });
+});
+
+test('keeps a validated parent fallback as child incidents with their parent relation', async () => {
+	const parent = 'INC-PARENT';
+	const children = ['INC-CHILD-1', 'INC-CHILD-2'];
+	const result = await fetchNossaWindowPage({
+		resource: 'nossa', incident: parent, baseUrl: 'https://bridge.example',
+		dateFrom: '2026-12-07', dateTo: '2026-12-07', limit: 100, offset: 0
+	}, { fetchImpl: async () => Response.json({
+		ok: true,
+		resource: 'nossa',
+		matched_by: 'induk_gamas',
+		is_induk: true,
+		induk_gamas: parent,
+		filters: { incident: parent },
+		meta: { count: 2, limit: 100, offset: 0, is_induk: true },
+		data: children.map((Incident) => ({
+			Incident, Induk_gamas: parent, Status: 'BACKEND',
+			Status_Date: '2026-12-07T16:00:00+07:00', Last_Update_Ticket: '2026-12-07T16:00:00+07:00'
+		})),
+		generated_at: '2026-12-07T16:01:00+07:00'
+	}) });
+
+	if (!result.ok) throw new Error(`validated_parent_fallback_expected:${result.reason}`);
+	expect(result.page.observations.map((observation) => observation.incident)).toEqual(children);
+	const projections = result.page.observations.map((observation) => projectNossaTicketSourceFields(observation.sourceRow));
+	expect(projections.map((projection) => projection.ok
+		? { incident: projection.incident, gamasIncident: projection.fields.gamasIncident }
+		: projection)).toEqual(children.map((incident) => ({ incident, gamasIncident: parent })));
 });
