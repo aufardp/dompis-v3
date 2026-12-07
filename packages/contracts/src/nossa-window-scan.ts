@@ -74,8 +74,8 @@ export function inspectNossaWindowScan(limit: number, pages: readonly NossaWindo
 	let previousStatusTimestamp: number | null = null;
 	for (const [pageIndex, page] of pages.entries()) {
 		if (nextOffset > maximumOffset || page.offset !== nextOffset ||
-			page.limit !== limit || page.count !== page.incidents.length || page.count > limit ||
-			(page.statusDates !== undefined && page.statusDates.length !== page.incidents.length)) {
+			page.limit !== limit || page.count < page.incidents.length || page.count > limit ||
+			(page.statusDates !== undefined && page.statusDates.length > page.incidents.length)) {
 			return { kind: 'invalid_page_sequence' };
 		}
 

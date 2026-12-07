@@ -11,12 +11,17 @@ test('updates the same ticket to closed when /nossa reports CLOSED', async () =>
 	const catalogValueId = 987654;
 	const runIds: string[] = [];
 	let sourceStatus = 'BACKEND';
+	let includeInvalidRow = true;
+	const invalidSourceRow = { Incident: 'SYNC-RUNTIME-REJECTED', Status: null, summary: 'private synthetic row' };
 	const [revisionBefore] = await database`SELECT revision FROM sync_revision WHERE singleton=true`;
 	try {
 		await database`INSERT INTO source_vlookup(value_id,jenis_tiket,customer_type_key,jenis_tiket_2_val,realm_b2b,flag_1)
 			VALUES(${catalogValueId},'REGULER',NULL,NULL,NULL,NULL)`;
-		const fetchPage = async (request: { resource: 'nossa' | 'nossa_closed'; limit: number; offset: number }): Promise<NossaPageFetchResult> => ({
-			ok: true,
+		const fetchPage = async (request: { resource: 'nossa' | 'nossa_closed'; limit: number; offset: number }): Promise<NossaPageFetchResult> => {
+			const rejections = includeInvalidRow
+				? [{ incident: 'SYNC-RUNTIME-REJECTED', reason: 'invalid_source_field' as const, sourceRow: invalidSourceRow }]
+				: [];
+			return { ok: true,
 			page: {
 				ok: true,
 				requestedResource: request.resource,
@@ -24,6 +29,8 @@ test('updates the same ticket to closed when /nossa reports CLOSED', async () =>
 				generatedAt: '2026-12-02T00:00:00+07:00',
 				limit: request.limit,
 				offset: request.offset,
+				rowCount: 1 + rejections.length,
+				rejections,
 				observations: [{
 					incident,
 					status: sourceStatus,
@@ -43,11 +50,13 @@ test('updates the same ticket to closed when /nossa reports CLOSED', async () =>
 					}
 				}]
 			} as Extract<NossaWindowPageResponseResult, { readonly ok: true }>
-		});
+			};
+		};
 
 		const sync = () => runNossaSyncStream({
 			database,
 			resource: 'nossa',
+			origin: 'scheduled_poll',
 			request: {
 				baseUrl: 'https://bridge.example',
 				resource: 'nossa',
@@ -59,14 +68,24 @@ test('updates the same ticket to closed when /nossa reports CLOSED', async () =>
 		});
 
 		const result = await sync();
-		expect(result).toMatchObject({ scanState: 'observed_end', pagesFetched: 1, projected: 1, rejected: 0, checkpointEligible: false });
-		const [run] = await database`SELECT id,status,pages,fetched,inserted,updated,unchanged,rejected,error_code FROM sync_runs WHERE stream='open' ORDER BY started_at DESC LIMIT 1`;
+		expect(result).toMatchObject({ scanState: 'observed_end', failureReason: 'row_rejected', pagesFetched: 1,
+			projected: 1, rejected: 1, checkpointEligible: false });
+		const [run] = await database`SELECT id,status,origin,pages,fetched,inserted,updated,unchanged,rejected,error_code,
+			to_char(window_from AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS window_from,
+			to_char(window_to AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS window_to
+			FROM sync_runs WHERE stream='open' ORDER BY started_at DESC LIMIT 1`;
 		runIds.push(run.id as string);
-		expect(run).toMatchObject({ status: 'partial', pages: 1, fetched: '1', inserted: '1', rejected: '0', error_code: 'coverage_unproven' });
+		expect(run).toMatchObject({
+			status: 'partial', origin: 'scheduled_poll', pages: 1, fetched: '2', inserted: '1', rejected: '1', error_code: 'row_rejected',
+			window_from: '2026-11-30T17:00:00Z', window_to: '2026-12-01T17:00:00Z'
+		});
 		const [ticket] = await database`SELECT id,incident,status,lifecycle,summary FROM tickets WHERE incident=${incident}`;
 		expect(ticket).toMatchObject({ incident, status: 'BACKEND', lifecycle: 'open', summary: 'synthetic integration row' });
+		const [quarantine] = await database`SELECT incident,reason,payload IS NULL AS payload_absent,octet_length(fingerprint) AS fingerprint_bytes FROM sync_quarantine WHERE run_id=${run.id}::uuid`;
+		expect(quarantine).toEqual({ incident: 'SYNC-RUNTIME-REJECTED', reason: 'invalid_source_field', payload_absent: true, fingerprint_bytes: 32 });
 
 		sourceStatus = 'CLOSED';
+		includeInvalidRow = false;
 		const closedResult = await sync();
 		const [closedRun] = await database`SELECT id,updated FROM sync_runs WHERE stream='open' AND id<>${run.id}::uuid ORDER BY started_at DESC LIMIT 1`;
 		runIds.push(closedRun.id as string);

@@ -23,10 +23,16 @@ export type NossaWindowPageResponseError =
 	| 'invalid_envelope'
 	| 'invalid_resource'
 	| 'invalid_filters'
-	| 'invalid_metadata'
-	| 'invalid_row'
-	| 'invalid_incident'
-	| 'invalid_row_alias';
+	| 'invalid_metadata';
+
+export type NossaWindowRowRejectionReason = 'invalid_source_field' | 'invalid_incident' | 'invalid_alias';
+
+export interface NossaWindowPageRejection {
+	readonly incident: string | null;
+	readonly reason: NossaWindowRowRejectionReason;
+	/** Internal to the sync worker so it can hash the row; never persist or log this value. */
+	readonly sourceRow: unknown;
+}
 
 export type NossaWindowPageResponseResult =
 	| { readonly ok: false; readonly reason: NossaWindowPageResponseError }
@@ -37,7 +43,9 @@ export type NossaWindowPageResponseResult =
 		readonly generatedAt: string;
 		readonly limit: number;
 		readonly offset: number;
+		readonly rowCount: number;
 		readonly observations: readonly NossaWindowObservation[];
+		readonly rejections: readonly NossaWindowPageRejection[];
 	};
 
 function isObject(input: unknown): input is Record<string, unknown> {
@@ -92,14 +100,26 @@ export function validateNossaWindowPageResponse(
 	}
 
 	const observations: NossaWindowObservation[] = [];
+	const rejections: NossaWindowPageRejection[] = [];
 	for (const sourceRow of input.data) {
-		if (!isObject(sourceRow) || typeof sourceRow.Status !== 'string' || sourceRow.Status.trim().length === 0 ||
-			!isOptionalSourceText(sourceRow.Status_Date) || !isOptionalSourceText(sourceRow.Last_Update_Ticket)) {
-			return { ok: false, reason: 'invalid_row' };
+		if (!isObject(sourceRow)) {
+			rejections.push({ incident: null, reason: 'invalid_source_field', sourceRow });
+			continue;
 		}
 		const incident = normalizeIncident(sourceRow.Incident);
-		if (!incident.ok) return { ok: false, reason: 'invalid_incident' };
-		if (!readNossaRowAliases(sourceRow).ok) return { ok: false, reason: 'invalid_row_alias' };
+		if (!incident.ok) {
+			rejections.push({ incident: null, reason: 'invalid_incident', sourceRow });
+			continue;
+		}
+		if (typeof sourceRow.Status !== 'string' || sourceRow.Status.trim().length === 0 ||
+			!isOptionalSourceText(sourceRow.Status_Date) || !isOptionalSourceText(sourceRow.Last_Update_Ticket)) {
+			rejections.push({ incident: incident.incident, reason: 'invalid_source_field', sourceRow });
+			continue;
+		}
+		if (!readNossaRowAliases(sourceRow).ok) {
+			rejections.push({ incident: incident.incident, reason: 'invalid_alias', sourceRow });
+			continue;
+		}
 		observations.push({
 			incident: incident.incident,
 			status: sourceRow.Status,
@@ -116,6 +136,8 @@ export function validateNossaWindowPageResponse(
 		generatedAt: input.generated_at,
 		limit: request.limit,
 		offset: request.offset,
-		observations
+		rowCount: input.data.length,
+		observations,
+		rejections
 	};
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
-import { fetchNossaWindowPage } from './nossa-client';
+import { createNossaCircuitOpenResponse, createNossaRequestGateFailureResponse, fetchNossaWindowPage } from './nossa-client';
 
 const fixturePath = new URL('../../../docs/Phase-0C-NOSSA-Incident-Fixture-Sanitized.json', import.meta.url);
 const fixture = JSON.parse(await readFile(fixturePath, 'utf8')) as { readonly open: unknown };
@@ -23,6 +23,31 @@ describe('fetchNossaWindowPage', () => {
 		expect(requestedUrl).toContain('/api/metabase-bridge/nossa?');
 	});
 
+	test('returns a bounded response-validation category without exposing payload data', async () => {
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => Response.json({ ok: true, resource: 'nossa', filters: [], generated_at: 'now',
+				meta: { count: 0, limit: 100, offset: 1 }, data: [] }),
+			wait: async () => {}
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'invalid_metadata' });
+	});
+
+	test('distinguishes malformed JSON from an invalid response shape', async () => {
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => new Response('{', { status: 200, headers: { 'content-type': 'application/json' } }),
+			wait: async () => {}
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'invalid_json' });
+	});
+
 	test('stops immediately on unauthorized response', async () => {
 		let attempts = 0;
 		const result = await fetchNossaWindowPage({
@@ -37,7 +62,39 @@ describe('fetchNossaWindowPage', () => {
 		expect(attempts).toBe(1);
 	});
 
-	test('retries transient gateway failures within the attempt bound', async () => {
+	test('returns circuit-open immediately so a run cannot retry the recovery probe', async () => {
+		let attempts = 0;
+		const delays: number[] = [];
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => { attempts += 1; return createNossaCircuitOpenResponse(30); },
+			wait: async (milliseconds) => { delays.push(milliseconds); },
+			maxAttempts: 3
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'circuit_open' });
+		expect(attempts).toBe(1);
+		expect(delays).toEqual([]);
+	});
+
+	test('does not retry when durable admission or completion state is unavailable', async () => {
+		let attempts = 0;
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => { attempts += 1; return createNossaRequestGateFailureResponse(); },
+			wait: async () => { throw new Error('unexpected_wait'); },
+			maxAttempts: 3
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'request_gate_unavailable' });
+		expect(attempts).toBe(1);
+	});
+
+	test('retries transient gateway failures with bounded full jitter within the attempt bound', async () => {
 		let attempts = 0;
 		const delays: number[] = [];
 		const result = await fetchNossaWindowPage({
@@ -50,12 +107,64 @@ describe('fetchNossaWindowPage', () => {
 			},
 			wait: async (milliseconds) => { delays.push(milliseconds); },
 			maxAttempts: 3,
-			retryBaseDelayMs: 100
+			retryBaseDelayMs: 100,
+			random: () => 0.5
 		});
 
 		expect(result.ok).toBe(true);
 		expect(attempts).toBe(3);
-		expect(delays).toEqual([100, 200]);
+		expect(delays).toEqual([50, 100]);
+	});
+
+	test('caps the exponential jitter ceiling at 30 seconds', async () => {
+		let attempts = 0;
+		const delays: number[] = [];
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => {
+				attempts += 1;
+				return attempts < 5 ? new Response(null, { status: 502 }) : Response.json(fixture.open);
+			},
+			wait: async (milliseconds) => { delays.push(milliseconds); },
+			maxAttempts: 5,
+			retryBaseDelayMs: 10_000,
+			random: () => 0.5
+		});
+
+		expect(result.ok).toBe(true);
+		expect(attempts).toBe(5);
+		expect(delays).toEqual([5_000, 10_000, 15_000, 15_000]);
+	});
+
+	test('classifies exhausted timeout failures without exposing transport messages', async () => {
+		let attempts = 0;
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => { attempts += 1; throw new DOMException('private timeout detail', 'TimeoutError'); },
+			wait: async () => {}, maxAttempts: 2
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'transport_timeout' });
+		expect(attempts).toBe(2);
+	});
+
+	test('classifies exhausted DNS failures without exposing transport messages', async () => {
+		let attempts = 0;
+		const cause = Object.assign(new Error('private hostname detail'), { code: 'ENOTFOUND' });
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			fetchImpl: async () => { attempts += 1; throw new TypeError('private fetch detail', { cause }); },
+			wait: async () => {}, maxAttempts: 2
+		});
+
+		expect(result).toEqual({ ok: false, reason: 'transport_dns' });
+		expect(attempts).toBe(2);
 	});
 
 	test('honors a valid Retry-After delay', async () => {
@@ -113,11 +222,12 @@ describe('fetchNossaWindowPage', () => {
 			},
 			wait: async (milliseconds) => { delays.push(milliseconds); },
 			maxAttempts: 2,
-			retryBaseDelayMs: 50
+			retryBaseDelayMs: 50,
+			random: () => 0.5
 		});
 
 		expect(result).toEqual({ ok: false, reason: 'unauthorized' });
-		expect(delays).toEqual([50]);
+		expect(delays).toEqual([25]);
 	});
 
 	test('does not retry early when Retry-After exceeds safe integer seconds', async () => {
@@ -178,5 +288,5 @@ test('requests an exact incident without date limits and rejects an unrelated re
 			generated_at: '2026-12-02', meta: { count: 1, limit: 1000, offset: 0 },
 			data: [{ Incident: 'INC-OTHER', Status: 'CLOSED' }] });
 	} });
-	expect(result).toEqual({ ok: false, reason: 'invalid_response' });
+	expect(result).toEqual({ ok: false, reason: 'exact_incident_row_mismatch' });
 });

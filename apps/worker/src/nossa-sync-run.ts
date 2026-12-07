@@ -1,5 +1,5 @@
 import type { SQL } from 'bun';
-import type { NossaWindowResource } from '@dompis/contracts';
+import { parseSourceTimestamp, type NossaWindowResource } from '@dompis/contracts';
 import type { NossaPageFetchInput } from './nossa-client';
 import type { NossaPageFetcher, NossaWindowDriverResult } from './nossa-window-driver';
 import type { NossaSyncCycleResult } from './nossa-sync-cycle';
@@ -11,6 +11,8 @@ export interface NossaSyncRunCompletion {
 	readonly errorCode: string | null;
 }
 
+export type NossaSyncRunOrigin = 'scheduled_poll' | 'weekly_review' | 'incident_review';
+
 /** A short scan is only an observed end. No current driver result proves full upstream coverage. */
 export function getNossaSyncRunCompletion(scan: NossaWindowDriverResult): NossaSyncRunCompletion {
 	if (scan.coverageProven && scan.checkpointEligible) return { status: 'succeeded', errorCode: null };
@@ -20,9 +22,25 @@ export function getNossaSyncRunCompletion(scan: NossaWindowDriverResult): NossaS
 	};
 }
 
+export function resolveNossaSyncRunWindowBounds(request: Pick<NossaPageFetchInput, 'dateFrom' | 'dateTo' | 'incident'>) {
+	const noWindow = { windowFrom: null, windowTo: null };
+	if (request.incident !== undefined) return noWindow;
+	const fromIsDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(request.dateFrom);
+	const toIsDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(request.dateTo);
+	const from = parseSourceTimestamp(fromIsDateOnly ? `${request.dateFrom}T00:00:00` : request.dateFrom);
+	const to = parseSourceTimestamp(toIsDateOnly ? `${request.dateTo}T00:00:00` : request.dateTo);
+	if (!from.ok || !to.ok) return noWindow;
+	const fromMilliseconds = Date.parse(from.utcTimestamp);
+	const toMilliseconds = Date.parse(to.utcTimestamp) + (toIsDateOnly ? 86_399_000 : 0);
+	if (!Number.isFinite(fromMilliseconds) || !Number.isFinite(toMilliseconds) || toMilliseconds <= fromMilliseconds)
+		return noWindow;
+	return { windowFrom: new Date(fromMilliseconds), windowTo: new Date(toMilliseconds) };
+}
+
 export interface RunNossaSyncStreamInput {
 	readonly database: SQL;
 	readonly resource: NossaWindowResource;
+	readonly origin: NossaSyncRunOrigin;
 	readonly request: Omit<NossaPageFetchInput, 'offset'>;
 	readonly fetchPage: NossaPageFetcher;
 }
@@ -32,7 +50,9 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 	const stream = input.resource === 'nossa' ? 'open' : 'closed';
 	if (input.request.resource !== input.resource) throw new Error('nossa_sync_stream_resource_mismatch');
 	const catalog = await loadNossaCatalogSnapshot(input.database);
-	const [run] = await input.database`INSERT INTO public.sync_runs(stream,status) VALUES(${stream},'running') RETURNING id`;
+	const window = resolveNossaSyncRunWindowBounds(input.request);
+	const [run] = await input.database`INSERT INTO public.sync_runs(stream,origin,status,window_from,window_to)
+		VALUES(${stream},${input.origin},'running',${window.windowFrom},${window.windowTo}) RETURNING id`;
 	if (!run || typeof run.id !== 'string') throw new Error('nossa_sync_run_create_failed');
 
 	try {

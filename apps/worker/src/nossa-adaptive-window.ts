@@ -57,11 +57,13 @@ function result(
 	scanState: NossaWindowDriverState,
 	observations: readonly NossaWindowObservation[],
 	pagesFetched: number,
-	failureReason?: string
+	failureReason?: string,
+	rejections: NossaWindowDriverResult['rejections'] = []
 ): NossaWindowDriverResult {
 	return {
 		scanState,
 		observations: keepLatestByIncident(observations),
+		rejections,
 		pagesFetched,
 		coverageProven: false,
 		checkpointEligible: false,
@@ -95,23 +97,24 @@ export async function scanNossaAdaptiveWindowPages(
 		const width = window.endExclusive - window.startInclusive;
 		if (width < 2) {
 			return result('split_required', current.observations, current.pagesFetched,
-				current.failureReason ?? 'minimum_window_width_reached');
+				current.failureReason ?? 'minimum_window_width_reached', current.rejections);
 		}
 		const split = window.startInclusive + Math.floor(width / 2);
 		const first = await scanWindow({ startInclusive: window.startInclusive, endExclusive: split });
 		const second = await scanWindow({ startInclusive: split, endExclusive: window.endExclusive });
 		const observations = [...current.observations, ...first.observations, ...second.observations];
+		const rejections = [...current.rejections, ...first.rejections, ...second.rejections];
 		const pagesFetched = current.pagesFetched + first.pagesFetched + second.pagesFetched;
 		if (first.scanState === 'failed' || second.scanState === 'failed') {
-			return result('failed', observations, pagesFetched, first.failureReason ?? second.failureReason ?? 'child_window_failed');
+			return result('failed', observations, pagesFetched, first.failureReason ?? second.failureReason ?? 'child_window_failed', rejections);
 		}
 		if (first.scanState === 'invalid_sequence' || second.scanState === 'invalid_sequence') {
-			return result('invalid_sequence', observations, pagesFetched, first.failureReason ?? second.failureReason ?? 'child_window_invalid');
+			return result('invalid_sequence', observations, pagesFetched, first.failureReason ?? second.failureReason ?? 'child_window_invalid', rejections);
 		}
 		if (first.scanState === 'split_required' || second.scanState === 'split_required') {
-			return result('split_required', observations, pagesFetched, first.failureReason ?? second.failureReason ?? 'child_window_limit');
+			return result('split_required', observations, pagesFetched, first.failureReason ?? second.failureReason ?? 'child_window_limit', rejections);
 		}
-		return result('observed_end', observations, pagesFetched);
+		return result('observed_end', observations, pagesFetched, rejections.length > 0 ? 'row_rejected' : undefined, rejections);
 	};
 
 	return scanWindow(bounds);

@@ -3,7 +3,7 @@ import { projectNossaTicketSourceFields } from '@dompis/contracts';
 import type { NossaTicketSourceFields, NossaWindowResource } from '@dompis/contracts';
 import type { SQL } from 'bun';
 import { writeNossaRejections, writeNossaTicketBatch } from '@dompis/db';
-import type { NossaRejectionReason, NossaSyncStream, NossaTicketWriteObservation } from '@dompis/db';
+import type { NossaRejection, NossaRejectionReason, NossaSyncStream, NossaTicketWriteObservation } from '@dompis/db';
 import type { NossaPageFetchInput } from './nossa-client';
 import { scanNossaAdaptiveWindowPages } from './nossa-adaptive-window';
 import { scanNossaWindowPages, type NossaPageFetcher, type NossaWindowDriverResult } from './nossa-window-driver';
@@ -23,7 +23,7 @@ export interface NossaSyncCycleInput {
 		readonly countPage: false;
 		readonly derive: NossaSyncCycleInput['derive'];
 	}) => Promise<unknown>;
-	readonly onRejected: (input: { readonly incident: string | null; readonly reason: NossaRejectionReason; readonly fingerprint: Uint8Array }) => Promise<void>;
+	readonly onRejected: (input: { readonly rejections: readonly NossaRejection[] }) => Promise<void>;
 }
 
 export interface NossaSyncCycleResult extends NossaWindowDriverResult {
@@ -43,10 +43,10 @@ export function runNossaSyncCycleWithDatabase(input: NossaSyncCycleDatabaseInput
 	return runNossaSyncCycle({
 		...cycle,
 		writeBatch: (batch) => writeNossaTicketBatch(database, batch),
-		onRejected: ({ incident, reason, fingerprint }) => writeNossaRejections(database, {
+		onRejected: ({ rejections }) => writeNossaRejections(database, {
 			runId: input.runId,
 			stream: input.stream,
-			rejections: [{ ...(incident === null ? {} : { incident }), reason, fingerprint }]
+			rejections
 		}).then(() => undefined)
 	});
 }
@@ -60,13 +60,14 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 		? await scanNossaAdaptiveWindowPages(input.request, input.fetchPage)
 		: await scanNossaWindowPages(input.request, input.fetchPage);
 	const observations: NossaTicketWriteObservation[] = [];
-	let rejected = 0;
+	const rejections: NossaRejection[] = scan.rejections.map(({ incident, reason, fingerprint }) => ({
+		...(incident === null ? {} : { incident }), reason, fingerprint
+	}));
 	for (const observation of scan.observations) {
 		const projected = projectNossaTicketSourceFields(observation.sourceRow);
 		if (!projected.ok) {
-			rejected += 1;
 			const fingerprint = createHash('sha256').update(JSON.stringify(observation.sourceRow)).digest();
-			await input.onRejected({ incident: observation.incident, reason: projected.reason, fingerprint });
+			rejections.push({ incident: observation.incident, reason: projected.reason, fingerprint });
 			continue;
 		}
 		observations.push({ incident: projected.incident, status: projected.status, fields: projected.fields as NossaTicketSourceFields });
@@ -81,5 +82,8 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 			derive: input.derive
 		});
 	}
-	return { ...scan, projected: observations.length, rejected };
+	for (let offset = 0; offset < rejections.length; offset += writeBatchSize) {
+		await input.onRejected({ rejections: rejections.slice(offset, offset + writeBatchSize) });
+	}
+	return { ...scan, projected: observations.length, rejected: rejections.length };
 }

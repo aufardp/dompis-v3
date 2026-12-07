@@ -24,3 +24,19 @@ Current readiness (2026-12-01): Phases 0A–0D discovery/design, local Phase 1 f
 - [Technical-Debt-Audit.md](Technical-Debt-Audit.md)
 - [Performance-Standards.md](Performance-Standards.md)
 - [Quality-Gates.md](Quality-Gates.md)
+
+## DASE synchronization research
+
+- [Discovery and database baseline](synchronization/Sync-Discovery-Report.md)
+- [API behavior and upstream limits](synchronization/API-Behavior-Report.md)
+- [Synthetic benchmark and scoring protocol](synchronization/Sync-Benchmark-Report.md)
+- [Candidate methods, architecture, rollout, and quality gates](synchronization/Sync-Implementation-Plan.md)
+- [Architecture and synchronization algorithm specification](Sync-Engine.md) — consolidated here to avoid duplicate architecture/algorithm documents.
+- [Recovery writer dan replay](synchronization/Sync-Failure-Recovery.md)
+- [Performa writer, WAL, dan query bersamaan](synchronization/Sync-Performance.md)
+- [Scheduler admission dan monitoring](synchronization/Sync-Monitoring.md)
+- [Kebijakan konflik versi untuk shadow test](synchronization/Conflict-Resolution.md)
+- [Quality gates dan rencana pengujian](synchronization/Sync-Test-Plan.md)
+# DASE engineering evidence
+
+Dokumen investigasi dan status gate DASE berada di [`synchronization/Sync-Implementation-Plan.md`](synchronization/Sync-Implementation-Plan.md), [`synchronization/Sync-Test-Plan.md`](synchronization/Sync-Test-Plan.md), serta laporan discovery, API, benchmark, decision matrix, integrity, GAMAS, reconciliation, configuration, performance, monitoring, recovery, dan upstream limitations di folder yang sama. Seluruh status gate harus dibaca dari bukti aktual; dokumen desain tidak berarti fitur telah di-rollout.

@@ -4,12 +4,17 @@ import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-databa
 import { reviewOldIncident, reviewWeek, type ReviewRequest } from './nossa-review';
 import type { NossaSyncCycleResult } from './nossa-sync-cycle';
 
-test('resumes a dense weekly slice and checks an old incident in both streams after a miss', async () => {
+test('resumes a dense weekly slice and retries failed incident lookup without advancing its cursor', async () => {
 	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME), { max: 1 });
 	const calls: ReviewRequest[] = [];
+	const origins: Array<'weekly_review' | 'incident_review'> = [];
 	const empty: NossaSyncCycleResult = { scanState: 'observed_end', pagesFetched: 1, projected: 0, rejected: 0,
-		observations: [], checkpointEligible: false, coverageProven: false };
-	const run = async (request: ReviewRequest) => { calls.push(request); return empty; };
+		observations: [], rejections: [], checkpointEligible: false, coverageProven: false };
+	const run = async (request: ReviewRequest, origin: 'weekly_review' | 'incident_review') => {
+		calls.push(request);
+		origins.push(origin);
+		return empty;
+	};
 	try {
 		await db`CREATE TEMP TABLE nossa_review_fixture(stream text primary key, state jsonb default '{}')`;
 		await db`INSERT INTO nossa_review_fixture(stream) VALUES ('nossa_week_review'),('nossa_incident_review')`;
@@ -23,10 +28,85 @@ test('resumes a dense weekly slice and checks an old incident in both streams af
 		expect(calls[0]?.dateFrom).toBe(calls[1]?.dateFrom);
 		expect(calls[0]?.dateTo).not.toBe(calls[1]?.dateTo);
 		expect(calls[2]).toMatchObject({ resource: 'nossa_closed', dateTo: calls[1]?.dateTo });
-		await reviewOldIncident(db, now, run);
-		expect(calls.slice(3).map(r => [r.resource, r.incident])).toEqual([['nossa','TEST-REVIEW'],['nossa_closed','TEST-REVIEW']]);
-		await reviewOldIncident(db, now, run);
-		expect(calls.length).toBe(5);
+		expect(origins).toEqual(['weekly_review', 'weekly_review']);
+		await reviewWeek(db, now + 180000, async (request, origin) => {
+			calls.push(request);
+			origins.push(origin);
+			return { ...empty, scanState: 'failed', failureReason: 'transport_exhausted' };
+		});
+		const [weeklyRetryOne] = await db`SELECT state FROM nossa_review_positions WHERE stream='nossa_week_review'`;
+		expect(weeklyRetryOne.state.retry_count).toBe(1);
+		const weeklyRetryAt = Number(weeklyRetryOne.state.retry_after) * 1000;
+		const beforeCooldownRetry = calls.length;
+		await reviewWeek(db, weeklyRetryAt - 1, run);
+		expect(calls.length).toBe(beforeCooldownRetry);
+		await reviewWeek(db, weeklyRetryAt, async (request, origin) => {
+			calls.push(request);
+			origins.push(origin);
+			return { ...empty, scanState: 'failed', failureReason: 'transport_exhausted' };
+		});
+		expect(calls.length).toBe(beforeCooldownRetry + 1);
+		expect(calls.at(-1)).toMatchObject({ resource: calls[3]?.resource, dateFrom: calls[3]?.dateFrom, dateTo: calls[3]?.dateTo });
+		const [weeklyRetryTwo] = await db`SELECT state FROM nossa_review_positions WHERE stream='nossa_week_review'`;
+		const weeklyRetryDelay = Number(weeklyRetryTwo.state.retry_after) - Math.floor(weeklyRetryAt / 1000);
+		expect(weeklyRetryTwo.state.retry_count).toBe(2);
+		expect(weeklyRetryDelay).toBeGreaterThanOrEqual(96);
+		expect(weeklyRetryDelay).toBeLessThanOrEqual(144);
+		const weeklyRetryTwoAt = Number(weeklyRetryTwo.state.retry_after) * 1000;
+		await reviewWeek(db, weeklyRetryTwoAt - 1, run);
+		expect(calls.length).toBe(beforeCooldownRetry + 1);
+		await reviewWeek(db, weeklyRetryTwoAt, run);
+		expect(calls.at(-1)).toMatchObject({ resource: calls[4]?.resource, dateFrom: calls[4]?.dateFrom, dateTo: calls[4]?.dateTo });
+		const [weeklyRecovered] = await db`SELECT state FROM nossa_review_positions WHERE stream='nossa_week_review'`;
+		expect(weeklyRecovered.state.retry_count).toBeUndefined();
+		await db`UPDATE sync_checkpoints SET state=(state || '{"retry_count":10}'::jsonb) - 'retry_after' WHERE stream='nossa_week_review'`;
+		const capCheckAt = weeklyRetryTwoAt + 2000;
+		await reviewWeek(db, capCheckAt, async (request, origin) => {
+			calls.push(request);
+			origins.push(origin);
+			return { ...empty, scanState: 'failed', failureReason: 'transport_exhausted' };
+		});
+		const [weeklyCapped] = await db`SELECT state FROM nossa_review_positions WHERE stream='nossa_week_review'`;
+		const cappedDelay = Number(weeklyCapped.state.retry_after) - Math.floor(capCheckAt / 1000);
+		expect(weeklyCapped.state.retry_count).toBe(11);
+		expect(cappedDelay).toBeGreaterThanOrEqual(720);
+		expect(cappedDelay).toBeLessThanOrEqual(900);
+		await reviewOldIncident(db, now, async (request, origin) => {
+			calls.push(request);
+			origins.push(origin);
+			return { ...empty, scanState: 'failed', failureReason: 'transport_exhausted' };
+		});
+		const [cursorAfterFailure] = await db`SELECT state->>'after' AS after FROM nossa_review_positions WHERE stream='nossa_incident_review'`;
+		expect(cursorAfterFailure.after).toBeNull();
+		const [incidentRetryOne] = await db`SELECT state FROM nossa_review_positions WHERE stream='nossa_incident_review'`;
+		expect(incidentRetryOne.state.retry_count).toBe(1);
+		const incidentRetryAt = Number(incidentRetryOne.state.retry_after) * 1000;
+		const beforeIncidentCooldownRetry = calls.length;
+		await reviewOldIncident(db, incidentRetryAt - 1, run);
+		expect(calls.length).toBe(beforeIncidentCooldownRetry);
+		await reviewOldIncident(db, incidentRetryAt, async (request, origin) => {
+			calls.push(request);
+			origins.push(origin);
+			return { ...empty, scanState: 'failed', failureReason: 'transport_exhausted' };
+		});
+		const [incidentRetryTwo] = await db`SELECT state FROM nossa_review_positions WHERE stream='nossa_incident_review'`;
+		const incidentRetryDelay = Number(incidentRetryTwo.state.retry_after) - Math.floor(incidentRetryAt / 1000);
+		expect(incidentRetryTwo.state.retry_count).toBe(2);
+		expect(incidentRetryDelay).toBeGreaterThanOrEqual(96);
+		expect(incidentRetryDelay).toBeLessThanOrEqual(144);
+		const incidentRetryTwoAt = Number(incidentRetryTwo.state.retry_after) * 1000;
+		const beforeIncidentRecovery = calls.length;
+		await reviewOldIncident(db, incidentRetryTwoAt - 1, run);
+		expect(calls.length).toBe(beforeIncidentRecovery);
+		await reviewOldIncident(db, incidentRetryTwoAt, run);
+		expect(calls.slice(-2).map(r => [r.resource,r.incident])).toEqual([
+			['nossa','TEST-REVIEW'],['nossa_closed','TEST-REVIEW']
+		]);
+		expect(origins.slice(-2)).toEqual(['incident_review','incident_review']);
+		const [incidentRecovered] = await db`SELECT state FROM nossa_review_positions WHERE stream='nossa_incident_review'`;
+		expect(incidentRecovered.state.retry_count).toBeUndefined();
+		await reviewOldIncident(db, incidentRetryTwoAt, run);
+		expect(calls.length).toBe(beforeIncidentRecovery + 2);
 		expect((await db`SELECT lifecycle FROM tickets WHERE incident='TEST-REVIEW'`)[0].lifecycle).toBe('open');
 	} finally {
 		await db`DELETE FROM tickets WHERE incident='TEST-REVIEW'`;

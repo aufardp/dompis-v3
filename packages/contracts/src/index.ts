@@ -30,9 +30,11 @@ export { validateNossaWindowPageResponse } from './nossa-window-response';
 export type {
 	NossaWindowObservation,
 	NossaWindowPageRequest,
+	NossaWindowPageRejection,
 	NossaWindowPageResponseError,
 	NossaWindowPageResponseResult,
-	NossaWindowResource
+	NossaWindowResource,
+	NossaWindowRowRejectionReason
 } from './nossa-window-response';
 export { projectNossaTicketSourceFields } from './nossa-ticket-projection';
 export type { NossaTicketProjectionResult, NossaTicketSourceFields } from './nossa-ticket-projection';
@@ -65,3 +67,4 @@ export type {
 	TicketPriorityCountdownState
 } from './ticket-priority-countdown';
 export { validateNossaExactIncidentResponse } from './nossa-incident-response';
+export type { NossaExactIncidentResponseError } from './nossa-incident-response';

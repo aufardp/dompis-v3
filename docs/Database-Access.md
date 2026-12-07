@@ -112,3 +112,13 @@ Before writes: identify target, inspect schema and dependencies, preview matchin
 - Using only the 26 distinct Workzone codes present in the owner-provided API sample, each code matched exactly one local `workzones.code`. The bridge documentation labels its fixed upstream Area-3 filter as `REG-4`/`REG-5`; those labels are not application region identifiers and the comparison is not an application hierarchy or scope gate.
 - `dompis_worker` exists but is NOLOGIN, non-superuser, and has no effective INSERT on `tickets`/`sync_runs` or SELECT on `source_vlookup`. No grants or hierarchy data were changed. The protected persistent target must not be made writable by this task.
 - Runtime consequence: worker startup now validates the connected role and required grants before any upstream request. It refuses unsafe identities, role memberships, sync-table ownership, RLS bypass, or missing privileges. Role credentials/grants still require a reviewed local provisioning step under this access policy; bridge scope labels do not require application hierarchy changes.
+
+## Registered transient PostgreSQL migration test target (2026-12-07 WIB)
+
+| Attribute | Registration |
+|---|---|
+| Engine/address/database | PostgreSQL 18.7 local Unix socket on port 5432; `dompis_v3_test_migration_reconcile` |
+| Environment/data | New empty disposable database for full Drizzle migration-chain rehearsal only; confirmed absent before creation. No customer/ticket fixture data. |
+| Authorization | Owner's standing local-development read/write authorization plus this named disposable test target. |
+| Principal and scope | Local `pakbreng` administrative session, only for create, run migrations, aggregate schema verification, then drop this database. No business rows from `dompis_v3` are copied. |
+| Rollback | Drop only `dompis_v3_test_migration_reconcile` after evidence capture. Do not drop or reset any other database. |

@@ -10,7 +10,7 @@ interface NossaExactIncidentRequest {
 	readonly offset: number;
 }
 
-type NossaLookupError =
+export type NossaExactIncidentResponseError =
 	| 'invalid_request'
 	| 'invalid_envelope'
 	| 'unexpected_resource'
@@ -30,7 +30,7 @@ interface NossaIncidentObservation {
 }
 
 type NossaLookupResult =
-	| { readonly ok: false; readonly reason: NossaLookupError }
+	| { readonly ok: false; readonly reason: NossaExactIncidentResponseError }
 	| {
 		readonly ok: true;
 		readonly resource: NossaLookupResource;
@@ -53,7 +53,7 @@ function isOptionalSourceText(value: unknown): value is string | null | undefine
 	return value === null || value === undefined || typeof value === 'string';
 }
 
-function readObservation(row: unknown): NossaIncidentObservation | NossaLookupError {
+function readObservation(row: unknown): NossaIncidentObservation | NossaExactIncidentResponseError {
 	if (!isObject(row) || typeof row.Status !== 'string' || row.Status.trim().length === 0 ||
 		!isOptionalSourceText(row.Status_Date) || !isOptionalSourceText(row.Last_Update_Ticket)) return 'invalid_row';
 	const incident = normalizedIncident(row.Incident);

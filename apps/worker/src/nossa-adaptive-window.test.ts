@@ -7,6 +7,8 @@ function page(request: { resource: 'nossa' | 'nossa_closed'; limit: number; offs
 	return { ok: true, page: {
 		ok: true, requestedResource: request.resource, observedResource: request.resource,
 		generatedAt: '2026-12-02T00:00:00+07:00', limit: request.limit, offset: request.offset,
+		rowCount: count,
+		rejections: [],
 		observations: Array.from({ length: count }, (_, index) => {
 			const incident = request.dateFrom === '2026-12-01 00:00:00' && request.dateTo === '2026-12-01 00:00:01'
 				? `INC-PARENT-${request.offset + index}`

@@ -32,6 +32,24 @@ test('validates synthetic page rows and preserves requested and observed resourc
 	expect(result.observations[0]?.sourceRow).toBe(fixture.open.data[0]);
 });
 
+test('keeps valid rows from a mixed source page and classifies malformed rows for quarantine', () => {
+	const validRow = fixture.open.data[0] as Record<string, unknown>;
+	const invalidRow = { ...validRow, Incident: 'INC00000002', Status: null };
+	const result = validateNossaWindowPageResponse(pageRequest, {
+		...fixture.open,
+		data: [validRow, invalidRow],
+		meta: { ...fixture.open.meta, count: 2 }
+	});
+
+	expect(result.ok).toBe(true);
+	if (!result.ok) return;
+	expect(result.rowCount).toBe(2);
+	expect(result.observations.map((row) => row.incident)).toEqual(['INC00000001']);
+	expect(result.rejections).toHaveLength(1);
+	expect(result.rejections[0]).toMatchObject({ incident: 'INC00000002', reason: 'invalid_source_field' });
+	expect(result.rejections[0]?.sourceRow).toBe(invalidRow);
+});
+
 test('accepts only the observed no-filter array or object filter envelope shapes', () => {
 	expect(validateNossaWindowPageResponse(pageRequest, {
 		...fixture.open,
@@ -68,7 +86,7 @@ test('rejects wrong request bounds, resource, and page metadata', () => {
 	})).toEqual({ ok: false, reason: 'invalid_metadata' });
 });
 
-test('rejects invalid row identity, status, clocks, and conflicting field aliases', () => {
+test('classifies invalid row identity, status, clocks, and conflicting aliases for quarantine', () => {
 	const baseRow = fixture.open.data[0] as Record<string, unknown>;
 	const responseWithRow = (row: unknown) => ({
 		...fixture.open,
@@ -76,15 +94,23 @@ test('rejects invalid row identity, status, clocks, and conflicting field aliase
 		meta: { ...fixture.open.meta, count: 1 }
 	});
 	const invalidIncidentRow = { ...baseRow, Incident: 'INC 1' };
+	const invalidShapeRow = null;
 	const blankStatusRow = { ...baseRow, Status: '  ' };
 	const invalidClockRow = { ...baseRow, Status_Date: 42 };
 	const conflictingAliasRow = { ...baseRow, Summary: 'CONFLICTING SYNTHETIC SUMMARY' };
-	expect(validateNossaWindowPageResponse(pageRequest, responseWithRow(invalidIncidentRow)))
-		.toEqual({ ok: false, reason: 'invalid_incident' });
-	expect(validateNossaWindowPageResponse(pageRequest, responseWithRow(blankStatusRow)))
-		.toEqual({ ok: false, reason: 'invalid_row' });
-	expect(validateNossaWindowPageResponse(pageRequest, responseWithRow(invalidClockRow)))
-		.toEqual({ ok: false, reason: 'invalid_row' });
-	expect(validateNossaWindowPageResponse(pageRequest, responseWithRow(conflictingAliasRow)))
-		.toEqual({ ok: false, reason: 'invalid_row_alias' });
+	const invalidIncident = validateNossaWindowPageResponse(pageRequest, responseWithRow(invalidIncidentRow));
+	expect(invalidIncident).toMatchObject({ ok: true, rowCount: 1, observations: [],
+		rejections: [{ incident: null, reason: 'invalid_incident' }] });
+	const invalidShape = validateNossaWindowPageResponse(pageRequest, responseWithRow(invalidShapeRow));
+	expect(invalidShape).toMatchObject({ ok: true, rowCount: 1, observations: [],
+		rejections: [{ incident: null, reason: 'invalid_source_field' }] });
+	const blankStatus = validateNossaWindowPageResponse(pageRequest, responseWithRow(blankStatusRow));
+	expect(blankStatus).toMatchObject({ ok: true, rowCount: 1, observations: [],
+		rejections: [{ incident: 'INC00000001', reason: 'invalid_source_field' }] });
+	const invalidClock = validateNossaWindowPageResponse(pageRequest, responseWithRow(invalidClockRow));
+	expect(invalidClock).toMatchObject({ ok: true, rowCount: 1, observations: [],
+		rejections: [{ incident: 'INC00000001', reason: 'invalid_source_field' }] });
+	const conflictingAlias = validateNossaWindowPageResponse(pageRequest, responseWithRow(conflictingAliasRow));
+	expect(conflictingAlias).toMatchObject({ ok: true, rowCount: 1, observations: [],
+		rejections: [{ incident: 'INC00000001', reason: 'invalid_alias' }] });
 });

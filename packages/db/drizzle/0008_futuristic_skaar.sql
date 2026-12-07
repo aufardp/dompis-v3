@@ -1,0 +1,1 @@
+CREATE INDEX "tickets_open_scope_matrix" ON "tickets" USING btree ("workzone_id","operational_bucket") WHERE "tickets"."lifecycle"='open';

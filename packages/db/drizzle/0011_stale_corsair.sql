@@ -1,0 +1,2 @@
+ALTER TABLE "sync_runs" ADD COLUMN "origin" text;--> statement-breakpoint
+ALTER TABLE "sync_runs" ADD CONSTRAINT "sync_runs_origin_check" CHECK ("sync_runs"."origin" IS NULL OR "sync_runs"."origin" IN ('scheduled_poll','weekly_review','incident_review'));

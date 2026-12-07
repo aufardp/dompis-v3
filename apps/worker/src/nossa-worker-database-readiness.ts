@@ -20,6 +20,8 @@ interface NossaWorkerDatabaseRole {
 	readonly canUpdateRevision: boolean;
 	readonly canInsertQuarantine: boolean;
 	readonly canReadQuarantineWriteMetadata: boolean;
+	readonly canReadRequestGate: boolean;
+	readonly canUpdateRequestGate: boolean;
 }
 
 export type NossaWorkerDatabaseReadinessResult =
@@ -33,7 +35,8 @@ function isNossaWorkerDatabaseRole(input: unknown): input is NossaWorkerDatabase
 		['roleCanLogin', 'roleIsSuperuser', 'roleBypassesRls', 'hasRoleMemberships', 'ownsSyncObjects',
 			'canReadCatalog', 'canReadTickets', 'canInsertTickets', 'canUpdateTickets', 'canReadRuns',
 			'canInsertRuns', 'canUpdateRuns', 'canInsertStatusEvents', 'canReadRevision',
-			'canInsertRevision', 'canUpdateRevision', 'canInsertQuarantine', 'canReadQuarantineWriteMetadata']
+			'canInsertRevision', 'canUpdateRevision', 'canInsertQuarantine', 'canReadQuarantineWriteMetadata',
+			'canReadRequestGate', 'canUpdateRequestGate']
 			.every((key) => typeof row[key] === 'boolean');
 }
 
@@ -44,7 +47,7 @@ export function validateNossaWorkerDatabaseRole(input: unknown): NossaWorkerData
 		!input.canReadCatalog || !input.canReadTickets || !input.canInsertTickets || !input.canUpdateTickets ||
 		!input.canReadRuns || !input.canInsertRuns || !input.canUpdateRuns || !input.canInsertStatusEvents ||
 		!input.canReadRevision || !input.canInsertRevision || !input.canUpdateRevision || !input.canInsertQuarantine ||
-		!input.canReadQuarantineWriteMetadata) {
+		!input.canReadQuarantineWriteMetadata || !input.canReadRequestGate || !input.canUpdateRequestGate) {
 		return { ok: false, reason: 'worker_database_role_unsafe' };
 	}
 	return { ok: true };
@@ -54,7 +57,7 @@ export function validateNossaWorkerDatabaseRole(input: unknown): NossaWorkerData
 export async function checkNossaWorkerDatabaseReadiness(database: SQL): Promise<NossaWorkerDatabaseReadinessResult> {
 	const [role] = await database`SELECT current_user AS "roleName", r.rolcanlogin AS "roleCanLogin", r.rolsuper AS "roleIsSuperuser", r.rolbypassrls AS "roleBypassesRls",
 		EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid) AS "hasRoleMemberships",
-		EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('tickets','sync_runs','ticket_status_events','sync_revision','sync_quarantine','source_vlookup') AND c.relowner=r.oid) AS "ownsSyncObjects",
+		EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('tickets','sync_runs','ticket_status_events','sync_revision','sync_quarantine','sync_request_gate','source_vlookup') AND c.relowner=r.oid) AS "ownsSyncObjects",
 		has_table_privilege(current_user,'public.source_vlookup','SELECT') AS "canReadCatalog",
 		has_table_privilege(current_user,'public.tickets','SELECT') AS "canReadTickets",
 		has_table_privilege(current_user,'public.tickets','INSERT') AS "canInsertTickets",
@@ -70,7 +73,15 @@ export async function checkNossaWorkerDatabaseReadiness(database: SQL): Promise<
 		(has_column_privilege(current_user,'public.sync_quarantine','id','SELECT') AND
 		 has_column_privilege(current_user,'public.sync_quarantine','run_id','SELECT') AND
 		 has_column_privilege(current_user,'public.sync_quarantine','fingerprint','SELECT') AND
-		 has_column_privilege(current_user,'public.sync_quarantine','reason','SELECT')) AS "canReadQuarantineWriteMetadata"
+		 has_column_privilege(current_user,'public.sync_quarantine','reason','SELECT')) AS "canReadQuarantineWriteMetadata",
+		has_table_privilege(current_user,'public.sync_request_gate','SELECT') AS "canReadRequestGate",
+		(has_column_privilege(current_user,'public.sync_request_gate','next_allowed_at','UPDATE') AND
+		 has_column_privilege(current_user,'public.sync_request_gate','lease_token','UPDATE') AND
+		 has_column_privilege(current_user,'public.sync_request_gate','lease_until','UPDATE') AND
+		 has_column_privilege(current_user,'public.sync_request_gate','auth_paused','UPDATE') AND
+		 has_column_privilege(current_user,'public.sync_request_gate','consecutive_failures','UPDATE') AND
+		 has_column_privilege(current_user,'public.sync_request_gate','circuit_until','UPDATE') AND
+		 has_column_privilege(current_user,'public.sync_request_gate','updated_at','UPDATE')) AS "canUpdateRequestGate"
 		FROM pg_roles r WHERE r.rolname=current_user`;
 	return validateNossaWorkerDatabaseRole(role);
 }

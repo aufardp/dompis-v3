@@ -10,6 +10,7 @@ import {
 	jsonb,
 	numeric,
 	pgTable,
+	primaryKey,
 	smallint,
 	text,
 	timestamp,
@@ -233,7 +234,12 @@ export const tickets = pgTable('tickets', {
 	version: bigint('version', { mode: 'number' }).notNull().default(1),
 	createdAt: timestamptz('created_at').notNull().defaultNow(),
 	updatedAt: timestamptz('updated_at').notNull().defaultNow()
-}, (table) => [
+}, (table) => {
+	const priorityRank = sql`(CASE WHEN ${table.bookingAt} IS NOT NULL
+		OR upper(btrim(${table.customerType})) IN
+			('HVC_DIAMOND', 'HVC DIAMOND', 'DIAMOND', 'HVC_PLATINUM', 'HVC PLATINUM', 'PLATINUM')
+		THEN 0 ELSE 1 END)`;
+	return [
 	check('tickets_incident_canonical_check', sql`${table.incident}=upper(btrim(${table.incident})) AND ${table.incident} ~ '^[A-Z0-9_-]{1,100}$'`),
 	check('tickets_lifecycle_check', sql`${table.lifecycle} IN ('open','closed','unknown')`),
 	check('tickets_data_origin_check', sql`${table.dataOrigin} IN ('legacy','nossa','nossa_closed')`),
@@ -247,12 +253,40 @@ export const tickets = pgTable('tickets', {
 	check('tickets_migration_origin_check', sql`(${table.dataOrigin}='legacy' AND ${table.migratedAt} IS NOT NULL) OR (${table.dataOrigin}<>'legacy' AND ${table.migratedAt} IS NULL)`),
 	check('tickets_source_provenance_check', sql`(${table.sourceEndpoint} IS NULL AND ${table.sourceHash} IS NULL AND ${table.firstSourceSeenAt} IS NULL AND ${table.dataOrigin}='legacy') OR (${table.sourceEndpoint} IS NOT NULL AND ${table.sourceHash} IS NOT NULL AND ${table.firstSourceSeenAt} IS NOT NULL)`),
 	index('tickets_open_scope_reported').on(table.workzoneId, table.reportedAt.desc(), table.id.desc()).where(sql`${table.lifecycle}='open' AND ${table.reportedAt} IS NOT NULL`),
+	index('tickets_open_scope_matrix').on(table.workzoneId, table.operationalBucket).where(sql`${table.lifecycle}='open'`),
+	index('tickets_open_priority_reported').on(priorityRank, sql`${table.reportedAt} DESC NULLS LAST`, sql`${table.id} DESC`).where(sql`${table.lifecycle}='open'`),
+	index('tickets_open_scope_priority_reported').on(table.workzoneId, priorityRank, sql`${table.reportedAt} DESC NULLS LAST`, sql`${table.id} DESC`).where(sql`${table.lifecycle}='open'`),
 	index('tickets_open_global_reported').on(table.reportedAt.desc(), table.id.desc()).where(sql`${table.lifecycle}='open' AND ${table.reportedAt} IS NOT NULL`),
 	index('tickets_closed_scope_date').on(table.workzoneId, table.closedAt.desc(), table.id.desc()).where(sql`${table.lifecycle}='closed' AND ${table.closedAt} IS NOT NULL`),
 	index('tickets_history_scope_date').on(table.workzoneId, table.reportedAt.desc(), table.id.desc()).where(sql`${table.reportedAt} IS NOT NULL`),
 	index('tickets_history_date').on(table.reportedAt.desc(), table.id.desc()).where(sql`${table.reportedAt} IS NOT NULL`),
 	index('tickets_closed_date').on(table.closedAt.desc(), table.id.desc()).where(sql`${table.lifecycle}='closed' AND ${table.closedAt} IS NOT NULL`),
 	index('tickets_service_reported').on(table.serviceNo, table.reportedAt.desc(), table.id.desc()).where(sql`${table.serviceNo} IS NOT NULL`)
+	];
+});
+
+/** Exact aggregate projection maintained by canonical ticket writes. */
+export const ticketWorkzoneRollupState = pgTable('ticket_workzone_rollup_state', {
+	singleton: smallint('singleton').primaryKey().default(1),
+	ready: boolean('ready').notNull().default(false),
+	rebuiltAt: timestamptz('rebuilt_at')
+}, (table) => [check('ticket_workzone_rollup_state_singleton_check', sql`${table.singleton}=1`)]);
+
+export const ticketWorkzoneRollups = pgTable('ticket_workzone_rollups', {
+	workzoneId: uuid('workzone_id').notNull().references(() => workzones.id, { onDelete: 'cascade' }),
+	lifecycle: text('lifecycle').notNull(),
+	operationalBucket: text('operational_bucket').notNull(),
+	kpiSeg: text('kpi_seg').notNull(),
+	flaggingManja: boolean('flagging_manja').notNull(),
+	flaggingDatin: boolean('flagging_datin').notNull(),
+	ticketCount: bigint('ticket_count', { mode: 'number' }).notNull()
+}, (table) => [
+	primaryKey({ name: 'ticket_workzone_rollups_pk', columns: [table.workzoneId, table.lifecycle, table.operationalBucket,
+		table.kpiSeg, table.flaggingManja, table.flaggingDatin] }),
+	check('ticket_workzone_rollups_count_check', sql`${table.ticketCount}>0`),
+	check('ticket_workzone_rollups_lifecycle_check', sql`${table.lifecycle} IN ('open','closed','unknown')`),
+	check('ticket_workzone_rollups_bucket_check', sql`${table.operationalBucket} IN ('kpi_customer','kpi_proactive','non_kpi_unspec','non_technical','sqm_update','obsolete','unknown')`),
+	check('ticket_workzone_rollups_kpi_seg_check', sql`${table.kpiSeg} IN ('b2c','b2b','netral','unknown')`)
 ]);
 
 export const ticketStatusEvents = pgTable('ticket_status_events', {
@@ -274,6 +308,7 @@ export const ticketStatusEvents = pgTable('ticket_status_events', {
 export const syncRuns = pgTable('sync_runs', {
 	id: id(),
 	stream: text('stream').notNull(),
+	origin: text('origin'),
 	status: text('status').notNull(),
 	windowFrom: timestamptz('window_from'),
 	windowTo: timestamptz('window_to'),
@@ -289,9 +324,28 @@ export const syncRuns = pgTable('sync_runs', {
 	errorCode: text('error_code')
 }, (table) => [
 	check('sync_runs_stream_check', sql`${table.stream} IN ('open','closed','backfill','lookup','legacy_migration')`),
+	check('sync_runs_origin_check', sql`${table.origin} IS NULL OR ${table.origin} IN ('scheduled_poll','weekly_review','incident_review')`),
 	check('sync_runs_status_check', sql`${table.status} IN ('running','succeeded','partial','failed')`),
 	check('sync_runs_window_check', sql`${table.windowTo} IS NULL OR ${table.windowFrom}<${table.windowTo}`),
 	index('sync_runs_stream_started').on(table.stream, table.startedAt.desc())
+]);
+
+/** One durable admission state per shared NOSSA credential budget. */
+export const syncRequestGate = pgTable('sync_request_gate', {
+	/** The fixed provider key, currently only `nossa`. */
+	gateKey: text('gate_key').primaryKey(),
+	nextAllowedAt: timestamptz('next_allowed_at').notNull(),
+	leaseToken: uuid('lease_token'),
+	leaseUntil: timestamptz('lease_until'),
+	authPaused: boolean('auth_paused').notNull().default(false),
+	consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+	circuitUntil: timestamptz('circuit_until'),
+	updatedAt: timestamptz('updated_at').notNull().defaultNow()
+}, (table) => [
+	check('sync_request_gate_key_check', sql`${table.gateKey}='nossa'`),
+	check('sync_request_gate_failure_count_check', sql`${table.consecutiveFailures} BETWEEN 0 AND 3`),
+	check('sync_request_gate_lease_pair_check', sql`(${table.leaseToken} IS NULL)=(${table.leaseUntil} IS NULL)`),
+	check('sync_request_gate_circuit_state_check', sql`(${table.consecutiveFailures}<3 AND ${table.circuitUntil} IS NULL) OR (${table.consecutiveFailures}=3 AND ${table.circuitUntil} IS NOT NULL)`)
 ]);
 
 export const ticketLegacyArchive = pgTable('ticket_legacy_archive', {

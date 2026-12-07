@@ -20,7 +20,9 @@ const readyRole = {
 	canInsertRevision: true,
 	canUpdateRevision: true,
 	canInsertQuarantine: true,
-	canReadQuarantineWriteMetadata: true
+	canReadQuarantineWriteMetadata: true,
+	canReadRequestGate: true,
+	canUpdateRequestGate: true
 };
 
 test('accepts only the dedicated least-privilege worker role with required sync grants', () => {
@@ -42,5 +44,16 @@ test('accepts only the dedicated least-privilege worker role with required sync 
 	expect(validateNossaWorkerDatabaseRole({ ...readyRole, canReadQuarantineWriteMetadata: false }))
 		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
 	expect(validateNossaWorkerDatabaseRole(null))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+});
+
+test('fails closed unless the worker can read and update the shared NOSSA request gate', () => {
+	expect(validateNossaWorkerDatabaseRole(readyRole)).toEqual({ ok: true });
+	expect(validateNossaWorkerDatabaseRole({ ...readyRole, canReadRequestGate: false }))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+	expect(validateNossaWorkerDatabaseRole({ ...readyRole, canUpdateRequestGate: false }))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+	const { canReadRequestGate: _read, canUpdateRequestGate: _update, ...missingGate } = readyRole;
+	expect(validateNossaWorkerDatabaseRole(missingGate))
 		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
 });

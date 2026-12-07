@@ -2,8 +2,11 @@ import type { SQL } from 'bun';
 import type { NossaWindowResource } from '@dompis/contracts';
 import { formatNossaWibSecond } from './nossa-adaptive-window';
 import type { NossaSyncCycleResult } from './nossa-sync-cycle';
+import type { NossaSyncRunOrigin } from './nossa-sync-run';
 
 const week = 7 * 86400;
+const reviewRetryBaseSeconds = 60;
+const reviewRetryMaximumSeconds = 900;
 type Position = 'nossa_week_review' | 'nossa_incident_review';
 export interface ReviewRequest {
 	resource: NossaWindowResource;
@@ -13,7 +16,8 @@ export interface ReviewRequest {
 	incident?: string;
 	onePage?: boolean;
 }
-type Run = (request: ReviewRequest) => Promise<NossaSyncCycleResult | undefined>;
+type ReviewOrigin = Extract<NossaSyncRunOrigin, 'weekly_review' | 'incident_review'>;
+type Run = (request: ReviewRequest, origin: ReviewOrigin) => Promise<NossaSyncCycleResult | undefined>;
 
 async function position(database: SQL, stream: Position) {
 	const [row] = await database`SELECT state FROM public.nossa_review_positions WHERE stream=${stream}`;
@@ -25,9 +29,25 @@ async function save(database: SQL, stream: Position, state: Record<string, unkno
 	await database`UPDATE public.nossa_review_positions SET state=${JSON.stringify(state)}::text::jsonb WHERE stream=${stream}`;
 }
 
+function isReviewCoolingDown(state: Record<string, unknown>, now: number): boolean {
+	return typeof state.retry_after === 'number' && Number.isFinite(state.retry_after) &&
+		now < state.retry_after * 1000;
+}
+
+function withReviewCooldown(state: Record<string, unknown>, now: number): Record<string, unknown> {
+	const previousAttempt = typeof state.retry_count === 'number' && Number.isSafeInteger(state.retry_count) && state.retry_count > 0
+		? state.retry_count : 0;
+	const retryCount = previousAttempt + 1;
+	const exponentialDelay = Math.min(reviewRetryMaximumSeconds,
+		reviewRetryBaseSeconds * 2 ** Math.min(retryCount - 1, 10));
+	const jitteredDelay = Math.min(reviewRetryMaximumSeconds, Math.round(exponentialDelay * (0.8 + Math.random() * 0.4)));
+	return { ...state, retry_count: retryCount, retry_after: Math.floor(now / 1000) + jitteredDelay };
+}
+
 export async function reviewOldIncident(database: SQL, now: number, run: Run) {
 	const key = 'nossa_incident_review';
 	const state = await position(database, key);
+	if (isReviewCoolingDown(state, now)) return;
 	const [ticket] = await database`SELECT incident FROM public.tickets
 		WHERE lifecycle='open' AND (status_at IS NULL OR status_at < ${new Date(now - week * 1000)})
 		AND incident > ${typeof state.after === 'string' ? state.after : ''}
@@ -35,10 +55,18 @@ export async function reviewOldIncident(database: SQL, now: number, run: Run) {
 	if (ticket) {
 		const incident = String(ticket.incident);
 		const bound = formatNossaWibSecond(Math.floor(now / 1000));
+		let lookupComplete = true;
 		for (const resource of ['nossa', 'nossa_closed'] as const) {
-			const result = await run({ resource, incident, limit: 1000, dateFrom: bound, dateTo: bound });
-			if (result?.scanState !== 'observed_end' || result.rejected ||
-				result.observations.some(row => row.incident === incident)) break;
+			const result = await run({ resource, incident, limit: 1000, dateFrom: bound, dateTo: bound }, 'incident_review');
+			if (result?.scanState !== 'observed_end' || result.rejected) {
+				lookupComplete = false;
+				break;
+			}
+			if (result.observations.some(row => row.incident === incident)) break;
+		}
+		if (!lookupComplete) {
+			await save(database, key, withReviewCooldown(state, now));
+			return;
 		}
 	}
 	// Each attempt gets a turn, including misses or failures, on the next pass.
@@ -48,19 +76,23 @@ export async function reviewOldIncident(database: SQL, now: number, run: Run) {
 export async function reviewWeek(database: SQL, now: number, run: Run) {
 	const key = 'nossa_week_review';
 	const state = await position(database, key);
+	if (isReviewCoolingDown(state, now)) return;
 	const end = typeof state.end === 'number' ? state.end : Math.floor(now / 1000);
 	const start = typeof state.start === 'number' ? state.start : end - week;
 	const width = typeof state.width === 'number' ? state.width : 3600;
 	const stop = Math.min(end, start + width);
 	const resource = state.resource === 'nossa_closed' ? 'nossa_closed' : 'nossa';
-	await save(database, key, { start, end, resource, width });
+	await save(database, key, { ...state, start, end, resource, width });
 	const result = await run({ resource, dateFrom: formatNossaWibSecond(start),
-		dateTo: formatNossaWibSecond(stop - 1), limit: 1000, onePage: width > 1 });
+		dateTo: formatNossaWibSecond(stop - 1), limit: 1000, onePage: width > 1 }, 'weekly_review');
 	if (result?.failureReason === 'review_page_budget') {
 		await save(database, key, { start, end, resource, width: Math.max(1, Math.floor(width / 2)) });
 		return;
 	}
-	if (result?.scanState !== 'observed_end') return;
+	if (result?.scanState !== 'observed_end' || result.rejected > 0) {
+		await save(database, key, withReviewCooldown(state, now));
+		return;
+	}
 	const next = resource === 'nossa' ? { start, end, width, resource: 'nossa_closed' } :
 		stop < end ? { start: stop, end, resource: 'nossa' } : {};
 	await save(database, key, next);

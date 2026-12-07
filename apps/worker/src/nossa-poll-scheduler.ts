@@ -2,11 +2,12 @@ import { reviewOldIncident, reviewWeek, type ReviewRequest } from './nossa-revie
 import type { SQL } from 'bun';
 import type { NossaWindowResource } from '@dompis/contracts';
 import type { NossaPageFetchInput, NossaPageFetchOptions } from './nossa-client';
-import { fetchNossaWindowPage } from './nossa-client';
+import { createNossaCircuitOpenResponse, fetchNossaWindowPage } from './nossa-client';
 import { formatNossaWibSecond } from './nossa-adaptive-window';
-import { runNossaSyncStream } from './nossa-sync-run';
+import { runNossaSyncStream, type NossaSyncRunOrigin } from './nossa-sync-run';
 import type { NossaSyncCycleResult } from './nossa-sync-cycle';
 import type { NossaRuntimeConfigResult } from './nossa-runtime-config';
+import { createNossaRequestGate } from './nossa-request-gate';
 
 const openPollIntervalMs = 2 * 60_000;
 const closedPollIntervalMs = 5 * 60_000;
@@ -18,6 +19,13 @@ export const nossaReviewIntervalMs = 10_000;
 type EnabledNossaRuntimeConfig = Extract<NossaRuntimeConfigResult, { readonly ok: true; readonly enabled: true }>;
 type FetchFunction = NonNullable<NossaPageFetchOptions['fetchImpl']>;
 type WaitFunction = (milliseconds: number) => Promise<void>;
+type CircuitEvent = { readonly type: 'opened'; readonly cooldownMs: number } | { readonly type: 'recovered' };
+type RateLimitedFetch = FetchFunction & {
+	readonly isAuthPaused: () => boolean;
+	readonly isCircuitOpen: () => boolean;
+};
+const circuitFailureThreshold = 3;
+const circuitCooldownMs = 30_000;
 
 export function buildNossaPollRequests(nowMilliseconds: number) {
 	if (!Number.isFinite(nowMilliseconds)) throw new Error('invalid_nossa_poll_clock');
@@ -61,24 +69,70 @@ function retryAfterMs(value: string | null, nowMilliseconds: number): number {
 	return Number.isFinite(parsed) ? Math.max(0, parsed - nowMilliseconds) : 0;
 }
 
-function createRateLimitedFetch(
+export function createRateLimitedFetch(
 	requestsPerMinute: number,
 	fetchImpl: FetchFunction,
 	wait: WaitFunction,
-	now: () => number
-): FetchFunction {
+	now: () => number,
+	onCircuitEvent: (event: CircuitEvent) => void = () => undefined
+): RateLimitedFetch {
 	const spacingMs = Math.ceil(60_000 / requestsPerMinute);
 	let requestAllowedAt = 0;
-	return async (input, init) => {
+	let authPaused = false;
+	let consecutiveFailures = 0;
+	let circuitUntil: number | null = null;
+	let probeInFlight = false;
+	const openCircuit = (at: number) => {
+		circuitUntil = at + circuitCooldownMs;
+		consecutiveFailures = circuitFailureThreshold;
+		onCircuitEvent({ type: 'opened', cooldownMs: circuitCooldownMs });
+	};
+	const limitedFetch: FetchFunction = async (input, init) => {
+		if (authPaused) return new Response(null, { status: 401 });
+		const circuitTime = now();
+		if (circuitUntil !== null && circuitTime < circuitUntil) {
+			return createNossaCircuitOpenResponse(Math.max(1, Math.ceil((circuitUntil - circuitTime) / 1000)));
+		}
+		if (probeInFlight) return createNossaCircuitOpenResponse(1);
 		const delay = requestAllowedAt - now();
 		if (delay > 0) await wait(delay);
 		requestAllowedAt = now() + spacingMs;
-		const response = await fetchImpl(input, init);
+		const isRecoveryProbe = circuitUntil !== null;
+		if (isRecoveryProbe) probeInFlight = true;
+		let response: Response;
+		try {
+			response = await fetchImpl(input, init);
+		} catch (error) {
+			consecutiveFailures += 1;
+			if (isRecoveryProbe || consecutiveFailures >= circuitFailureThreshold) {
+				openCircuit(now());
+			}
+			throw error;
+		} finally {
+			if (isRecoveryProbe) probeInFlight = false;
+		}
 		const completedAt = now();
+		if (response.status === 401) authPaused = true;
+		if (response.status >= 500) {
+			consecutiveFailures += 1;
+			if (isRecoveryProbe || consecutiveFailures >= circuitFailureThreshold) {
+				openCircuit(completedAt);
+			}
+		} else {
+			consecutiveFailures = 0;
+			if (isRecoveryProbe) {
+				circuitUntil = null;
+				onCircuitEvent({ type: 'recovered' });
+			}
+		}
 		requestAllowedAt = Math.max(completedAt + spacingMs,
 			completedAt + retryAfterMs(response.headers.get('retry-after'), completedAt));
 		return response;
 	};
+	return Object.assign(limitedFetch, {
+		isAuthPaused: () => authPaused,
+		isCircuitOpen: () => circuitUntil !== null || probeInFlight
+	});
 }
 
 export interface NossaPollSchedulerOptions {
@@ -94,21 +148,33 @@ export interface NossaPollSchedulerOptions {
 export async function runNossaPollScheduler(options: NossaPollSchedulerOptions): Promise<void> {
 	const now = options.now ?? Date.now;
 	const wait = options.wait ?? ((milliseconds) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
-	const rawFetch = options.fetchImpl ?? fetch;
-	const fetchImpl = createRateLimitedFetch(options.config.requestsPerMinute, rawFetch, wait, now);
+	const requestGate = createNossaRequestGate(options.database, {
+		requestsPerMinute: options.config.requestsPerMinute,
+		fetchImpl: options.fetchImpl ?? fetch,
+		wait
+	});
+	const fetchImpl = createRateLimitedFetch(options.config.requestsPerMinute, requestGate, wait, now, (event) => {
+		if (event.type === 'opened') {
+			console.error({ event: 'nossa_sync_circuit_open', cooldown_seconds: event.cooldownMs / 1000 });
+		} else {
+			console.info({ event: 'nossa_sync_circuit_recovered' });
+		}
+	});
 	const headers = new Headers();
 	headers.set(options.config.apiKeyHeader, `${options.config.apiKeyPrefix}${options.config.apiKey}`);
 	let nextOpenAt = 0;
 	let nextClosedAt = 0;
 	let nextReviewAt = 0;
 	let reviewIncidentNext = true;
+	let authPauseLogged = false;
 
-	const run = async (request: ReviewRequest) => {
+	const run = async (request: ReviewRequest, origin: NossaSyncRunOrigin = 'scheduled_poll') => {
 		const input: Omit<NossaPageFetchInput, 'offset'> = { ...request, baseUrl: options.config.baseUrl };
 		try {
 			const result = await runNossaSyncStream({
 				database: options.database,
 				resource: request.resource,
+				origin,
 				request: input,
 				fetchPage: (pageRequest) => request.onePage && pageRequest.offset > 0
 					? Promise.resolve({ ok: false, reason: 'review_page_budget' })
@@ -125,17 +191,27 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	};
 
 	while (!options.signal.aborted) {
+		if (fetchImpl.isAuthPaused()) {
+			if (!authPauseLogged) {
+				console.error({ event: 'nossa_sync_paused', reason: 'unauthorized' });
+				authPauseLogged = true;
+			}
+			await wait(1000);
+			continue;
+		}
 		let currentTime = now();
 		if (currentTime >= nextOpenAt) {
-			await run(buildNossaPollRequests(currentTime).open);
+			await run(buildNossaPollRequests(currentTime).open, 'scheduled_poll');
 			nextOpenAt = now() + openPollIntervalMs;
 		}
 		if (options.signal.aborted) break;
+		if (fetchImpl.isAuthPaused()) continue;
 		currentTime = now();
 		if (currentTime >= nextClosedAt) {
-			await run(buildNossaPollRequests(currentTime).closed);
+			await run(buildNossaPollRequests(currentTime).closed, 'scheduled_poll');
 			nextClosedAt = now() + closedPollIntervalMs;
 		}
+		if (options.signal.aborted || fetchImpl.isAuthPaused()) continue;
 		currentTime = now();
 		if (!options.signal.aborted && currentTime >= nextReviewAt && currentTime < Math.min(nextOpenAt, nextClosedAt)) {
 			const review = reviewIncidentNext ? reviewOldIncident : reviewWeek;

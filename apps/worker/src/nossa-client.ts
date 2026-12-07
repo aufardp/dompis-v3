@@ -4,14 +4,21 @@ import {
 	validateNossaExactIncidentResponse
 } from '@dompis/contracts';
 import type {
+	NossaExactIncidentResponseError,
 	NossaWindowPageRequest,
+	NossaWindowPageResponseError,
 	NossaWindowPageResponseResult,
 	NossaWindowPageRequestTargetInput
 } from '@dompis/contracts';
 
+export type NossaPageFetchFailureReason = 'invalid_config' | 'unauthorized' | 'upstream_rejected' |
+	'invalid_json' | 'circuit_open' | 'request_gate_unavailable' | 'transport_exhausted' | 'transport_timeout' | 'transport_dns' |
+	'transport_connection' | 'transport_tls' | 'review_page_budget' |
+	NossaWindowPageResponseError | `exact_${NossaExactIncidentResponseError}`;
+
 export type NossaPageFetchResult =
 	| { readonly ok: true; readonly page: Extract<NossaWindowPageResponseResult, { readonly ok: true }> }
-	| { readonly ok: false; readonly reason: 'invalid_config' | 'unauthorized' | 'upstream_rejected' | 'invalid_response' | 'transport_exhausted' | 'review_page_budget' }
+	| { readonly ok: false; readonly reason: NossaPageFetchFailureReason }
 	| { readonly ok: false; readonly reason: 'rate_limited'; readonly retryAfterMs: number | null };
 
 export interface NossaPageFetchInput extends NossaWindowPageRequestTargetInput {
@@ -20,6 +27,30 @@ export interface NossaPageFetchInput extends NossaWindowPageRequestTargetInput {
 }
 
 type NossaFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+const circuitOpenMarker = Symbol('nossa_circuit_open');
+const requestGateFailureMarker = Symbol('nossa_request_gate_failure');
+type MarkedCircuitResponse = Response & { readonly [circuitOpenMarker]?: true };
+type MarkedRequestGateResponse = Response & { readonly [requestGateFailureMarker]?: true };
+
+/** Create an internal 503 that the bounded HTTP client must not retry inside the same sync run. */
+export function createNossaCircuitOpenResponse(retryAfterSeconds: number): Response {
+	if (!Number.isSafeInteger(retryAfterSeconds) || retryAfterSeconds < 1) {
+		throw new Error('invalid_nossa_circuit_retry');
+	}
+	const response = new Response(null, {
+		status: 503,
+		headers: { 'retry-after': String(retryAfterSeconds) }
+	}) as MarkedCircuitResponse;
+	Object.defineProperty(response, circuitOpenMarker, { value: true });
+	return response;
+}
+
+/** Terminal internal response used when durable admission/completion state is unavailable. */
+export function createNossaRequestGateFailureResponse(): Response {
+	const response = new Response(null, { status: 503 }) as MarkedRequestGateResponse;
+	Object.defineProperty(response, requestGateFailureMarker, { value: true });
+	return response;
+}
 
 export interface NossaPageFetchOptions {
 	readonly fetchImpl?: NossaFetch;
@@ -28,11 +59,13 @@ export interface NossaPageFetchOptions {
 	readonly maxAttempts?: number;
 	readonly timeoutMs?: number;
 	readonly retryBaseDelayMs?: number;
+	readonly random?: () => number;
 	readonly now?: () => number;
 }
 
 const defaultWait = (milliseconds: number): Promise<void> =>
 	new Promise((resolve) => setTimeout(resolve, milliseconds));
+const maximumRetryDelayMs = 30_000;
 
 function isValidBaseUrl(value: string): boolean {
 	try {
@@ -62,6 +95,31 @@ function isRetryableStatus(status: number): boolean {
 	return status === 429 || status >= 500;
 }
 
+function classifyTransportFailure(error: unknown): Extract<NossaPageFetchFailureReason,
+	'transport_exhausted' | 'transport_timeout' | 'transport_dns' | 'transport_connection' | 'transport_tls'> {
+	const visited = new Set<object>();
+	let current: unknown = error;
+	let attempts = 0;
+	while (typeof current === 'object' && current !== null && !visited.has(current) && attempts < 5) {
+		visited.add(current);
+		attempts += 1;
+		const record = current as { readonly name?: unknown; readonly code?: unknown; readonly cause?: unknown };
+		const name = typeof record.name === 'string' ? record.name : '';
+		const code = typeof record.code === 'string' ? record.code.toUpperCase() : '';
+		if (name === 'TimeoutError' || name === 'AbortError' || code.includes('TIMEOUT') || code === 'ETIMEDOUT') {
+			return 'transport_timeout';
+		}
+		if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'EAI_FAIL') return 'transport_dns';
+		if (code.startsWith('ERR_TLS_') || code.startsWith('CERT_') || code.startsWith('UNABLE_TO_')) {
+			return 'transport_tls';
+		}
+		if (['ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT'].some((prefix) =>
+			code === prefix || code.startsWith(`${prefix}_`))) return 'transport_connection';
+		current = record.cause;
+	}
+	return 'transport_exhausted';
+}
+
 /** Bounded HTTP adapter; source payloads and headers are never logged or returned in errors. */
 export async function fetchNossaWindowPage(
 	request: NossaPageFetchInput,
@@ -88,6 +146,13 @@ export async function fetchNossaWindowPage(
 	const fetchImpl = options.fetchImpl ?? fetch;
 	const wait = options.wait ?? defaultWait;
 	const now = options.now ?? Date.now;
+	const random = options.random ?? Math.random;
+	const retryDelayMs = (attempt: number): number => {
+		const ceiling = Math.min(maximumRetryDelayMs, retryBaseDelayMs * (2 ** (attempt - 1)));
+		const sample = random();
+		const boundedSample = Number.isFinite(sample) ? Math.min(1, Math.max(0, sample)) : 0;
+		return Math.floor(ceiling * boundedSample);
+	};
 	const headers = new Headers(options.headers);
 	headers.set('accept', 'application/json');
 	const responseRequest: NossaWindowPageRequest = {
@@ -100,12 +165,18 @@ export async function fetchNossaWindowPage(
 		let response: Response;
 		try {
 			response = await fetchImpl(url.toString(), { redirect: 'error', method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs) });
-		} catch {
-			if (attempt === maxAttempts) return { ok: false, reason: 'transport_exhausted' };
-			await wait(retryBaseDelayMs * (2 ** (attempt - 1)));
+		} catch (error: unknown) {
+			if (attempt === maxAttempts) return { ok: false, reason: classifyTransportFailure(error) };
+			await wait(retryDelayMs(attempt));
 			continue;
 		}
 
+		if ((response as MarkedCircuitResponse)[circuitOpenMarker] === true) {
+			return { ok: false, reason: 'circuit_open' };
+		}
+		if ((response as MarkedRequestGateResponse)[requestGateFailureMarker] === true) {
+			return { ok: false, reason: 'request_gate_unavailable' };
+		}
 		if (response.status === 401) return { ok: false, reason: 'unauthorized' };
 		if (response.status === 429) {
 			const retryAfter = retryAfterMilliseconds(response.headers.get('retry-after'), now());
@@ -114,14 +185,14 @@ export async function fetchNossaWindowPage(
 				if (retryAfter > 300_000) return { ok: false, reason: 'rate_limited', retryAfterMs: retryAfter };
 				await wait(retryAfter);
 			} else {
-				await wait(retryBaseDelayMs * (2 ** (attempt - 1)));
+				await wait(retryDelayMs(attempt));
 			}
 			continue;
 		}
 		if (!response.ok) {
 			if (!isRetryableStatus(response.status)) return { ok: false, reason: 'upstream_rejected' };
 			if (attempt === maxAttempts) return { ok: false, reason: 'transport_exhausted' };
-			await wait(retryBaseDelayMs * (2 ** (attempt - 1)));
+			await wait(retryDelayMs(attempt));
 			continue;
 		}
 
@@ -129,14 +200,14 @@ export async function fetchNossaWindowPage(
 		try {
 			payload = await response.json();
 		} catch {
-			return { ok: false, reason: 'invalid_response' };
+			return { ok: false, reason: 'invalid_json' };
 		}
-		if (request.incident !== undefined &&
-			!validateNossaExactIncidentResponse({ ...responseRequest, incident: request.incident }, payload).ok) {
-			return { ok: false, reason: 'invalid_response' };
+		if (request.incident !== undefined) {
+			const exact = validateNossaExactIncidentResponse({ ...responseRequest, incident: request.incident }, payload);
+			if (!exact.ok) return { ok: false, reason: `exact_${exact.reason}` };
 		}
 		const page = validateNossaWindowPageResponse(responseRequest, payload);
-		return page.ok ? { ok: true, page } : { ok: false, reason: 'invalid_response' };
+		return page.ok ? { ok: true, page } : { ok: false, reason: page.reason };
 	}
 	return { ok: false, reason: 'transport_exhausted' };
 }

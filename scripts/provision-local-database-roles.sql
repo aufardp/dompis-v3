@@ -77,6 +77,10 @@ GRANT INSERT, UPDATE ON tickets, sync_runs, sync_revision TO dompis_worker;
 GRANT INSERT ON ticket_status_events, sync_quarantine TO dompis_worker;
 -- ON CONFLICT + RETURNING needs only these technical columns; incident and payload remain unreadable.
 GRANT SELECT (id, run_id, fingerprint, reason) ON sync_quarantine TO dompis_worker;
+-- The worker may inspect and mutate shared admission state, but cannot seed or delete gate rows.
+GRANT SELECT ON sync_request_gate TO dompis_worker;
+GRANT UPDATE (next_allowed_at, lease_token, lease_until, auth_paused, consecutive_failures,
+    circuit_until, updated_at) ON sync_request_gate TO dompis_worker;
 
 GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessions,
     areas, regions, branches, service_areas, workzones, tickets, audit_events TO dompis_api;

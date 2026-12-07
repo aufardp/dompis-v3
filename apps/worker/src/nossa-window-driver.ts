@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { inspectNossaWindowScan } from '@dompis/contracts';
-import type { NossaWindowObservation, NossaWindowPage } from '@dompis/contracts';
+import type { NossaWindowObservation, NossaWindowPage, NossaWindowRowRejectionReason } from '@dompis/contracts';
 import type { NossaPageFetchInput, NossaPageFetchResult } from './nossa-client';
 
 export type NossaWindowDriverState = 'observed_end' | 'split_required' | 'failed' | 'invalid_sequence';
@@ -7,10 +8,17 @@ export type NossaWindowDriverState = 'observed_end' | 'split_required' | 'failed
 export interface NossaWindowDriverResult {
 	readonly scanState: NossaWindowDriverState;
 	readonly observations: readonly NossaWindowObservation[];
+	readonly rejections: readonly NossaWindowRejectedObservation[];
 	readonly pagesFetched: number;
 	readonly coverageProven: false;
 	readonly checkpointEligible: false;
 	readonly failureReason?: string;
+}
+
+export interface NossaWindowRejectedObservation {
+	readonly incident: string | null;
+	readonly reason: NossaWindowRowRejectionReason;
+	readonly fingerprint: Uint8Array;
 }
 
 export type NossaPageFetcher = (request: NossaPageFetchInput) => Promise<NossaPageFetchResult>;
@@ -23,6 +31,10 @@ function keepLatestObservationPerIncident(
 	return [...latestByIncident.values()];
 }
 
+function fingerprintSourceRow(sourceRow: unknown): Uint8Array {
+	return createHash('sha256').update(JSON.stringify(sourceRow) ?? String(sourceRow)).digest();
+}
+
 /** Fetch one bounded offset sequence. Provisional observations never imply checkpoint coverage. */
 export async function scanNossaWindowPages(
 	request: Omit<NossaPageFetchInput, 'offset'>,
@@ -30,12 +42,13 @@ export async function scanNossaWindowPages(
 ): Promise<NossaWindowDriverResult> {
 	const pages: NossaWindowPage[] = [];
 	const observations: NossaWindowObservation[] = [];
+	const rejections: NossaWindowRejectedObservation[] = [];
 	let offset = 0;
 	while (offset <= 5000) {
 		const result = await fetchPage({ ...request, offset });
 		if (!result.ok) {
 			return {
-				scanState: 'failed', observations, pagesFetched: pages.length,
+				scanState: 'failed', observations, rejections, pagesFetched: pages.length,
 				coverageProven: false, checkpointEligible: false, failureReason: result.reason
 			};
 		}
@@ -43,36 +56,53 @@ export async function scanNossaWindowPages(
 		if (responsePage.limit !== request.limit || responsePage.offset !== offset ||
 			responsePage.requestedResource !== request.resource) {
 			return {
-				scanState: 'invalid_sequence', observations, pagesFetched: pages.length,
+				scanState: 'invalid_sequence', observations, rejections, pagesFetched: pages.length,
 				coverageProven: false, checkpointEligible: false, failureReason: 'page_request_mismatch'
 			};
 		}
 		observations.push(...responsePage.observations);
+		for (const rejection of responsePage.rejections) {
+			rejections.push({
+				incident: rejection.incident,
+				reason: rejection.reason,
+				fingerprint: fingerprintSourceRow(rejection.sourceRow)
+			});
+		}
 		pages.push({
 			offset: responsePage.offset,
 			limit: responsePage.limit,
-			count: responsePage.observations.length,
-			incidents: responsePage.observations.map((observation) => observation.incident),
+			count: responsePage.rowCount,
+			incidents: [
+				...responsePage.observations.map((observation) => observation.incident),
+				...responsePage.rejections.flatMap((rejection) => rejection.incident === null ? [] : [rejection.incident])
+			],
 			statusDates: responsePage.observations.map((observation) => observation.sourceStatusDate)
 		});
 		const inspected = inspectNossaWindowScan(request.limit, pages);
 		if (inspected.kind === 'repeated_incident' || inspected.kind === 'invalid_page_sequence' ||
 			inspected.kind === 'status_date_order_regression') {
 			return {
-				scanState: 'invalid_sequence', observations: keepLatestObservationPerIncident(observations), pagesFetched: pages.length,
+				scanState: 'invalid_sequence', observations: keepLatestObservationPerIncident(observations), rejections, pagesFetched: pages.length,
 				coverageProven: false, checkpointEligible: false, failureReason: inspected.kind
 			};
 		}
 		if (inspected.kind === 'observed_end') {
-			return { scanState: 'observed_end', observations, pagesFetched: pages.length, coverageProven: false, checkpointEligible: false };
+			return {
+				scanState: 'observed_end', observations, rejections, pagesFetched: pages.length,
+				coverageProven: false, checkpointEligible: false,
+				...(rejections.length > 0 ? { failureReason: 'row_rejected' } : {})
+			};
 		}
 		if (inspected.kind === 'split_at_offset_limit') {
-			return { scanState: 'split_required', observations, pagesFetched: pages.length, coverageProven: false, checkpointEligible: false };
+			return {
+				scanState: 'split_required', observations, rejections, pagesFetched: pages.length,
+				coverageProven: false, checkpointEligible: false
+			};
 		}
 		offset = inspected.nextOffset;
 	}
 	return {
-		scanState: 'split_required', observations, pagesFetched: pages.length,
+		scanState: 'split_required', observations, rejections, pagesFetched: pages.length,
 		coverageProven: false, checkpointEligible: false
 	};
 }

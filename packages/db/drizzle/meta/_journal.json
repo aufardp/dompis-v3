@@ -57,6 +57,41 @@
       "when": 1796116531969,
       "tag": "0007_majestic_piledriver",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796270498602,
+      "tag": "0008_futuristic_skaar",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796283763977,
+      "tag": "0009_open_ticket_priority_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796291389511,
+      "tag": "0010_dizzy_inertia",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796555726282,
+      "tag": "0011_stale_corsair",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796615252467,
+      "tag": "0012_mixed_hawkeye",
+      "breakpoints": true
     }
   ]
 }

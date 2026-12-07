@@ -28,6 +28,10 @@ erDiagram
  SYNC_RUNS ||--o{ SYNC_QUARANTINE : rejects
  USERS ||--o{ AUDIT_EVENTS : acts
 ```
+
+### Implemented synchronization admission state
+
+Migration `0012_mixed_hawkeye.sql` adds a singleton `sync_request_gate` table with a fixed `nossa` key. It coordinates provider request spacing, an in-flight lease, 401 pause, consecutive transport/5xx failures, circuit cooldown, and update time across worker sessions. The singleton is seeded by the migration. Worker grants are installed by `scripts/provision-local-database-roles.sql` after schema migration: SELECT and UPDATE on the required state columns only; no INSERT or DELETE. The row is not a ticket fact or business entity. The migration and grants have been rehearsed on a named disposable database only; persistent `dompis_v3` has not received migration `0012`.
 Area → region → branch → service_area → workzone is an approved master hierarchy, not a second ticket source. Code uniqueness is per parent, except area. Prefer direct normalized Workzone matching after uniqueness proof; candidate fallback uses exact normalized NOSSA region/witel/workzone via workzone_source_aliases, never code alone. Unknown mapping stays NULL and requires privileged remediation. `tickets` is current state, history records transitions; optionally separate restricted PII payload table if profiling/access requires, not mandatory. The schema includes `sync_revision`, singleton logical key unique, and `sync_checkpoints` per stream/window. Local notes not in MVP. `source_vlookup` is a local classification reference table: `value_id → jenis_tiket`, `customer_type_key → jenis_tiket_2_val`, and `realm_b2b → flag_1/flag_2` feed the shared classifier for `jenis_tiket_1/2`; tickets retain the resulting values as snapshots and do not FK to mutable mapping rows. Mapping uniqueness, canonical key normalization, row content, and classifier rule version must be validated before loading/using a mapping set. Do not add speculative lookup indexes; the legacy reader loads this small reference set as one bounded collection, and query-plan evidence is not yet available.
 
 ## 2. DDL candidate
@@ -146,6 +150,7 @@ CREATE TABLE ticket_status_events (
 );
 CREATE TABLE sync_runs (
  id uuid PRIMARY KEY DEFAULT uuidv7(), stream text NOT NULL CHECK(stream IN ('open','closed','backfill','lookup','legacy_migration')),
+	origin text CHECK(origin IS NULL OR origin IN ('scheduled_poll','weekly_review','incident_review')),
  status text NOT NULL CHECK(status IN ('running','succeeded','partial','failed')),
  window_from timestamptz, window_to timestamptz,
  started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,

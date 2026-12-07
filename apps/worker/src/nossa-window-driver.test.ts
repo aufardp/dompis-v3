@@ -31,7 +31,9 @@ function page(
 			generatedAt: '2026-11-30T00:00:00+07:00',
 			limit,
 			offset,
-			observations
+			rowCount: incidents.length,
+			observations,
+			rejections: []
 		} as Extract<NossaWindowPageResponseResult, { readonly ok: true }>
 	};
 }
@@ -77,6 +79,33 @@ describe('scanNossaWindowPages', () => {
 		expect(result.observations.map((item) => item.incident)).toEqual(['INC-1', 'INC-2']);
 		expect(result.checkpointEligible).toBe(false);
 		expect(result.failureReason).toBe('unauthorized');
+	});
+
+	test('uses upstream row count to continue pagination after quarantining a malformed row', async () => {
+		const offsets: number[] = [];
+		const invalidSourceRow = { Incident: 'INC-REJECTED', Status: null };
+		const result = await scanNossaWindowPages(request, async (input) => {
+			offsets.push(input.offset);
+			if (input.offset === 0) {
+				const first = page(0, ['INC-1']);
+				if (!first.ok) throw new Error('fixture_page_failed');
+				return { ok: true, page: {
+					...first.page,
+					rowCount: 2,
+					rejections: [{ incident: 'INC-REJECTED', reason: 'invalid_source_field', sourceRow: invalidSourceRow }]
+				} };
+			}
+			return page(input.offset, ['INC-3']);
+		});
+
+		expect(offsets).toEqual([0, 2]);
+		expect(result.observations.map((item) => item.incident)).toEqual(['INC-1', 'INC-3']);
+		expect(result.rejections).toHaveLength(1);
+		expect(result.rejections[0]).toMatchObject({ incident: 'INC-REJECTED', reason: 'invalid_source_field' });
+		expect(result.rejections[0]?.fingerprint).toBeInstanceOf(Uint8Array);
+		expect(result.rejections[0]?.fingerprint).toHaveLength(32);
+		expect(JSON.stringify(result.rejections)).not.toContain('invalidSourceRow');
+		expect(result.checkpointEligible).toBe(false);
 	});
 
 	test('rejects repeated incidents across pages', async () => {
