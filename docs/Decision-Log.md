@@ -855,3 +855,10 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Decision: accept the existing pagination, overlapping polling, and reconciliation for `/nossa` and `/nossa-closed`. Provider-backed completeness is no longer a Phase 3B release prerequisite. Keep coverage partial and checkpoints ineligible. Investigate concrete gaps as follow-up issues.
 - Evidence: owner confirmation after the Phase 3B review. The focused suite passed 71 offline tests and 3 disposable PostgreSQL integration tests.
 - Scope: this supersedes the Phase 3B release-gate clause in ADR-070. Phase 6 acceptance, target readiness, and Phase 7 cutover requirements remain in force.
+
+## ADR-090 — Accept measured rollout envelope for Phase 6 (2026-12-08 WIB)
+
+- Status: approved by the owner. Phase 6 is complete for a limited initial rollout; production target verification remains a cutover prerequisite.
+- Decision: accept the measured 3.5m-ticket mixed workload as the initial rollout envelope: 20 broad-scope users plus 180 users limited across three Workzones, staggered at roughly one request per virtual user per second for 60 seconds. During the run, all 11,996 requests succeeded, route p95 targets passed for each scope, and 1,495 concurrent ticket observations produced zero rollup discrepancies. Keep the existing query flags, API read grants, indexes and rollup readiness verified on the intended target before cutover. Monitor route and scope p95 and error rate during rollout; stop expansion if any route exceeds its target or errors reach 1%.
+- Evidence and limits: `docs/Phase-6-Performance-Security.md` records the passing run and failed unrestricted global 80 VU screen. The app does not enforce this cohort or request rate. Cold host-cache behavior and unrestricted broad-scope capacity are not established. Reproduce the launch profile and verify configuration on the intended target before cutover; this approval does not authorize deployment or close Phase 7.
+- Rollback: reopen Phase 6 acceptance if the agreed launch envelope or target verification cannot be maintained. No schema change is involved.

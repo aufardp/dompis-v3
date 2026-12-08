@@ -2,7 +2,7 @@
 
 ## Status — 2026-12-08
 
-**Mitigation measured, awaiting owner approval.** After the single-Workzone prefix fix, the current API passed a 60-second mixed run on 3.5m synthetic tickets with 20 global and 180 limited virtual users spread across three Workzones. The unrestricted 80 VU global screen remains a recorded failure. See the mixed scope results below for the proposed initial rollout limit.
+**Complete for the owner-approved limited initial rollout envelope (ADR-090).** After the scoped prefix fix, the current API passed a 60-second mixed run on 3.5m synthetic tickets with 20 broad-scope and 180 limited virtual users spread across three Workzones. All 11,996 requests succeeded, route p95 targets passed for both scopes, and 1,495 concurrent writer observations left zero rollup discrepancies. The unrestricted global 80 VU screen remains a recorded failure and is outside the approved envelope. Verify the workload and required flags, grants and rollup readiness on the intended target before cutover; the app does not impose the cohort or request rate.
 
 ## Current branch screen — 2026-12-08
 
@@ -93,7 +93,7 @@ After the fix, repeating the 60-second run on the warm 3.5m fixture with 20 glob
 | Global | 262 ms | 95 ms | 192 ms | 504 ms | 1,090 ms | 276 ms |
 | Single Workzone | 214 ms | 142 ms | 160 ms | 245 ms | 205 ms | 287 ms |
 
-**Proposed mitigation pending owner approval.** Use the measured mix as the initial rollout envelope and restrict broad access. Count any Area or other scope that reads comparable volumes as broad. The test used staggered starts and about one request per VU per second on an isolated local host. The application does not impose these traffic limits. Before cutover, verify the tested query flags, API read grants, index and rollup readiness, and reproduce the launch workload on the intended target. Monitor p95 and error rate by route and scope during rollout. Stop expanding when a route exceeds its latency target or the error rate reaches 1%. Cold OS-cache and unrestricted broad-scope capacity remain unverified.
+**Owner-approved initial rollout envelope.** Use the measured mix and restrict broad access. Count any Area or other scope that reads comparable volumes as broad. The test used staggered starts and about one request per VU per second on an isolated local host. The application does not impose these traffic limits. Before cutover, verify the tested query flags, API read grants, index and rollup readiness, and reproduce the launch workload on the intended target. Monitor p95 and error rate by route and scope during rollout. Stop expanding when a route exceeds its latency target or the error rate reaches 1%. Cold OS-cache and unrestricted broad-scope capacity remain unverified.
 
 ## Original 3.5m measurements — 2026-12-03
 
