@@ -5764,3 +5764,32 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Gate/limits: repeated database replay local PASS. Gate Integrity tetap PARTIAL karena provider child pagination/completeness, provider clocks, field ownership shadow comparison, dan unresolved coverage reporting belum tertutup. API/GAMAS tetap PARTIAL; Performance tetap FAIL/no-win; Reliability PARTIAL; Operational Readiness NOT TESTED. Tidak ada upstream GET.
 - Rollback: revert perubahan test dan catatan; tidak ada runtime/schema change. Database disposable telah di-drop.
 - Next: lanjutkan gap provider pagination hanya dengan GET budget baru; teruskan performance dan recovery/operational checks sebelum canary atau production.
+
+## 2026-12-08 WIB, rehearsal operator reset untuk 401
+- Objective: membuktikan prosedur SQL reset 401 pada [Sync-Failure-Recovery](synchronization/Sync-Failure-Recovery.md) memulihkan admission lintas sesi.
+- Change: integration test `nossa-request-gate.integration.test.ts` kini mengunci hasil 401 pada dua sesi worker, menjalankan SQL reset yang sama dengan runbook melalui koneksi operator, lalu membuat gate instance baru dan membuktikan satu request 200 diterima.
+- Result: filtered integration test 1/1 pass, 9 assertions. Log menunjukkan auth pause dan satu admission sesudah reset. Test memakai role sintetis `dompis_worker` dengan hanya CONNECT/USAGE, SELECT gate, dan UPDATE kolom operasional gate; role operator menjalankan reset.
+- Environment: cluster `/private/tmp/dompis-v3-dase-api-bench`, database disposable `dompis_v3_test_dase_operator_reset`, migration project, lalu role/grant minimal untuk fixture. Database di-drop dan cluster dihentikan setelah tes. Percobaan pertama sebelum pemberian role fixture gagal karena `dompis_worker` belum ada; tidak ada hasil test yang dihitung dari percobaan itu.
+- Files: `apps/worker/src/nossa-request-gate.integration.test.ts`, `docs/synchronization/Sync-Failure-Recovery.md`, `docs/synchronization/Sync-Test-Plan.md`, Handover.
+- Gate/limits: operator reset rehearsal PASS. Reliability tetap PARTIAL karena belum ada sustained multi-minute/hour pool contention, PostgreSQL process crash/commit ambiguity, production metrics/alerts, persistent runtime health, dan prolonged-failure alerting. Worker runtime saat ini belum terbukti memakai migration/gate baru; tidak ada production rollout.
+- API/database: tidak ada upstream GET dan tidak ada aplikasi database yang diubah.
+- Rollback: revert test/documentation edits; disposable database dropped.
+- Next: lanjutkan reliabilitas hanya pada disposable environment; jangan menyatakan runtime gate aktif sampai migration, role grants, worker binary, dan health evidence terverifikasi pada target yang disetujui.
+
+## 2026-12-08 WIB, regresi suite offline setelah DASE follow-up
+- Objective: memeriksa kontrak, scanner, retry, scheduler, synthetic strategy, dan projection setelah perubahan test/recovery di atas.
+- Verification: suite offline DASE yang tercantum di Sync-Test-Plan lulus 103 test / 368 assertions pada 19 file; `bun run typecheck:worker` lulus; focused worker client suite lulus 18 test / 48 assertions; `git diff --check` lulus. PostgreSQL operator-reset integration sudah lulus terpisah 1 test / 9 assertions.
+- Scope: tidak ada upstream GET; full offline suite memakai synthetic fixture dan fake transport. Integration DB disposable sudah di-drop dan cluster dimatikan.
+- Files: hasil terbaru dicatat di Handover; source/test dan docs tercatat pada entry follow-up sebelumnya.
+- Gate/limits: bukti test lokal bertambah, tetapi tidak menutup API completeness, performance, multi-hour recovery, runtime health/alerts, atau production rollout. Phase tetap PARTIAL dan aplikasi tidak dinyatakan siap production.
+- Rollback: dokumentasi saja untuk entry ini.
+- Next: lanjutkan audit yang tidak memerlukan provider request; provider completeness masih memerlukan budget GET baru. Performance gate tetap membutuhkan optimasi dan 80-VU retest.
+
+## 2026-12-08 WIB, sinkronisasi ringkasan bukti API
+- Objective: menghapus klaim lama pada ringkasan gate bahwa belum ada probe GAMAS live lanjutan.
+- Change: `API-Behavior-Report.md` dan `Sync-Test-Plan.md` kini menyebut bukti valid-path 8 GET page/repeat dan 4 GET alias-aware NOSSA Closed, sekaligus menjaga batas bukti: offset2/terminal dan total child set belum diketahui. Delapan 404 dari path lama tetap dikecualikan.
+- Verification: dibandingkan dengan lima episode dan tabel probe di API report; `git diff --check` dijalankan setelah pembaruan.
+- API/database: tidak ada request atau database access.
+- Gate: API/GAMAS tetap PARTIAL; tidak ada klaim complete coverage.
+- Rollback: revert dua ringkasan dan entry ini.
+- Next: tidak mengirim GET di luar budget; lanjutkan non-live audit, sambil mempertahankan residual upstream limitation.

@@ -421,6 +421,7 @@ test('persists a 401 pause for all worker sessions until operator reset', async 
 	await resetGate();
 	const firstDb = await connectAsWorker();
 	const secondDb = await connectAsWorker();
+	const operatorDb = new SQL(databaseUrl, { max: 1 });
 	let requests = 0;
 	const events: unknown[] = [];
 	try {
@@ -437,11 +438,27 @@ test('persists a 401 pause for all worker sessions until operator reset', async 
 		expect(second.isAuthPaused()).toBe(true);
 		expect(requests).toBe(1);
 		expect(events).toContainEqual({ type: 'request_gate_auth_paused' });
+		const resetRows = await operatorDb.begin((transaction) => transaction`UPDATE public.sync_request_gate
+			SET auth_paused=false, consecutive_failures=0, circuit_until=NULL,
+				lease_token=NULL, lease_until=NULL, next_allowed_at=clock_timestamp(), updated_at=clock_timestamp()
+			WHERE gate_key='nossa' RETURNING gate_key`);
+		expect(resetRows).toEqual([{ gate_key: 'nossa' }]);
+		const restartedWorker = createNossaRequestGate(secondDb, {
+			requestsPerMinute: 60_000,
+			fetchImpl: async () => {
+				requests += 1;
+				return new Response(null, { status: 200 });
+			}
+		});
+		expect((await restartedWorker('https://fixture.invalid')).status).toBe(200);
+		expect(restartedWorker.isAuthPaused()).toBe(false);
+		expect(requests).toBe(2);
 	} finally {
 		await firstDb`RESET ROLE`;
 		await secondDb`RESET ROLE`;
 		await firstDb.close();
 		await secondDb.close();
+		await operatorDb.close();
 		await resetGate();
 	}
 });
