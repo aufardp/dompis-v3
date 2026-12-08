@@ -18,7 +18,7 @@ Phase 5 reports completed locally on 2026-12-03. Phase 6 measured a passing warm
 | Phase 4 Ticket Management | **Local implementation complete 2026-12-02** | See `Implementation-Plan.md` for its scoped acceptance. |
 | Phase 5 Reports | **Local implementation complete 2026-12-03** | See `Implementation-Plan.md`; synthetic acceptance passed. |
 | Phase 6 Performance/security | **Complete 2026-12-08 for owner-approved limited rollout envelope (ADR-090)** | The 3.5m mixed profile passed with 20 broad-scope and 180 limited users across three Workzones for 60 seconds; all routes met p95 targets and there were no errors or rollup mismatches. The unrestricted global 80 VU screen failed and is outside the approved envelope. Verify the profile, query flags, API read grants, indexes and rollup readiness on the intended target before cutover. The app does not enforce the cohort or request rate. |
-| Phase 7 Cutover | **Not started; explicit release gates remain** | Requires approved production snapshot, recoverable archive key, sufficient storage, final reconciliation, and signed approval. No local scratch result closes this gate. |
+| Phase 7 Cutover | **Preflight open; production execution not started** | The repository identifies only a local legacy snapshot/rehearsal source, not an approved production snapshot or target. Recoverable production archive key, target capacity, source-to-target/report reconciliation, signed load and restore/rollback evidence, and owner/DBA/security approval remain unverified. See the Phase 7 preflight checklist in `Migration-Validation.md`. |
 
 ## Confirmed owner decisions — do not ask again
 
