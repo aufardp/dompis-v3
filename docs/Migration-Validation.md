@@ -267,3 +267,5 @@ This closes full-snapshot first-pass accounting, encrypted archive persistence, 
 ## Phase 7 preflight — 2026-12-08
 
 Release decision **NO-GO** while Phase 3B coverage remains provisional and Phase 6 load acceptance fails. The isolated import rehearsal remains the starting evidence for runbook preparation. Before scheduling the freeze, attach the approved production source snapshot and target identity, encrypted backup and archive recovery evidence, measured target storage capacity, and RPO/RTO and rollback rehearsal results. Reconcile canonical fields, quarantine dispositions, and historical reports at a fixed snapshot and `asOf`. Record the owner, DBA, and security approvals in the sign-off template above before executing the production switch.
+
+The latest Phase 6 run still failed at 1.2m synthetic tickets, and the Postman collection did not close the Phase 3B coverage gate. The local rehearsal target is the only target identified in the reviewed evidence. The production target and snapshot references are still needed to complete the release preflight.

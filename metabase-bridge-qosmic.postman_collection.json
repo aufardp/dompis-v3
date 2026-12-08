@@ -1,0 +1,106 @@
+{
+  "info": {
+    "name": "Metabase Bridge API — QOSMIC",
+    "_postman_id": "b7e1c0a2-5c9d-4e2a-9c1a-metabasebridge01",
+    "description": "QOSMIC sebagai penjembatan: query LIVE ke Metabase untuk nossa/nossa_closed (scope Area-3 REG-4/REG-5).\n\nCARA PAKAI:\n1. Set variable koleksi `base_url` (default https://qosmic.solusee.id/api/metabase-bridge).\n2. Set variable `token` dengan API secret key (generate di halaman QOSMIC: Admin > API > Metabase Bridge > Dokumentasi).\n3. Semua request sudah pakai Bearer {{token}}.\n4. nossa_closed: tanpa filter `incident`, isi `date_from` (wajib dibatasi window, tabel ~3,4 juta baris).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "variable": [
+    { "key": "base_url", "value": "https://qosmic.solusee.id/api/metabase-bridge", "type": "string" },
+    { "key": "token", "value": "", "type": "string" },
+    { "key": "incident", "value": "INC49658752", "type": "string" },
+    { "key": "date_from", "value": "2026-07-01", "type": "string" },
+    { "key": "date_to", "value": "2026-07-10", "type": "string" },
+    { "key": "service_no", "value": "152303205015", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "Query",
+      "item": [
+        {
+          "name": "GET nossa (tiket berjalan)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/nossa?limit=100",
+              "host": ["{{base_url}}"],
+              "path": ["nossa"],
+              "query": [{ "key": "limit", "value": "100" }]
+            },
+            "description": "Query LIVE ke Metabase, tabel nossa (open/in-progress), scope REG-4/REG-5."
+          }
+        },
+        {
+          "name": "GET nossa by incident",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/nossa?incident={{incident}}",
+              "host": ["{{base_url}}"],
+              "path": ["nossa"],
+              "query": [{ "key": "incident", "value": "{{incident}}" }]
+            },
+            "description": "Cari 1 incident spesifik di tabel nossa."
+          }
+        },
+        {
+          "name": "GET nossa-closed (window tanggal)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/nossa-closed?date_from={{date_from}}&date_to={{date_to}}&limit=100",
+              "host": ["{{base_url}}"],
+              "path": ["nossa-closed"],
+              "query": [
+                { "key": "date_from", "value": "{{date_from}}" },
+                { "key": "date_to", "value": "{{date_to}}" },
+                { "key": "limit", "value": "100" }
+              ]
+            },
+            "description": "Query LIVE ke Metabase, tabel nossa_closed. Tanpa 'incident', window date_from/date_to WAJIB (maks 31 hari) — tabel ~3,4 juta baris."
+          }
+        },
+        {
+          "name": "GET nossa-closed by incident",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/nossa-closed?incident={{incident}}",
+              "host": ["{{base_url}}"],
+              "path": ["nossa-closed"],
+              "query": [{ "key": "incident", "value": "{{incident}}" }]
+            },
+            "description": "Cari 1 incident spesifik di tabel nossa_closed — tanpa batas window karena diidentifikasi persis."
+          }
+        },
+        {
+          "name": "GET ticket-by-service (service_no, periode default bulan ini)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ticket-by-service?service_no={{service_no}}&resource=all",
+              "host": ["{{base_url}}"],
+              "path": ["ticket-by-service"],
+              "query": [
+                { "key": "service_no", "value": "{{service_no}}", "description": "Nomor service / ND / nomor pelanggan (4-24 digit)" },
+                { "key": "resource", "value": "all", "description": "all | nossa | nossa_closed (default all)" },
+                { "key": "date_from", "value": "", "description": "opsional, default tanggal 1 bulan berjalan", "disabled": true },
+                { "key": "date_to", "value": "", "description": "opsional, default hari ini", "disabled": true }
+              ]
+            },
+            "description": "Cari semua tiket (open + closed) untuk satu nomor service. Periode default = bulan berjalan; set date_from/date_to untuk memperlebar. service_no selektif → tanpa batas window 31-hari."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -84,6 +84,7 @@ GRANT UPDATE (next_allowed_at, lease_token, lease_until, auth_paused, consecutiv
 
 GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessions,
     areas, regions, branches, service_areas, workzones, tickets, audit_events TO dompis_api;
+GRANT SELECT ON ticket_workzone_rollups, ticket_workzone_rollup_state TO dompis_api;
 -- Ticket readers may see run status and pending counts, but not incident or payload columns.
 GRANT SELECT (id, stream, status, started_at, finished_at, rejected) ON sync_runs TO dompis_api;
 GRANT SELECT (run_id, resolved_at) ON sync_quarantine TO dompis_api;

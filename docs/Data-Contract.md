@@ -71,6 +71,8 @@ This separate session was approved for up to 20 GETs and used all 20: 19 returne
 
 ## Release gates
 
+The owner-supplied `metabase-bridge-qosmic.postman_collection.json` provides Bearer-authenticated GET examples for `/nossa` and `/nossa-closed`, including incident lookup and the closed date window. It includes no saved responses, pagination specification, or guarantee for stable ordering, snapshot consistency, or complete reconciliation. Keep the live probe observations as the evidence for offset and GAMAS behavior.
+
 The 2026-12-08 probe observed NOSSA's GAMAS sample return an empty page at offset 2 twice, with no GAMAS marker. NOSSA Closed still returned distinct children at offsets 2–5, and `meta.count=1` described each sampled page rather than the total child set. The scanner accepts a validated empty page after GAMAS child pages as an observed end and keeps coverage provisional. See [API Behavior Report](synchronization/API-Behavior-Report.md#probe-terminal-gamas--2026-12-08-wib).
 
 The legacy application's two update modes are traced in [Technical Debt Audit](Technical-Debt-Audit.md#incident-update-rules-in-dompis_v2). Those are historical implementation facts. For v3, the owner's later ADR-068 supersedes timestamp-based rejection: any valid changed observation for the same incident refreshes the full canonical row in serialized processing order, even when `Last_Update_Ticket` is older/equal/missing/invalid. Provider-side pagination completeness during live mutation remains unproven; the scanner must not advance coverage when it cannot establish a complete window.

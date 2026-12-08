@@ -40,6 +40,23 @@ For current aggregates, use the open rollup only for filters covered by its dime
 
 For List and Detail WO HI, use the bounded prefix only when the scope and keyset predicates can be applied with the same ordering as the current query. If it cannot prove the requested number of scoped open keys or that the scoped open population is exhausted, use the existing query. Fetch the closed-today keys separately and merge over the same priority, timestamp and UUID order. Check keyset pages including null timestamps, priority ties and mixed open/closed results. Compare candidate and baseline API workloads before changing the runtime path. These SQL results are insufficient for Phase 6 acceptance, and the latest mixed workload failure remains the release evidence.
 
+### API candidates on the 100k fixture
+
+The candidate run kept the earlier six routes, Area grant, 393 Workzones, pool 16, 15-second tiers, and concurrent ingestion. `TICKET_CURRENT_ROLLUPS=true` enables the current Overview and Rekap matrix candidate when filters are supported. The query checks the rollup readiness in the same statement and uses raw counts if it is unready. `TICKET_CURRENT_PREFIX=true` tests the bounded first page for List and Detail WO HI. A short candidate result, a later cursor page, or unsupported filters use the established full query. Both opt-in switches default to false. The production target has not been changed.
+
+With Overview and Rekap rollups enabled, the mixed 20 VU tier passed, while 80 VU returned 127 errors in 687 requests. Enabling the bounded List prefix reduced 20 VU List p95 from 316 ms to 151 ms and the priority page query mean from 152 ms to 35 ms in the compared runs. It still failed at 80 VU with 227 errors in 657 requests. An additional scope refactor that reused the hierarchy joins already present brought the 80 VU result to 1,195 requests and no errors, while the p95 of List (975 ms), Detail (733 ms), Rekap (1,106 ms), and Detail WO HI (1,041 ms) still exceeded target. That query shape increased aggregate read buffer hits, motivating a second scope refactor that materializes authorized Workzones once per statement for raw Overview and Semesta.
+
+| Final 100k run | Requests / errors | List p95 | Detail p95 | Overview p95 | Rekap p95 | Semesta p95 | Detail WO HI p95 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 20 VU | 300 / 0 | 146 ms | 89 ms | 106 ms | 122 ms | 257 ms | 148 ms |
+| 80 VU | 1,200 / 0 | 728 ms | 658 ms | 623 ms | 774 ms | 1,337 ms | 891 ms |
+
+The second scope refactor reduced cumulative database execution for other ticket reads at 80 VU from 145 to 122 seconds and shared hits from 29.6m to 24.3m in the two observed runs. Each tier processed 375 writer rows and had zero discrepancies after the run. List and Detail still failed the 80 VU latency targets, so this run did not advance to 200 VU.
+
+The same candidate at 1.2m tickets and 20 VU completed 199 requests with 43 errors, compared with 110 requests and 98 errors in the earlier baseline. All 37 Semesta requests failed. List and Overview had no request errors, but p95s were still 2,264 and 2,599 ms. The three Semesta query shapes accounted for approximately 216 seconds of cumulative PostgreSQL execution and 1.52m shared block reads. The candidate reduced priority page database execution to 36.2 ms mean, yet concurrent report work still affected API latency. The 1.2m run stopped at 20 VU and rollup mismatch was zero.
+
+On the 1.2m fixture after `VACUUM (ANALYZE)`, a 77 MB scratch covering index led by `reported_at` did not improve the isolated Semesta SQL. Reversing the key order to `(workzone_id, reported_at)` with included ticket type, lifecycle and KPI segment enabled index-only scans without heap fetches. For the simplified report SQL, separate groups took 1,925 ms before and 1,243 ms after the index. Grouping sets took 1,108 ms before and 750 ms after the index. Group parity was zero before applying either index. These are single SQL runs on a vacuumed fixture. API latency, behavior with concurrent updates, index write amplification, and the 3.5m workload remain unmeasured for this index. Both experimental indexes were rolled back.
+
 ## Original 3.5m measurements — 2026-12-03
 
 **In progress; no application/schema change approved or applied.** Measurements found concrete query bottlenecks and the first k6 run crossed the project stop threshold at 20 VU. Do not run 80/200 VU until a measured mitigation is implemented and the 20 VU level is stable. The user is choosing between two query-mitigation approaches before product code changes.

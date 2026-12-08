@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, gte, gt, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, gt, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
-import { ticketAccessPredicate, type AuthorizationContext } from './authorization';
+import { joinedTicketAccessPredicate, preselectedTicketAccessPredicate, ticketAccessPredicate, type AuthorizationContext } from './authorization';
 import * as schema from './schema';
 
 type TicketReader = Pick<BunSQLDatabase<typeof schema>, 'select'>;
@@ -43,8 +43,36 @@ function normalizeSyncRunStatus(value: string): SyncRunStatus {
 	return 'unknown';
 }
 
+function ticketHierarchyPredicates(filters: TicketListFilters): SQL[] {
+	const predicates: SQL[] = [];
+	if (filters.areaId) predicates.push(eq(schema.areas.id, filters.areaId));
+	if (filters.regionId) predicates.push(eq(schema.regions.id, filters.regionId));
+	if (filters.branchId) predicates.push(eq(schema.branches.id, filters.branchId));
+	if (filters.serviceAreaId) predicates.push(eq(schema.serviceAreas.id, filters.serviceAreaId));
+	if (filters.workzoneId) predicates.push(eq(schema.workzones.id, filters.workzoneId));
+	return predicates;
+}
+
 export function buildTicketPredicates(context: AuthorizationContext, filters: TicketListFilters): SQL[] {
-	const predicates: SQL[] = [ticketAccessPredicate(context, 'tickets.read')];
+	return buildTicketPredicatesWithScope(filters, ticketAccessPredicate(context, 'tickets.read'));
+}
+
+/** For readers that already inner join each level from ticket through Area. */
+export function buildJoinedTicketPredicates(context: AuthorizationContext, filters: TicketListFilters): SQL[] {
+	return buildTicketPredicatesWithScope(filters, joinedTicketAccessPredicate(context, 'tickets.read'));
+}
+
+export function buildPreselectedTicketPredicates(context: AuthorizationContext, filters: TicketListFilters): SQL[] {
+	return buildTicketPredicatesWithScope(filters,
+		preselectedTicketAccessPredicate(context, 'tickets.read', ticketHierarchyPredicates(filters)), []);
+}
+
+function buildTicketPredicatesWithScope(
+	filters: TicketListFilters,
+	scope: SQL,
+	hierarchy = ticketHierarchyPredicates(filters)
+): SQL[] {
+	const predicates: SQL[] = [scope];
 	if (filters.population === 'open') predicates.push(eq(schema.tickets.lifecycle, 'open'));
 	if (filters.population === 'unknown') predicates.push(eq(schema.tickets.lifecycle, 'unknown'));
 	if (filters.population === 'anomaly') predicates.push(or(
@@ -74,11 +102,7 @@ export function buildTicketPredicates(context: AuthorizationContext, filters: Ti
 	if (filters.sourceWorkzone) predicates.push(eq(schema.tickets.sourceWorkzone, filters.sourceWorkzone));
 	if (filters.reportedAtFrom) predicates.push(gte(schema.tickets.reportedAt, filters.reportedAtFrom));
 	if (filters.reportedAtBefore) predicates.push(lt(schema.tickets.reportedAt, filters.reportedAtBefore));
-	if (filters.areaId) predicates.push(eq(schema.areas.id, filters.areaId));
-	if (filters.regionId) predicates.push(eq(schema.regions.id, filters.regionId));
-	if (filters.branchId) predicates.push(eq(schema.branches.id, filters.branchId));
-	if (filters.serviceAreaId) predicates.push(eq(schema.serviceAreas.id, filters.serviceAreaId));
-	if (filters.workzoneId) predicates.push(eq(schema.workzones.id, filters.workzoneId));
+	predicates.push(...hierarchy);
 	if (filters.incident && filters.serviceNo) predicates.push(or(
 		eq(schema.tickets.incident, filters.incident), eq(schema.tickets.serviceNo, filters.serviceNo)
 	)!);
@@ -143,6 +167,61 @@ export async function findTicketDetail(
 	return ticket;
 }
 
+function supportsCurrentTicketOptimization(filters: TicketListFilters): boolean {
+	return filters.population === 'current' && Object.entries(filters).every(([key, value]) =>
+		value === undefined || ['population', 'closedAtFrom', 'closedAtBefore', 'areaId', 'regionId',
+			'branchId', 'serviceAreaId', 'workzoneId'].includes(key));
+}
+
+const ticketPriority = sql<0 | 1>`CASE WHEN ${schema.tickets.bookingAt} IS NOT NULL
+	OR upper(btrim(${schema.tickets.customerType})) IN
+		('HVC_DIAMOND', 'HVC DIAMOND', 'DIAMOND', 'HVC_PLATINUM', 'HVC PLATINUM', 'PLATINUM')
+	THEN 0 ELSE 1 END`;
+
+export function selectCurrentTicketFirstPageKeys(
+	context: AuthorizationContext, filters: TicketListFilters, limit: number
+): SQL | undefined {
+	if (!supportsCurrentTicketOptimization(filters) || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+		return undefined;
+	}
+	const { id, reportedAt, workzoneId, lifecycle } = schema.tickets;
+	const { closedAtFrom, closedAtBefore } = filters;
+	if (!closedAtFrom || !closedAtBefore) throw new Error('ticket_population_bounds_required');
+	const prefixSize = 1024;
+	const size = limit + 1;
+	const scope = ticketAccessPredicate(context, 'tickets.read', workzoneId, ticketHierarchyPredicates(filters));
+	const closed = and(...buildTicketPredicatesWithScope({ population: 'closed_today', closedAtFrom, closedAtBefore }, scope));
+	return sql`
+		WITH open_prefix AS MATERIALIZED (
+			SELECT ${id}, ${reportedAt}, ${ticketPriority} AS priority
+			FROM ${schema.tickets}
+			WHERE ${lifecycle} = 'open'
+				${filters.workzoneId ? sql`AND ${workzoneId} = ${filters.workzoneId}` : sql.empty()}
+			ORDER BY priority, ${reportedAt} DESC NULLS LAST, ${id} DESC
+			LIMIT ${prefixSize}
+		), scoped_open AS MATERIALIZED (
+			SELECT p.id, p.reported_at, p.priority
+			FROM open_prefix p JOIN ${schema.tickets} ON ${id} = p.id
+			WHERE ${scope}
+			ORDER BY p.priority, p.reported_at DESC NULLS LAST, p.id DESC
+			LIMIT ${size}
+		), accepted AS (
+			SELECT (SELECT count(*) FROM scoped_open) = ${size}
+				OR (SELECT count(*) FROM open_prefix) < ${prefixSize} AS complete
+		)
+		SELECT id FROM (
+			SELECT id, reported_at, priority FROM scoped_open WHERE (SELECT complete FROM accepted)
+			UNION ALL
+			(SELECT ${id}, ${reportedAt}, ${ticketPriority} AS priority
+			 FROM ${schema.tickets}
+			 WHERE (SELECT complete FROM accepted) AND ${closed}
+			 ORDER BY priority, ${reportedAt} DESC NULLS LAST, ${id} DESC
+			 LIMIT ${size})
+		) candidates
+		ORDER BY priority, reported_at DESC NULLS LAST, id DESC
+		LIMIT ${size}`;
+}
+
 /** Scoped list projection. The raw timestamp string preserves PostgreSQL microseconds for keyset cursors. */
 export async function listTickets(
 	database: TicketReader,
@@ -151,10 +230,7 @@ export async function listTickets(
 	limit: number,
 	position?: TicketListPosition
 ) {
-	const priority = sql<0 | 1>`CASE WHEN ${schema.tickets.bookingAt} IS NOT NULL
-		OR upper(btrim(${schema.tickets.customerType})) IN
-			('HVC_DIAMOND', 'HVC DIAMOND', 'DIAMOND', 'HVC_PLATINUM', 'HVC PLATINUM', 'PLATINUM')
-		THEN 0 ELSE 1 END`;
+	const priority = ticketPriority;
 	const predicates = buildTicketPredicates(context, filters);
 
 	if (position) {
@@ -176,89 +252,97 @@ export async function listTickets(
 		)!);
 	}
 
-	return database
-		.select({
-			priority,
-			id: schema.tickets.id,
-			incident: schema.tickets.incident,
-			status: schema.tickets.status,
-			lifecycle: schema.tickets.lifecycle,
-			sourceWorkzone: schema.tickets.sourceWorkzone,
-			reportedAt: schema.tickets.reportedAt,
-			reportedAtCursor: sql<string | null>`CASE WHEN ${schema.tickets.reportedAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.reportedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
-			statusAt: schema.tickets.statusAt,
-			bookingAt: schema.tickets.bookingAt,
-			resolvedAt: schema.tickets.resolvedAt,
-			closedAt: schema.tickets.closedAt,
-			bookingAtTtr: sql<string | null>`CASE WHEN ${schema.tickets.bookingAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.bookingAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
-			resolvedAtTtr: sql<string | null>`CASE WHEN ${schema.tickets.resolvedAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.resolvedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
-			operationalBucket: schema.tickets.operationalBucket,
-			kpiSeg: schema.tickets.kpiSeg,
-			jenisTiket1: schema.tickets.jenisTiket1,
-			jenisTiket2: schema.tickets.jenisTiket2,
-			customerSegment: schema.tickets.customerSegment,
-			customerType: schema.tickets.customerType,
-			guaranteeStatus: schema.tickets.guaranteeStatus,
-			gamasIncident: schema.tickets.gamasIncident,
-			flaggingManja: schema.tickets.flaggingManja,
-			classificationFlag: schema.tickets.classificationFlag,
-			qualityFlags: schema.tickets.qualityFlags,
-			workzoneId: schema.workzones.id,
-			workzoneCode: schema.workzones.code,
-			workzoneName: schema.workzones.name,
-			serviceAreaName: schema.serviceAreas.name,
-			branchName: schema.branches.name,
-			regionName: schema.regions.name,
-			areaName: schema.areas.name
-		})
-		.from(schema.tickets)
-		.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
-		.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
-		.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
-		.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
-		.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
-		.where(and(...predicates))
-		.orderBy(asc(priority), sql`${schema.tickets.reportedAt} DESC NULLS LAST`, desc(schema.tickets.id))
-		.limit(limit + 1);
+	const selectPage = (keys?: SQL) => {
+		const fromTickets = database.select({
+				priority,
+				id: schema.tickets.id,
+				incident: schema.tickets.incident,
+				status: schema.tickets.status,
+				lifecycle: schema.tickets.lifecycle,
+				sourceWorkzone: schema.tickets.sourceWorkzone,
+				reportedAt: schema.tickets.reportedAt,
+				reportedAtCursor: sql<string | null>`CASE WHEN ${schema.tickets.reportedAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.reportedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
+				statusAt: schema.tickets.statusAt,
+				bookingAt: schema.tickets.bookingAt,
+				resolvedAt: schema.tickets.resolvedAt,
+				closedAt: schema.tickets.closedAt,
+				bookingAtTtr: sql<string | null>`CASE WHEN ${schema.tickets.bookingAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.bookingAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
+				resolvedAtTtr: sql<string | null>`CASE WHEN ${schema.tickets.resolvedAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.resolvedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
+				operationalBucket: schema.tickets.operationalBucket,
+				kpiSeg: schema.tickets.kpiSeg,
+				jenisTiket1: schema.tickets.jenisTiket1,
+				jenisTiket2: schema.tickets.jenisTiket2,
+				customerSegment: schema.tickets.customerSegment,
+				customerType: schema.tickets.customerType,
+				guaranteeStatus: schema.tickets.guaranteeStatus,
+				gamasIncident: schema.tickets.gamasIncident,
+				flaggingManja: schema.tickets.flaggingManja,
+				classificationFlag: schema.tickets.classificationFlag,
+				qualityFlags: schema.tickets.qualityFlags,
+				workzoneId: schema.workzones.id,
+				workzoneCode: schema.workzones.code,
+				workzoneName: schema.workzones.name,
+				serviceAreaName: schema.serviceAreas.name,
+				branchName: schema.branches.name,
+				regionName: schema.regions.name,
+				areaName: schema.areas.name
+			})
+		.from(schema.tickets);
+		const source = keys ? fromTickets.innerJoin(sql`(${keys}) AS page_keys`,
+			sql`page_keys.id = ${schema.tickets.id}`) : fromTickets;
+		return source.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
+			.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
+			.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
+			.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+			.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+			.where(and(...predicates))
+			.orderBy(asc(priority), sql`${schema.tickets.reportedAt} DESC NULLS LAST`, desc(schema.tickets.id))
+			.limit(limit + 1);
+	};
+	if (!position && Bun.env.TICKET_CURRENT_PREFIX === 'true') {
+		const keys = selectCurrentTicketFirstPageKeys(context, filters, limit);
+		if (keys) {
+			const rows = await selectPage(keys);
+			// A short result can mean the bounded prefix could not prove a full page.
+			if (rows.length === limit + 1) return rows;
+		}
+	}
+	return selectPage();
 }
 
-/** Single-query scoped overview; its population and filters are identical to listTickets. */
-export async function getTicketOverview(
-	database: TicketReader,
-	context: AuthorizationContext,
-	filters: TicketListFilters
-) {
+function overviewSelection(fields: {
+	lifecycle: SQLWrapper;
+	operationalBucket: SQLWrapper;
+	kpiSeg: SQLWrapper;
+	manja: SQL;
+	datin: SQL;
+}, weight?: SQLWrapper) {
+	const aggregate = weight ? sql`sum(${weight})` : sql`count(*)`;
 	const count = (condition?: SQL) => condition
-		? sql<number>`count(*) FILTER (WHERE ${condition})::int`
-		: sql<number>`count(*)::int`;
-	const [row] = await database.select({
+		? sql<number>`coalesce(${aggregate} FILTER (WHERE ${condition}), 0)::int`
+		: sql<number>`coalesce(${aggregate}, 0)::int`;
+	return {
 		total: count(),
-		open: count(eq(schema.tickets.lifecycle, 'open')),
-		closed: count(eq(schema.tickets.lifecycle, 'closed')),
-		unknownLifecycle: count(eq(schema.tickets.lifecycle, 'unknown')),
-		kpiCustomer: count(eq(schema.tickets.operationalBucket, 'kpi_customer')),
-		kpiProactive: count(eq(schema.tickets.operationalBucket, 'kpi_proactive')),
-		nonKpiUnspec: count(eq(schema.tickets.operationalBucket, 'non_kpi_unspec')),
-		nonTechnical: count(eq(schema.tickets.operationalBucket, 'non_technical')),
-		sqmUpdate: count(eq(schema.tickets.operationalBucket, 'sqm_update')),
-		obsolete: count(eq(schema.tickets.operationalBucket, 'obsolete')),
-		unknownBucket: count(eq(schema.tickets.operationalBucket, 'unknown')),
-		b2c: count(eq(schema.tickets.kpiSeg, 'b2c')),
-		b2b: count(eq(schema.tickets.kpiSeg, 'b2b')),
-		netral: count(eq(schema.tickets.kpiSeg, 'netral')),
-		unknownKpi: count(eq(schema.tickets.kpiSeg, 'unknown')),
-		manja: count(isNotNull(schema.tickets.flaggingManja)),
-		datin: count(isNotNull(schema.tickets.flaggingDatin))
-	})
-		.from(schema.tickets)
-		.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
-		.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
-		.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
-		.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
-		.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
-		.where(and(...buildTicketPredicates(context, filters)))
-		.limit(1);
-	if (!row) throw new Error('ticket_overview_query_returned_no_row');
+		open: count(sql`${fields.lifecycle} = 'open'`),
+		closed: count(sql`${fields.lifecycle} = 'closed'`),
+		unknownLifecycle: count(sql`${fields.lifecycle} = 'unknown'`),
+		kpiCustomer: count(sql`${fields.operationalBucket} = 'kpi_customer'`),
+		kpiProactive: count(sql`${fields.operationalBucket} = 'kpi_proactive'`),
+		nonKpiUnspec: count(sql`${fields.operationalBucket} = 'non_kpi_unspec'`),
+		nonTechnical: count(sql`${fields.operationalBucket} = 'non_technical'`),
+		sqmUpdate: count(sql`${fields.operationalBucket} = 'sqm_update'`),
+		obsolete: count(sql`${fields.operationalBucket} = 'obsolete'`),
+		unknownBucket: count(sql`${fields.operationalBucket} = 'unknown'`),
+		b2c: count(sql`${fields.kpiSeg} = 'b2c'`),
+		b2b: count(sql`${fields.kpiSeg} = 'b2b'`),
+		netral: count(sql`${fields.kpiSeg} = 'netral'`),
+		unknownKpi: count(sql`${fields.kpiSeg} = 'unknown'`),
+		manja: count(fields.manja),
+		datin: count(fields.datin)
+	};
+}
+
+function formatOverview(row: { [K in keyof ReturnType<typeof overviewSelection>]: number }) {
 	return {
 		total: row.total,
 		lifecycle: { open: row.open, closed: row.closed, unknown: row.unknownLifecycle },
@@ -270,6 +354,82 @@ export async function getTicketOverview(
 		kpiSeg: { b2c: row.b2c, b2b: row.b2b, netral: row.netral, unknown: row.unknownKpi },
 		flagOverlays: { manja: row.manja, datin: row.datin }
 	};
+}
+
+/** Current counts can use only dimensions retained by the existing transactional rollup. */
+export function selectCurrentTicketCounts(
+	database: TicketReader,
+	context: AuthorizationContext,
+	filters: TicketListFilters
+) {
+	if (!supportsCurrentTicketOptimization(filters)) return undefined;
+	const { closedAtFrom, closedAtBefore } = filters;
+	if (!closedAtFrom || !closedAtBefore) throw new Error('ticket_population_bounds_required');
+
+	const hierarchy = ticketHierarchyPredicates(filters);
+	const rollups = schema.ticketWorkzoneRollups;
+	const state = schema.ticketWorkzoneRollupState;
+	const ready = sql`EXISTS (SELECT 1 FROM ${state} WHERE ${state.singleton} = 1 AND ${state.ready})`;
+	const open = database.select({
+		workzoneId: rollups.workzoneId,
+		lifecycle: rollups.lifecycle,
+		operationalBucket: rollups.operationalBucket,
+		kpiSeg: rollups.kpiSeg,
+		manja: rollups.flaggingManja,
+		datin: rollups.flaggingDatin,
+		weight: sql<number>`${rollups.ticketCount}`.as('weight')
+	}).from(rollups).where(and(ready, eq(rollups.lifecycle, 'open'),
+		ticketAccessPredicate(context, 'tickets.read', rollups.workzoneId, hierarchy)));
+	const raw = (population: 'current' | 'closed_today', readiness: SQL) =>
+		database.select({
+			workzoneId: sql<string>`${schema.tickets.workzoneId}`.as('workzone_id'),
+			lifecycle: schema.tickets.lifecycle,
+			operationalBucket: schema.tickets.operationalBucket,
+			kpiSeg: schema.tickets.kpiSeg,
+			manja: sql<boolean>`${schema.tickets.flaggingManja} IS NOT NULL`.as('flagging_manja'),
+			datin: sql<boolean>`${schema.tickets.flaggingDatin} IS NOT NULL`.as('flagging_datin'),
+			weight: sql<number>`1::bigint`.as('weight')
+		}).from(schema.tickets).where(and(readiness, ...buildTicketPredicatesWithScope({
+			population, closedAtFrom, closedAtBefore
+		}, ticketAccessPredicate(context, 'tickets.read', schema.tickets.workzoneId, hierarchy))));
+	return open.unionAll(raw('closed_today', ready)).unionAll(raw('current', sql`NOT ${ready}`)).as('current_counts');
+}
+
+export async function getCurrentTicketRollupOverview(
+	database: TicketReader,
+	context: AuthorizationContext,
+	filters: TicketListFilters
+) {
+	const counts = selectCurrentTicketCounts(database, context, filters);
+	if (!counts) return undefined;
+	const [row] = await database.select(overviewSelection({
+		lifecycle: counts.lifecycle, operationalBucket: counts.operationalBucket, kpiSeg: counts.kpiSeg,
+		manja: sql`${counts.manja}`, datin: sql`${counts.datin}`
+	}, counts.weight)).from(counts);
+	if (!row) throw new Error('ticket_overview_query_returned_no_row');
+	return formatOverview(row);
+}
+
+/** Single-query scoped overview; its population and filters are identical to listTickets. */
+export async function getTicketOverview(
+	database: TicketReader,
+	context: AuthorizationContext,
+	filters: TicketListFilters
+) {
+	if (Bun.env.TICKET_CURRENT_ROLLUPS === 'true') {
+		const overview = await getCurrentTicketRollupOverview(database, context, filters);
+		if (overview !== undefined) return overview;
+	}
+	const [row] = await database.select(overviewSelection({
+		lifecycle: schema.tickets.lifecycle, operationalBucket: schema.tickets.operationalBucket, kpiSeg: schema.tickets.kpiSeg,
+		manja: sql`${schema.tickets.flaggingManja} IS NOT NULL`,
+		datin: sql`${schema.tickets.flaggingDatin} IS NOT NULL`
+	}))
+		.from(schema.tickets)
+		.where(and(...buildPreselectedTicketPredicates(context, filters)))
+		.limit(1);
+	if (!row) throw new Error('ticket_overview_query_returned_no_row');
+	return formatOverview(row);
 }
 
 /** Read only operational sync state; this projection never includes ticket identity or payload data. */

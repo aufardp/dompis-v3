@@ -79,6 +79,18 @@ export async function loadAuthorizationContext(
 	};
 }
 
+const ticketHierarchy = sql`
+	FROM ${schema.workzones}
+	JOIN ${schema.serviceAreas}
+		ON ${schema.serviceAreas.id} = ${schema.workzones.serviceAreaId}
+	JOIN ${schema.branches}
+		ON ${schema.branches.id} = ${schema.serviceAreas.branchId}
+	JOIN ${schema.regions}
+		ON ${schema.regions.id} = ${schema.branches.regionId}
+	JOIN ${schema.areas}
+		ON ${schema.areas.id} = ${schema.regions.areaId}
+`;
+
 /**
  * Produces a reusable ticket predicate. Callers must compose it with their
  * validated filters using AND; the context must come from loadAuthorizationContext.
@@ -87,41 +99,60 @@ export async function loadAuthorizationContext(
  */
 export function ticketAccessPredicate(
 	context: AuthorizationContext,
-	requiredPermission: string
+	requiredPermission: string,
+	workzoneId: AnyPgColumn = schema.tickets.workzoneId,
+	hierarchyFilters: readonly SQL[] = []
 ): SQL<boolean> {
 	if (!context.permissions.has(requiredPermission)) return sql<boolean>`FALSE`;
 
 	return sql<boolean>`EXISTS (
 		SELECT 1
-		FROM ${schema.workzones}
-		JOIN ${schema.serviceAreas}
-			ON ${schema.serviceAreas.id} = ${schema.workzones.serviceAreaId}
-		JOIN ${schema.branches}
-			ON ${schema.branches.id} = ${schema.serviceAreas.branchId}
-		JOIN ${schema.regions}
-			ON ${schema.regions.id} = ${schema.branches.regionId}
-		JOIN ${schema.areas}
-			ON ${schema.areas.id} = ${schema.regions.areaId}
-		WHERE ${schema.workzones.id} = ${schema.tickets.workzoneId}
-			AND ${schema.workzones.active} = TRUE
-			AND ${schema.serviceAreas.active} = TRUE
-			AND ${schema.branches.active} = TRUE
-			AND ${schema.regions.active} = TRUE
-			AND ${schema.areas.active} = TRUE
-			AND (
-				${context.globalScope}
-				OR EXISTS (
-					SELECT 1
-					FROM ${schema.userScopes}
-					WHERE ${schema.userScopes.userId} = ${context.userId}
-						AND (
-							(${schema.areas.isScopeGrantable} = TRUE AND ${schema.userScopes.areaId} = ${schema.areas.id})
-							OR ${schema.userScopes.regionId} = ${schema.regions.id}
-							OR ${schema.userScopes.branchId} = ${schema.branches.id}
-							OR ${schema.userScopes.serviceAreaId} = ${schema.serviceAreas.id}
-							OR ${schema.userScopes.workzoneId} = ${schema.workzones.id}
-						)
+		${ticketHierarchy}
+		WHERE ${schema.workzones.id} = ${workzoneId}
+			${sql.join(hierarchyFilters.map((filter) => sql`AND ${filter}`), sql` `)}
+			AND ${joinedTicketAccessPredicate(context, requiredPermission)}
+	)`;
+}
+
+/** Scope condition for a query that already inner joins the complete ticket hierarchy. */
+export function joinedTicketAccessPredicate(context: AuthorizationContext, requiredPermission: string): SQL<boolean> {
+	if (!context.permissions.has(requiredPermission)) return sql<boolean>`FALSE`;
+	return sql<boolean>`${schema.workzones.active} = TRUE
+	AND ${schema.serviceAreas.active} = TRUE
+	AND ${schema.branches.active} = TRUE
+	AND ${schema.regions.active} = TRUE
+	AND ${schema.areas.active} = TRUE
+	AND (
+		${context.globalScope}
+		OR EXISTS (
+			SELECT 1
+			FROM ${schema.userScopes}
+			WHERE ${schema.userScopes.userId} = ${context.userId}
+				AND (
+					(${schema.areas.isScopeGrantable} = TRUE AND ${schema.userScopes.areaId} = ${schema.areas.id})
+					OR ${schema.userScopes.regionId} = ${schema.regions.id}
+					OR ${schema.userScopes.branchId} = ${schema.branches.id}
+					OR ${schema.userScopes.serviceAreaId} = ${schema.serviceAreas.id}
+					OR ${schema.userScopes.workzoneId} = ${schema.workzones.id}
 				)
-			)
+		)
+	)`;
+}
+
+/** Materialize scope once per statement for reads that scan many tickets. */
+export function preselectedTicketAccessPredicate(
+	context: AuthorizationContext,
+	requiredPermission: string,
+	hierarchyFilters: readonly SQL[] = []
+): SQL<boolean> {
+	if (!context.permissions.has(requiredPermission)) return sql<boolean>`FALSE`;
+	return sql<boolean>`${schema.tickets.workzoneId} IN (
+		WITH authorized_workzones AS MATERIALIZED (
+			SELECT ${schema.workzones.id} AS id
+			${ticketHierarchy}
+			WHERE ${joinedTicketAccessPredicate(context, requiredPermission)}
+				${sql.join(hierarchyFilters.map((filter) => sql`AND ${filter}`), sql` `)}
+		)
+		SELECT id FROM authorized_workzones
 	)`;
 }

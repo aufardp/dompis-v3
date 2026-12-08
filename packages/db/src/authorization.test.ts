@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { and, asc, eq } from 'drizzle-orm';
 import { database, schema } from './index';
-import { loadAuthorizationContext, ticketAccessPredicate } from './authorization';
+import { joinedTicketAccessPredicate, loadAuthorizationContext, preselectedTicketAccessPredicate, ticketAccessPredicate } from './authorization';
 import { getVerifiedTestDatabaseUrl } from './test-database-guard';
 
 getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
@@ -213,6 +213,21 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 				.from(schema.tickets)
 				.where(ticketAccessPredicate(scopedContext, permissionCode))
 				.orderBy(asc(schema.tickets.incident));
+			for (const context of [scopedContext, unscopedContext, globalContext, deniedGlobalContext]) {
+				const expected = await tx.select({ id: schema.tickets.id }).from(schema.tickets)
+					.where(ticketAccessPredicate(context, permissionCode)).orderBy(asc(schema.tickets.id));
+				const actual = await tx.select({ id: schema.tickets.id }).from(schema.tickets)
+					.innerJoin(schema.workzones, eq(schema.workzones.id, schema.tickets.workzoneId))
+					.innerJoin(schema.serviceAreas, eq(schema.serviceAreas.id, schema.workzones.serviceAreaId))
+					.innerJoin(schema.branches, eq(schema.branches.id, schema.serviceAreas.branchId))
+					.innerJoin(schema.regions, eq(schema.regions.id, schema.branches.regionId))
+					.innerJoin(schema.areas, eq(schema.areas.id, schema.regions.areaId))
+					.where(joinedTicketAccessPredicate(context, permissionCode)).orderBy(asc(schema.tickets.id));
+				expect(actual).toEqual(expected);
+				const preselected = await tx.select({ id: schema.tickets.id }).from(schema.tickets)
+					.where(preselectedTicketAccessPredicate(context, permissionCode)).orderBy(asc(schema.tickets.id));
+				expect(preselected).toEqual(expected);
+			}
 			expect(scopedTickets.map((ticket) => ticket.incident)).toEqual([
 				`SCOPE-A1-${suffix}`.toUpperCase(),
 				`SCOPE-A2-${suffix}`.toUpperCase(),

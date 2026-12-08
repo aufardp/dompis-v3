@@ -18,6 +18,8 @@ const baseUrl = 'http://127.0.0.1:39891';
 const durationMs = 15_000;
 const pacing = Bun.argv[3] ?? 'aligned';
 const topNMode = Bun.env.DASE_API_TOPN_MODE ?? 'false';
+const currentRollups = Bun.env.TICKET_CURRENT_ROLLUPS === 'true';
+const currentPrefix = Bun.env.TICKET_CURRENT_PREFIX === 'true';
 const profile = Bun.env.DASE_API_PROFILE === 'true';
 const sqlOnly = Bun.env.DASE_PRIORITY_PLAN_ONLY === 'true';
 const parityOnly = Bun.env.DASE_API_PARITY_ONLY === 'true';
@@ -98,6 +100,7 @@ try {
 			cwd: apiTarget.projectRoot,
 			env: { DATABASE_URL:url, PGUSER:String(target.role_name), USER:String(target.role_name), APP_ORIGIN:baseUrl,
 				API_HOST:'127.0.0.1', API_PORT:'39891', DATABASE_POOL_MAX:String(poolMax),
+				TICKET_CURRENT_ROLLUPS:String(currentRollups), TICKET_CURRENT_PREFIX:String(currentPrefix),
 				DASE_PRIORITY_TOPN:topNMode, DASE_PRIORITY_DEBUG:Bun.env.DASE_PRIORITY_DEBUG ?? 'false' },
 			stdout:'pipe', stderr:Bun.env.DASE_API_DEBUG === 'true' ? 'inherit' : 'ignore'
 		});
@@ -202,7 +205,7 @@ try {
 				}
 			}
 		}
-		console.log(JSON.stringify({apiMode:topNMode,queries:parityQueries.length,scopeLevel,cursorPages:true,
+		console.log(JSON.stringify({apiMode:topNMode,currentRollups,currentPrefix,queries:parityQueries.length,scopeLevel,cursorPages:true,
 			comparison:topNMode === 'shadow' ? 'baseline_candidate_parity' : 'page_two_uniqueness_only'}));
 		if (parityOnly) {
 			const [parity] = await db`WITH raw AS (SELECT workzone_id,lifecycle,sum(1) n FROM public.tickets GROUP BY 1,2),

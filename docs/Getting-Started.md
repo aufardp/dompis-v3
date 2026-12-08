@@ -20,6 +20,10 @@ bun install --frozen-lockfile
 
 Configure the ignored `.env` with the local PostgreSQL connection, optional bounded `DATABASE_POOL_MAX` (default 4; allowed 1–64), and `APP_ORIGIN=http://localhost:5173`. Keep the default until representative load testing supports a different pool size. Ordinary local app startup keeps `SYNC_ENABLED=false`; the worker is separate from login/UI development. For the owner-approved local sync run, `.env` may set `SYNC_ENABLED=true` with `QOSMIC_API_KEY`, `QOSMIC_BASE_URL`, and the dedicated `SYNC_DATABASE_URL`; start it from `apps/worker` with `bun --env-file=../../.env src/index.ts`. The local cap is 20 requests/minute; open polls use a 15-minute overlap and closed polls use a rolling 24-hour window. Runs remain provisional without checkpoints. Do not run this worker against production. The API validates the database and authentication origin at readiness. See [Security](Security.md) for cookie/origin requirements.
 
+`TICKET_CURRENT_ROLLUPS=false` keeps the established count queries active. On a disposable API benchmark, set it to `true` after applying the existing rollup migrations, granting the API test role SELECT on both rollup tables, and rebuilding the rollup with the database owner. Overview and Rekap matrix can then use open rollups with raw closed-today rows for supported filters. An unready rollup or a filter outside the supported set uses raw counts. See [Phase 6 measurements](Phase-6-Performance-Security.md).
+
+`TICKET_CURRENT_PREFIX=false` keeps the established List query. On a disposable API benchmark, `true` tries the existing priority indexes for the first page of the current population with supported filters. If the bounded query cannot supply the full requested page and cursor lookahead, the API uses the complete query. Later cursor pages use the complete query.
+
 ## Run the application
 
 Open two terminals in the repository root.
