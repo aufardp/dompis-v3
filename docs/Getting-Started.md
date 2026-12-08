@@ -71,6 +71,6 @@ bun run db:migrate
 
 ## Continue engineering work
 
-Read the latest [Handover](Handover.md), [Implementation Plan](Implementation-Plan.md), and [Execution Readiness](Execution-Readiness.md) before choosing a task. Phase 0C is complete as discovery; provider-backed scan completeness remains a Phase 3B release gate, report parity is a Phase 4 acceptance gate, and persistent history migration is a Phase 7 cutover gate. Local best-effort sync polling is owner-approved and active; each run remains partial and does not advance a checkpoint until source coverage is proven. Do not perform production changes until the applicable gates and runbooks are satisfied.
+Read the latest [Handover](Handover.md), [Implementation Plan](Implementation-Plan.md), and [Execution Readiness](Execution-Readiness.md) before choosing a task. Phase 3B is complete for best-effort sync under ADR-089. Runs remain partial and do not advance coverage checkpoints. Phase 6 performance/security acceptance and Phase 7 cutover requirements still apply to production.
 
 The local `AGENTS.md`, agent prompts, and skills are excluded from Git by repository policy. They are optional local agent instructions; this guide and the tracked product documentation are the shared project reference. The legacy project remains read-only evidence at `/Users/pakbreng/Projects/dompis_v2`.

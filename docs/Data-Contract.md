@@ -57,7 +57,7 @@ The owner approved at most 6 GET requests in 5 minutes to validate boundary and 
 | Repeated page start | Repeating `offset=0` returned 3 rows and the same first `Status_Date` as the earlier offset-0 response. Incident identity/order was not retained for comparison. |
 | Exact-second inclusive boundary | For `date_from=date_to=2026-11-29 23:59:15`, `limit=1`, `offset=0` returned one row whose `Status_Date` was exactly that second. `offset=1` returned zero rows. This window did not contain a second row at that timestamp. |
 
-This sample confirms request/page metadata correlation and one inclusive exact-second result. It does not prove stable incident ordering across repeated requests, dense-tie pagination, completeness near the offset ceiling, or coverage under concurrent updates. Keep checkpoints ineligible; the Phase 3B completeness gate remains open.
+This sample confirms request/page metadata correlation and one inclusive exact-second result. It does not prove stable incident ordering across repeated requests, dense-tie pagination, completeness near the offset ceiling, or coverage under concurrent updates. Keep checkpoints ineligible. This describes the provider evidence at the time of the probe. ADR-089 later accepted best-effort sync for Phase 3B.
 
 An executable offline counterexample demonstrates the remaining coverage risk. A list starts as A, B, C, D and the client reads A and B. A leaves the window before the next request. The list is now B, C, D, so offset two returns only D. The scan sees a short final page and zero duplicates while missing C. This is a property of offsets over a changing list. Stable ordering alone does not prevent it. A source snapshot, a compatible immutable-key cursor, or another upstream confirmation of complete coverage is needed before advancing a durable coverage watermark.
 
@@ -69,7 +69,9 @@ This controlled session was approved for up to 12 GETs and used 11; all 11 retur
 
 This separate session was approved for up to 20 GETs and used all 20: 19 returned HTTP 200 and one historical bulk request returned HTTP 422. Repeated recent pages matched by incident set; NOSSA offset 0 and offset 1000 each returned 1000 unique incidents without overlap. A 1000-row page was full, so completeness beyond the sampled offsets remains unverified. Single-second and date-only filters each returned a row within the requested bounds on NOSSA. NOSSA Closed returned one row for a single-second query, but that response's timestamp was not directly checked against its bound. A closed incident exact lookup matched only on NOSSA Closed in this sample. The candidate GAMAS parent request also matched an exact incident and did not report `is_induk`, so no live auto-fallback-to-child behavior has yet been observed. The offset-5000 request returned an empty page on a narrow empty NOSSA Closed window, which proves only that this request was accepted in that condition. The worker remained active; its provider traffic was not included in the 20 controlled probes and total API-key traffic was not measured. See the [DASE probe record](synchronization/API-Behavior-Report.md) for measurements and remaining contract questions.
 
-## Release gates
+## Coverage and release decisions
+
+ADR-089 closes Phase 3B for best-effort sync. Local scans may observe an end and persist valid changes while coverage stays partial and checkpoints remain ineligible. Provider guarantees or equivalent evidence are still necessary before claiming a complete upstream scan.
 
 The owner-supplied `metabase-bridge-qosmic.postman_collection.json` provides Bearer-authenticated GET examples for `/nossa` and `/nossa-closed`, including incident lookup and the closed date window. It includes no saved responses, pagination specification, or guarantee for stable ordering, snapshot consistency, or complete reconciliation. Keep the live probe observations as the evidence for offset and GAMAS behavior.
 

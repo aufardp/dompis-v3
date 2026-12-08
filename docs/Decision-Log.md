@@ -848,3 +848,10 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Limits: one host, 15-second characterization, no PostgreSQL/host CPU or disk-I/O measurement, and no production server sizing. This does not solve the read-query latency.
 - Consequences: benchmark results using the previous pool knob must not rank pool sizes; prior backend-count values above the hard-coded source limit remain unexplained. Pool16 is a tuning candidate and still misses latency acceptance.
 - Rollback: remove `DATABASE_POOL_MAX` helper/config and restore route preflight if compatibility issues appear; no schema changes. Keep default 4.
+
+## ADR-089 — Accept best-effort NOSSA sync for Phase 3B (2026-12-08 WIB)
+
+- Status: approved by the owner. Phase 3B is complete for its agreed scope.
+- Decision: accept the existing pagination, overlapping polling, and reconciliation for `/nossa` and `/nossa-closed`. Provider-backed completeness is no longer a Phase 3B release prerequisite. Keep coverage partial and checkpoints ineligible. Investigate concrete gaps as follow-up issues.
+- Evidence: owner confirmation after the Phase 3B review. The focused suite passed 71 offline tests and 3 disposable PostgreSQL integration tests.
+- Scope: this supersedes the Phase 3B release-gate clause in ADR-070. Phase 6 acceptance, target readiness, and Phase 7 cutover requirements remain in force.
