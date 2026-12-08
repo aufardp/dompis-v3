@@ -830,3 +830,11 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Consequences/limits: serial synthetic admission p50/p95/p99 and singleton query plan are measured, but sustained multi-process pool contention at scale, PostgreSQL server outage/ambiguous commit, metrics/alerts and live runtime behavior remain unproven. If an HTTP response arrives before completion transaction outcome becomes uncertain, client terminally stops to prevent automatic physical retry; coverage is partial and lease may remain until timeout.
 - Operator reset: after fixing credentials, authorized DB operator may clear `auth_paused`, `consecutive_failures`, `circuit_until`, and stale lease, and set `next_allowed_at=clock_timestamp()` in one transaction. SQL runbook is in `docs/synchronization/Sync-Failure-Recovery.md`; the application worker cannot perform this reset.
 - Rollback: stop all workers using this adapter, roll back code, then remove worker grants and migration `0012` through an approved additive/rollback procedure. Do not remove migration journal history or alter persistent `dompis_v3` as part of this implementation turn.
+
+## Experiment outcome — Priority top-N LATERAL not promoted (2026-12-07 WIB)
+
+- Decision: retain the canonical global priority query; do not enable or merge the Workzone LATERAL prototype.
+- Evidence: initial API candidate profile regressed priority-query mean from 110.62 ms to 946.62 ms and shared-buffer hits from 479,715/150 calls to 96,815,607/71 calls. Removing repeated hierarchy predicates for authorized global readers restored the candidate to 110.87 ms and 488,683 hits/150 calls, essentially baseline, while route p95 still exceeded the 350 ms target. Keyset cursor parity passed after restoring the cursor predicate.
+- Limits: synthetic Area-only fixture, 100k tickets/393 Workzones, 20 VU, one host. Non-global scope fast path is deliberately disabled; CPU PostgreSQL/host, disk I/O and pool acquisition are unmeasured. This is not a production architecture change.
+- Follow-up: inspect the baseline priority query plan and test an alternative only with semantic parity and matched API benchmark. Keep performance gate open until 80 VU meets agreed thresholds.
+- Rollback: no main runtime change or migration was made; discard scratch worktree changes when the experiment is no longer needed.

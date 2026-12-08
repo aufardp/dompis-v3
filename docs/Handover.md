@@ -5699,3 +5699,68 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Cleanup: database benchmark dibuang, cluster PostgreSQL dihentikan. Folder data sintetis offline tetap di `/private/tmp/dompis-v3-dase-api-bench`; tidak ada data upstream/pelanggan.
 - Files: catatan di `docs/synchronization/Sync-Performance.md` dan Handover; instrumentasi hanya pada benchmark harness scratch.
 - Next: reproduksi query route list yang sama lewat query-plan capture atau instrumentation SQL tanpa beban VU, kemudian isolasi bottleneck. Jangan mempromosikan kandidat; tidak ada upstream GET budget baru dan tidak ada deployment.
+
+## 2026-12-07 WIB, profiling matched dan predicate LATERAL
+- Objective: mengisolasi timeout top-N dengan membandingkan baseline dan kandidat memakai `pg_stat_statements` pada fixture setara.
+- Configuration: scratch worktree; fresh disposable DB `dompis_v3_test_dase_api`, 100k synthetic tickets, 393 Workzones, pool 32, Area filter, 20 VU, 15 detik, List+Detail, 375 writer rows. Klaster memakai 128MB shared buffers dan `pg_stat_statements` preload. Tidak ada upstream GET.
+- Evidence baseline: 300 request/0 error; priority query 150 calls, mean 110.62 ms, 479,715 shared hits, 0 shared reads; List/Detail p95 448.4/351.7 ms.
+- Evidence first candidate: 147 request/45 `TimeoutError`; priority query 71 calls, mean 946.62 ms, 96,815,607 shared hits, 0 shared reads; writer mean 0.99 ms. Diagnosis source review menemukan access/hierarchy predicate dan joins berulang di setiap LATERAL Workzone.
+- Change in scratch: gunakan scoped active Workzone+Area set untuk memvalidasi access/hierarchy sekali; buang repeated scope predicate hanya bagi global-scope user dengan permission `tickets.read`; pengguna lain tetap baseline. Integration test pertama menangkap bahwa cursor tertinggal ketika predicate list dibangun ulang. Cursor predicate ditambahkan; integration test kembali pass (1/1, 5 expectations).
+- Evidence optimized candidate: 300 request/0 error; priority query 150 calls, mean 110.87 ms, 488,683 hits, 0 reads; List/Detail p95 456.9/353.9 ms. Hasil hampir sama dengan baseline (110.62 ms; 448.4/351.7 ms) dan tetap di atas threshold 350 ms. Predicate reduction menghapus regresi besar tetapi tidak memberi peningkatan bermakna. Tidak diintegrasikan.
+- Failed profile attempt: `pg_stat_statements_reset()` gagal karena extension belum masuk shared preload. Tidak ada VU tier yang berjalan; attempt dikecualikan. Klaster direstart dengan preload untuk pengukuran valid.
+- Tests: unit resolver global-scope permission gate 2/2 pass, 9 expectations; integration keyset/open-current 1/1 pass, 5 expectations. Scratch `bun run typecheck` and `git diff --check` pass after the final type fix. Candidate performance gate remains FAIL/no-win. Initial regression is localized to priority query work amplified by repeated hierarchy evaluation; host CPU, disk I/O, and pool acquisition remain unmeasured.
+- Cleanup: verified socket-only target/port, 100k synthetic tickets, and zero other sessions; dropped disposable database and stopped PostgreSQL cluster. Synthetic cluster files remain offline under `/private/tmp/dompis-v3-dase-api-bench`; application DB untouched.
+- Files: `docs/synchronization/Sync-Performance.md`, `Sync-Test-Plan.md`, `Decision-Log.md`, and Handover; candidate runtime and profiling changes remain only in the scratch worktree.
+- Next: retain baseline and mark performance gate unresolved; do not promote this candidate. User's prior live GET budget is exhausted, so API contract/completeness gates still require a new explicit budget.
+
+## 2026-12-07 WIB, probe GAMAS 8 GET gagal pada path sementara yang salah
+- Objective: memeriksa pagination parent fallback pada `/nossa` dan `/nossa-closed` dengan `limit=1`, offset 0/1, dan satu pengulangan.
+- Authorization: pemilik mengizinkan maksimum delapan GET. Driver membatasi tepat delapan pemanggilan, serial, spacing minimum 10 detik, timeout 15 detik, tanpa retry dan tanpa redirect.
+- Result: delapan HTTP 404, tidak ada response JSON/ticket. Data ini tidak dapat dipakai untuk menyimpulkan behavior endpoint, pagination, stability, atau hubungan anak. Percobaan awal di sandbox menghasilkan TypeError tanpa response; pengulangan eskalasi menghasilkan delapan 404.
+- Root cause: driver temporary memakai `/nossa` dan `/nossa-closed` pada root origin. Contract dan client source membangun full paths `/api/metabase-bridge/nossa` dan `/api/metabase-bridge/nossa-closed`. Tidak ada perubahan pada client produksi.
+- Data/API: tidak ada body/payload disimpan atau dicetak, tidak ada database mutation, dan tidak ada GET setelah delapan 404. Response pemilik tetap satu bukti contoh fallback; pagination provider belum terverifikasi.
+- Files: `docs/synchronization/API-Behavior-Report.md` dan Handover. Temporary probe script dibersihkan setelah diagnosis.
+- Gate: API/GAMAS PARTIAL; pagination and completeness NOT VERIFIED. Performance gate tetap FAIL/no-win untuk kandidat LATERAL; worker reliability PARTIAL dan operational readiness NOT TESTED. Phase belum selesai dan tidak siap dinyatakan production-ready.
+- Next: minta budget GET baru untuk mengulang delapan pola yang sama pada path contract yang benar. Jangan melakukan GET lain sampai budget itu disetujui. Jangan rollout/cutover.
+
+## 2026-12-07 WIB, probe pagination GAMAS dengan path contract yang benar
+- Objective: memeriksa page 0/1 dan repeatability parent fallback pada kedua endpoint untuk incident yang diberikan pemilik.
+- Authorization/budget: pemilik mengizinkan budget baru maksimal 8 GET. Driver memakai dua endpoint contract `/api/metabase-bridge/nossa` dan `/api/metabase-bridge/nossa-closed`, `limit=1`, offset 0/1, dua pengulangan, spacing minimal 10 detik, timeout 15 detik, tanpa retry/redirect. Delapan request menghasilkan HTTP 200.
+- Observations: kedua endpoint mengembalikan satu row per offset; setiap offset menghasilkan hash berbeda dan pengulangan hash identik. Semua response menandai `matched_by=induk_gamas`, `is_induk=true`; resource live `nossa` untuk open dan `nossa_closed` untuk closed. `meta.count=1` pada setiap page limit1, cocok dengan page rows tetapi tidak menyatakan total anak.
+- Relation check limitation: driver hanya menguji literal `Induk_gamas`; cocok untuk NOSSA, tidak cocok untuk NOSSA Closed. Alias `Induk_Gamas` yang juga didukung contract tidak dicek, sehingga hasil closed relation belum dapat disimpulkan. Tidak ada payload/child ID disimpan; hash hanya in-memory.
+- Limits: membuktikan page 0/1 distinct dan repeatable pada jendela probe, bukan jumlah anak total atau completeness. Offset2 tidak diuji. GAMAS/API tetap PARTIAL; `meta.count` jangan digunakan sebagai total. Follow-up relation closed alias-aware memerlukan budget baru.
+- Files: `docs/synchronization/API-Behavior-Report.md`, `GAMAS-Strategy.md`, Handover. Tidak ada perubahan worker/API production atau database.
+- Gate: path yang benar dan dua halaman awal tervalidasi. Provider complete child set masih NOT VERIFIED; performance tetap FAIL/no-win untuk kandidat, reliability PARTIAL, operational readiness NOT TESTED. Tidak siap production.
+- Next: bila diperlukan untuk menutup GAMAS coverage, minta budget kecil tambahan untuk alias-aware relation verification dan offset2/terminal page behavior. Tidak ada GET setelah request kedelapan.
+
+## 2026-12-08 WIB, verifikasi alias relasi NOSSA Closed
+- Objective: menentukan mengapa pemeriksaan literal `Induk_gamas` tidak cocok pada response closed.
+- Authorization/budget: owner approved 4 GET. Driver memanggil `/api/metabase-bridge/nossa-closed` untuk `limit=1`, offsets 0/1, lalu ulangi keduanya; minimum spacing 10 detik, timeout 15 detik, no retry/redirect. Keempatnya HTTP 200.
+- Results: semua response `resource=nossa_closed`, `matched_by=induk_gamas`, `is_induk=true`, envelope parent matches requested parent, metadata limit/offset cocok. Ada satu child per page dan dua child page berbeda; hash per page identik pada pengulangan.
+- Root cause: row memakai alternate alias `Induk_Gamas`; field alias hadir, nilainya cocok dengan parent, canonical casing `Induk_gamas` tidak ada. Existing `readNossaRowAliases` sudah menerima alias itu. Tidak perlu code change.
+- Limits: `meta.count=1` mengikuti page row count, bukan total anak. Offset2/terminal scan belum diuji, sehingga complete child coverage masih NOT VERIFIED. Probe mencetak hash singkat untuk komparasi page; hash tidak disalin ke repository. Tidak ada payload, raw child incident, atau credential dicatat.
+- Commands/tooling: driver temporary dibangun dengan `bun build` dan dijalankan melalui Bun env-file di luar sandbox. Driver dihapus setelah empat GET; no persistent DB access/mutation.
+- Files: `API-Behavior-Report.md`, `GAMAS-Strategy.md`, `Sync-Test-Plan.md`, Handover. `git diff --check` dijalankan setelah dokumentasi.
+- Gate: alias relation closed terverifikasi pada dua page; pagination terminal/complete set tetap PARTIAL. Phase belum selesai karena performance gate FAIL/no-win, reliability PARTIAL, operational readiness NOT TESTED. No production rollout.
+- Next: lanjutkan audit gate non-live yang masih terbuka; offset2/terminal provider check perlu budget GET baru bila diperlukan. Do not deploy/cutover before quality gates and explicit rollout approval.
+
+## 2026-12-08 WIB, verifikasi lokal GAMAS dan batas koneksi PostgreSQL
+- Objective: melanjutkan pemeriksaan integritas replay GAMAS tanpa menggunakan GET upstream tambahan.
+- Inspection: `nossa-ticket-writer.test.ts` sudah menguji exact replay pada canonical writer: row identity/version stabil, `unchanged=1`, tidak ada revision advance, dan tidak ada status event tambahan. `nossa-gamas.integration.test.ts` menguji persistensi relasi anak pada `/nossa-closed`, tetapi tidak mengulang siklus yang sama.
+- Test attempt: kedua integration test dicoba pada database disposable `dompis_v3_test_dase_review_backoff2`; keduanya berhenti sebelum query karena PostgreSQL socket `/tmp/.s.PGSQL.5432` tidak menerima koneksi. PostgreSQL disposable DASE di `/private/tmp/dompis-v3-dase-api-bench/data` juga gagal dinyalakan karena shared-memory syscall dibatasi (`shmget`/`shmat: Operation not permitted`). Tidak ada database write dari percobaan ini.
+- Verification: kontrak dan siklus sinkronisasi sintetis offline lulus 26 test / 95 assertions (`nossa-sync-cycle`, `nossa-window-response`, `nossa-incident-response`). `bun run typecheck` lulus: Svelte 0 error/0 warning, API dan worker TypeScript exit 0. `git diff --check` dijalankan setelah catatan ini.
+- Files: hanya dokumentasi handover entry ini; tidak ada perubahan runtime/test dan tidak ada migration.
+- Gate/limits: writer replay behavior teruji di test yang sudah ada, tetapi replay melalui full GAMAS-to-PostgreSQL path belum diuji ulang pada turn ini karena database tidak tersedia. Kelengkapan pagination provider tetap belum terverifikasi; performance kandidat tetap FAIL/no-win; reliability PARTIAL; operational readiness NOT TESTED. Phase belum selesai dan belum siap production.
+- Database/API: tidak ada upstream GET. Tidak ada DB mutation; target yang dicoba adalah disposable sesuai guard.
+- Rollback: revert entry Handover ini; tidak ada rollback aplikasi/database.
+- Next: nyalakan kembali disposable PostgreSQL menggunakan akses host yang diizinkan atau buat cluster mmap yang memang dapat berjalan di sandbox, lalu jalankan dua integration test dan verifikasi cleanup. Setelah itu lanjutkan gate recovery/performance/operational tanpa mempromosikan klaim provider coverage.
+
+## 2026-12-08 WIB, replay GAMAS end-to-end terverifikasi
+- Objective: menutup celah lokal replay response GAMAS yang sama di jalur scanner → projection → PostgreSQL writer.
+- Change: `nossa-gamas.integration.test.ts` kini menjalankan parent fallback closed dua kali terhadap run sintetis yang sama, lalu membandingkan canonical child rows sebelum dan sesudah replay.
+- Result: integration GAMAS 1/1 pass dan writer replay 1/1 pass; gabungan 2 test / 20 assertions. Dua tiket anak mempertahankan UUID, version, source hash, dan relasi parent; revision serta jumlah status event tidak berubah setelah replay. Parent tidak dibuat sebagai ticket dan cleanup fixture berhasil.
+- Environment: cluster PostgreSQL sementara di `/private/tmp/dompis-v3-dase-api-bench`, database disposable `dompis_v3_test_dase_gamas_replay`; migration project diterapkan, lalu target database dihapus setelah verifikasi `tickets=0`, `sync_runs=0`, `quarantine=0`, `source_vlookup=0`. Cluster dihentikan. Database aplikasi tidak disentuh.
+- Files: `apps/worker/src/nossa-gamas.integration.test.ts`, `docs/synchronization/Sync-Test-Plan.md`, Handover.
+- Gate/limits: repeated database replay local PASS. Gate Integrity tetap PARTIAL karena provider child pagination/completeness, provider clocks, field ownership shadow comparison, dan unresolved coverage reporting belum tertutup. API/GAMAS tetap PARTIAL; Performance tetap FAIL/no-win; Reliability PARTIAL; Operational Readiness NOT TESTED. Tidak ada upstream GET.
+- Rollback: revert perubahan test dan catatan; tidak ada runtime/schema change. Database disposable telah di-drop.
+- Next: lanjutkan gap provider pagination hanya dengan GET budget baru; teruskan performance dan recovery/operational checks sebelum canary atau production.

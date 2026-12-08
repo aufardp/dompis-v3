@@ -58,6 +58,30 @@ test('persists child incidents and GAMAS parent relation from closed endpoint fa
 		expect(tickets).toEqual([...children].sort().map((incident) => ({
 			incident, gamas_incident: parent, source_endpoint: 'nossa_closed', status: 'BACKEND'
 		})));
+		const canonicalBeforeReplay = await database`SELECT id,incident,version,source_hash,gamas_incident
+			FROM public.tickets WHERE incident=ANY(${children}::text[]) ORDER BY incident`;
+		const [revisionBeforeReplay] = await database`SELECT revision FROM public.sync_revision WHERE singleton=true`;
+		const [eventsBeforeReplay] = await database`SELECT count(*)::int AS count FROM public.ticket_status_events
+			WHERE ticket_id IN (SELECT id FROM public.tickets WHERE incident=ANY(${children}::text[]))`;
+		const replay = await runNossaSyncCycleWithDatabase({
+			database,
+			runId,
+			stream: 'closed',
+			sourceEndpoint: 'nossa_closed',
+			request: { resource: 'nossa_closed', incident: parent, baseUrl: 'https://bridge.example',
+				dateFrom: '2026-12-07', dateTo: '2026-12-07', limit: 100 },
+			fetchPage: (request) => fetchNossaWindowPage(request, { fetchImpl: async () => Response.json(response) }),
+			derive: catalog.derive
+		});
+		expect(replay).toMatchObject({ scanState: 'observed_end', projected: 2, rejected: 0, checkpointEligible: false });
+		const canonicalAfterReplay = await database`SELECT id,incident,version,source_hash,gamas_incident
+			FROM public.tickets WHERE incident=ANY(${children}::text[]) ORDER BY incident`;
+		const [revisionAfterReplay] = await database`SELECT revision FROM public.sync_revision WHERE singleton=true`;
+		const [eventsAfterReplay] = await database`SELECT count(*)::int AS count FROM public.ticket_status_events
+			WHERE ticket_id IN (SELECT id FROM public.tickets WHERE incident=ANY(${children}::text[]))`;
+		expect(canonicalAfterReplay).toEqual(canonicalBeforeReplay);
+		expect(revisionAfterReplay.revision).toBe(revisionBeforeReplay.revision);
+		expect(eventsAfterReplay.count).toBe(eventsBeforeReplay.count);
 		const [parentTicket] = await database`SELECT incident FROM public.tickets WHERE incident=${parent}`;
 		expect(parentTicket).toBeUndefined();
 	} finally {

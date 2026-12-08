@@ -1,6 +1,6 @@
 # DASE — Bukti kontrak dan batas upstream
 
-Status **PARTIAL**. Audit ini menggabungkan [hasil probe sebelumnya](../Data-Contract.md), [fixture sintetis](Sync-Benchmark-Report.md), serta dua sesi observasi live dengan budget yang terpisah. Sesi pertama (2026-12-04) disetujui maksimal 12 dan memakai 11 GET. Sesi kedua (2026-12-07) disetujui maksimal 20 dan memakai 20 GET; driver menggunakan 10 detik minimum antar request, tanpa retry, dan tidak menyimpan payload. Worker development lama tetap berjalan, sehingga traffic yang dibuat worker tidak termasuk hitungan probe ini dan total pemakaian key provider selama pengukuran tidak diketahui.
+Status **PARTIAL**. Audit ini menggabungkan [hasil probe sebelumnya](../Data-Contract.md), [fixture sintetis](Sync-Benchmark-Report.md), dan lima episode probe live terkontrol. Probe pertama (2026-12-04) memakai 11 dari maksimum 12 GET; probe kedua (2026-12-07) memakai budget 20/20; keduanya memakai spacing minimum 10 detik dan tanpa retry. Probe ketiga memakai delapan GET tetapi salah path dan mendapat 404; percobaan sandbox sebelumnya gagal sebelum HTTP response. Probe keempat memakai budget baru delapan GET pada path contract yang benar dan mendapat delapan HTTP 200. Probe kelima memakai empat GET untuk verifikasi alias NOSSA Closed dan mendapat empat HTTP 200. Payload dan credential tidak disimpan. Worker development lama tetap berjalan saat probe sehingga traffic key provider di luar driver tidak dapat dihitung.
 
 | Perilaku | Bukti tersedia | Batas |
 |---|---|---|
@@ -51,6 +51,37 @@ Driver dibatasi hard cap 20, spacing minimum 10 detik, timeout 15 detik, tanpa r
 Total 20 GET terkontrol: 19 HTTP 200 dan satu HTTP 422 yang diharapkan untuk historical floor. Tidak ada retry. Latency per probe tercatat pada stdout run, sekitar 0,15–1,32 detik untuk request yang selesai. Hasil ini bukan p50/p95/p99 atau rate-limit test. Tidak ada traffic API yang dimulai oleh benchmark selain 20 request tersebut; worker lama terus berjalan secara terpisah.
 
 Driver probe sekali pakai dibersihkan setelah budget habis agar tidak dapat dijalankan ulang tanpa persetujuan dan hitungan baru. Implementasi yang dipakai hanya memuat environment yang ada, memakai hard cap, tanpa retry, dan tidak menyimpan credential/payload. Respons pemilik yang dibagikan setelah probe menjadi bukti observasional fallback anak, tetapi belum menggantikan verifikasi live terkontrol atau pengujian paging. Hasil GAMAS tetap **PARTIAL**. Probe berikutnya perlu mengukur page lanjutan dan mengulang parent yang sama hanya setelah budget baru disetujui.
+
+## Percobaan probe ketiga — budget 8 GET, path salah, 2026-12-07 WIB
+
+Pemilik mengizinkan delapan GET untuk parent GAMAS yang telah diberikan, dengan `limit=1`, `offset=0/1`, kedua endpoint, dan satu pengulangan. Driver mengirim tepat delapan request berurutan, jarak minimal 10 detik, timeout 15 detik, tanpa retry dan tanpa mengikuti redirect. Semua mendapat HTTP 404; tidak ada response JSON atau baris ticket. Karena itu tidak ada hasil untuk mengukur pagination, repeatability, relasi anak, atau `meta.count`.
+
+Penyebabnya adalah kesalahan path pada driver sementara: ia memanggil `/nossa` dan `/nossa-closed` pada root origin. Path API yang dibentuk implementasi adalah `/api/metabase-bridge/nossa` dan `/api/metabase-bridge/nossa-closed`. Percobaan sandbox awal memberi TypeError tanpa respons; delapan HTTP 404 di atas adalah hasil dari pengulangan eskalasi. Ini bukan kegagalan endpoint NOSSA yang benar dan tidak mengubah kontrak yang sudah diketahui.
+
+Budget delapan GET yang baru saja disetujui telah digunakan sebagai delapan pemanggilan HTTP 404. Tidak ada GET tambahan setelahnya. Verifikasi yang dimaksud memerlukan budget baru untuk mengulang dengan path yang benar; sampai itu terjadi, API/GAMAS tetap **PARTIAL** dan provider pagination/completeness **NOT VERIFIED**. Tidak ada payload, incident anak, credential, atau personal data yang disimpan. Handler produksi dan worker tidak diubah.
+
+## Probe live keempat — pagination parent GAMAS, path benar, budget 8 GET, 2026-12-07 WIB
+
+Pemilik menyetujui budget baru delapan GET setelah kesalahan path pada percobaan sebelumnya. Driver memakai path penuh `/api/metabase-bridge/nossa` dan `/api/metabase-bridge/nossa-closed`, `limit=1`, offset 0 dan 1, lalu mengulang empat kombinasi yang sama. Request serial, spacing minimum 10 detik, timeout 15 detik, tanpa retry dan tanpa redirect. Tepat delapan response HTTP 200 diterima.
+
+| Endpoint | Offset 0 | Offset 1 | Ulangan | Marker |
+|---|---|---|---|---|
+| NOSSA | 1 row, `meta.count=1` | 1 row, `meta.count=1` | Kedua halaman hash identik dengan masing-masing ulangan; hash offset 0 dan 1 berbeda | `resource=nossa`, `matched_by=induk_gamas`, `is_induk=true` |
+| NOSSA Closed | 1 row, `meta.count=1` | 1 row, `meta.count=1` | Kedua halaman hash identik dengan masing-masing ulangan; hash offset 0 dan 1 berbeda | `resource=nossa_closed`, `matched_by=induk_gamas`, `is_induk=true` |
+
+Empat response per endpoint semuanya melaporkan limit/offset yang diminta. Bukti ini menunjukkan kedua endpoint menerima offset page untuk parent fallback dan hasil yang disampling stabil pada pengulangan singkat; sekurangnya dua row berbeda dikirim untuk tiap endpoint. `meta.count=1` muncul pada page limit 1 di offset 0 dan 1, sehingga tidak bertindak sebagai total anak. Ini tidak membuktikan page offset 2 kosong, jumlah total anak, snapshot stability, atau kelengkapan saat data berubah.
+
+Driver menghitung pertautan parent dengan memeriksa properti `Induk_gamas` saja. Pemeriksaan itu cocok pada response NOSSA, tetapi tidak pada NOSSA Closed. Karena contract DOMPIS mengenali juga alias `Induk_Gamas`, hasil ini **tidak cukup** untuk menyatakan relasi closed mismatch; alias kedua tidak diperiksa dan payload tidak disimpan. Perlu probe lanjutan yang alias-aware jika relasi row pada closed harus dibuktikan secara live. Resource pada probe ini `nossa_closed`, berbeda dari contoh owner sebelumnya yang menggunakan `nossa`; client tetap memisahkan resource yang diminta dari resource yang diamati.
+
+Hash incident turunan digunakan untuk membandingkan halaman dan dikeluarkan di output probe; tidak ada incident mentah, ID anak, payload, atau credential di output. Hash tidak disalin ke repository docs. Delapan GET tersebut menghabiskan budget baru; tidak ada request tambahan. API behavior untuk dua offset awal kini teramati, tetapi complete child pagination/coverage tetap **PARTIAL / NOT VERIFIED**.
+
+## Probe live kelima — verifikasi alias relasi NOSSA Closed, budget 4 GET, 2026-12-08 WIB
+
+Pemilik mengizinkan empat GET tambahan untuk NOSSA Closed: `limit=1`, offset 0 dan 1, lalu satu pengulangan per offset. Semua empat request ke path contract yang benar mendapat HTTP 200; spacing minimum 10 detik, timeout 15 detik, tanpa retry/redirect.
+
+Semua response menyatakan `resource=nossa_closed`, `matched_by=induk_gamas`, `is_induk=true`, envelope `induk_gamas` cocok dengan request, `meta.limit/offset` sesuai dan satu row per page. Kedua offset memiliki hash row berbeda; pengulangannya identik. Row menggunakan alias `Induk_Gamas` (bukan `Induk_gamas`) dan nilai yang dinormalisasi cocok dengan parent yang dicari. Incident row berbeda dari parent, sehingga dua page yang diperiksa memang anak. Ini mengonfirmasi alias yang sudah didukung `readNossaRowAliases`; tidak perlu perubahan parser.
+
+`meta.count=1` pada kedua page tetap hanya sama dengan row count page satu baris. Offset 2 belum diperiksa; jumlah total anak dan complete set tetap **NOT VERIFIED**. Payload/ID tidak dicetak atau disimpan; hash hanya dipakai di memori. Budget empat GET ini habis dan tidak ada request lanjutan.
 
 ## Kontrak upstream yang perlu diminta
 
