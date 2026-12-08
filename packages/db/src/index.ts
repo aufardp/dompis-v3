@@ -2,10 +2,11 @@ import { SQL } from 'bun';
 import { drizzle, type BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import { sql } from 'drizzle-orm';
 import * as schema from './schema';
+import { getDatabasePoolMax } from './connection-options';
 
 const connectionString = Bun.env.DATABASE_URL;
 const client = connectionString
-	? new SQL({ url: connectionString, max: 4, connectionTimeout: 5 })
+	? new SQL({ url: connectionString, max: getDatabasePoolMax(Bun.env.DATABASE_POOL_MAX), connectionTimeout: 5 })
 	: undefined;
 
 export const database: BunSQLDatabase<typeof schema> | undefined = client

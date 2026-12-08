@@ -1,5 +1,7 @@
 # DASE — Benchmark writer kanonik PostgreSQL
 
+> **Correction 2026-12-08 — API pool historical.** Revisi API yang dipakai benchmark sebelumnya membuat Bun SQL dengan `max: 4` tetap, sedangkan harness hanya mengirim `DATABASE_POOL_MAX` tanpa dibaca oleh client. Karena itu seluruh label pool 16/32/48/64 pada eksperimen API lama adalah nilai konfigurasi yang diminta, bukan pool aktual. Perbandingan pool 200-VU dan 80-VU terdahulu tidak valid sebagai pool sweep; angka endpoint tetap characterization untuk source/runtime yang saat itu berjalan, tetapi session-count yang melebihi 4 tidak konsisten dengan source dan harus dianggap belum terjelaskan. Bagian screening terkoreksi 2026-12-08 di akhir dokumen memakai env override yang telah dihubungkan ke Bun SQL dan memverifikasi sesi aktual.
+
 Eksperimen 10.000 tiket sintetis per tahap, tiga pengulangan per ukuran batch. Target disposable `dompis_v3_test_dase_writer` dibuat baru untuk tiap ukuran dan dimigrasikan menggunakan skema checkout main (0000–0007). Bun 1.4.5, PostgreSQL 18.7, Mac arm64, koneksi Unix socket tunggal. Worker normal tetap berjalan pada database berbeda di cluster yang sama. Semua target disposable dihapus setelah verifikasi.
 
 Gunakan [benchmark writer](../../scripts/benchmark-sync-writer.ts) dengan argumen ukuran batch 1, 100, atau 500 dan pengulangan 3 untuk pengukuran baseline 10k. `DASE_BENCH_SAMPLE_SIZE` menerima hanya 10.000 (default), 100.000, 500.000, 1.200.000, atau 3.500.000. Konfigurasikan `MIGRATION_DATABASE_URL` dan `DASE_BENCH_DATABASE_URL` ke database disposable bernama tepat seperti di atas pada socket lokal. Contoh baseline:
@@ -262,7 +264,7 @@ Karena tier 200 VU gagal pada pool 32, satu run per variasi membandingkan pool A
 | 32 | 2.985 / 0 | 1.170 ms | 984 ms | 748 ms | 1.310 ms | 980 ms | 1.711 ms |
 | 64 | 2.079 / 59 | 2.508 ms | 1.847 ms | 1.353 ms | 3.000 ms | 1.507 ms | 3.000 ms |
 
-Seluruh variasi gagal setidaknya satu threshold. Pool 64 memperburuk latency dan error; pool 16 sedikit mengurangi beberapa route dibanding 32 tetapi masih menghasilkan timeout dan tidak memenuhi target. Sampel tidak mengukur CPU atau queue wait secara langsung, jadi ini membuktikan bahwa perubahan pool sendirian tidak menyelesaikan overload pada workload tersebut, bukan akar kapasitas hardware secara definitif. Pertahankan pool default saat ini sampai profiling wait/CPU di environment yang representatif tersedia.
+Seluruh variasi gagal setidaknya satu threshold. **Invalidated as a pool comparison:** the API client at the tested source hard-coded `max: 4` and did not consume the pool value passed by the harness. These runs cannot support conclusions about pool 16/32/64; see the correction above.
 
 ### Perbandingan HTTP pada fixture 500 ribu
 
@@ -384,9 +386,26 @@ Perbandingan median menunjukkan p95 route sekitar 29,5% lebih rendah, mean SQL s
 
 Pada mixed workload tanpa profiler, fixture 100k/393, kandidat query LATERAL + direct filter menjalankan 20 VU 300 request/0 error dengan semua route lulus; 80 VU menghasilkan 1.161 request/7 error, p95 List/Overview/Detail/Rekap/Semesta/WO HI 485/913/807/1.315/2.338/1.342 ms, mismatch rollup 0. Ini membaik dari kandidat LATERAL tanpa direct filter pada cluster dan fixture yang sama (1.101 request/16 error; p95 1.881/1.563/498/1.877/3.001/1.564 ms), namun tetap gagal 80 VU.
 
-Pool sweep pada workload 80 VU/direct filter tidak mendukung perubahan pool default. Pool 16 memberi 1.092 request/10 error; pool 32 memberi 1.161/7; pool 48 memberi 751/105 dan banyak route mencapai timeout 3 detik. Hasil pool48 memperlihatkan sampel DB aktif rendah tetapi CPU API lebih tinggi; bukti ini belum cukup untuk menyebut akar CPU atau connection acquisition. Pertahankan 32 sebagai konfigurasi benchmark saat ini, bukan klaim optimum production.
+Pool sweep historis pada workload 80 VU/direct filter semula dilaporkan pool 16/32/48. **Invalidated as a pool comparison:** the tested client had a fixed pool max of 4, so requested values were not applied. Do not use its pool ranking; see the verified 2026-12-08 experiment below.
 
 Kesimpulan operasional: bottleneck 80 VU bukan writer trigger (writer query mean sekitar 1 ms/call), melainkan query read yang mengulang ranking/aggregate pada concurrent load. Prioritas kerja berikutnya adalah mengurangi jumlah scan atau mempersempit kandidat dan membuktikan dengan EXPLAIN/query-plan pada workload yang sama; ukur CPU PostgreSQL/host dan instrumentasikan pool acquisition sebelum menyebut CPU atau pool sebagai akar tunggal. Jangan menambahkan index baru sebelum plan menunjukkan scan path yang harus diperbaiki.
+
+## Verified API pool configuration and 80-VU screening — 2026-12-08
+
+Source review found that the API client always used Bun SQL `max: 4` while `benchmark-sync-api-concurrent.ts` forwarded a `DATABASE_POOL_MAX` value that the client ignored. Bun's current SQL documentation defines `max` as the maximum number of pooled connections. The API now reads a bounded optional `DATABASE_POOL_MAX` (1–64), default 4; the benchmark preflights only selected routes, allowing the List/Detail route set on the current API. No production default was increased.
+
+Screening used identical fresh migrated disposable databases, 100,000 synthetic tickets, 393 Workzones, Area grant, 80 VU, aligned pacing, 15 seconds, List and Detail routes, and a 375-row writer. Each DB was dropped after checking that the fixture contained 100,375 tickets and one run (no residue after drop); rollup mismatch was zero. Actual maximum backend sessions observed were 4, 16, 29, and 37 for requested pools 4, 16, 32, and 48 respectively, confirming the setting took effect. Resource sampling measured the API process and `pg_stat_activity`, not PostgreSQL/host CPU or disk I/O.
+
+| Pool max | Requests / errors | List p95 (ms) | Detail p95 (ms) | API CPU p95 | RSS max (MiB) | DB active max | DB waiting max | Writer p95 (ms) | Threshold |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 4 | 811 / 1 | 2,591 | 2,456 | 24.60% | 81.5 | 4 | 0 | 44.4 | FAIL |
+| 16 screen | 1,200 / 0 | 921 | 830 | 26.14% | 46.5 | 16 | 1 | 23.4 | FAIL |
+| 32 | 1,200 / 0 | 882 | 811 | 25.95% | 52.1 | 29 | 0 | 110.1 | FAIL |
+| 48 | 1,199 / 0 | 1,450 | 851 | 25.38% | 66.4 | 37 | 3 | 8.0 | FAIL |
+
+Pool 16 was then repeated three times under the same screening protocol: 1,200/0 each; List p95 874/930/912 ms; Detail p95 838/835/846 ms; API CPU p95 25.59/26.06/27.47%; RSS max 65.8/56.0/51.8 MiB; DB active max 16 each; DB waiting max 3/0/1; writer p95 97.5/24.8/22.2 ms. All three failed the 350 ms List/Detail threshold. The repeated results confirm the pool configuration is honored but do not make pool 16 production-ready. Pool 32 was only marginally faster on the one screen and had slower writer p95; pool 48 regressed List and showed waiters. Keep the default at 4 until environment-specific capacity approval; pool 16 remains a controlled tuning option, not a production recommendation.
+
+This experiment does not resolve the read-query bottleneck: with pool 16, List/Detail p95 remained about 0.8–0.9 seconds and all errors were zero. Pool 4 coincided with much worse latency and only four active DB sessions; because per-request pool acquisition time was not measured, the run does not prove that pool queuing alone caused the difference. Concurrency above 16 did not produce reliable improvement. Root cause beyond the pool ceiling remains unresolved because PostgreSQL/host CPU, storage I/O, and wait-event categories were not measured. Performance gate remains **FAIL** at 80 VU.
 
 ## Eksperimen tambahan priority top-N, 2026-12-07 WIB
 

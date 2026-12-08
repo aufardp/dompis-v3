@@ -838,3 +838,13 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Limits: synthetic Area-only fixture, 100k tickets/393 Workzones, 20 VU, one host. Non-global scope fast path is deliberately disabled; CPU PostgreSQL/host, disk I/O and pool acquisition are unmeasured. This is not a production architecture change.
 - Follow-up: inspect the baseline priority query plan and test an alternative only with semantic parity and matched API benchmark. Keep performance gate open until 80 VU meets agreed thresholds.
 - Rollback: no main runtime change or migration was made; discard scratch worktree changes when the experiment is no longer needed.
+
+## ADR-088 — Expose bounded API pool size; keep default unchanged (2026-12-08 WIB)
+
+- Status: implemented on the active branch and measured in an isolated worktree; not a production capacity sign-off.
+- Context: the API DB client hard-coded Bun SQL `max:4`, while the benchmark advertised a pool sweep by passing `DATABASE_POOL_MAX`; the value was ignored. Bun SQL documents `max` as the pool connection ceiling.
+- Decision: the API client now accepts an optional bounded `DATABASE_POOL_MAX` from 1 through 64, defaults to 4, and rejects malformed values. Benchmark route subsets preflight only selected routes. Do not raise the runtime default from local screening alone.
+- Evidence: actual 100k-ticket/393-Workzone Area fixture, 80 VU, List/Detail, writer 375 rows, fresh disposable DB per run. Pools 4/16/32/48 all failed 350 ms; pool16 n=3 had zero errors but p95 List 874/930/912 ms and Detail 838/835/846 ms. Pool32 and 48 showed no consistent gains; DB active/wait samples rose at 48. All requested pool values were reflected by observed PostgreSQL sessions.
+- Limits: one host, 15-second characterization, no PostgreSQL/host CPU or disk-I/O measurement, and no production server sizing. This does not solve the read-query latency.
+- Consequences: benchmark results using the previous pool knob must not rank pool sizes; prior backend-count values above the hard-coded source limit remain unexplained. Pool16 is a tuning candidate and still misses latency acceptance.
+- Rollback: remove `DATABASE_POOL_MAX` helper/config and restore route preflight if compatibility issues appear; no schema changes. Keep default 4.

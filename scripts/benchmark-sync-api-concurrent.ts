@@ -31,7 +31,7 @@ if (!isDaseApiFixtureSize(fixtureRows, parityOnly)) {
 }
 if (!isDaseApiFixtureWorkzoneCount(fixtureWorkzones)) throw new Error('dase_invalid_fixture_workzone_count');
 if (!['false', 'true', 'shadow'].includes(topNMode)) throw new Error('dase_invalid_topn_mode');
-if (!Number.isInteger(poolMax) || poolMax < 1 || poolMax > 128) throw new Error('dase_invalid_pool_max');
+if (!Number.isInteger(poolMax) || poolMax < 1 || poolMax > 64) throw new Error('dase_invalid_pool_max');
 if (!['area','region','branch','service_area','workzone','global'].includes(scopeLevel)) throw new Error('dase_invalid_scope_level');
 if (vusTiers.length === 0 || vusTiers.some((value) => !Number.isInteger(value) || value < 1 || value > 200) ||
 	new Set(vusTiers).size !== vusTiers.length) {
@@ -148,7 +148,7 @@ try {
 			: routes.filter(([label]) => label !== 'semesta_breakdown');
 		const headers = { cookie: '__Host-dompis_session='+token };
 		let semestaSummary: SemestaSummaryFacts | undefined;
-		for (const [label,path] of routes) {
+		for (const [label,path] of activeRoutes) {
 			const response = await fetch(baseUrl+path,{headers});
 			if (!response.ok) throw new Error('dase_api_preflight_'+label+'_'+response.status);
 			if (label === 'semesta') {
@@ -160,6 +160,7 @@ try {
 			}
 		}
 		if (parityOnly) {
+			if (!semestaSummary) throw new Error('dase_api_semesta_parity_requires_semesta_route');
 			const [expected] = await db`SELECT count(*)::int AS total,
 				count(*) FILTER (WHERE t.lifecycle='open')::int AS open,
 				count(*) FILTER (WHERE t.lifecycle='closed')::int AS closed,

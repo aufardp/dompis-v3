@@ -1,5 +1,7 @@
 # DASE — Bukti baseline
 
+> **Koreksi 2026-12-08:** pool sweep API yang dicatat pada laporan terdahulu bukan perbandingan pool yang valid. API SQL client saat pengukuran menetapkan `max: 4` dan tidak membaca `DATABASE_POOL_MAX`, sementara harness hanya meneruskan nilai environment. Karena itu klaim historis pool 16/32/48/64 pada workload API adalah nilai yang diminta, bukan batas koneksi aktual, dan klaim ranking pool pada addendum di bawah dibatalkan. Nilai latency/error masih merupakan observasi workload source/runtime pada saat itu, tetapi bukan bukti efek perubahan pool. Verifikasi baru dengan pool yang benar-benar terhubung dijelaskan di [Sync Performance](Sync-Performance.md); seluruh ukuran pool baru tetap gagal target 80 VU.
+
 Jalankan dari root:
 
 ```sh
@@ -100,7 +102,7 @@ Candidate scratch Semesta memakai filter langsung terhadap tabel hierarchy yang 
 
 Mixed unprofiled 100k/393 dengan candidate LATERAL + direct hierarchy filter: 20 VU lulus 300 request/0 error dan seluruh p95. Pada 80 VU, 1.161 request/7 error; p95 List/Overview/Detail/Rekap/Semesta/WO HI 485/913/807/1.315/2.338/1.342 ms, rollup mismatch 0. Ini meningkatkan hasil candidate tanpa direct filter (1.101/16; p95 1.881/1.563/498/1.877/3.001/1.564 ms), tetapi masih gagal lima ambang.
 
-Pool 80-VU sweep: pool16 menghasilkan 1.092/10 error, pool32 1.161/7, pool48 751/105. Pool48 mengalami banyak timeout dan tidak dipilih. Pool32 adalah konfigurasi terbaik yang diuji sejauh ini untuk fixture ini, tetapi tidak dinyatakan optimum production. Tidak dilakukan 200 VU atau 500k/393. Perubahan query tetap scratch; performance gate masih PARTIAL/FAIL.
+Pool 80-VU sweep historis (nilai pool tidak benar-benar diterapkan): pool16 menghasilkan 1.092/10 error, pool32 1.161/7, pool48 751/105. Angka request/error ini tidak dapat dipakai untuk meranking ukuran pool; klaim pool32 terbaik dibatalkan. Tidak dilakukan 200 VU atau 500k/393. Perubahan query tetap scratch; performance gate masih PARTIAL/FAIL.
 
 ## Recheck scanner strategies 2026-12-07
 
