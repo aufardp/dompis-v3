@@ -160,6 +160,12 @@ test.each([1, 2, 5])('ingests a variable GAMAS child count across pages (%i chil
 				const url = new URL(String(input));
 				const offset = Number(url.searchParams.get('offset'));
 				const limit = Number(url.searchParams.get('limit'));
+				if (offset >= childCount) {
+					return Response.json({
+						ok: true, resource: 'nossa', filters: { incident: parent },
+						meta: { count: 0, limit, offset }, data: [], generated_at: '2026-12-07T16:01:00+07:00'
+					});
+				}
 				return Response.json({
 				ok: true,
 				resource: 'nossa',
@@ -179,7 +185,8 @@ test.each([1, 2, 5])('ingests a variable GAMAS child count across pages (%i chil
 		onRejected: async () => {}
 	});
 
-	expect(result).toMatchObject({ scanState: 'observed_end', projected: childCount, rejected: 0 });
+	expect(result).toMatchObject({ scanState: 'observed_end', projected: childCount, rejected: 0,
+		checkpointEligible: false });
 	expect(writes).toEqual(children);
 	expect(writes).not.toContain(parent);
 });

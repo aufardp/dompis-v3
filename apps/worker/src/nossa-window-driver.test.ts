@@ -131,6 +131,19 @@ describe('scanNossaWindowPages', () => {
 		expect(result.checkpointEligible).toBe(false);
 	});
 
+	test('records an empty terminal page without a GAMAS marker as an observed end', async () => {
+		const result = await scanNossaWindowPages({ ...request, incident: 'INC-PARENT' }, async (input) =>
+			input.offset === 0
+				? page(0, ['INC-CHILD-1', 'INC-CHILD-2'], 2, [], 'induk_gamas')
+				: page(input.offset, [], 2, [], 'incident'));
+
+		expect(result.scanState).toBe('observed_end');
+		expect(result.observations.map(({ incident }) => incident)).toEqual(['INC-CHILD-1', 'INC-CHILD-2']);
+		expect(result.pagesFetched).toBe(2);
+		expect(result.coverageProven).toBe(false);
+		expect(result.checkpointEligible).toBe(false);
+	});
+
 	test('marks a Status_Date page-boundary regression invalid and retains observations', async () => {
 		const result = await scanNossaWindowPages(request, async (input) =>
 			input.offset === 0

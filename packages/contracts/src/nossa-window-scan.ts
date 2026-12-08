@@ -6,7 +6,7 @@ export interface NossaWindowPage {
 	readonly incidents: readonly string[];
 	/** Optional upstream Status_Date values in incident order, when available. */
 	readonly statusDates?: readonly (string | null | undefined)[];
-	/** Present for exact-incident scans; fallback mode must remain stable across pages. */
+	/** Present for exact-incident scans; populated pages must agree on lookup mode. */
 	readonly incidentLookupMode?: 'incident' | 'induk_gamas';
 }
 
@@ -83,7 +83,12 @@ export function inspectNossaWindowScan(limit: number, pages: readonly NossaWindo
 			(page.incidentLookupMode !== undefined && page.incidentLookupMode !== 'incident' && page.incidentLookupMode !== 'induk_gamas')) {
 			return { kind: 'invalid_page_sequence' };
 		}
-		if (pageIndex > 0 && page.incidentLookupMode !== initialLookupMode) return { kind: 'lookup_mode_changed' };
+		if (pageIndex > 0 && page.incidentLookupMode !== initialLookupMode) {
+			// NOSSA can omit GAMAS markers on an empty page after returning children.
+			const emptyGamasEnd = initialLookupMode === 'induk_gamas' &&
+				page.incidentLookupMode === 'incident' && page.count === 0;
+			if (!emptyGamasEnd) return { kind: 'lookup_mode_changed' };
+		}
 
 		for (const incident of page.incidents) {
 			if (observedIncidents.has(incident)) return { kind: 'repeated_incident' };

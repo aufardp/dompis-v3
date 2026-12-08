@@ -83,7 +83,7 @@ try {
 		SELECT 'SYN-'||i,w.id,CASE WHEN i%10<7 THEN 'BACKEND' ELSE 'CLOSED' END,
 		CASE WHEN i%10<7 THEN 'open' ELSE 'closed' END,'legacy',now(),
 		'2026-12-04 08:00:00+07'::timestamptz - i%900 * interval '1 hour',
-		CASE WHEN i%10>=7 THEN '2026-12-04 10:00:00+07'::timestamptz - i%720 * interval '1 hour' END,
+		CASE WHEN i%10>=7 THEN now() - (i / 10 % 720) * interval '1 hour' END,
 		'kpi_customer','b2c','dase-api-fixture' FROM generate_series(1,${fixtureRows}::int) i
 		JOIN public.workzones w ON w.code='DASE-W-'||((i-1)%${fixtureWorkzones}+1)`;
 	await db`SELECT public.rebuild_ticket_workzone_rollups()`;
@@ -132,7 +132,7 @@ try {
 		const routes = [
 			['list','/tickets?population=current&limit=50&areaId='+area.id,350],
 			['overview','/tickets/overview?population=current&areaId='+area.id,1000],
-			['detail','/tickets/SYN-1',350],
+			['detail','/tickets/SYN-1',200],
 			['rekap','/reports/rekap-workorder?'+scope,1000],
 			['semesta','/reports/semesta?dateFrom='+days.from+'&dateTo='+days.to+'&'+scope,2000],
 			['semesta_breakdown','/reports/semesta/workzones?dateFrom='+days.from+'&dateTo='+days.to+'&'+scope,2000],
