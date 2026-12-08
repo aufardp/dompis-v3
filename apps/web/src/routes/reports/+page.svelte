@@ -33,6 +33,20 @@
 	let loading = $state(false);
 	let errorMessage = $state('');
 	let pageLoading = $state(false);
+	let theme = $state<'light' | 'dark'>('dark');
+
+	function applyTheme(nextTheme: 'light' | 'dark'): void {
+		theme = nextTheme;
+		document.documentElement.dataset.theme = nextTheme;
+		const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+		if (themeColor) themeColor.content = nextTheme === 'light' ? '#F3F5F7' : '#111820';
+	}
+
+	function toggleTheme(): void {
+		const nextTheme = theme === 'dark' ? 'light' : 'dark';
+		try { window.localStorage.setItem('dompis-theme', nextTheme); } catch { /* Theme still changes for this view. */ }
+		applyTheme(nextTheme);
+	}
 
 	function queryDateRange(): string {
 		const params = new URLSearchParams();
@@ -120,6 +134,10 @@
 		return days > 0 ? `${days}h ${hours % 24}j` : `${hours}j`;
 	}
 	onMount(() => {
+		let storedTheme: string | null = null;
+		try { storedTheme = window.localStorage.getItem('dompis-theme'); } catch { /* Storage may be disabled. */ }
+		const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
+		applyTheme(storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : prefersLight ? 'light' : 'dark');
 		const requestedView = new URLSearchParams(window.location.search).get('view');
 		void loadView(requestedView === 'rekap' || requestedView === 'detail' ? requestedView : 'semesta');
 	});
@@ -128,20 +146,22 @@
 <svelte:head>
 	<title>Laporan operasional — DOMPIS</title>
 	<meta name="description" content="Semesta, rekap workorder, dan detail WO HI dalam scope akses Anda." />
+	<meta name="theme-color" content={theme === 'light' ? '#F3F5F7' : '#111820'} />
 </svelte:head>
 
-<div class="report-shell">
-	<header class="topline">
+<div class="report-shell min-h-screen bg-canvas text-ink">
+	<header class="topline flex h-14 items-center justify-between border-b border-line bg-surface px-4 sm:h-16 sm:px-8">
 		<a href="/ticket-management" class="brand"><span class="brand-mark">D</span> DOMPIS</a>
 		<a href="/ticket-management" class="back-link">Kembali ke Ticket Management</a>
+		<button class="theme-toggle" type="button" onclick={toggleTheme} aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}>{theme === 'dark' ? 'Terang' : 'Gelap'}</button>
 	</header>
-	<main>
-		<section class="intro">
+	<main class="mx-auto w-full max-w-[1240px] px-4 pb-12 pt-7 md:px-7 md:pt-9">
+		<section class="intro mb-6">
 			<p class="eyebrow">Laporan tiket</p>
 			<h1>{viewTitles[view]}</h1>
 			<p>Ringkasan dan detail mengikuti scope akses akun Anda. Waktu laporan menggunakan WIB.</p>
 		</section>
-		<nav class="tabs" aria-label="Jenis laporan">
+		<nav class="tabs mb-4 flex w-fit gap-1 overflow-x-auto border-b border-line" aria-label="Jenis laporan">
 			{#each Object.entries(viewTitles) as [key, title]}
 				<button class:active={view === key} onclick={() => loadView(key as View)} aria-current={view === key ? 'page' : undefined}>{title}</button>
 			{/each}
@@ -161,13 +181,13 @@
 		{#if loading}<div class="state">Memuat laporan…</div>{/if}
 		{#if errorMessage}<div class="state error" role="alert">{errorMessage}</div>{/if}
 		{#if semesta && view === 'semesta'}
-			<section class="summary-grid" aria-label="Ringkasan Semesta">
+			<section class="summary-grid my-4 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Ringkasan Semesta">
 				<article class="summary-card prominent"><span>Total tiket</span><strong>{semesta.total.toLocaleString('id-ID')}</strong><small>{semesta.dateFrom} sampai {semesta.dateTo}</small></article>
 				<article class="summary-card"><span>Aktif</span><strong>{semesta.lifecycle.open.toLocaleString('id-ID')}</strong></article>
 				<article class="summary-card"><span>Ditutup</span><strong>{semesta.lifecycle.closed.toLocaleString('id-ID')}</strong></article>
 				<article class="summary-card"><span>Status belum dikenal</span><strong>{semesta.lifecycle.unknown.toLocaleString('id-ID')}</strong></article>
 			</section>
-			<section class="section-grid">
+			<section class="section-grid mb-3 grid grid-cols-1 gap-3 md:grid-cols-[1fr_1.35fr]">
 				<article class="panel"><h2>Segmen KPI</h2><div class="segment-list">
 					{#each [['B2C', semesta.kpiSeg.b2c], ['B2B', semesta.kpiSeg.b2b], ['Netral', semesta.kpiSeg.netral], ['Belum dipetakan', semesta.kpiSeg.unknown]] as [label, count]}
 						<div><span>{label}</span><strong>{Number(count).toLocaleString('id-ID')}</strong></div>
@@ -184,7 +204,7 @@
 			</tbody></table></div></section>
 		{/if}
 		{#if rekap && view === 'rekap'}
-			<section class="summary-grid" aria-label="Ringkasan Rekap Workorder">
+			<section class="summary-grid my-4 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Ringkasan Rekap Workorder">
 				<article class="summary-card prominent"><span>Total tiket</span><strong>{rekap.summary.total.toLocaleString('id-ID')}</strong><small>As of {formatDate(rekap.asOf)}</small></article>
 				<article class="summary-card"><span>Aktif</span><strong>{rekap.summary.lifecycle.open.toLocaleString('id-ID')}</strong></article>
 				<article class="summary-card"><span>Ditutup</span><strong>{rekap.summary.lifecycle.closed.toLocaleString('id-ID')}</strong></article>
@@ -208,25 +228,54 @@
 </div>
 
 <style>
-	:global(body) { margin: 0; background: #f4f6f8; color: #202833; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
-	.report-shell { min-height: 100vh; background: radial-gradient(ellipse at 0% 0%, rgba(176, 22, 49, .07), transparent 32rem), #f4f6f8; }
-	.topline { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 clamp(20px, 5vw, 76px); background: #111a24; color: #fff; }
-	.brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; font-weight: 750; letter-spacing: .12em; }
-	.brand-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px 8px 8px 2px; color: white; background: #ac1732; font-weight: 800; }
-	.back-link { color: #d8e0e8; font-size: 13px; text-decoration: none; }
-	main { max-width: 1240px; margin: 0 auto; padding: 36px 28px 72px; }
-	.intro { margin-bottom: 26px; }.eyebrow { margin: 0 0 7px; color: #a71c36; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-	h1 { margin: 0; color: #17222e; font-size: clamp(30px, 4vw, 42px); letter-spacing: -.045em; }.intro > p:last-child { margin: 10px 0 0; color: #637180; font-size: 14px; }
-	.tabs { display: flex; gap: 5px; padding: 5px; border: 1px solid #dde3e9; border-radius: 11px; background: #e9edf1; width: fit-content; margin-bottom: 17px; }
-	.tabs button { border: 0; border-radius: 7px; padding: 10px 15px; color: #586575; background: transparent; font: inherit; font-size: 13px; cursor: pointer; }.tabs button.active { color: #19232d; background: #fff; box-shadow: 0 1px 3px #15212e1a; font-weight: 650; }
-	.filters { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 14px 16px; margin-bottom: 16px; border: 1px solid #dce3e9; border-radius: 10px; background: white; color: #637180; font-size: 13px; }
-	.filters label { display: grid; gap: 5px; color: #4c5865; font-size: 12px; }.filters input { border: 1px solid #d2dae2; border-radius: 6px; padding: 8px 9px; color: #26323e; font: inherit; }
-	.primary,.export { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; padding: 9px 13px; background: #a91c37; color: white; text-decoration: none; font: inherit; font-size: 13px; cursor: pointer; }.primary:disabled { opacity: .55; cursor: wait; }.export { margin-left: auto; border: 1px solid #cbd4dd; background: white; color: #334252; }
-	.summary-grid { display: grid; grid-template-columns: 1.25fr repeat(3, 1fr); gap: 12px; margin: 14px 0; }.summary-card,.panel { border: 1px solid #dce3e9; border-radius: 10px; background: white; box-shadow: 0 3px 12px #1c2c3b05; }.summary-card { display: grid; gap: 8px; padding: 17px 19px; }.summary-card span { color: #687786; font-size: 12px; }.summary-card strong { color: #17222e; font-size: 26px; letter-spacing: -.04em; }.summary-card small { color: #798592; font-size: 11px; }.summary-card.prominent { border-top: 3px solid #ad1734; }
-	.section-grid { display: grid; grid-template-columns: 1fr 1.35fr; gap: 14px; margin-bottom: 14px; }.panel { padding: 17px 19px; margin-bottom: 14px; overflow: hidden; }.panel h2 { margin: 0 0 14px; color: #253342; font-size: 15px; letter-spacing: -.02em; }.panel-note { margin: -7px 0 12px; color: #75818d; font-size: 12px; }
-	.segment-list,.compact-list { display: grid; gap: 2px; }.segment-list > div,.compact-list > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid #edf0f3; padding: 10px 2px; font-size: 13px; }.segment-list > div:last-child,.compact-list > div:last-child { border-bottom: 0; }.segment-list span,.compact-list span { color: #697785; }.segment-list strong,.compact-list strong { color: #273544; font-variant-numeric: tabular-nums; }
-	.table-scroll { width: 100%; overflow-x: auto; }table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; white-space: nowrap; }th { padding: 10px 11px; color: #74808c; background: #f5f7f9; font-weight: 600; }td { padding: 11px; color: #344150; border-bottom: 1px solid #edf0f3; }tbody tr:last-child td { border-bottom: 0; }td a { color: #9e1831; text-decoration: none; font-weight: 650; }.cell-button { border: 0; border-radius: 5px; padding: 5px 8px; color: #97152e; background: #f9e9ed; font: inherit; font-weight: 700; cursor: pointer; }.empty { padding: 22px 12px; color: #89939c; text-align: center; }
-	.hour-grid { display: flex; gap: 7px; overflow-x: auto; }.hour-grid div { min-width: 62px; display: grid; gap: 7px; padding: 10px 8px; border-radius: 6px; background: #f4f6f8; text-align: center; }.hour-grid span { color: #77838f; font-size: 11px; }.hour-grid strong { color: #293643; font-size: 14px; }
-	.panel-heading,.table-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; }.panel-heading h2 { margin-bottom: 12px; }.table-footer { border-top: 1px solid #edf0f3; padding-top: 13px; color: #75818d; font-size: 12px; }.state { padding: 18px; color: #637180; }.state.error { border: 1px solid #e5bdc4; border-radius: 8px; color: #8f1830; background: #fff5f6; }
-	@media (max-width: 760px) { main { padding: 27px 14px 46px; }.topline { height: 56px; padding: 0 14px; }.back-link { font-size: 11px; }.summary-grid { grid-template-columns: 1fr 1fr; }.section-grid { grid-template-columns: 1fr; }.tabs { width: 100%; overflow-x: auto; }.tabs button { flex: 1; white-space: nowrap; padding-inline: 9px; }.filters { align-items: stretch; }.filters label { flex: 1 1 130px; }.filters .primary { align-self: end; }.export { margin-left: auto; } }
+	:global(body) { background: var(--canvas); color: var(--text); }
+	.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 750; letter-spacing: .08em; }
+	.brand-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; color: #fff; background: var(--primary); font-weight: 800; }
+	.back-link { color: var(--muted); font-size: 13px; text-decoration: none; }
+	.theme-toggle { min-height: 38px; border: 1px solid var(--line); border-radius: 7px; padding: 0 12px; color: var(--text); background: var(--surface); cursor: pointer; }
+	.eyebrow { margin: 0 0 7px; color: var(--primary); font-size: 12px; font-weight: 700; letter-spacing: .04em; }
+	h1 { margin: 0; color: var(--text); font-size: 30px; letter-spacing: -.025em; }
+	.intro > p:last-child { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
+	.tabs { padding: 4px; border-radius: 8px 8px 0 0; background: var(--raised); }
+	.tabs button { min-height: 40px; border: 0; border-radius: 6px; padding: 0 15px; color: var(--muted); background: transparent; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+	.tabs button.active { color: var(--text); background: var(--surface); font-weight: 650; }
+	.filters { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 14px 16px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--muted); font-size: 13px; }
+	.filters label { display: grid; gap: 5px; color: var(--text); font-size: 12px; }
+	.filters input { min-height: 40px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; color: var(--text); background: var(--canvas); font: inherit; }
+	.primary,.export { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; border: 0; border-radius: 6px; padding: 0 13px; background: var(--primary); color: #fff; text-decoration: none; font: inherit; font-size: 13px; cursor: pointer; }
+	.primary:hover:not(:disabled) { background: var(--primary-deep); }
+	.primary:disabled { opacity: .55; cursor: wait; }
+	.export { margin-left: auto; border: 1px solid var(--line); background: transparent; color: var(--text); }
+	.summary-card,.panel { border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+	.summary-card { display: grid; gap: 8px; padding: 16px 18px; }
+	.summary-card span,.panel-note { color: var(--muted); font-size: 12px; }
+	.summary-card strong { color: var(--text); font-size: 25px; font-variant-numeric: tabular-nums; }
+	.summary-card small { color: var(--muted); font-size: 11px; }
+	.summary-card.prominent { border-top: 3px solid var(--primary); }
+	.panel { padding: 17px 19px; margin-bottom: 12px; overflow: hidden; }
+	.panel h2 { margin: 0 0 14px; color: var(--text); font-size: 15px; letter-spacing: -.015em; }
+	.panel-note { margin: -7px 0 12px; }
+	.segment-list,.compact-list { display: grid; gap: 2px; }
+	.segment-list > div,.compact-list > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding: 10px 2px; font-size: 13px; }
+	.segment-list > div:last-child,.compact-list > div:last-child { border-bottom: 0; }
+	.segment-list span,.compact-list span { color: var(--muted); }
+	.segment-list strong,.compact-list strong { color: var(--text); font-variant-numeric: tabular-nums; }
+	.table-scroll { width: 100%; overflow-x: auto; }
+	table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; white-space: nowrap; }
+	th { padding: 10px 11px; color: var(--muted); background: var(--raised); font-weight: 600; }
+	td { padding: 11px; color: var(--text); border-bottom: 1px solid var(--line); }
+	tbody tr:last-child td { border-bottom: 0; }
+	td a { color: var(--primary); text-decoration: none; font-weight: 650; }
+	.cell-button { min-height: 32px; border: 0; border-radius: 5px; padding: 5px 8px; color: var(--primary); background: var(--surface-soft); font: inherit; font-weight: 700; cursor: pointer; }
+	.empty { padding: 22px 12px; color: var(--muted); text-align: center; }
+	.hour-grid { display: flex; gap: 7px; overflow-x: auto; }
+	.hour-grid div { min-width: 62px; display: grid; gap: 7px; padding: 10px 8px; border-radius: 6px; background: var(--raised); text-align: center; }
+	.hour-grid span { color: var(--muted); font-size: 11px; }
+	.hour-grid strong { color: var(--text); font-size: 14px; }
+	.panel-heading,.table-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+	.panel-heading h2 { margin-bottom: 12px; }
+	.table-footer { border-top: 1px solid var(--line); padding-top: 13px; color: var(--muted); font-size: 12px; }
+	.state { padding: 18px; color: var(--muted); }
+	.state.error { border: 1px solid #d88e9a; border-radius: 8px; color: var(--danger-text); background: var(--surface); }
+	@media (max-width: 760px) { .back-link { font-size: 11px; }.summary-grid { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); }.section-grid { grid-template-columns: 1fr; }.tabs { width: 100%; }.tabs button { flex: 1; padding-inline: 9px; }.filters { align-items: stretch; }.filters label { flex: 1 1 130px; }.filters .primary { align-self: end; } }
 </style>

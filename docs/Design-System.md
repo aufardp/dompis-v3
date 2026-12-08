@@ -1,21 +1,25 @@
 # Design System — DOMPIS Ticket Workspace
 
-Arah visual: operational console dengan mode terang dan gelap, kontras tinggi dan tetap terbaca untuk penggunaan harian. Kedua mode harus memakai palet brand yang sama di bawah ini. Bahasa Indonesia untuk UI, status asli NOSSA dipertahankan. Svelte components reusable; CSS custom properties, no heavy UI framework wajib. Ikon SVG sederhana, font system atau self-hosted. Hindari gradient, glassmorphism, animasi berlebihan.
+Arah visual: operational console dengan mode terang dan gelap, kontras tinggi dan tetap terbaca untuk penggunaan harian. Kedua mode memakai identitas burgundy dan token bersama. Bahasa Indonesia untuk UI, status asli NOSSA dipertahankan. Svelte components reusable; Tailwind CSS untuk layout halaman, CSS custom properties untuk token, dan scoped CSS untuk komponen operasional. Ikon SVG sederhana, font system atau self-hosted. Hindari gradient, glassmorphism, animasi berlebihan.
 
 ## Tokens
 | Token | Dark | Light | Fungsi |
 |---|---|---|---|
-| background | #101220 | #FFFFFF | canvas utama |
-| surface | #181A29 | #C5CAD3 | panel dan input |
-| raised / border | #2A2F45 | #2A2F45 | kartu terangkat / pemisah |
-| text | #FFFFFF | #101220 | teks utama |
-| muted | #C5CAD3 | #2A2F45 | teks sekunder |
-| primary | #AD0E27 | #750A1C | aksi utama, brand, focus |
-| primary-deep | #750A1C | #AD0E27 | hover dan penekanan/error |
+| background | #111820 | #F3F5F7 | canvas utama |
+| surface | #18222D | #FFFFFF | panel dan input |
+| raised | #232F3B | #E8EDF1 | elemen terangkat |
+| line | #35424E | #D8E0E6 | garis pemisah |
+| text | #F3F5F7 | #1B2731 | teks utama |
+| muted | #B4BEC8 | #586673 | teks sekunder |
+| primary | #AD0E27 | #750A1C | aksi utama dan identitas burgundy |
+| primary-deep | #750A1C | #AD0E27 | hover/tekan |
+| success | #7FC89E | #24663F | status sukses, selalu dengan label |
+| warning | #E7B75F | #805100 | status peringatan, selalu dengan label |
+| danger | #F08A9B | #8D1C30 | status bahaya, selalu dengan label |
 
-Sediakan kontrol tema terang/gelap yang dapat diakses keyboard, menyimpan pilihan pengguna dan menghormati preferensi sistem sebelum ada pilihan eksplisit. Terapkan token sebagai CSS custom properties agar semua komponen memakai mode aktif secara konsisten. Uji kontras AA dan focus ring 2px pada kedua mode; warna status selalu disertai label teks. Spacing 4/8/12/16/24/32; radius 6–10px; shadow minimal. Base text 14px, table 13–14, page title 24, KPI 28, numeric tabular. Desktop sidebar 232px collapsible 64px; header 56px; content 24px; mobile drawer, padding 12px. Table row 40–48px, header sticky, horizontal scroll pada mobile, tidak shrink teks ke ukuran kecil. Interactive touch min 44px.
+`apps/web/src/app.css` menjadi sumber token CSS dan pemetaan `@theme inline` Tailwind. Tailwind CSS 4.3.5 dan `@tailwindcss/vite` dipin di workspace web. Utility seperti `bg-canvas`, `bg-surface`, `text-ink`, serta utility layout dipakai langsung di Svelte; CSS scoped tetap digunakan untuk tabel padat dan kontrol domain. Sediakan kontrol tema terang/gelap yang dapat diakses keyboard, menyimpan pilihan pengguna dan menghormati preferensi sistem sebelum ada pilihan eksplisit. Uji kontras AA dan focus ring 2px pada kedua mode; warna status selalu disertai label teks. Spacing 4/8/12/16/24/32; radius 6–10px; shadow minimal. Base text 14px, table 13–14, page title 24, KPI 28, numeric tabular. Desktop sidebar 232px collapsible 64px; header 56px; content 24px; mobile drawer, padding 12px. Table row 40–48px, header sticky, horizontal scroll pada mobile, tidak shrink teks ke ukuran kecil. Interactive touch min 44px.
 
-Implementasi aktif saat ini: halaman login mendukung tema terang/gelap, memulihkan tema melalui skrip head sebelum stylesheet dirender, menyimpan pilihan di `localStorage` dan memakai preferensi sistem sebelum pilihan eksplisit. Halaman lain harus memakai token yang sama saat shell aplikasi tersedia; jangan menganggap seluruh aplikasi sudah bertema.
+Implementasi aktif saat ini: halaman login, Ticket Management, laporan, dan administrasi memakai token bersama; beberapa halaman memiliki kontrol tema terang/gelap. Login memulihkan tema sebelum stylesheet dirender. Pertahankan navigasi kontekstual yang ada; Ticket Management saat ini memiliki sidebar operasional, halaman laporan dan admin memiliki navigasi masing-masing.
 
 ## Information architecture
 Sidebar: Ticket Management (Overview + bucket), Semesta, Rekap Workorder, Detail WO HI; Settings hanya authorized. Header: breadcrumb, last successful sync open/closed WIB, freshness badge (Segar/Tertunda/Gagal/Belum sinkron), profile. Tidak ada menu teknisi. Ticket Management default route setelah login.

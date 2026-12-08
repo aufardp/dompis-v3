@@ -57,7 +57,7 @@
 		theme = nextTheme;
 		document.documentElement.dataset.theme = nextTheme;
 		const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-		if (themeColor) themeColor.content = nextTheme === 'light' ? '#FFFFFF' : '#101220';
+		if (themeColor) themeColor.content = nextTheme === 'light' ? '#F3F5F7' : '#111820';
 	}
 
 	function toggleTheme(): void {
@@ -256,7 +256,7 @@
 	<meta name="description" content="Masuk ke ruang kerja DOMPIS." />
 	<meta name="page-type" content="software" />
 	<meta name="site-kind" content="software" />
-	<meta name="theme-color" content="#101220" />
+	<meta name="theme-color" content="#111820" />
 </svelte:head>
 
 <a class="skip-link" href="#login-panel">Lewati ke form masuk</a>
@@ -408,38 +408,7 @@
 </main>
 
 <style>
-	:global(:root) {
-		--dompis-canvas: #101220;
-		--dompis-surface: #181a29;
-		--dompis-raised: #2a2f45;
-		--dompis-text: #ffffff;
-		--dompis-muted: #c5cad3;
-		--dompis-red: #ad0e27;
-		--dompis-red-deep: #750a1c;
-		color-scheme: dark;
-	}
-	:global(:root[data-theme='light']) {
-		--dompis-canvas: #ffffff;
-		--dompis-surface: #c5cad3;
-		--dompis-raised: #2a2f45;
-		--dompis-text: #101220;
-		--dompis-muted: #2a2f45;
-		--dompis-red: #750a1c;
-		--dompis-red-deep: #ad0e27;
-		color-scheme: light;
-	}
-	:global(*) { box-sizing: border-box; }
-	:global(html) { min-width: 320px; background: var(--dompis-canvas); }
-	:global(body) {
-		margin: 0;
-		background: var(--dompis-canvas);
-		color: var(--dompis-text);
-		font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-		font-size: 15px;
-		-webkit-font-smoothing: antialiased;
-	}
-	:global(button), :global(input) { font: inherit; }
-	:global(::selection) { background: var(--dompis-red-deep); color: var(--dompis-text); }
+	:global(::selection) { background: var(--dompis-red); color: #ffffff; }
 
 	.skip-link {
 		position: fixed;

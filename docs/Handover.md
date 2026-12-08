@@ -2,6 +2,13 @@
 
 Purpose: record the end of every AI agent change, including docs-only, migration, bug fix, failed attempt, or verification. Append entry, never erase prior decisions. Do not log credentials, full customer payload or personal data. Use UTC timestamp plus WIB where useful; record exact branch/commit when available. Latest verified status is not necessarily newest planned task.
 
+## 2026-12-08 WIB — Tailwind CSS dan penyelarasan tema web
+
+- Sebelum perubahan ini, frontend belum memakai Tailwind. Tailwind CSS dan plugin Vite dipasang dengan versi 4.3.5 yang dipin untuk workspace web; plugin terhubung di konfigurasi Vite dan stylesheet global diimpor dari root layout Svelte.
+- `apps/web/src/app.css` kini menjadi sumber token warna semantic untuk tema gelap/terang dan pemetaan utility Tailwind. Login, Ticket Management, laporan, dan halaman admin memakai palette bersama; laporan mendapat susunan header, tab, ringkasan, dan section yang lebih teratur. CSS khusus tabel/kontrol operasional tetap scoped. Tidak ada perubahan API, akses data, atau perilaku bisnis.
+- `docs/Architecture.md` dan `docs/Design-System.md` diperbarui. Typecheck dan build web dicatat setelah dijalankan. Tes tidak dijalankan karena tidak diminta. Screenshot browser tidak tersedia di lingkungan ini; hasil visual perlu dicek manual sebelum rilis.
+- Rollback kode: hapus plugin/import Tailwind, pulihkan stylesheet per halaman, dan selaraskan dokumen. Tidak ada perubahan database atau produksi.
+
 ## 2026-11-25 — Initial rewrite blueprint
 - Agent: ChatGPT; branch/commit: unavailable (uploaded archives, not git checkout).
 - Goal: review available DOMPIS v2 sources and propose ticket-first rewrite.

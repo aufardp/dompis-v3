@@ -294,7 +294,7 @@
 		theme = nextTheme;
 		document.documentElement.dataset.theme = nextTheme;
 		const color = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-		if (color) color.content = nextTheme === 'light' ? '#FFFFFF' : '#101220';
+		if (color) color.content = nextTheme === 'light' ? '#F3F5F7' : '#111820';
 	}
 
 	function toggleTheme(): void {
@@ -587,12 +587,12 @@
 <svelte:head>
 	<title>Ticket Management · DOMPIS</title>
 	<meta name="description" content="Pantau status dan prioritas ticket pada cakupan Anda." />
-	<meta name="theme-color" content={theme === 'light' ? '#FFFFFF' : '#101220'} />
+	<meta name="theme-color" content={theme === 'light' ? '#F3F5F7' : '#111820'} />
 </svelte:head>
 
 <a class="skip-link" href="#ticket-content">Lewati ke daftar ticket</a>
 
-<div class="workspace">
+<div class="workspace bg-canvas text-ink">
 	<aside class="sidebar" aria-label="Navigasi DOMPIS">
 		<a class="brand" href="/ticket-management" aria-label="DOMPIS Ticket Management">
 			<span class="brand-mark">D</span><span>DOMPIS</span>
@@ -837,20 +837,6 @@
 {/if}
 
 <style>
-	:global(:root) {
-		--canvas: #101220; --surface: #181a29; --raised: #2a2f45; --text: #ffffff;
-		--muted: #c5cad3; --primary: #ad0e27; --primary-deep: #750a1c;
-		--line: rgba(197, 202, 211, .15); --surface-soft: rgba(42, 47, 69, .56);
-		--status-open: #71bd91; --status-unknown: #e5b55c; --warning: #e5b55c; --accent-text: #ee7385; --danger-text: #f17d8e;
-		color-scheme: dark;
-	}
-	:global(:root[data-theme='light']) {
-		--canvas: #ffffff; --surface: #f4f5f7; --raised: #2a2f45; --text: #101220;
-		--muted: #2a2f45; --primary: #750a1c; --primary-deep: #ad0e27;
-		--line: rgba(42, 47, 69, .18); --surface-soft: #c5cad3;
-		--status-open: #24663f; --status-unknown: #805100; --warning: #805100; --accent-text: #750a1c; --danger-text: #750a1c;
-		color-scheme: light;
-	}
 	:global(*) { box-sizing: border-box; }
 	:global(html) { min-width: 320px; background: var(--canvas); }
 	:global(body) { margin: 0; background: var(--canvas); color: var(--text); font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }

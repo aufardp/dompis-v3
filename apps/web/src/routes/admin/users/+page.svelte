@@ -92,7 +92,7 @@
 		theme = value;
 		document.documentElement.dataset.theme = value;
 		const color = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-		if (color) color.content = value === 'light' ? '#FFFFFF' : '#101220';
+		if (color) color.content = value === 'light' ? '#F3F5F7' : '#111820';
 	}
 
 	function toggleTheme(): void {
@@ -388,11 +388,11 @@
 <svelte:head>
 	<title>User Management · DOMPIS</title>
 	<meta name="description" content="Kelola akun dan cakupan akses DOMPIS." />
-	<meta name="theme-color" content="#101220" />
+	<meta name="theme-color" content="#111820" />
 </svelte:head>
 
 <a class="skip-link" href="#main-content">Lewati ke konten</a>
-<div class="admin-page">
+<div class="admin-page min-h-screen bg-canvas text-ink">
 	<header class="topbar">
 		<a class="brand" href="/" aria-label="DOMPIS beranda"><span class="brand-mark">D</span><span>DOMPIS</span></a>
 		<div class="topbar-actions">
@@ -533,8 +533,6 @@
 </div>
 
 <style>
-	:global(:root) { --canvas:#101220; --surface:#181A29; --raised:#2A2F45; --text:#FFFFFF; --muted:#C5CAD3; --primary:#AD0E27; --deep:#750A1C; color-scheme:dark; }
-	:global(:root[data-theme='light']) { --canvas:#FFFFFF; --surface:#C5CAD3; --raised:#2A2F45; --text:#101220; --muted:#2A2F45; --primary:#750A1C; --deep:#AD0E27; color-scheme:light; }
 	:global(*) { box-sizing:border-box; }
 	:global(body) { margin:0; background:var(--canvas); color:var(--text); font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
 	:global(button),:global(input),:global(select) { font:inherit; }
