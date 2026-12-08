@@ -1,6 +1,8 @@
 <script lang="ts">
 	import '../app.css';
+	import { page } from '$app/state';
 	import favicon from '#lib/assets/favicon.svg';
+	import AppShell from '#lib/components/AppShell.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -10,4 +12,8 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-{@render children()}
+{#if page.url.pathname === '/'}
+	{@render children()}
+{:else}
+	<AppShell>{@render children()}</AppShell>
+{/if}

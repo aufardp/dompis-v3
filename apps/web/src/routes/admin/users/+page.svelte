@@ -48,7 +48,6 @@
 	let mutationLoading = $state(false);
 	let currentPassword = $state('');
 	let currentUserId = $state('');
-	let currentUserName = $state('');
 	let canManage = $state(false);
 	let hasGlobalScope = $state(false);
 	let theme = $state<'light' | 'dark'>('dark');
@@ -95,12 +94,6 @@
 		if (color) color.content = value === 'light' ? '#F3F5F7' : '#111820';
 	}
 
-	function toggleTheme(): void {
-		const value = theme === 'dark' ? 'light' : 'dark';
-		try { window.localStorage.setItem('dompis-theme', value); } catch { /* Keep this page usable without storage. */ }
-		applyTheme(value);
-	}
-
 	async function readApiError(response: Response): Promise<string> {
 		try {
 			const payload = await response.json() as ApiFailureBody;
@@ -125,7 +118,6 @@
 		try {
 			const session = await request<{ userId: string; username: string; displayName: string; globalScope: boolean; permissions: string[] }>('/auth/me');
 			currentUserId = session.userId;
-			currentUserName = session.displayName || session.username;
 			canManage = session.permissions.includes('users.manage') && session.permissions.includes('users.read');
 			hasGlobalScope = session.globalScope;
 			if (!canManage || !hasGlobalScope) {
@@ -393,14 +385,6 @@
 
 <a class="skip-link" href="#main-content">Lewati ke konten</a>
 <div class="admin-page min-h-screen bg-canvas text-ink">
-	<header class="topbar">
-		<a class="brand" href="/" aria-label="DOMPIS beranda"><span class="brand-mark">D</span><span>DOMPIS</span></a>
-		<div class="topbar-actions">
-			<span class="signed-user">{currentUserName || 'Memeriksa sesi…'}</span>
-			<button class="quiet-button" type="button" onclick={toggleTheme}>{theme === 'dark' ? 'Mode terang' : 'Mode gelap'}</button>
-			<button class="quiet-button" type="button" onclick={logout}>Keluar</button>
-		</div>
-	</header>
 	<main id="main-content" class="workspace">
 		<div class="page-heading">
 			<div>
@@ -540,11 +524,11 @@
 	.skip-link { position:fixed; top:8px; left:12px; z-index:5; transform:translateY(-150%); padding:10px 14px; background:var(--deep); color:white; border-radius:6px; }
 	.skip-link:focus { transform:translateY(0); }
 	.admin-page { min-height:100vh; background:var(--canvas); }
-	.topbar { height:64px; padding:0 clamp(16px,4vw,52px); display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--raised); background:var(--surface); }
-	.brand { display:flex; align-items:center; gap:10px; color:var(--text); text-decoration:none; font-size:15px; font-weight:750; letter-spacing:.08em; }
-	.brand-mark { display:grid; place-items:center; width:30px; height:30px; border-radius:7px; background:var(--primary); color:white; font-weight:800; }
-	.topbar-actions { display:flex; align-items:center; gap:12px; }
-	.signed-user { color:var(--muted); max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+
+
+
+
 	.quiet-button,.secondary-button,.primary-button,.danger-button { min-height:40px; padding:8px 14px; border:1px solid var(--raised); border-radius:7px; cursor:pointer; text-decoration:none; }
 	.quiet-button { color:var(--text); background:transparent; }
 	.secondary-button { color:var(--text); background:var(--surface); }
@@ -553,7 +537,7 @@
 	button:disabled { opacity:.5; cursor:not-allowed; }
 	.workspace { max-width:1440px; margin:0 auto; padding:32px clamp(16px,4vw,52px) 48px; }
 	.page-heading { display:flex; justify-content:space-between; align-items:end; gap:20px; margin-bottom:24px; }
-	.back-link { color:var(--muted); text-decoration:none; font-size:13px; }
+
 	h1,h2,h3,p { margin-top:0; }
 	h1 { margin:7px 0 4px; font-size:28px; line-height:1.2; letter-spacing:-.025em; }
 	.page-heading p { margin:0; color:var(--muted); }
@@ -572,7 +556,7 @@
 	label { display:grid; gap:6px; font-weight:600; }
 	input,select { width:100%; min-height:42px; padding:9px 11px; border:1px solid var(--raised); border-radius:6px; color:var(--text); background:var(--canvas); }
 	input::placeholder { color:var(--muted); opacity:.75; }
-	.global-callout { display:grid; grid-template-columns:1fr 1.4fr minmax(220px,1fr); align-items:center; gap:16px; margin-top:18px; padding:16px; border-left:3px solid var(--primary); background:var(--canvas); }
+	.global-callout { display:grid; grid-template-columns:1fr 1.4fr minmax(220px,1fr); align-items:center; gap:16px; margin-top:18px; padding:16px; border:1px solid var(--line); border-radius:8px; background:var(--canvas); }
 	.global-callout span { color:var(--muted); }
 	.scope-builder,.scope-editor { margin-top:20px; padding-top:18px; border-top:1px solid var(--raised); }
 	.builder-heading { display:flex; align-items:start; justify-content:space-between; gap:12px; margin-bottom:12px; }
@@ -617,7 +601,7 @@
 	.global-toggle { display:flex; grid-template-columns:none; align-items:center; gap:8px; margin:12px 0; }
 	.global-toggle input { width:18px; min-height:18px; accent-color:var(--primary); }
 	.reauth-label { max-width:360px; margin:14px 0; }
-	.inline-warning,.empty-scopes { padding:10px 12px; border-left:3px solid var(--primary); color:var(--muted); background:var(--canvas); font-size:13px; }
+	.inline-warning,.empty-scopes { padding:10px 12px; border:1px solid var(--line); border-radius:7px; color:var(--muted); background:var(--canvas); font-size:13px; }
 	.danger-zone { display:flex; justify-content:space-between; align-items:center; gap:14px; margin-top:22px; padding-top:18px; border-top:1px solid var(--raised); }
 	.danger-zone div:first-child { display:grid; gap:2px; }
 	.danger-zone div:first-child span { color:var(--muted); font-size:12px; }
@@ -625,9 +609,9 @@
 	.confirm-inline span { color:var(--text)!important; }
 	@media(max-width:1000px) { .admin-grid { grid-template-columns:1fr; } .user-list-panel { min-height:unset; } }
 	@media(max-width:680px) {
-		.topbar { height:auto; min-height:60px; padding:10px 14px; }
-		.topbar-actions { gap:6px; }
-		.signed-user { display:none; }
+
+
+
 		.quiet-button { min-height:36px; padding:6px 9px; font-size:12px; }
 		.workspace { padding:22px 12px 32px; }
 		.page-heading { align-items:start; }

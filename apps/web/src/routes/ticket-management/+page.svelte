@@ -113,7 +113,6 @@
 	let loadingDetail = $state(false);
 	let errorMessage = $state('');
 	let detailError = $state('');
-	let displayName = $state('');
 	let canManageUsers = $state(false);
 	let theme = $state<'light' | 'dark'>('dark');
 	let pageNumber = $state(1);
@@ -157,7 +156,6 @@
 				loading = false;
 				return;
 			}
-			displayName = typeof session.displayName === 'string' ? session.displayName : 'Pengguna DOMPIS';
 			canManageUsers = permissions.includes('users.manage') && session.globalScope === true;
 			readFiltersFromUrl();
 			await loadSelectedScopeOptions();
@@ -297,11 +295,6 @@
 		if (color) color.content = nextTheme === 'light' ? '#F3F5F7' : '#111820';
 	}
 
-	function toggleTheme(): void {
-		const nextTheme = theme === 'dark' ? 'light' : 'dark';
-		try { window.localStorage.setItem('dompis-theme', nextTheme); } catch { /* Theme remains active for this page view. */ }
-		setTheme(nextTheme);
-	}
 
 	function buildFilterParameters(): URLSearchParams {
 		const parameters = new URLSearchParams();
@@ -567,21 +560,6 @@
 		return ticket.bookingAt !== null || normalizedType.includes('diamond') || normalizedType.includes('platinum');
 	}
 
-	async function logout(): Promise<void> {
-		try {
-			const csrfResponse = await fetch('/auth/csrf', { credentials: 'same-origin', cache: 'no-store' });
-			if (!csrfResponse.ok) return;
-			const csrfPayload = await csrfResponse.json() as { csrfToken?: unknown };
-			if (typeof csrfPayload.csrfToken !== 'string') return;
-			const response = await fetch('/auth/logout', {
-				method: 'POST', credentials: 'same-origin', cache: 'no-store',
-				headers: { 'x-csrf-token': csrfPayload.csrfToken }
-			});
-			if (response.ok) await goto('/');
-		} catch {
-			errorMessage = 'Sesi belum dapat ditutup. Periksa koneksi lalu coba lagi.';
-		}
-	}
 </script>
 
 <svelte:head>
@@ -593,44 +571,12 @@
 <a class="skip-link" href="#ticket-content">Lewati ke daftar ticket</a>
 
 <div class="workspace bg-canvas text-ink">
-	<aside class="sidebar" aria-label="Navigasi DOMPIS">
-		<a class="brand" href="/ticket-management" aria-label="DOMPIS Ticket Management">
-			<span class="brand-mark">D</span><span>DOMPIS</span>
-		</a>
-		<p class="sidebar-caption">RUANG OPERASIONAL</p>
-		<nav class="main-navigation" aria-label="Menu utama">
-			<a class="navigation-link active" href="/ticket-management" aria-current="page">
-				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v13H4zM4 9.5h16M8 5.5v13" /></svg>
-				<span>Ticket Management</span>
-			</a>
-			<div class="navigation-divider"></div>
-			<p class="sidebar-caption secondary-caption">MENU LAINNYA</p>
-			<a class="navigation-link" href="/reports?view=semesta"><span class="nav-dot"></span><span>Semesta</span></a>
-			<a class="navigation-link" href="/reports?view=rekap"><span class="nav-dot"></span><span>Rekap Workorder</span></a>
-			<a class="navigation-link" href="/reports?view=detail"><span class="nav-dot"></span><span>Detail WO HI</span></a>
-		</nav>
-		<div class="sidebar-bottom">
-			{#if canManageUsers}
-				<a class="admin-link" href="/admin/users">User Management</a>
-				<a class="admin-link" href="/admin/organization">Organisasi</a>
-				<a class="admin-link" href="/admin/audit">Audit log</a>
-			{/if}
-			<div class="account-row">
-				<span class="avatar" aria-hidden="true">{displayName.slice(0, 1).toUpperCase() || 'D'}</span>
-				<span class="account-name">{displayName || 'Pengguna DOMPIS'}</span>
-				<button class="icon-button logout-button" type="button" onclick={logout} aria-label="Keluar dari DOMPIS" title="Keluar">↗</button>
-			</div>
-		</div>
-	</aside>
 
 	<main id="ticket-content" class="main-content">
 		<header class="topbar">
 			<div class="breadcrumb"><span>Operasional</span><span aria-hidden="true">/</span><strong>Ticket Management</strong></div>
 			<div class="topbar-actions">
 				<span class="local-status"><span></span> Data lokal</span>
-				<button class="theme-toggle" type="button" onclick={toggleTheme} aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}>
-					{theme === 'dark' ? 'Terang' : 'Gelap'}
-				</button>
 			</div>
 		</header>
 
@@ -844,35 +790,14 @@
 	:global(button:focus-visible), :global(a:focus-visible), :global(input:focus-visible), :global(select:focus-visible), :global(summary:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
 	.skip-link { position: fixed; z-index: 20; top: 12px; left: 12px; transform: translateY(-150%); padding: 10px 14px; color: #fff; background: var(--primary-deep); border-radius: 6px; }
 	.skip-link:focus { transform: translateY(0); }
-	.workspace { min-height: 100vh; display: grid; grid-template-columns: 232px minmax(0, 1fr); background: var(--canvas); }
-	.sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 22px 14px 14px; background: var(--surface); border-right: 1px solid var(--line); }
-	.brand { display: flex; align-items: center; gap: 10px; padding: 3px 8px 24px; color: var(--text); font-size: 14px; font-weight: 760; letter-spacing: .09em; text-decoration: none; }
-	.brand-mark { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 7px; background: var(--primary); color: #fff; font-weight: 700; }
-	.sidebar-caption { margin: 0 8px 9px; color: var(--muted); font-size: 10px; font-weight: 750; letter-spacing: .1em; }
-	.main-navigation { display: grid; gap: 3px; }
-	.navigation-link { min-height: 42px; display: flex; align-items: center; gap: 11px; padding: 0 10px; border-radius: 7px; color: var(--muted); text-decoration: none; }
-	.navigation-link svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; }
-	.navigation-link.active { background: rgba(173, 14, 39, .18); color: var(--text); box-shadow: inset 2px 0 var(--primary); }
-	.navigation-link.active svg { color: #e75d70; }
-	.navigation-divider { height: 1px; margin: 12px 5px; background: var(--line); }
-	.secondary-caption { margin-top: 0; }
-	.nav-dot { width: 6px; height: 6px; border-radius: 50%; border: 1px solid currentColor; }
-	.sidebar-bottom { display: grid; gap: 4px; margin-top: auto; }
-	.admin-link { padding: 7px 10px; color: var(--muted); font-size: 12px; text-decoration: none; border-radius: 5px; }
-	.admin-link:hover { background: var(--surface-soft); color: var(--text); }
-	.account-row { display: flex; align-items: center; gap: 9px; margin-top: 10px; padding: 11px 7px 4px; border-top: 1px solid var(--line); }
-	.avatar { display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid var(--line); border-radius: 50%; color: var(--text); font-size: 12px; font-weight: 700; }
-	.account-name { min-width: 0; overflow: hidden; color: var(--text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-	.icon-button { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--text); cursor: pointer; font-size: 21px; }
-	.logout-button { width: 28px; height: 28px; margin-left: auto; color: var(--muted); font-size: 14px; }
-	.main-content { min-width: 0; padding: 0 28px 28px; }
+	.workspace { min-height: 100vh; background: var(--canvas); }
+	.main-content { min-width: 0; max-width: 1600px; margin: 0 auto; padding: 0 34px 34px; }
 	.topbar { height: 58px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
 	.breadcrumb { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
 	.breadcrumb strong { color: var(--text); font-weight: 600; }
 	.topbar-actions { display: flex; align-items: center; gap: 17px; }
 	.local-status { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
 	.local-status span { width: 7px; height: 7px; border-radius: 50%; background: #629779; }
-	.theme-toggle { min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font-size: 12px; }
 	.page-heading { display: flex; align-items: end; justify-content: space-between; gap: 20px; padding: 29px 0 22px; }
 	.eyebrow { margin: 0 0 7px; color: var(--muted); font-size: 10px; font-weight: 740; letter-spacing: .11em; }
 	h1 { margin: 0; font-size: clamp(24px, 2.4vw, 30px); font-weight: 620; letter-spacing: -.035em; }
@@ -929,7 +854,6 @@
 	td { max-width: 260px; height: 54px; padding: 7px 13px; border-bottom: 1px solid var(--line); color: var(--text); font-size: 11px; vertical-align: middle; }
 	tbody tr:last-child td { border-bottom: 0; }
 	tbody tr:hover { background: var(--surface-soft); }
-	tbody tr.priority-row td:first-child { box-shadow: inset 2px 0 rgba(173, 14, 39, .8); }
 	.incident-link { padding: 0; border: 0; background: transparent; color: var(--text); cursor: pointer; font-size: 12px; font-weight: 720; font-variant-numeric: tabular-nums; }
 	.incident-link:hover { color: var(--accent-text); text-decoration: underline; }
 	.priority-tag { display: block; width: fit-content; margin-top: 2px; color: #e96c7d; font-size: 9px; }
@@ -973,7 +897,7 @@
 	.quality-notice ul { margin: 5px 0 0; padding-left: 17px; }
 	.drawer-footnote, .drawer-loading, .drawer-error { margin: 12px 0; color: var(--muted); font-size: 11px; }
 	.drawer-error { color: var(--danger-text); }
-	@media (max-width: 1100px) { .workspace { grid-template-columns: 200px minmax(0, 1fr); }.main-content { padding: 0 18px 22px; }.filter-form { grid-template-columns: minmax(220px, 1.4fr) minmax(150px, .9fr) minmax(150px, .9fr); }.filter-form .primary-button { grid-column: 3; }.more-filter-grid { grid-template-columns: repeat(3, minmax(130px, 1fr)); } }
-	@media (max-width: 760px) { .workspace { display: block; }.sidebar { position: relative; width: 100%; height: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }.brand { padding: 0 2px; }.sidebar-caption, .secondary-caption, .navigation-divider, .navigation-link.unavailable, .sidebar-bottom .admin-link, .account-name { display: none; }.main-navigation { display: flex; margin-top: 9px; overflow-x: auto; }.navigation-link { min-height: 36px; white-space: nowrap; }.navigation-link.active { box-shadow: inset 0 -2px var(--primary); }.sidebar-bottom { position: absolute; top: 10px; right: 10px; margin: 0; }.account-row { margin: 0; padding: 0; border: 0; }.avatar { width: 29px; height: 29px; }.logout-button { display: none; }.main-content { padding: 0 12px 22px; }.topbar { height: 48px; }.local-status { display: none; }.page-heading { padding: 22px 0 16px; }.page-summary { display: none; }.filter-form { grid-template-columns: 1fr 1fr; }.filter-form .search-field { grid-column: 1 / -1; }.filter-form .primary-button { grid-column: 1 / -1; }.more-filter-grid { grid-template-columns: 1fr 1fr; }.view-tabs { margin-top: 12px; }.overview-topline { align-items: flex-start; flex-direction: column; gap: 4px; }.overview-lifecycle { width: 100%; justify-content: space-between; }.overview-footnote, .sync-health { display: grid; }.table-footer { align-items: flex-start; flex-direction: column; }.pagination { width: 100%; justify-content: space-between; }.state-card { align-items: flex-start; flex-wrap: wrap; }.state-card > div { min-width: calc(100% - 52px); }.state-card .secondary-button { margin-left: 48px; }.ticket-drawer { padding: 15px 16px 22px; } }
+	@media (max-width: 1100px) { .main-content { padding: 0 22px 28px; }.filter-form { grid-template-columns: minmax(220px, 1.4fr) minmax(150px, .9fr) minmax(150px, .9fr); }.filter-form .primary-button { grid-column: 3; }.more-filter-grid { grid-template-columns: repeat(3, minmax(130px, 1fr)); } }
+	@media (max-width: 760px) { .main-content { padding: 0 14px 22px; }.topbar { height: 48px; }.local-status { display: none; }.page-heading { padding: 22px 0 16px; }.page-summary { display: none; }.filter-form { grid-template-columns: 1fr 1fr; }.filter-form .search-field { grid-column: 1 / -1; }.filter-form .primary-button { grid-column: 1 / -1; }.more-filter-grid { grid-template-columns: 1fr 1fr; }.view-tabs { margin-top: 12px; }.overview-topline { align-items: flex-start; flex-direction: column; gap: 4px; }.overview-lifecycle { width: 100%; justify-content: space-between; }.overview-footnote, .sync-health { display: grid; }.table-footer { align-items: flex-start; flex-direction: column; }.pagination { width: 100%; justify-content: space-between; }.state-card { align-items: flex-start; flex-wrap: wrap; }.state-card > div { min-width: calc(100% - 52px); }.state-card .secondary-button { margin-left: 48px; }.ticket-drawer { padding: 15px 16px 22px; } }
 	@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
 </style>

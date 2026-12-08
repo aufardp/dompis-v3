@@ -42,12 +42,6 @@
 		if (themeColor) themeColor.content = nextTheme === 'light' ? '#F3F5F7' : '#111820';
 	}
 
-	function toggleTheme(): void {
-		const nextTheme = theme === 'dark' ? 'light' : 'dark';
-		try { window.localStorage.setItem('dompis-theme', nextTheme); } catch { /* Theme still changes for this view. */ }
-		applyTheme(nextTheme);
-	}
-
 	function queryDateRange(): string {
 		const params = new URLSearchParams();
 		if (Boolean(dateFrom) !== Boolean(dateTo)) throw new Error('Isi tanggal awal dan tanggal akhir, atau kosongkan keduanya.');
@@ -150,22 +144,12 @@
 </svelte:head>
 
 <div class="report-shell min-h-screen bg-canvas text-ink">
-	<header class="topline flex h-14 items-center justify-between border-b border-line bg-surface px-4 sm:h-16 sm:px-8">
-		<a href="/ticket-management" class="brand"><span class="brand-mark">D</span> DOMPIS</a>
-		<a href="/ticket-management" class="back-link">Kembali ke Ticket Management</a>
-		<button class="theme-toggle" type="button" onclick={toggleTheme} aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}>{theme === 'dark' ? 'Terang' : 'Gelap'}</button>
-	</header>
 	<main class="mx-auto w-full max-w-[1240px] px-4 pb-12 pt-7 md:px-7 md:pt-9">
 		<section class="intro mb-6">
 			<p class="eyebrow">Laporan tiket</p>
 			<h1>{viewTitles[view]}</h1>
 			<p>Ringkasan dan detail mengikuti scope akses akun Anda. Waktu laporan menggunakan WIB.</p>
 		</section>
-		<nav class="tabs mb-4 flex w-fit gap-1 overflow-x-auto border-b border-line" aria-label="Jenis laporan">
-			{#each Object.entries(viewTitles) as [key, title]}
-				<button class:active={view === key} onclick={() => loadView(key as View)} aria-current={view === key ? 'page' : undefined}>{title}</button>
-			{/each}
-		</nav>
 		{#if view === 'semesta'}
 			<form class="filters" onsubmit={(event) => { event.preventDefault(); void loadView('semesta'); }}>
 				<label>Dari tanggal<input type="date" bind:value={dateFrom} /></label>
@@ -229,16 +213,13 @@
 
 <style>
 	:global(body) { background: var(--canvas); color: var(--text); }
-	.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 750; letter-spacing: .08em; }
-	.brand-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; color: #fff; background: var(--primary); font-weight: 800; }
-	.back-link { color: var(--muted); font-size: 13px; text-decoration: none; }
-	.theme-toggle { min-height: 38px; border: 1px solid var(--line); border-radius: 7px; padding: 0 12px; color: var(--text); background: var(--surface); cursor: pointer; }
+
+
+
+
 	.eyebrow { margin: 0 0 7px; color: var(--primary); font-size: 12px; font-weight: 700; letter-spacing: .04em; }
 	h1 { margin: 0; color: var(--text); font-size: 30px; letter-spacing: -.025em; }
 	.intro > p:last-child { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
-	.tabs { padding: 4px; border-radius: 8px 8px 0 0; background: var(--raised); }
-	.tabs button { min-height: 40px; border: 0; border-radius: 6px; padding: 0 15px; color: var(--muted); background: transparent; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
-	.tabs button.active { color: var(--text); background: var(--surface); font-weight: 650; }
 	.filters { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 14px 16px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--muted); font-size: 13px; }
 	.filters label { display: grid; gap: 5px; color: var(--text); font-size: 12px; }
 	.filters input { min-height: 40px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; color: var(--text); background: var(--canvas); font: inherit; }
@@ -251,7 +232,7 @@
 	.summary-card span,.panel-note { color: var(--muted); font-size: 12px; }
 	.summary-card strong { color: var(--text); font-size: 25px; font-variant-numeric: tabular-nums; }
 	.summary-card small { color: var(--muted); font-size: 11px; }
-	.summary-card.prominent { border-top: 3px solid var(--primary); }
+	.summary-card.prominent { background: var(--surface-soft); }
 	.panel { padding: 17px 19px; margin-bottom: 12px; overflow: hidden; }
 	.panel h2 { margin: 0 0 14px; color: var(--text); font-size: 15px; letter-spacing: -.015em; }
 	.panel-note { margin: -7px 0 12px; }
@@ -277,5 +258,5 @@
 	.table-footer { border-top: 1px solid var(--line); padding-top: 13px; color: var(--muted); font-size: 12px; }
 	.state { padding: 18px; color: var(--muted); }
 	.state.error { border: 1px solid #d88e9a; border-radius: 8px; color: var(--danger-text); background: var(--surface); }
-	@media (max-width: 760px) { .back-link { font-size: 11px; }.summary-grid { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); }.section-grid { grid-template-columns: 1fr; }.tabs { width: 100%; }.tabs button { flex: 1; padding-inline: 9px; }.filters { align-items: stretch; }.filters label { flex: 1 1 130px; }.filters .primary { align-self: end; } }
+	@media (max-width: 760px) { .summary-grid { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); }.section-grid { grid-template-columns: 1fr; }.filters { align-items: stretch; }.filters label { flex: 1 1 130px; }.filters .primary { align-self: end; } }
 </style>
