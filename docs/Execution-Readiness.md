@@ -4,7 +4,7 @@
 
 Discovery, contract validation, design finalization, and Phase 3A ETL engineering/rehearsal are complete. **Phase 3A closed on 2026-12-01 by owner-approved scope: full legacy history will not be copied into this development database; persistent historical migration moves to Phase 7 cutover.** The full ticket writer, full replay, committed-checkpoint resume, hard process-kill recovery, and latest full-snapshot dry-run passed on isolated environments. Migrations 0000–0007 are applied on local `dompis_v3`; it retains three demo tickets and no legacy archive rows. Continue app work with demo/sanitized fixtures. The production history migration still requires a recoverable archive key, adequate storage, and final source-to-target reconciliation. The earlier bounded probe budgets are exhausted; the owner separately approved local development polling. This does not approve production changes or cutover.
 
-Phase 5 reports completed locally on 2026-12-03. The current Phase 6 API passed 20 VU on a 100k synthetic mixed workload and failed at 80 VU with 93 errors in 667 requests. Phase 6 still needs query mitigation and representative load acceptance. See [Phase 6 Performance and Security](Phase-6-Performance-Security.md).
+Phase 5 reports completed locally on 2026-12-03. Phase 6 measured a passing warm rollout profile at 3.5m synthetic tickets with 20 global and 180 single-Workzone virtual users across three Workzones. An 80 VU global-only workload still failed. See [Phase 6 Performance and Security](Phase-6-Performance-Security.md).
 
 | Workstream | State | What can run next |
 |---|---|---|
@@ -17,7 +17,7 @@ Phase 5 reports completed locally on 2026-12-03. The current Phase 6 API passed 
 | Phase 3B NOSSA sync | **Complete 2026-12-08 for best-effort sync (ADR-089).** | Both endpoints and the pagination/update path pass synthetic acceptance. Coverage remains partial and checkpoints remain ineligible. Local polling was previously exercised. The latest check on local `dompis_v3` found no active worker connection and no durable gate table. |
 | Phase 4 Ticket Management | **Local implementation complete 2026-12-02** | See `Implementation-Plan.md` for its scoped acceptance. |
 | Phase 5 Reports | **Local implementation complete 2026-12-03** | See `Implementation-Plan.md`; synthetic acceptance passed. |
-| Phase 6 Performance/security | **In progress; performance targets unmet** | The API candidates completed 1,200 requests without errors at 80 VU on 100k tickets, but List and Detail missed p95 targets. On 1.2m tickets the 20 VU stage produced 43 errors in 199 requests. Semesta dominated database query time. Evaluate the scoped covering index under API load and measure write cost before considering a migration. |
+| Phase 6 Performance/security | **Mitigation proposed; owner approval pending** | The 3.5m mixed profile with 20 global and 180 single-Workzone VU across three Workzones passed all route thresholds for 60 seconds after the scoped prefix fix. The 80 VU global-only load failed. Approval would accept the measured initial rollout envelope, with target verification still required for cutover. |
 | Phase 7 Cutover | **Not started; explicit release gates remain** | Requires approved production snapshot, recoverable archive key, sufficient storage, final reconciliation, and signed approval. No local scratch result closes this gate. |
 
 ## Confirmed owner decisions — do not ask again

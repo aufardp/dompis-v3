@@ -2,7 +2,7 @@
 
 ## Status — 2026-12-08
 
-**In progress.** The current branch passed a 20 VU mixed screen on 100,000 synthetic tickets and failed the 80 VU screen. PostgreSQL profiling identified substantial read work across priority pages and report aggregates. The mixed workload still needs a mitigation that preserves scope and report parity before measuring higher concurrency. The original 3.5m measurement remains below for comparison.
+**Mitigation measured, awaiting owner approval.** After the single-Workzone prefix fix, the current API passed a 60-second mixed run on 3.5m synthetic tickets with 20 global and 180 limited virtual users spread across three Workzones. The unrestricted 80 VU global screen remains a recorded failure. See the mixed scope results below for the proposed initial rollout limit.
 
 ## Current branch screen — 2026-12-08
 
@@ -56,6 +56,44 @@ The second scope refactor reduced cumulative database execution for other ticket
 The same candidate at 1.2m tickets and 20 VU completed 199 requests with 43 errors, compared with 110 requests and 98 errors in the earlier baseline. All 37 Semesta requests failed. List and Overview had no request errors, but p95s were still 2,264 and 2,599 ms. The three Semesta query shapes accounted for approximately 216 seconds of cumulative PostgreSQL execution and 1.52m shared block reads. The candidate reduced priority page database execution to 36.2 ms mean, yet concurrent report work still affected API latency. The 1.2m run stopped at 20 VU and rollup mismatch was zero.
 
 On the 1.2m fixture after `VACUUM (ANALYZE)`, a 77 MB scratch covering index led by `reported_at` did not improve the isolated Semesta SQL. Reversing the key order to `(workzone_id, reported_at)` with included ticket type, lifecycle and KPI segment enabled index-only scans without heap fetches. For the simplified report SQL, separate groups took 1,925 ms before and 1,243 ms after the index. Grouping sets took 1,108 ms before and 750 ms after the index. Group parity was zero before applying either index. These are single SQL runs on a vacuumed fixture. API latency, behavior with concurrent updates, index write amplification, and the 3.5m workload remain unmeasured for this index. Both experimental indexes were rolled back.
+
+### API measurements with three years of reported dates
+
+The earlier 1.2m screen used a 900-hour reported-date span, putting most tickets in the Semesta window. The separate history profile spreads reported dates across 1,095 days. The tracked harness supports these as `DASE_API_DATE_PROFILE=dense` (default) and `history`, and records p50/p95/p99 per route. Results below use the history profile, PostgreSQL 18.7 with 1 GiB shared buffers and 16 MiB work memory, 393 Workzones, global scope, pool 16, current rollups and first-page priority prefix enabled, and 375 concurrent writer rows per tier. Each 1.2m comparison used a fresh fixture and `VACUUM (ANALYZE)` before the API load.
+
+| 1.2m tickets, aligned load | 20 VU | 80 VU requests / errors | List / Detail / Semesta p95 at 80 VU |
+|---|---|---:|---:|
+| Existing API | Pass | 1,200 / 0 | 387 / 315 / 473 ms |
+| Semesta grouping sets | Pass | 1,200 / 0 | 470 / 425 / 502 ms |
+| Semesta grouping sets with scoped covering index | Pass | 1,200 / 0 | 772 / 709 / 1,028 ms |
+
+Both Semesta prototypes reduced shared buffer hits in the other ticket read family (13.25m to 6.75m and 0.72m respectively), but neither improved mixed API latency at 80 VU. The grouped route passed the disposable HTTP integration suite. Neither prototype is selected for integration, and no index migration is proposed from these runs. All three runs stopped before 200 VU after missing the List and Detail thresholds. Rollup mismatches were zero.
+
+The 3.5m history fixture added 3 Regions, 15 Branches, and 135 Service Areas across 393 Workzones, multiple ticket types, and 1% unknown lifecycle. With the existing API, global scope, and staggered requests, the 20 VU screen passed (300 requests, zero errors; List/Detail/Semesta p95 25/3/194 ms). At 80 VU it failed (806 requests, 46 errors; p95 2,010/2,124/3,001 ms). PostgreSQL recorded 159.7 seconds of cumulative execution for other ticket reads and 52.4 seconds for rollup reads at 80 VU. Each tier wrote 375 observations and rollup mismatch was zero. The 200 VU tier was skipped after the 80 VU failure.
+
+The single-Workzone account passed 20, 80, and 200 VU on the same warm fixture, reusing the synthetic history and adding a separately scoped session. It completed 300, 1,200, and 3,001 requests respectively, with zero errors and zero rollup discrepancies. At 200 VU, List/Detail/Semesta p95 were 12.4/3.4/7.4 ms and p99 were 37.3/22.2/34.6 ms. These scope-specific results are not a substitute for the global run.
+
+### Mixed scope load and first-page fallback
+
+The existing API passed a 60-second mixed run on the same warm 3.5m fixture at **20 global + 180 single-Workzone VU**, with staggered starts and roughly one request per VU each second. All 12,001 requests succeeded and 1,500 concurrent writer observations left zero rollup discrepancies. Latency and errors were checked separately for each scope on every route.
+
+| Scope | List p95 | Detail p95 | Overview p95 | Rekap p95 | Semesta p95 | Detail WO HI p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Global | 130 ms | 55 ms | 127 ms | 335 ms | 643 ms | 216 ms |
+| Single Workzone | 148 ms | 100 ms | 110 ms | 143 ms | 148 ms | 164 ms |
+
+Spreading the 180 limited users across three Workzones invalidated that first result as a rollout recommendation. The same mixed load completed 4,143 requests with 3,989 errors. The full List/WO HI fallback took a mean of 4.5–4.9 seconds across two statement shapes, while the bounded candidate averaged 20–22 ms. Outside the writer's Workzone, globally ordered candidates could fill the prefix before any authorized rows appeared. The regression test reproduced the empty prefix with 1,024 higher-priority tickets in a denied Workzone.
+
+The fix counts at most two authorized Workzones using the shared hierarchy predicate. When exactly one Workzone is available, the first-page prefix uses the existing Workzone priority index even when the request does not include a Workzone filter. Broader scopes keep the global prefix, and the complete query remains the fallback. No schema or permission change is needed.
+
+After the fix, repeating the 60-second run on the warm 3.5m fixture with 20 global VU and 180 users across the same three Workzones passed each route in both groups. There were 11,996 requests, zero errors, 1,495 concurrent writer observations, and zero rollup discrepancies.
+
+| Scope after fix | List p95 | Detail p95 | Overview p95 | Rekap p95 | Semesta p95 | Detail WO HI p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Global | 262 ms | 95 ms | 192 ms | 504 ms | 1,090 ms | 276 ms |
+| Single Workzone | 214 ms | 142 ms | 160 ms | 245 ms | 205 ms | 287 ms |
+
+**Proposed mitigation pending owner approval.** Use the measured mix as the initial rollout envelope and restrict broad access. Count any Area or other scope that reads comparable volumes as broad. The test used staggered starts and about one request per VU per second on an isolated local host. The application does not impose these traffic limits. Before cutover, verify the tested query flags, API read grants, index and rollup readiness, and reproduce the launch workload on the intended target. Monitor p95 and error rate by route and scope during rollout. Stop expanding when a route exceeds its latency target or the error rate reaches 1%. Cold OS-cache and unrestricted broad-scope capacity remain unverified.
 
 ## Original 3.5m measurements — 2026-12-03
 

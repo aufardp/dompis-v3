@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, gt, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
-import { joinedTicketAccessPredicate, preselectedTicketAccessPredicate, ticketAccessPredicate, type AuthorizationContext } from './authorization';
+import { joinedTicketAccessPredicate, preselectedTicketAccessPredicate, selectAuthorizedWorkzoneIds, ticketAccessPredicate, type AuthorizationContext } from './authorization';
 import * as schema from './schema';
 
 type TicketReader = Pick<BunSQLDatabase<typeof schema>, 'select'>;
@@ -189,16 +189,24 @@ export function selectCurrentTicketFirstPageKeys(
 	if (!closedAtFrom || !closedAtBefore) throw new Error('ticket_population_bounds_required');
 	const prefixSize = 1024;
 	const size = limit + 1;
-	const scope = ticketAccessPredicate(context, 'tickets.read', workzoneId, ticketHierarchyPredicates(filters));
+	const hierarchy = ticketHierarchyPredicates(filters);
+	const scope = ticketAccessPredicate(context, 'tickets.read', workzoneId, hierarchy);
 	const closed = and(...buildTicketPredicatesWithScope({ population: 'closed_today', closedAtFrom, closedAtBefore }, scope));
-	return sql`
-		WITH open_prefix AS MATERIALIZED (
+	const openKeys = (restriction: SQL) => sql`(
 			SELECT ${id}, ${reportedAt}, ${ticketPriority} AS priority
 			FROM ${schema.tickets}
-			WHERE ${lifecycle} = 'open'
-				${filters.workzoneId ? sql`AND ${workzoneId} = ${filters.workzoneId}` : sql.empty()}
+			WHERE ${lifecycle} = 'open' AND ${restriction}
 			ORDER BY priority, ${reportedAt} DESC NULLS LAST, ${id} DESC
 			LIMIT ${prefixSize}
+	)`;
+	return sql`
+		WITH first_workzones AS MATERIALIZED (
+			${selectAuthorizedWorkzoneIds(context, 'tickets.read', hierarchy)} LIMIT 2
+		), open_prefix AS MATERIALIZED (
+			${openKeys(sql`(SELECT count(*) FROM first_workzones) = 1
+				AND ${workzoneId} = (SELECT id FROM first_workzones LIMIT 1)`)}
+			UNION ALL
+			${openKeys(sql`(SELECT count(*) FROM first_workzones) = 2`)}
 		), scoped_open AS MATERIALIZED (
 			SELECT p.id, p.reported_at, p.priority
 			FROM open_prefix p JOIN ${schema.tickets} ON ${id} = p.id

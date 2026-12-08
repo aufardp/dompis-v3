@@ -139,6 +139,17 @@ export function joinedTicketAccessPredicate(context: AuthorizationContext, requi
 	)`;
 }
 
+export function selectAuthorizedWorkzoneIds(
+	context: AuthorizationContext,
+	requiredPermission: string,
+	hierarchyFilters: readonly SQL[] = []
+): SQL {
+	return sql`SELECT ${schema.workzones.id} AS id
+		${ticketHierarchy}
+		WHERE ${joinedTicketAccessPredicate(context, requiredPermission)}
+			${sql.join(hierarchyFilters.map((filter) => sql`AND ${filter}`), sql` `)}`;
+}
+
 /** Materialize scope once per statement for reads that scan many tickets. */
 export function preselectedTicketAccessPredicate(
 	context: AuthorizationContext,
@@ -148,10 +159,7 @@ export function preselectedTicketAccessPredicate(
 	if (!context.permissions.has(requiredPermission)) return sql<boolean>`FALSE`;
 	return sql<boolean>`${schema.tickets.workzoneId} IN (
 		WITH authorized_workzones AS MATERIALIZED (
-			SELECT ${schema.workzones.id} AS id
-			${ticketHierarchy}
-			WHERE ${joinedTicketAccessPredicate(context, requiredPermission)}
-				${sql.join(hierarchyFilters.map((filter) => sql`AND ${filter}`), sql` `)}
+			${selectAuthorizedWorkzoneIds(context, requiredPermission, hierarchyFilters)}
 		)
 		SELECT id FROM authorized_workzones
 	)`;

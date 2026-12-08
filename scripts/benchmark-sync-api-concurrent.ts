@@ -25,6 +25,9 @@ const sqlOnly = Bun.env.DASE_PRIORITY_PLAN_ONLY === 'true';
 const parityOnly = Bun.env.DASE_API_PARITY_ONLY === 'true';
 const fixtureRows = Number(Bun.env.DASE_API_FIXTURE_ROWS ?? 100000);
 const fixtureWorkzones = Number(Bun.env.DASE_API_FIXTURE_WORKZONES ?? 32);
+const dateProfile = Bun.env.DASE_API_DATE_PROFILE ?? 'dense';
+if (dateProfile !== 'dense' && dateProfile !== 'history') throw new Error('dase_invalid_date_profile');
+const reportedHours = dateProfile === 'history' ? 1095 * 24 : 900;
 const poolMax = Number(Bun.env.DASE_API_POOL_MAX ?? 32);
 const scopeLevel = Bun.env.DASE_API_SCOPE_LEVEL ?? 'area';
 const vusTiers = (Bun.env.DASE_API_VU_TIERS ?? '20,80,200').split(',').map((value) => Number(value.trim()));
@@ -43,7 +46,7 @@ if (pacing !== 'aligned' && pacing !== 'staggered') throw new Error('dase_invali
 let api: ReturnType<typeof Bun.spawn> | undefined;
 let apiOutput: Promise<void> | undefined;
 const days = { from: '2026-11-05', to: '2026-12-04' };
-const p95 = (times: number[]) => times.sort((a,b) => a-b)[Math.ceil(times.length * .95) - 1] ?? null;
+const percentile = (sorted: readonly number[], fraction: number) => sorted[Math.ceil(sorted.length * fraction) - 1] ?? null;
 const routeSelection = Bun.env.DASE_API_ROUTE_SET?.split(',').map((value) => value.trim()).filter(Boolean);
 
 try {
@@ -84,7 +87,7 @@ try {
 		operational_bucket,kpi_seg,rule_version)
 		SELECT 'SYN-'||i,w.id,CASE WHEN i%10<7 THEN 'BACKEND' ELSE 'CLOSED' END,
 		CASE WHEN i%10<7 THEN 'open' ELSE 'closed' END,'legacy',now(),
-		'2026-12-04 08:00:00+07'::timestamptz - i%900 * interval '1 hour',
+		'2026-12-04 08:00:00+07'::timestamptz - i%${reportedHours}::int * interval '1 hour',
 		CASE WHEN i%10>=7 THEN now() - (i / 10 % 720) * interval '1 hour' END,
 		'kpi_customer','b2c','dase-api-fixture' FROM generate_series(1,${fixtureRows}::int) i
 		JOIN public.workzones w ON w.code='DASE-W-'||((i-1)%${fixtureWorkzones}+1)`;
@@ -273,11 +276,15 @@ try {
 			})());
 			await Promise.all([writer,...clients,resourceSampler]);
 			await db`UPDATE public.sync_runs SET status='partial', finished_at=now() WHERE id=${run.id}::uuid`;
-			const report = results.map(({label,threshold,times,errors})=>({label,threshold,requests:times.length,errors,p95Ms:p95(times)}));
+			const report = results.map(({label,threshold,times,errors})=>{
+				times.sort((a,b)=>a-b);
+				return { label, threshold, requests:times.length, errors,
+					p50Ms:percentile(times,.5), p95Ms:percentile(times,.95), p99Ms:percentile(times,.99) };
+			});
 			const total = report.reduce((a,r)=>a+r.requests,0);
 			const errors = report.reduce((a,r)=>a+r.errors,0);
 			const pass=total>0&&errors/total<.01&&report.every(r=>r.p95Ms!==null&&r.p95Ms<r.threshold);
-			console.log(JSON.stringify({vus,pacing,durationMs,poolMax,scopeLevel,fixtureRows,fixtureWorkzones,routeSet:activeRoutes.map(([label])=>label),total,errors,writes,writerBatchP95Ms:p95(writerTimes),resourceSampling:'api_process_and_pg_stat_activity',resourceSamples:summarizeResourceSamples(resourceSamples),pass,report}));
+			console.log(JSON.stringify({vus,pacing,durationMs,poolMax,scopeLevel,fixtureRows,fixtureWorkzones,dateProfile,routeSet:activeRoutes.map(([label])=>label),total,errors,writes,writerBatchP95Ms:percentile(writerTimes.sort((a,b)=>a-b),.95),resourceSampling:'api_process_and_pg_stat_activity',resourceSamples:summarizeResourceSamples(resourceSamples),pass,report}));
 			if (profile) {
 				const statementStats = await db`SELECT
 					CASE WHEN query ILIKE '%order by CASE WHEN "tickets"."booking_at"%' THEN 'ticket_priority_page'

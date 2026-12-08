@@ -66,8 +66,8 @@ test('current rollup agrees with raw overview across readiness and hierarchy sco
 				booking_at, operational_bucket, kpi_seg, rule_version)
 				SELECT ${'SYN-PREFIX-' + suffix.toUpperCase() + '-'} || n, ${denied!.id}::uuid, 'BACKEND', 'open',
 				'legacy', now(), now(), 'kpi_customer', 'b2c', 'synthetic' FROM generate_series(1, 1024) n`);
-			const underfilled = await tx.execute<{ id: string }>(selectCurrentTicketFirstPageKeys(context, filters, 10)!);
-			expect(underfilled).toHaveLength(0);
+			const scopedKeys = await tx.execute<{ id: string }>(selectCurrentTicketFirstPageKeys(context, filters, 1)!);
+			expect(scopedKeys.map(({ id }) => id)).toEqual(page.map(({ id }) => id));
 			const narrowFilters = { ...filters, workzoneId: allowed!.id };
 			const narrowKeys = await tx.execute<{ id: string }>(selectCurrentTicketFirstPageKeys(context, narrowFilters, 1)!);
 			expect(narrowKeys.map(({ id }) => id)).toEqual(page.map(({ id }) => id));
