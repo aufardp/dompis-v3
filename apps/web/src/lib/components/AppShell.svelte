@@ -16,6 +16,13 @@
 	import moon from '@iconify-icons/lucide/moon';
 	import menuIcon from '@iconify-icons/lucide/menu';
 	import xIcon from '@iconify-icons/lucide/x';
+	import bookOpen from '@iconify-icons/lucide/book-open';
+	import bookText from '@iconify-icons/lucide/book-text';
+	import packageIcon from '@iconify-icons/lucide/package';
+	import wrench from '@iconify-icons/lucide/wrench';
+	import refreshCcw from '@iconify-icons/lucide/refresh-ccw';
+	import circleHelp from '@iconify-icons/lucide/circle-help';
+	import { ticketManagementBuckets } from '#lib/ticket-management-buckets.js';
 	import type { Snippet } from 'svelte';
 
 	type Session = { username: string; displayName: string; globalScope: boolean; permissions: string[] };
@@ -32,9 +39,18 @@
 		{ href: '/reports?view=rekap', view: 'rekap', label: 'Rekap Workorder', icon: tableProperties },
 		{ href: '/reports?view=detail', view: 'detail', label: 'Detail WO HI', icon: fileChartColumn }
 	] satisfies { href: string; view?: string; label: string; icon: typeof usersRound }[];
+	const bucketIcons = {
+		kpi_customer: bookOpen,
+		kpi_proactive: bookText,
+		non_kpi_unspec: packageIcon,
+		non_technical: wrench,
+		sqm_update: refreshCcw,
+		obsolete: packageIcon,
+		unknown: circleHelp
+	};
 
 	function linkIsActive(link: (typeof primaryLinks)[number]): boolean {
-		if (link.href === '/ticket-management') return currentPath === link.href;
+		if (link.href === '/ticket-management') return currentPath === link.href || currentPath.startsWith(`${link.href}/`);
 		if (currentPath !== '/reports') return false;
 		const selectedView = page.url.searchParams.get('view') ?? 'semesta';
 		return 'view' in link && selectedView === link.view;
@@ -128,9 +144,18 @@
 			<p class="nav-heading">Ruang kerja</p>
 			<nav aria-label="Menu utama">
 				{#each primaryLinks as link (link.href)}
-					<a href={link.href} class:active={linkIsActive(link)} aria-current={linkIsActive(link) ? 'page' : undefined} onclick={() => drawerOpen = false}>
+					<a href={link.href} class:active={linkIsActive(link)} aria-current={link.href === '/ticket-management' ? currentPath === link.href ? 'page' : undefined : linkIsActive(link) ? 'page' : undefined} onclick={() => drawerOpen = false}>
 						<Icon icon={link.icon} width="19" height="19" aria-hidden="true" /><span>{link.label}</span>
 					</a>
+					{#if link.href === '/ticket-management'}
+						<div class="bucket-links" aria-label="Kelompok ticket">
+							{#each ticketManagementBuckets as bucket (bucket.value)}
+								<a href={bucket.href} class:active={currentPath === bucket.href} aria-current={currentPath === bucket.href ? 'page' : undefined} onclick={() => drawerOpen = false}>
+									<Icon icon={bucketIcons[bucket.value]} width="16" height="16" aria-hidden="true" /><span>{bucket.label}</span>
+								</a>
+							{/each}
+						</div>
+					{/if}
 				{/each}
 			</nav>
 		</div>
@@ -172,7 +197,7 @@
 
 <style>
 	.application-frame { min-height: 100vh; }
-	.application-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 40; display: flex; flex-direction: column; width: 256px; padding: 27px 18px 16px; color: #e7edf2; background: #17212a; }
+	.application-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 40; display: flex; flex-direction: column; width: 256px; padding: 27px 18px 16px; overflow-y: auto; color: #e7edf2; background: #17212a; }
 	.brand { display: grid; grid-template-columns: 37px 1fr; grid-template-rows: 22px 18px; align-items: center; column-gap: 11px; margin: 0 7px 40px; color: inherit; text-decoration: none; }
 	.brand-mark { grid-row: 1 / 3; display: grid; width: 36px; height: 36px; place-items: center; border-radius: 10px; color: #fff; background: #ad0e27; font-size: 16px; font-weight: 800; }
 	.brand-name { align-self: end; font-size: 14px; font-weight: 760; letter-spacing: .08em; }
@@ -181,6 +206,10 @@
 	.nav-heading { margin: 0 0 9px 11px; color: #aab6c0; font-size: 11px; font-weight: 600; }
 	nav { display: grid; gap: 3px; }
 	nav a,.utility-link { min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border: 0; border-radius: 7px; color: #c5cfd7; background: transparent; font: inherit; font-size: 13px; text-align: left; text-decoration: none; transition: background-color 120ms ease,color 120ms ease; }
+	.bucket-links { display: grid; gap: 1px; margin: 2px 0 9px 20px; padding-left: 10px; border-left: 1px solid #35424e; }
+	.bucket-links a { min-height: 35px; display: flex; align-items: center; gap: 9px; padding: 0 9px; border-radius: 6px; color: #aab6c0; font-size: 12px; text-decoration: none; transition: background-color 120ms ease,color 120ms ease; }
+	.bucket-links a:hover,.bucket-links a.active { color: #fff; background: #26333e; }
+	.bucket-links a.active :global(svg) { color: #f08a9b; }
 	nav a:hover,.utility-link:hover { color: #fff; background: #26333e; }
 	nav a.active { color: #fff; background: #29343e; font-weight: 620; }
 	nav a.active :global(svg) { color: #f08a9b; }

@@ -22,23 +22,27 @@ Arah visual: operational console dengan mode terang dan gelap, kontras tinggi da
 Implementasi aktif saat ini: semua halaman aplikasi selain login memakai `AppShell` dengan sidebar yang sama. Sidebar desktop tetap terlihat saat berpindah route; pada layar sempit, tombol menu membuka drawer yang dapat ditutup dengan Escape. Semua menu utama dan administrasi menampilkan label dan ikon Lucide dari Iconify. Menu administrasi menyesuaikan permission sesi, dengan pemeriksaan server tetap wajib. Kontrol tema dan keluar ada di bagian bawah sidebar. Login tetap memakai tampilan mandiri dan memulihkan tema sebelum stylesheet dirender.
 
 ## Information architecture
-Sidebar: Ticket Management (Overview + bucket), Semesta, Rekap Workorder, Detail WO HI; Settings hanya authorized. Header: breadcrumb, last successful sync open/closed WIB, freshness badge (Segar/Tertunda/Gagal/Belum sinkron), profile. Tidak ada menu teknisi. Ticket Management default route setelah login.
+Sidebar: Ticket Management (Overview dengan tujuh tautan halaman bucket: Customer, Proactive, Unspec, Non Technical, SQM Update, Obsolete, dan Belum terklasifikasi), Semesta, Rekap Workorder, Detail WO HI; Settings hanya authorized. Tautan bucket tetap tersedia pada sidebar desktop dan drawer mobile. Header: breadcrumb, last successful sync open/closed WIB, freshness badge (Segar/Tertunda/Gagal/Belum sinkron), profile. Tidak ada menu teknisi. Ticket Management default route setelah login.
 
 ```text
 ┌────────────────┬──────────────────────────────────────────────────┐
 │ DOMPIS         │ Ticket Management      Sinkron: 14.02 WIB   User │
 │ Overview       ├──────────────────────────────────────────────────┤
-│ Customer       │ Open     Close hari ini     Overdue    Anomali    │
-│ Proactive      │  ...           ...             ...        ...    │
-│ Unspec         ├──────────────────────────────────────────────────┤
-│ Non Technical  │ Branch | Workzone | Dept | Bucket | Status      │
-│ SQM Update     │ Cari incident / service no       Reset | Export  │
-│ Obsolete       ├──────────────────────────────────────────────────┤
-│ Semesta        │ Incident | Status | Workzone | Age | SLA | ...   │
-│ Rekap WO       │ ...                                              │
-│ Detail WO HI   │ 50 baris   Sebelumnya | Berikutnya                │
+│   Customer     │ Customer · Ticket Management                      │
+│   Proactive    │ [Aktif+hari ini] [Aktif] [Ditutup] [Anomali] ... │
+│   Unspec       │ Cari incident / service no       Filter          │
+│   Non Technical├──────────────────────────────────────────────────┤
+│   SQM Update   │ Incident | Status | Workzone | Age | SLA | ...   │
+│   Obsolete     │ ...                                              │
+│   Belum klas.  │ 50 baris   Sebelumnya | Berikutnya                │
+│                │                                                  │
+│ Semesta        │ Overview menautkan ringkasan ke halaman bucket.   │
+│ Rekap WO       │                                                  │
+│ Detail WO HI   │                                                  │
 └────────────────┴──────────────────────────────────────────────────┘
 ```
+
+Overview menampilkan ringkasan lintas bucket dan pintasan ke tiap halaman bucket. Setiap halaman bucket memakai tabel bersama dengan bucket yang dikunci dari route; tab di atas tabel memilih populasi tiket yang didukung API (Aktif + ditutup hari ini, Aktif, Ditutup hari ini, Status belum dikenal, Anomali data, Semua riwayat). Filter URL, scope, pagination, detail, dan pembaruan SSE tetap memakai perilaku Ticket Management yang sama. Segmentasi B2C/B2B tidak ditambahkan sebagai tab karena kontrak daftar saat ini belum menyediakan filter segmen yang setara.
 
 ## Components & interactions
 - `AppShell`, `SidebarNav`, `FreshnessIndicator`, `MetricCard`, `OperationalFilters`, `TicketTable`, `StatusBadge`, `TicketDrawer`, `CursorPager`, `EmptyState`, `ErrorState`, `ExportDialog`, `RekapMatrix`, `TrendChart`. Svelte typed props; no arbitrary HTML from source payload.
