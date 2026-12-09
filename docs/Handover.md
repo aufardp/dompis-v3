@@ -2,6 +2,13 @@
 
 Purpose: record the end of every AI agent change, including docs-only, migration, bug fix, failed attempt, or verification. Append entry, never erase prior decisions. Do not log credentials, full customer payload or personal data. Use UTC timestamp plus WIB where useful; record exact branch/commit when available. Latest verified status is not necessarily newest planned task.
 
+## 2026-12-10 WIB — Ringkas status pembaruan tiket
+
+- Perubahan: ringkasan sinkronisasi di halaman Ticket Management kini hanya menampilkan NOSSA dan NOSSA-closed beserta waktu proses pembaruan terakhir. Status, jumlah ditolak, dan quarantine tidak lagi memenuhi ringkasan.
+- Data: memakai waktu selesai proses terbaru (`finishedAt`) agar scan partial yang tetap memperbarui data tidak disamakan dengan sukses penuh yang lebih lama; fallback ke `lastSuccessfulAt` saat proses terbaru belum selesai atau belum ada. Tidak ada perubahan API, skema, atau database.
+- Verifikasi: `bun run typecheck:web` lulus tanpa error/warning; `bun run build:web` lulus; `git diff --check` lulus.
+- Batas: tidak dilakukan browser QA. `impeccable polish` launcher tidak mengenali command `polish`; perubahan dibatasi pada teks yang sudah ada.
+
 ## 2026-12-10 01:37 WIB — Apply migration 0016 to local application DB
 
 - Agent / branch / commit: Codex; main project checkout based on `22a19212c57dab36185e4ea402aba6b2c8cfdd35`; feature changes remain uncommitted.
