@@ -29,6 +29,12 @@ test('projects legacy description_actual_solution to the canonical actual_soluti
 	expect(emptySolution.actual_solution).toBeNull();
 });
 
+test('does not carry the legacy validation flag into the NOSSA-only validation rule', () => {
+	const projected = projectLegacyTicketAttributes({ ...sourceRow(null), needs_validation: 1, validation_reason: 'old local reason' });
+	expect(projected.needs_validation).toBe(false);
+	expect(projected.validation_reason).toBeNull();
+});
+
 test('rejects a non-text legacy GAMAS reference without exposing its value', () => {
 	expect(() => projectLegacyTicketAttributes(sourceRow({ private: 'value' })))
 		.toThrow('legacy_ticket_attribute_type_invalid');

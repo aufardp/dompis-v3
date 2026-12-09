@@ -59,8 +59,8 @@ export const legacyTicketTargetColumnDisposition = {
 	sqm_update_reason: 'legacy_field_projection',
 	flagging_manja: 'legacy_field_projection',
 	flagging_datin: 'legacy_field_projection',
-	needs_validation: 'legacy_field_projection',
-	validation_reason: 'legacy_field_projection',
+	needs_validation: 'rule_derived_false_on_legacy_import',
+	validation_reason: 'rule_derived_false_on_legacy_import',
 	sla_seconds: 'derived_rule_projection',
 	ttr_deadline_at: 'derived_rule_projection',
 	ttr_comply_status: 'derived_rule_projection',
@@ -72,12 +72,14 @@ export const legacyTicketTargetColumnDisposition = {
 	updated_at: 'database_default'
 } as const satisfies Readonly<Record<string,
 	'legacy_core_projection' | 'legacy_field_projection' | 'derived_rule_projection' |
+	'rule_derived_false_on_legacy_import' |
 	'migration_metadata' | 'database_default' | 'legacy_provenance_null' |
 	'endpoint_only_null_on_legacy_import'>>;
 
 const requiredLegacyTicketProjectionColumnNames = Object.entries(legacyTicketTargetColumnDisposition)
 	.filter(([, disposition]) => disposition === 'legacy_core_projection' ||
-		disposition === 'legacy_field_projection' || disposition === 'derived_rule_projection')
+		disposition === 'legacy_field_projection' || disposition === 'derived_rule_projection' ||
+		disposition === 'rule_derived_false_on_legacy_import')
 	.map(([columnName]) => columnName)
 	.sort();
 

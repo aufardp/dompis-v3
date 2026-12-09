@@ -19,7 +19,7 @@ test('derives lifecycle, source_vlookup ticket types, KPI and version from appro
 		lifecycle: 'open', jenisTiket1: 'REGULER', jenisTiket2: 'HVC',
 		kpiSeg: 'b2c', operationalBucket: 'kpi_customer'
 	});
-	expect(result.ruleVersion).toBe('nossa-derived-v2+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v2+ticket-validation-v1');
+	expect(result.ruleVersion).toBe('nossa-derived-v2+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v2+ticket-validation-v2');
 });
 
 test.each([
@@ -27,12 +27,32 @@ test.each([
 	[' closed ', false], ['NEW-UNMAPPED', true]
 ] as const)('flags Tech Closed for status %s as %s', (status, needsValidation) => {
 	const result = deriveNossaTicketFields({
-		status, validationReason: 'last_updated_work_log_contains_tech_closed',
+		status, lastUpdatedWorkLog: 'Tech Closed', validationReason: 'last_updated_work_log_contains_tech_closed',
 		customerSegment: null, sourceTicket: null, serviceType: null, serviceNo: null, realm: null,
 		channel: null, customerType: null, symptom: null, summary: null, classificationPath: null,
 		cDescriptionServiceId: null, classificationFlag: null, sqmUpdateReason: null
 	}, resolver);
 	expect(result.needsValidation).toBe(needsValidation);
+});
+
+test.each([
+	['BACKEND', null, false],
+	['BACKEND', 'old legacy reason', false],
+	['FINALCHECK', 'Tech Closed', false],
+	['RESOLVED', 'worklog: Tech Closed', false],
+	['MEDIACARE', 'TECH CLOSED by agent', false],
+	['SALAMSIM', 'Tech Closed', false],
+	['CLOSED', 'Tech Closed', false],
+	['BACKEND', 'worklog: TECH CLOSED by agent', true]
+] as const)('uses worklog text for status %s and value %s', (status, worklog, expected) => {
+	const result = deriveNossaTicketFields({
+		status, lastUpdatedWorkLog: worklog,
+		validationReason: 'last_updated_work_log_contains_tech_closed',
+		customerSegment: null, sourceTicket: null, serviceType: null, serviceNo: null, realm: null,
+		channel: null, customerType: null, symptom: null, summary: null, classificationPath: null,
+		cDescriptionServiceId: null, classificationFlag: null, sqmUpdateReason: null
+	}, resolver);
+	expect(result.needsValidation).toBe(expected);
 });
 
 test('derives technical category from Symptom when no source classification flag exists', () => {

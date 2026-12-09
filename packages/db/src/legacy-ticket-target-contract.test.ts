@@ -20,6 +20,8 @@ test('requires generated ticket projections and migration metadata to be account
 	expect(legacyTicketTargetColumnDisposition.operational_bucket).toBe('derived_rule_projection');
 	expect(legacyTicketTargetColumnDisposition.ttr_deadline_at).toBe('derived_rule_projection');
 	expect(legacyTicketTargetColumnDisposition.actual_solution).toBe('legacy_field_projection');
+	expect(legacyTicketTargetColumnDisposition.needs_validation).toBe('rule_derived_false_on_legacy_import');
+	expect(legacyTicketTargetColumnDisposition.validation_reason).toBe('rule_derived_false_on_legacy_import');
 	expect(legacyTicketTargetColumnDisposition.c_description_serviceid).toBe('endpoint_only_null_on_legacy_import');
 	expect(legacyTicketTargetColumnDisposition.source_segment).toBe('endpoint_only_null_on_legacy_import');
 	expect(legacyTicketTargetColumnDisposition.channel).toBe('legacy_field_projection');
@@ -27,7 +29,7 @@ test('requires generated ticket projections and migration metadata to be account
 
 test('rejects a canonical row with missing or unexpected projection columns', () => {
 	const expectedProjectionColumnNames = Object.entries(legacyTicketTargetColumnDisposition)
-		.filter(([, disposition]) => ['legacy_core_projection', 'legacy_field_projection', 'derived_rule_projection'].includes(disposition))
+		.filter(([, disposition]) => ['legacy_core_projection', 'legacy_field_projection', 'derived_rule_projection', 'rule_derived_false_on_legacy_import'].includes(disposition))
 		.map(([columnName]) => columnName);
 
 	expect(validateLegacyTicketProjectionColumnNames(expectedProjectionColumnNames)).toEqual({ ok: true });

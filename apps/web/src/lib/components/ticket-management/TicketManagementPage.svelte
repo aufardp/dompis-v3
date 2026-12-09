@@ -84,7 +84,6 @@
 	let population = $state<TicketPopulation>('current');
 	let kpiSeg = $state<TicketKpiSegmentFilter>('');
 	let validationOnly = $state(false);
-	let populationBeforeValidation: TicketPopulation | undefined;
 	let bucket = $state<TicketBucket | ''>('');
 	let status = $state('');
 	let jenisTiket1 = $state('');
@@ -106,7 +105,7 @@
 	let tickets = $state<TicketListItem[]>([]);
 	let ticketOverview = $state<TicketOverview | null>(null);
 	let displayedOverviewTotal = $derived(ticketOverview
-		? validationOnly ? ticketOverview.total
+		? validationOnly ? ticketOverview.needsValidation
 			: kpiSeg === 'b2c' ? ticketOverview.kpiSeg.b2c
 			: kpiSeg === 'b2b' ? ticketOverview.kpiSeg.b2b
 				: ticketOverview.total
@@ -135,6 +134,7 @@
 	let pageMounted = false;
 	let revisionRefreshInProgress = false;
 	let revisionRefreshPending = false;
+	let ticketListRequest = 0;
 
 	onMount(() => {
 		pageMounted = true;
@@ -229,8 +229,6 @@
 		search = parameters.get('search') ?? '';
 		population = parsePopulation(parameters.get('population'));
 		validationOnly = parameters.get('needsValidation') === 'true';
-		populationBeforeValidation = undefined;
-		if (validationOnly) population = 'all';
 		kpiSeg = validationOnly ? '' : parseKpiSeg(parameters.get('kpiSeg'));
 		bucket = routeBucket || parseBucket(parameters.get('bucket'));
 		status = parameters.get('status') ?? '';
@@ -310,19 +308,13 @@
 	}
 
 	function selectKpiSegment(value: TicketKpiSegmentFilter): void {
-		if (validationOnly) {
-			validationOnly = false;
-			population = populationBeforeValidation ?? 'current';
-			populationBeforeValidation = undefined;
-		}
+		validationOnly = false;
 		kpiSeg = value;
 		void applyFilters();
 	}
 
 	function selectValidation(): void {
-		if (!validationOnly) populationBeforeValidation = population;
 		validationOnly = true;
-		population = 'all';
 		kpiSeg = '';
 		void applyFilters();
 	}
@@ -373,23 +365,29 @@
 		previousCursors = [];
 		pageNumber = 1;
 		const parameters = buildFilterParameters();
-		await goto(`${pagePath}?${parameters.toString()}`);
+		const request = ++ticketListRequest;
 		loading = true;
-		await loadTickets(undefined);
-		loading = false;
+		await goto(`${pagePath}?${parameters.toString()}`);
+		if (request !== ticketListRequest) return;
+		await loadTickets(undefined, request, parameters);
 	}
 
-	async function loadTickets(cursor: string | undefined): Promise<void> {
+	async function loadTickets(
+		cursor: string | undefined,
+		request = ++ticketListRequest,
+		filterParameters = buildFilterParameters()
+	): Promise<void> {
 		loading = true;
 		errorMessage = '';
 		void loadTicketOverview();
-		const parameters = buildFilterParameters();
+		const parameters = new URLSearchParams(filterParameters);
 		parameters.set('limit', String(pageSize));
 		if (cursor) parameters.set('cursor', cursor);
 		try {
 			const response = await fetch(`/tickets?${parameters.toString()}`, {
 				credentials: 'same-origin', cache: 'no-store'
 			});
+			if (request !== ticketListRequest) return;
 			if (response.status === 401) {
 				await goto('/');
 				return;
@@ -402,14 +400,16 @@
 			}
 			if (!response.ok) throw new Error('ticket_list_failed');
 			const payload = await response.json() as TicketListResponse;
+			if (request !== ticketListRequest) return;
 			tickets = payload.items;
 			nextCursor = payload.nextCursor;
 		} catch {
+			if (request !== ticketListRequest) return;
 			errorMessage = 'Daftar ticket belum dapat dimuat. Coba muat ulang.';
 			tickets = [];
 			nextCursor = null;
 		} finally {
-			loading = false;
+			if (request === ticketListRequest) loading = false;
 		}
 	}
 
@@ -419,6 +419,7 @@
 		overviewError = false;
 		const parameters = buildFilterParameters();
 		parameters.delete('kpiSeg');
+		parameters.delete('needsValidation');
 		try {
 			const response = await fetch(`/tickets/overview?${parameters.toString()}`, {
 				credentials: 'same-origin', cache: 'no-store'
@@ -480,9 +481,13 @@
 		currentCursor = nextCursor;
 		pageNumber += 1;
 		const parameters = buildFilterParameters();
+		const request = ++ticketListRequest;
 		parameters.set('cursor', currentCursor);
+		loading = true;
 		await goto(`${pagePath}?${parameters.toString()}`);
-		await loadTickets(currentCursor);
+		if (request !== ticketListRequest) return;
+		parameters.delete('cursor');
+		await loadTickets(currentCursor, request, parameters);
 	}
 
 	async function goToPreviousPage(): Promise<void> {
@@ -491,9 +496,13 @@
 		previousCursors = previousCursors.slice(0, -1);
 		pageNumber -= 1;
 		const parameters = buildFilterParameters();
+		const request = ++ticketListRequest;
 		if (currentCursor) parameters.set('cursor', currentCursor);
+		loading = true;
 		await goto(`${pagePath}?${parameters.toString()}`);
-		await loadTickets(currentCursor);
+		if (request !== ticketListRequest) return;
+		parameters.delete('cursor');
+		await loadTickets(currentCursor, request, parameters);
 	}
 
 	async function openTicket(incident: string): Promise<void> {
@@ -629,7 +638,7 @@
 
 		<section class="page-heading">
 			<div>
-				<p class="eyebrow">{routeBucket ? 'KELOMPOK TICKET' : 'PEMANTAUAN TICKET'}</p>
+				<p class="eyebrow">{routeBucket ? 'BUCKET TICKET' : 'PEMANTAUAN TICKET'}</p>
 				<h1>{pageTitle}</h1>
 				<p class="page-description">{routeBucket ? `Daftar ${pageTitle} dalam cakupan Anda.` : 'Pantau ticket aktif dan perubahan terbaru dalam cakupan Anda.'}</p>
 			</div>
@@ -655,9 +664,9 @@
 					</select>
 				</label>
 				{#if !routeBucket}<label>
-					<span>Kelompok ticket</span>
+					<span>Bucket ticket</span>
 					<select bind:value={bucket}>
-						<option value="">Semua kelompok</option>
+						<option value="">Semua bucket</option>
 						{#each bucketOptions as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
 					</select>
 				</label>{/if}
@@ -680,7 +689,7 @@
 					<label><span>Service Area</span><select bind:value={selectedServiceAreaId} disabled={!selectedBranchId}><option value="">Semua Service Area</option>{#each serviceAreaOptions as option (option.id)}<option value={option.id}>{option.code} · {option.name}</option>{/each}</select></label>
 					{#if scopeOptionsError}<p class="scope-options-error" role="status">{scopeOptionsError}</p>{/if}
 					<button class="text-button" type="button" onclick={() => {
-						search = ''; population = 'current'; kpiSeg = ''; validationOnly = false; populationBeforeValidation = undefined; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = '';
+						search = ''; population = 'current'; kpiSeg = ''; validationOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = '';
 						selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = '';
 						void applyFilters();
 					}}>Hapus semua filter</button>
@@ -688,7 +697,7 @@
 			</details>
 		</section>
 
-		<div class="view-tabs" role="group" aria-label="Kelompok ticket berdasarkan segmen dan kebutuhan validasi">
+		<div class="view-tabs" role="group" aria-label="Segmen dan validasi ticket">
 			{#each kpiSegmentOptions as option (option.value)}
 				<button class:tab-active={!validationOnly && kpiSeg === option.value} type="button" aria-pressed={!validationOnly && kpiSeg === option.value} onclick={() => selectKpiSegment(option.value)}>
 					<span>{option.label}</span>
@@ -707,14 +716,14 @@
 			{:else if ticketOverview}
 				<div class="overview-topline">
 					<div class="overview-total"><span>{validationOnly ? 'Perlu validasi' : kpiSeg ? `Jumlah ${kpiSeg.toUpperCase()}` : 'Total hasil filter'}</span><strong>{displayedOverviewTotal?.toLocaleString('id-ID') ?? '…'}</strong></div>
-					<div class="overview-lifecycle" aria-label="Ringkasan lifecycle seluruh segmen">
+					{#if !validationOnly}<div class="overview-lifecycle" aria-label="Ringkasan lifecycle seluruh segmen">
 						<span class="overview-lifecycle-label">Status semua segmen</span>
 						<span>Open <strong>{ticketOverview.lifecycle.open.toLocaleString('id-ID')}</strong></span>
 						<span>Closed <strong>{ticketOverview.lifecycle.closed.toLocaleString('id-ID')}</strong></span>
 						<span>Unknown <strong>{ticketOverview.lifecycle.unknown.toLocaleString('id-ID')}</strong></span>
-					</div>
+					</div>{/if}
 				</div>
-				{#if !routeBucket}<nav class="overview-buckets" aria-label="Buka halaman per kelompok ticket">
+				{#if !routeBucket}<nav class="overview-buckets" aria-label="Buka halaman per bucket ticket">
 					{#each bucketOptions as option (option.value)}
 						<a href={bucketPageHref(option.value)}>
 							<span>{option.label}</span><strong>{ticketOverview.buckets[option.value].toLocaleString('id-ID')}</strong>
@@ -755,16 +764,17 @@
 			<section class="state-card empty-state">
 				<span class="empty-mark" aria-hidden="true">—</span>
 				<div><h2>Belum ada ticket pada tampilan ini</h2><p>Ubah filter atau cari incident untuk memeriksa ticket lain dalam cakupan Anda.</p></div>
-				<button class="text-button" type="button" onclick={() => { search = ''; population = 'current'; kpiSeg = ''; validationOnly = false; populationBeforeValidation = undefined; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
+				<button class="text-button" type="button" onclick={() => { search = ''; population = 'current'; kpiSeg = ''; validationOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
 			</section>
 		{:else}
 			<section class="table-panel" aria-label="Daftar ticket" aria-busy={loading}>
 				<div class="table-scroll">
 					<table>
 						<thead><tr>
-							<th scope="col">Incident</th><th scope="col">Status</th><th scope="col">Kelompok</th>
-							<th scope="col">Jenis ticket</th><th scope="col">Workzone</th><th scope="col">Dilaporkan</th>
+							<th scope="col">Incident</th><th scope="col">Status</th><th scope="col">Bucket</th>
+							<th scope="col">Jenis ticket</th><th scope="col">Workzone</th><th scope="col">Reported Date</th>
 							<th scope="col">Max TTR</th><th scope="col">Countdown</th><th scope="col">Compliance</th><th scope="col">Usia</th>
+							{#if validationOnly}<th scope="col">Keterangan</th>{/if}
 						</tr></thead>
 						<tbody>
 							{#each tickets as ticket (ticket.incident)}
@@ -779,6 +789,7 @@
 									<td><span class:warning-text={currentCountdownState(ticket) === 'near'} class:danger-text={currentCountdownState(ticket) === 'over'}>{countdownLabel(currentCountdownState(ticket))}</span>{#if ticket.priorityCountdownAt}<small class="cell-subtitle">{countdownRemainingLabel(ticket.priorityCountdownAt)}</small>{/if}</td>
 									<td><span class:warning-text={ticket.ttrComplianceStatus === 'not_comply'}>{complianceLabel(ticket.ttrComplianceStatus)}</span>{#if ticket.manjaTtrComplianceStatus}<small class="cell-subtitle">MANJA: {manjaComplianceLabel(ticket.manjaTtrComplianceStatus)}</small>{/if}</td>
 									<td class="age-cell">{formatAge(ticket.reportedAt)}{#if ticket.qualityFlags.length}<small class="cell-subtitle warning-text">Perlu pemeriksaan</small>{/if}</td>
+									{#if validationOnly}<td class="validation-note">Perlu pengecekan di Insera</td>{/if}
 								</tr>
 							{/each}
 						</tbody>
@@ -808,7 +819,7 @@
 				<div class="drawer-status"><span class="status-pill" class:status-open={selectedTicket.lifecycle === 'open'} class:status-closed={selectedTicket.lifecycle === 'closed'} class:status-unknown={selectedTicket.lifecycle === 'unknown'}><i></i>{selectedTicket.status}</span><span>{lifecycleLabel(selectedTicket.lifecycle)}</span></div>
 				{#if selectedTicket.qualityFlags.length}<div class="quality-notice"><strong>Perlu pemeriksaan data</strong><ul>{#each selectedTicket.qualityFlags as qualityFlag (qualityFlag)}<li>{qualityFlag.replaceAll('_', ' ')}</li>{/each}</ul></div>{/if}
 				<section class="detail-section"><h3>Ringkasan operasional</h3><dl>
-					<div><dt>Kelompok ticket</dt><dd>{bucketLabel(selectedTicket.operationalBucket)}</dd></div>
+					<div><dt>Bucket ticket</dt><dd>{bucketLabel(selectedTicket.operationalBucket)}</dd></div>
 					<div><dt>Jenis ticket 1</dt><dd>{selectedTicket.jenisTiket1 ?? '—'}</dd></div>
 					<div><dt>Jenis ticket 2</dt><dd>{selectedTicket.jenisTiket2 ?? '—'}</dd></div>
 					<div><dt>Customer type</dt><dd>{selectedTicket.customerType ?? '—'}</dd></div>

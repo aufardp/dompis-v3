@@ -5990,3 +5990,40 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Dokumen: Data Contract, Field Mapping, Security, dan ADR-093 mencatat batas paparan tersebut.
 - Tes: RED sebelumnya menunjukkan nilai tidak tersedia di hasil detail. GREEN: `DATABASE_URL='postgresql://pakbreng@localhost/dompis_v3_test_detail_worklog_20261209?host=%2Ftmp' DOMPIS_TEST_DATABASE_NAME='dompis_v3_test_detail_worklog_20261209' bun test packages/db/src/ticket-detail-worklog.test.ts` — 1 lulus, 0 gagal, 4 assertion. `bun run typecheck` — web Svelte 0 error/0 warning, API dan worker lulus. `git diff --check` lulus. Tidak dilakukan browser E2E.
 - Rollback: hapus field dari query/DTO/drawer dan cabut grant kolom worklog API.
+
+## 2026-12-09 WIB — Validasi hanya dari worklog Tech Closed
+
+- Keputusan owner: `needs_validation=true` hanya bila worklog memuat “Tech Closed” (case-insensitive) dan status setelah trim/uppercase bukan `FINALCHECK`, `RESOLVED`, `MEDIACARE`, `SALAMSIM`, atau `CLOSED`; kondisi lain false.
+- Akar masalah: importer legacy menyalin `needs_validation` lama dari MySQL, sedangkan tab memfilter flag tersebut. Nilai lama tidak memakai aturan worklog NOSSA.
+- Perubahan: source of truth derivasi sekarang `last_updated_work_log`; reason marker lama tidak dapat mengaktifkan flag. Import legacy memproyeksikan false/null untuk dua kolom derived. Rule version menjadi `ticket-validation-v2`; migration `0015_validation_requires_worklog.sql` menghitung ulang flag dan marker semua row berdasarkan worklog typed/status serta mengganti versi v1.
+- Tes: `bun test packages/contracts/src/nossa-ticket-derived.test.ts` — 22 lulus, 0 gagal; `bun test packages/db/src/legacy-ticket-attributes.test.ts packages/db/src/legacy-ticket-target-contract.test.ts` — 7 lulus, 0 gagal. `bun run typecheck` — web 0 error/0 warning, API dan worker lulus. `git diff --check` lulus.
+- Migration: `0015_validation_requires_worklog.sql` lulus pada database disposable dan diterapkan ke lokal `dompis_v3`. Tidak ada deployment production.
+- Verifikasi data lokal sesudah migrasi: total tetap 1.221.480; `needs_validation=true` = 8; memenuhi predicate worklog/status = 8; mismatch = 0. Sebelum migrasi ada 19.704 flag lama, sementara hanya 8 memenuhi predicate. Delapan tiket yang sebelumnya ter-backfill tetap ditandai.
+- Batasan: tidak dilakukan browser E2E atau request NOSSA. Rollback tidak mengembalikan flag lama MySQL karena flag tersebut bukan aturan yang disetujui; pemulihan data harus dari backup tervalidasi.
+
+## 2026-12-09 WIB — Notifikasi pengecekan INsera di tab Validasi
+
+- Permintaan: tampilkan keterangan otomatis agar pengguna tahu tiket Validasi perlu dicek di INsera. Pengguna mengoreksi bahwa ini hanya notifikasi, bukan kolom input.
+- Perubahan: tab Validasi menampilkan kolom `Keterangan` dengan teks `Perlu pengecekan di INsera`; tab lain tidak menampilkan kolom tersebut. Tidak ada penyimpanan, endpoint, atau perubahan database.
+- Verifikasi: `bun run typecheck:web` lulus; Svelte check melaporkan 0 error dan 0 warning. `git diff --check` lulus. Pemeriksaan browser belum dijalankan.
+- Batasan: keterangan sama untuk setiap baris Validasi; tidak menyiratkan status pengecekan dari sistem INsera.
+
+## 2026-12-09 WIB — Ganti label Kelompok menjadi Bucket
+
+- Permintaan: samakan istilah antarmuka “Kelompok” menjadi “Bucket” untuk klasifikasi ticket.
+- Perubahan: label filter, heading halaman bucket, navigasi bucket, rincian ticket, pesan 404, dan label aksesibilitas memakai “Bucket”. Penggunaan “kelompok” yang memiliki arti lain tidak diubah.
+- Verifikasi: `rg -n -i 'kelompok' apps/web/src` tidak menemukan sisa istilah pada antarmuka; `bun run typecheck:web` lulus (0 error, 0 warning); `git diff --check` lulus.
+
+## 2026-12-09 WIB — Stabilkan daftar dan ringkasan antar tab ticket
+
+- Permintaan: sesuaikan perpindahan tab Validasi supaya angka/daftar Semua, B2B, dan B2C tidak ikut tersaring atau tertimpa.
+- Akar masalah: mode Validasi mengubah `population` bersama menjadi `all`, dan overview memakai filter `needsValidation` aktif. Daftar juga memakai satu state Svelte tanpa mengabaikan respons permintaan lama.
+- Perubahan: populasi dasar kini tetap di URL/state. Endpoint daftar memaksa `population=all` hanya untuk query Validasi; overview mengabaikan `needsValidation` untuk total/B2C/B2B dan menghitung badge Validasi terpisah lintas lifecycle. Ringkasan lifecycle disembunyikan pada Validasi. Daftar mengabaikan respons lama setelah tab/filter berubah.
+- Tes: `bun test packages/db/src/ticket-overview-tabs.test.ts` — 1 lulus, 5 assertion. `bun test apps/api/src/auth.test.ts` — 1 lulus, 155 assertion, termasuk Validasi yang meminta `closed_today` namun menerima ticket historis lintas lifecycle. `bun run typecheck` — web 0 error/0 warning, API dan worker lulus. `git diff --check` lulus.
+- Dampak database: tidak ada perubahan schema atau data.
+
+## 2026-12-09 WIB — Penutupan progress stabilisasi tab
+
+- Status: perubahan dan verifikasi lokal selesai; belum dibuat commit.
+- Ringkasan: tab Validasi kini tidak mengubah ringkasan segmen, tetap memuat semua lifecycle, dan tidak menerima hasil dari permintaan daftar yang sudah usang.
+- Pesan commit yang disarankan: `fix(tickets): keep validation tab summaries stable`

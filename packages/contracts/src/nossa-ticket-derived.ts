@@ -10,7 +10,7 @@ type SourceVlookupResolver = ReturnType<typeof createSourceVlookupResolver>;
 
 export const NOSSA_TICKET_DERIVED_RULE_VERSION = [
 	'nossa-derived-v2', TICKET_TYPE_CANDIDATE_RULE_VERSION, TICKET_KPI_SEGMENT_RULE_VERSION,
-	TICKET_LIFECYCLE_RULE_VERSION, OPERATIONAL_BUCKET_RULE_VERSION, 'ticket-validation-v1'
+	TICKET_LIFECYCLE_RULE_VERSION, OPERATIONAL_BUCKET_RULE_VERSION, 'ticket-validation-v2'
 ].join('+');
 
 const validationExcludedStatuses = new Set(['CLOSED', 'RESOLVED', 'SALAMSIM', 'MEDIACARE', 'FINALCHECK']);
@@ -28,7 +28,7 @@ export function deriveNossaTicketFields(
 	resolver: SourceVlookupResolver
 ) {
 	const status = nullableText(state, 'status');
-	const validationReason = nullableText(state, 'validationReason');
+	const lastUpdatedWorkLog = nullableText(state, 'lastUpdatedWorkLog');
 	const sourceTicket = nullableText(state, 'sourceTicket');
 	const channel = nullableText(state, 'channel');
 	const customerSegment = nullableText(state, 'customerSegment');
@@ -53,7 +53,7 @@ export function deriveNossaTicketFields(
 		sourceTicket, channel, classificationFlag: resolveNossaClassificationCategory(classificationFlag, symptom), classificationPath,
 		ticketTypeOne: classification.ticketTypeOne, sqmUpdateReason
 	});
-	const hasTechClosedWorkLog = validationReason === TECH_CLOSED_VALIDATION_REASON;
+	const hasTechClosedWorkLog = lastUpdatedWorkLog?.toLowerCase().includes('tech closed') ?? false;
 	const needsValidation = hasTechClosedWorkLog &&
 		!validationExcludedStatuses.has((status ?? '').trim().toUpperCase());
 
@@ -64,7 +64,7 @@ export function deriveNossaTicketFields(
 		kpiSeg,
 		operationalBucket,
 		needsValidation,
-		validationReason: hasTechClosedWorkLog ? TECH_CLOSED_VALIDATION_REASON : validationReason,
+		validationReason: hasTechClosedWorkLog ? TECH_CLOSED_VALIDATION_REASON : null,
 		ruleVersion: NOSSA_TICKET_DERIVED_RULE_VERSION
 	} as const;
 }

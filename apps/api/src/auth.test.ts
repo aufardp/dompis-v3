@@ -98,6 +98,8 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 					ownerGroup: `SYN-GROUP-${suffix}`,
 					flaggingManja: 'YES',
 					flaggingDatin: 'YES',
+					lastUpdatedWorkLog: 'Tech Closed — synthetic test',
+					validationReason: 'last_updated_work_log_contains_tech_closed', needsValidation: true,
 					reportedAt: new Date('2026-11-26T10:00:00.122Z'),
 					resolvedAt: new Date('2026-11-26T12:00:00Z'),
 					operationalBucket: 'kpi_customer', kpiSeg: 'unknown', ruleVersion: 'auth-test'
@@ -106,6 +108,8 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 					incident: unknownDateIncident, workzoneId: allowedWorkzone.id, sourceWorkzone: allowedWorkzoneCode,
 					status: 'UNKNOWN', lifecycle: 'unknown', dataOrigin: 'legacy', migratedAt: new Date(),
 					bookingAt: new Date('2026-11-27T10:00:00Z'),
+					lastUpdatedWorkLog: 'Tech Closed — synthetic test',
+					validationReason: 'last_updated_work_log_contains_tech_closed', needsValidation: true,
 					operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				},
 				{
@@ -315,7 +319,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(ticketDto.incident).toBe(allowedIncident);
 			expect(Object.keys(ticketDto).sort()).toEqual([
 				'bookingAt', 'classificationFlag', 'closedAt', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource',
-				'incident', 'jenisTiket1', 'jenisTiket2', 'lifecycle', 'manjaTtrComplianceStatus', 'operationalBucket',
+				'incident', 'jenisTiket1', 'jenisTiket2', 'lastUpdatedWorkLog', 'lifecycle', 'manjaTtrComplianceStatus', 'operationalBucket',
 				'priorityCountdownAt', 'priorityCountdownNearThresholdMilliseconds', 'qualityFlags', 'reportedAt', 'resolvedAt',
 				'sourceUpdatedAt', 'status', 'statusAt', 'ttrComplianceStatus', 'workzone'
 			].sort());
@@ -360,6 +364,12 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			].sort());
 			expect(pageOne.items[0]?.displayedMaxTtrSource).toBe('compliance_threshold');
 			expect(pageOne.items[0]).not.toHaveProperty('priorityCountdownBucket');
+			const validationListResponse = await ticketApp.handle(new Request('http://localhost/tickets?population=closed_today&needsValidation=true', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(validationListResponse.status).toBe(200);
+			const validationList = await validationListResponse.json() as { items: Array<{ incident: string }> };
+			expect(validationList.items.map(({ incident }) => incident).sort()).toEqual([olderIncident, unknownDateIncident].sort());
 			const overviewResponse = await ticketApp.handle(new Request('http://localhost/tickets/overview?population=all', {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));

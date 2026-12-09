@@ -436,15 +436,17 @@ export async function getCurrentTicketRollupOverview(
 	return formatOverview(row);
 }
 
-/** Single-query scoped overview; its population and filters are identical to listTickets. */
+/** Scoped overview for the selected population, with a separate cross-lifecycle validation count. */
 export async function getTicketOverview(
 	database: TicketReader,
 	context: AuthorizationContext,
 	filters: TicketListFilters
 ) {
+	const overviewFilters = { ...filters };
+	delete overviewFilters.needsValidation;
 	let overview: ReturnType<typeof formatOverview> | undefined;
 	if (Bun.env.TICKET_CURRENT_ROLLUPS === 'true') {
-		const rollupOverview = await getCurrentTicketRollupOverview(database, context, filters);
+		const rollupOverview = await getCurrentTicketRollupOverview(database, context, overviewFilters);
 		if (rollupOverview !== undefined) overview = rollupOverview;
 	}
 	if (!overview) {
@@ -454,14 +456,19 @@ export async function getTicketOverview(
 			datin: sql`${schema.tickets.flaggingDatin} IS NOT NULL`
 		}))
 			.from(schema.tickets)
-			.where(and(...buildPreselectedTicketPredicates(context, filters)))
+			.where(and(...buildPreselectedTicketPredicates(context, overviewFilters)))
 			.limit(1);
 		if (!row) throw new Error('ticket_overview_query_returned_no_row');
 		overview = formatOverview(row);
 	}
-	const needsValidation = filters.needsValidation === true
-		? overview.total
-		: await countTicketsNeedingValidation(database, context, filters);
+	const validationFilters = {
+		...overviewFilters,
+		population: 'all' as const,
+		needsValidation: true
+	};
+	delete validationFilters.closedAtFrom;
+	delete validationFilters.closedAtBefore;
+	const needsValidation = await countTicketsNeedingValidation(database, context, validationFilters);
 	return { ...overview, needsValidation };
 }
 

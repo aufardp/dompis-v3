@@ -148,7 +148,7 @@
 						<Icon icon={link.icon} width="19" height="19" aria-hidden="true" /><span>{link.label}</span>
 					</a>
 					{#if link.href === '/ticket-management'}
-						<div class="bucket-links" aria-label="Kelompok ticket">
+						<div class="bucket-links" aria-label="Bucket ticket">
 							{#each ticketManagementBuckets as bucket (bucket.value)}
 								<a href={bucket.href} class:active={currentPath === bucket.href} aria-current={currentPath === bucket.href ? 'page' : undefined} onclick={() => drawerOpen = false}>
 									<Icon icon={bucketIcons[bucket.value]} width="16" height="16" aria-hidden="true" /><span>{bucket.label}</span>

@@ -885,3 +885,17 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Access: grant the API role access to this individual column only; retain the existing `tickets.read` permission and row-level scope predicate. Do not grant access to `source_payload`.
 - Rationale: the full text is useful when operators inspect a single ticket, while displaying it in every table row adds noisy free text and broadens exposure unnecessarily.
 - Rollback: remove the detail DTO/UI field and revoke the API role's column-level SELECT grant.
+
+## ADR-094 — Derive Validasi only from typed NOSSA worklog (2026-12-09 WIB)
+
+- Status: owner-approved rule clarification.
+- Decision: `needs_validation` is true exactly when `last_updated_work_log` contains “Tech Closed”, case-insensitively, and trimmed/uppercased status is not `FINALCHECK`, `RESOLVED`, `MEDIACARE`, `SALAMSIM`, or `CLOSED`. Every other case is false. The worklog text is the source of truth; legacy flags and stale validation markers do not qualify.
+- Implementation: bump the rule to `ticket-validation-v2`; legacy ticket import sets the derived validation fields false/null; migration `0015_validation_requires_worklog.sql` recalculates existing rows from the typed worklog and status and updates existing v1 marker versions.
+- Rollback: revert importer/derivation code and restore prior data only from a verified backup. Do not restore legacy `needs_validation` as those values do not represent the approved NOSSA rule.
+
+## ADR-095 — Keep ticket tab summaries independent from the active tab (2026-12-09 WIB)
+
+- Status: owner-approved behavior correction.
+- Decision: B2C/B2B/All summaries use the selected base population and shared filters, regardless of the active tab. The Validasi list always queries all lifecycle states while preserving the base population in the URL for return to the segment tabs. The Validasi count is separately scoped and counts all matching validation tickets across lifecycle states.
+- UI behavior: tab changes replace only the visible list; an older asynchronous list response cannot replace the latest selection. Hide base-population lifecycle breakdown while Validasi is active so it cannot be mistaken for validation-only counts.
+- Validation: synthetic DB integration confirms current-population totals remain unchanged while the validation count includes qualifying historical tickets; API integration confirms the Validasi list includes lifecycle states outside the base population.

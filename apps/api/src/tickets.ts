@@ -238,7 +238,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			}
 
 			const ticketFilters: TicketListFilters = {
-				population,
+				population: query.needsValidation === 'true' ? 'all' : population,
 				...(dayBounds ? { closedAtFrom: dayBounds.from, closedAtBefore: dayBounds.before } : {}),
 				...(query.lifecycle ? { lifecycle: query.lifecycle } : {}),
 				...(query.bucket ? { bucket: query.bucket } : {}),
