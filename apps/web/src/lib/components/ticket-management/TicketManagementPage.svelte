@@ -32,6 +32,7 @@
 		sourceUpdatedAt: string | null;
 		resolvedAt: string | null;
 		closedAt: string | null;
+		lastUpdatedWorkLog: string | null;
 	};
 	type CountdownState = 'safe' | 'near' | 'over' | null;
 	type TicketListResponse = { items: TicketListItem[]; nextCursor: string | null };
@@ -815,6 +816,13 @@
 					<div><dt>Workzone</dt><dd>{selectedTicket.workzone.code} · {selectedTicket.workzone.name}</dd></div>
 					<div><dt>Wilayah</dt><dd>{selectedTicket.workzone.area} / {selectedTicket.workzone.region} / {selectedTicket.workzone.branch} / {selectedTicket.workzone.serviceArea}</dd></div>
 				</dl></section>
+				<section class="detail-section"><h3>Worklog terakhir</h3>
+					{#if selectedTicket.lastUpdatedWorkLog}
+						<p class="worklog-content">{selectedTicket.lastUpdatedWorkLog}</p>
+					{:else}
+						<p class="worklog-empty">Belum ada worklog dari NOSSA.</p>
+					{/if}
+				</section>
 				<section class="detail-section"><h3>Waktu ticket</h3><dl>
 					<div><dt>Tanggal laporan</dt><dd>{formatDate(selectedTicket.reportedAt)}</dd></div>
 					<div><dt>Terakhir update status</dt><dd>{formatDate(selectedTicket.statusAt)}</dd></div>
@@ -947,6 +955,8 @@
 	.drawer-status { display: flex; align-items: center; gap: 10px; margin: 17px 0; color: var(--muted); font-size: 11px; }
 	.detail-section { padding: 15px 0; border-top: 1px solid var(--line); }
 	.detail-section h3 { margin: 0 0 10px; font-size: 12px; font-weight: 700; }
+	.worklog-content { margin: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+	.worklog-empty { margin: 0; color: var(--muted); }
 	dl { display: grid; gap: 0; margin: 0; }
 	dl > div { display: grid; grid-template-columns: minmax(130px, .8fr) minmax(0, 1.2fr); gap: 12px; padding: 7px 0; }
 	dt { color: var(--muted); font-size: 11px; }

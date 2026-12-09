@@ -874,6 +874,14 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 ## ADR-092 — Add a typed ticket work-log column (2026-12-09 WIB)
 
 - Status: owner-approved; implementation and additive migration `0014_clever_whiplash.sql` are applied to local `dompis_v3`.
-- Decision: keep `Last_Work_Log_Date` in its existing nullable `tickets.last_work_log_at timestamptz` column, and add nullable `tickets.last_updated_work_log text` for the complete source work-log string. Continue retaining the entire latest `data[]` object in `source_payload`. A present JSON null clears the corresponding typed field; an omitted key preserves its prior value. The text column is sensitive and stays outside API/UI/report/export/SSE DTOs and the `dompis_api` SELECT allowlist.
+- Decision: keep `Last_Work_Log_Date` in its existing nullable `tickets.last_work_log_at timestamptz` column, and add nullable `tickets.last_updated_work_log text` for the complete source work-log string. Continue retaining the entire latest `data[]` object in `source_payload`. A present JSON null clears the corresponding typed field; an omitted key preserves its prior value. The text column is sensitive and stays outside ticket list/report/export/SSE DTOs and logs.
 - Reason: operators need direct SQL access to the work-log value without unpacking JSONB, while other untyped source fields remain preserved in the full snapshot.
 - Backfill: none; historical work-log text is unavailable in current ticket rows. New values are populated on subsequent accepted NOSSA observations.
+
+## ADR-093 — Show worklog only in scoped ticket detail (2026-12-09 WIB)
+
+- Status: owner-approved in this conversation.
+- Decision: expose `last_updated_work_log` only on the existing scope-checked `GET /tickets/:incident` response and render it in the ticket detail drawer. Keep it out of list, report, export, and SSE responses. Show an empty-state message when the source value is null.
+- Access: grant the API role access to this individual column only; retain the existing `tickets.read` permission and row-level scope predicate. Do not grant access to `source_payload`.
+- Rationale: the full text is useful when operators inspect a single ticket, while displaying it in every table row adds noisy free text and broadens exposure unnecessarily.
+- Rollback: remove the detail DTO/UI field and revoke the API role's column-level SELECT grant.

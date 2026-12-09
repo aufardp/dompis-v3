@@ -93,7 +93,7 @@ GRANT SELECT (id, incident, workzone_id, source_workzone, source_witel, source_r
     classification_path, customer_segment, customer_type, service_type, service_no,
     jenis_tiket_1, jenis_tiket_2, operational_bucket, kpi_seg, guarantee_status, gamas_incident,
     owner_group, summary, source_district, source_tif_region, technology, realm, is_obsolete,
-    last_work_log_at, source_inserted_at, ttr_customer_raw, ttr_end_to_end_raw, ttr_pending_raw,
+    last_work_log_at, last_updated_work_log, source_inserted_at, ttr_customer_raw, ttr_end_to_end_raw, ttr_pending_raw,
     ttr_slg_raw, actual_solution, c_description_serviceid, solution_code, solution_segment,
     symptom, pending_reason, sqm_update_reason, flagging_manja, flagging_datin, needs_validation,
     validation_reason, sla_seconds, ttr_deadline_at, ttr_comply_status, rule_version,

@@ -1,0 +1,53 @@
+import { expect, test } from 'bun:test';
+import { SQL } from 'bun';
+import { drizzle } from 'drizzle-orm/bun-sql';
+import { getVerifiedTestDatabaseUrl } from './test-database-guard';
+import { findTicketDetail, listTickets } from './tickets';
+import type { AuthorizationContext } from './authorization';
+import * as schema from './schema';
+
+test('scoped ticket detail returns the work log while list rows omit it', async () => {
+	const client = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
+	const db = drizzle({ client, schema });
+	const rollback = new Error('rollback_synthetic_ticket_detail_worklog');
+	try {
+		await db.transaction(async (tx) => {
+			const suffix = crypto.randomUUID().slice(0, 8).toUpperCase();
+			const [area] = await tx.insert(schema.areas).values({ code: `SYN-A-${suffix}`, name: 'Synthetic' }).returning();
+			const [region] = await tx.insert(schema.regions).values({ areaId: area!.id, code: `SYN-R-${suffix}`, name: 'Synthetic' }).returning();
+			const [branch] = await tx.insert(schema.branches).values({ regionId: region!.id, code: `SYN-B-${suffix}`, name: 'Synthetic' }).returning();
+			const [serviceArea] = await tx.insert(schema.serviceAreas).values({ branchId: branch!.id, code: `SYN-SA-${suffix}`, name: 'Synthetic' }).returning();
+			const [workzone] = await tx.insert(schema.workzones).values({ serviceAreaId: serviceArea!.id, code: `SYN-WZ-${suffix}`, name: 'Synthetic' }).returning();
+			const [role] = await tx.insert(schema.roles).values({ code: `synthetic-${suffix.toLowerCase()}`, name: 'Synthetic' }).returning();
+			const [user] = await tx.insert(schema.users).values({
+				roleId: role!.id, username: `synthetic-${suffix.toLowerCase()}`, displayName: 'Synthetic', passwordHash: 'synthetic'
+			}).returning();
+			await tx.insert(schema.userScopes).values({ userId: user!.id, workzoneId: workzone!.id });
+			const incident = `SYN-WORKLOG-${suffix}`;
+			const worklog = 'Synthetic restricted work log for detail test';
+			await tx.insert(schema.tickets).values({
+				incident, status: 'BACKEND', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(), workzoneId: workzone!.id,
+				operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'synthetic', lastUpdatedWorkLog: worklog
+			});
+			const context: AuthorizationContext = {
+				userId: user!.id, username: user!.username, displayName: user!.displayName,
+				globalScope: false, scopeVersion: 1, permissions: new Set(['tickets.read'])
+			};
+
+			const detail = await findTicketDetail(tx, context, incident);
+			expect(detail?.lastUpdatedWorkLog).toBe(worklog);
+			const list = await listTickets(tx, context, { population: 'all' }, 10);
+			const listRow = list.find((row) => row.incident === incident);
+			expect(listRow).toBeDefined();
+			expect(Object.hasOwn(listRow ?? {}, 'lastUpdatedWorkLog')).toBe(false);
+			expect(await findTicketDetail(tx, {
+				...context, userId: crypto.randomUUID()
+			}, incident)).toBeUndefined();
+			throw rollback;
+		});
+	} catch (error) {
+		if (error !== rollback) throw error;
+	} finally {
+		await client.close();
+	}
+});

@@ -5981,3 +5981,12 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Verifikasi agregat: total tiket tetap 1.221.480; 8 mempunyai `last_updated_work_log`, 8 mempunyai `source_payload`, dan 8 memenuhi marker NOSSA `last_updated_work_log_contains_tech_closed` serta `needs_validation=true`. `dompis_api` tetap tidak dapat SELECT kolom teks; worker dapat membaca ticket.
 - Dampak tab: 8 tiket sekarang memenuhi predicate server-side `needsValidation=true` untuk tab Validasi. Reload aplikasi lokal untuk melihat data terbaru. Contoh response yang sebelumnya diberikan tetap bernilai null; nilai non-null berasal dari exact lookup untuk delapan kandidat lainnya.
 - Anggaran GET habis (8/8). Tidak ada request tambahan, full sync, restart worker, atau production deployment.
+
+## 2026-12-09 WIB — Worklog pada detail ticket
+
+- Permintaan: tampilkan worklog di dalam detail ticket, bukan di setiap baris tabel.
+- Perubahan: `findTicketDetail` memilih `last_updated_work_log`; `GET /tickets/:incident` menyertakannya pada DTO detail; drawer ticket menampilkan bagian “Worklog terakhir” dengan teks multiline dan empty state saat null. DTO daftar tidak ditambah field tersebut.
+- Akses: detail tetap melalui permission `tickets.read` dan predicate scope query. Role API memiliki grant kolom `last_updated_work_log`; grant `source_payload` tetap ditolak. Verifikasi lokal menunjukkan `api_can_read_worklog=true`, `api_can_read_payload=false`. Tidak ada request NOSSA.
+- Dokumen: Data Contract, Field Mapping, Security, dan ADR-093 mencatat batas paparan tersebut.
+- Tes: RED sebelumnya menunjukkan nilai tidak tersedia di hasil detail. GREEN: `DATABASE_URL='postgresql://pakbreng@localhost/dompis_v3_test_detail_worklog_20261209?host=%2Ftmp' DOMPIS_TEST_DATABASE_NAME='dompis_v3_test_detail_worklog_20261209' bun test packages/db/src/ticket-detail-worklog.test.ts` — 1 lulus, 0 gagal, 4 assertion. `bun run typecheck` — web Svelte 0 error/0 warning, API dan worker lulus. `git diff --check` lulus. Tidak dilakukan browser E2E.
+- Rollback: hapus field dari query/DTO/drawer dan cabut grant kolom worklog API.

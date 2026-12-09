@@ -147,6 +147,7 @@ export async function findTicketDetail(
 			gamasIncident: schema.tickets.gamasIncident,
 			flaggingManja: schema.tickets.flaggingManja,
 			classificationFlag: schema.tickets.classificationFlag,
+			lastUpdatedWorkLog: schema.tickets.lastUpdatedWorkLog,
 			qualityFlags: schema.tickets.qualityFlags,
 			version: schema.tickets.version,
 			workzoneId: schema.workzones.id,
