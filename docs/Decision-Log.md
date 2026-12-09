@@ -907,3 +907,11 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - UI behavior: keep the population control read-only to show `Open saja` on open tabs and `Semua riwayat (Close)` on Close. Preserve other filters and server-side scope. Unknown lifecycle tickets appear in neither open nor Close. Show Close's count from an independent all-history closed overview query; do not reuse the active open overview total.
 - Consequences: closed tickets do not appear in B2C/B2B/Validasi; the special cross-lifecycle Validasi list behavior from ADR-095 no longer applies. No lifecycle status mappings or database rows change.
 - Rollback: restore prior population selection behavior and ADR-095 Validasi query semantics; no schema or data rollback is needed.
+
+## ADR-097 — Freeze closed ticket age at resolvedAt (2026-12-09 WIB)
+
+- Status: owner-approved clarification in this conversation.
+- Decision: calculate age from `reportedAt` through the current time while lifecycle is open. For lifecycle `closed`, stop at `resolvedAt` only. If `reportedAt` or `resolvedAt` is missing, show unavailable age; do not fall back to `closedAt` or keep the age running. Apply the rule to Ticket Management and Detail WO HI.
+- Rationale: owner clarified that v2 `closedAt` represented technician closing through the DOMPIS application, a workflow not present in v3. The source resolution date is the selected stop time.
+- Consequences: add nullable `resolvedAt` to the scoped ticket list DTO and reuse it in Detail WO HI. The PRD's generic closed age wording is narrowed to age displays; report date and hourly close predicates continue using their own documented fields. No stored ticket values, schema, or lifecycle mapping change.
+- Rollback: restore current-time-only age calculation and remove `resolvedAt` from the list DTO; no database rollback.

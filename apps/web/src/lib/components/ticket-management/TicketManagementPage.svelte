@@ -3,6 +3,7 @@
 	import { onMount } from 'svelte';
 	import { ticketManagementBuckets, type TicketBucket } from '#lib/ticket-management-buckets.js';
 	import { ticketComplianceLabel } from './ticket-compliance-label';
+	import { formatTicketAge } from './ticket-age';
 	import {
 		applyTicketManagementView,
 		readTicketManagementView,
@@ -19,6 +20,7 @@
 		status: string;
 		lifecycle: string;
 		reportedAt: string | null;
+		resolvedAt: string | null;
 		statusAt: string | null;
 		bookingAt: string | null;
 		operationalBucket: string;
@@ -579,16 +581,6 @@
 		}).format(parsedDate);
 	}
 
-	function formatAge(value: string | null): string {
-		if (!value) return 'Tanggal laporan belum tersedia';
-		const ageMilliseconds = Date.now() - new Date(value).getTime();
-		if (!Number.isFinite(ageMilliseconds) || ageMilliseconds < 0) return 'Usia belum tersedia';
-		const totalHours = Math.floor(ageMilliseconds / 3_600_000);
-		const days = Math.floor(totalHours / 24);
-		const remainingHours = totalHours % 24;
-		return days > 0 ? `${days} hari ${remainingHours} jam` : `${totalHours} jam`;
-	}
-
 	function bucketLabel(value: string): string {
 		return bucketOptions.find((option) => option.value === value)?.label ?? 'Belum terklasifikasi';
 	}
@@ -818,7 +810,7 @@
 									<td>{formatDate(ticket.displayedMaxTtrAt)}<small class="cell-subtitle">{maxTtrSourceLabel(ticket.displayedMaxTtrSource)}</small></td>
 									<td><span class:warning-text={currentCountdownState(ticket) === 'near'} class:danger-text={currentCountdownState(ticket) === 'over'}>{countdownLabel(currentCountdownState(ticket))}</span>{#if ticket.priorityCountdownAt}<small class="cell-subtitle">{countdownRemainingLabel(ticket.priorityCountdownAt)}</small>{/if}</td>
 									<td><span class:warning-text={ticket.ttrComplianceStatus === 'not_comply'}>{ticketComplianceLabel(ticket.ttrComplianceStatus)}</span>{#if ticket.manjaTtrComplianceStatus}<small class="cell-subtitle">MANJA: {ticketComplianceLabel(ticket.manjaTtrComplianceStatus)}</small>{/if}</td>
-									<td class="age-cell">{formatAge(ticket.reportedAt)}{#if ticket.qualityFlags.length}<small class="cell-subtitle warning-text">Perlu pemeriksaan</small>{/if}</td>
+										<td class="age-cell">{formatTicketAge(ticket.reportedAt, ticket.lifecycle, ticket.resolvedAt, currentTimeMilliseconds)}{#if ticket.qualityFlags.length}<small class="cell-subtitle warning-text">Perlu pemeriksaan</small>{/if}</td>
 									{#if validationOnly}<td class="validation-note">Perlu pengecekan di Insera</td>{/if}
 								</tr>
 							{/each}
@@ -873,7 +865,7 @@
 					<div><dt>Pembaruan sumber</dt><dd>{formatDate(selectedTicket.sourceUpdatedAt)}</dd></div>
 				</dl></section>
 				<section class="detail-section"><h3>Kecepatan penanganan</h3><dl>
-					<div><dt>Usia ticket</dt><dd>{formatAge(selectedTicket.reportedAt)}</dd></div>
+						<div><dt>Usia ticket</dt><dd>{formatTicketAge(selectedTicket.reportedAt, selectedTicket.lifecycle, selectedTicket.resolvedAt, currentTimeMilliseconds)}</dd></div>
 					<div><dt>Max TTR</dt><dd>{formatDate(selectedTicket.displayedMaxTtrAt)} · {maxTtrSourceLabel(selectedTicket.displayedMaxTtrSource)}</dd></div>
 					<div><dt>Countdown</dt><dd>{countdownLabel(currentCountdownState(selectedTicket))} · {countdownRemainingLabel(selectedTicket.priorityCountdownAt)} · {formatDate(selectedTicket.priorityCountdownAt)}</dd></div>
 					<div><dt>Compliance SLA</dt><dd>{ticketComplianceLabel(selectedTicket.ttrComplianceStatus)}</dd></div>

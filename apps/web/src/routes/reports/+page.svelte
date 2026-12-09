@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { ticketAgeMilliseconds } from '#lib/ticket-age.js';
 	type View = 'semesta' | 'rekap' | 'detail';
 	type ReportTicket = {
 		incident: string; status: string; lifecycle: string; operationalBucket: string;
@@ -119,11 +120,9 @@
 	function labelBucket(value: string): string { return value.replaceAll('_', ' '); }
 	function labelLifecycle(value: string): string { return value === 'open' ? 'Aktif' : value === 'closed' ? 'Ditutup' : 'Belum dikenal'; }
 	function formatAge(item: ReportTicket): string {
-		if (!item.reportedAt) return '—';
-		const start = Date.parse(item.reportedAt);
-		const finish = Date.parse(item.lifecycle === 'closed' && item.closedAt ? item.closedAt : page?.asOf ?? '');
-		if (!Number.isFinite(start) || !Number.isFinite(finish) || finish < start) return '—';
-		const hours = Math.floor((finish - start) / 3_600_000);
+		const ageMilliseconds = ticketAgeMilliseconds(item.reportedAt, item.lifecycle, item.resolvedAt, Date.parse(page?.asOf ?? ''));
+		if (ageMilliseconds === null) return '—';
+		const hours = Math.floor(ageMilliseconds / 3_600_000);
 		const days = Math.floor(hours / 24);
 		return days > 0 ? `${days}h ${hours % 24}j` : `${hours}j`;
 	}

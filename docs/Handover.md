@@ -6074,3 +6074,11 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: formatter UI memetakan status API `comply` ke `comply` dan `not_comply` ke `not comply`; status null tetap `Belum dinilai`.
 - Data: tidak ada backfill row DB. `tickets.ttr_comply_status` sudah dibatasi ke nilai `comply`/`not_comply`, dan UI memakai status yang dihitung API dari fakta ticket saat dibaca. Perubahan formatter berlaku pada semua ticket existing.
 - Verifikasi: tes formatter 1 lulus/3 assertions; `bun run typecheck` dan `bun run build` lulus; pencarian tidak menemukan label “Patuh/Tidak patuh” yang tersisa di komponen Ticket Management.
+
+## 2026-12-09 WIB — Bekukan usia ticket closed pada resolve date
+
+- Keputusan owner: usia ticket open berjalan dari `reportedAt` hingga waktu sekarang; usia lifecycle closed berakhir pada `resolvedAt` saja. `closedAt` tidak digunakan karena pada v2 menandai aksi closing teknisi melalui aplikasi DOMPIS, yang tidak ada di v3.
+- Perubahan: tambahkan `resolvedAt` ke DTO list ticket dan gunakan aturan usia yang sama di Ticket Management serta Detail WO HI. Ticket closed tanpa `reportedAt` atau `resolvedAt` menampilkan usia tidak tersedia; `closedAt` tidak menjadi fallback. Usia open tetap bergerak berdasarkan jam reaktif Ticket Management; Detail WO HI memakai `asOf` respons.
+- Keputusan dicatat pada ADR-097 dan definisi usia PRD diperjelas. Tidak ada perubahan data tersimpan.
+- Verifikasi: tes usia 5 lulus; API auth integration 1 tes/167 assertion lulus pada database disposable `dompis_v3_test_detail_worklog_20261209`; typecheck dan build lulus setelah perubahan review, dan `git diff --check` lulus. Fixture API memakai transaksi rollback.
+- Review: jam reaktif diteruskan ke formatter open; tanggal resolve diterapkan juga pada Detail WO HI, dan PRD membedakan usia dari tanggal hourly close.

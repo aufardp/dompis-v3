@@ -115,6 +115,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				{
 					incident: `AUTH-CLOSED-${suffix}`.toUpperCase(), workzoneId: allowedWorkzone.id, sourceWorkzone: allowedWorkzoneCode,
 					status: 'FINALCHECK', lifecycle: 'closed', dataOrigin: 'legacy', migratedAt: new Date(),
+					resolvedAt: new Date('2026-11-27T10:30:00Z'),
 					closedAt: new Date('2026-11-27T11:00:00Z'),
 					operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				},
@@ -364,7 +365,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(Object.keys(pageOne.items[0] ?? {}).sort()).toEqual([
 				'bookingAt', 'classificationFlag', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource', 'incident',
 				'jenisTiket1', 'jenisTiket2', 'lifecycle', 'manjaTtrComplianceStatus', 'operationalBucket', 'priorityCountdownAt',
-				'priorityCountdownNearThresholdMilliseconds', 'qualityFlags', 'reportedAt', 'status', 'statusAt', 'ttrComplianceStatus', 'workzone'
+				'priorityCountdownNearThresholdMilliseconds', 'qualityFlags', 'reportedAt', 'resolvedAt', 'status', 'statusAt', 'ttrComplianceStatus', 'workzone'
 			].sort());
 			expect(Object.keys(pageOne.items[0]?.workzone ?? {}).sort()).toEqual([
 				'area', 'branch', 'code', 'name', 'region', 'serviceArea'
@@ -394,9 +395,10 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(closeTabResponse.status).toBe(200);
-			const closeTab = await closeTabResponse.json() as { items: Array<{ incident: string; status: string; lifecycle: string }> };
+			const closeTab = await closeTabResponse.json() as { items: Array<{ incident: string; status: string; lifecycle: string; resolvedAt: string | null }> };
 			expect(closeTab.items).toEqual([expect.objectContaining({
-				incident: `AUTH-CLOSED-${suffix}`.toUpperCase(), status: 'FINALCHECK', lifecycle: 'closed'
+				incident: `AUTH-CLOSED-${suffix}`.toUpperCase(), status: 'FINALCHECK', lifecycle: 'closed',
+				resolvedAt: '2026-11-27T10:30:00.000Z'
 			})]);
 			const closeTabOverviewResponse = await ticketApp.handle(new Request('http://localhost/tickets/overview?population=all&lifecycle=closed', {
 				headers: { cookie: `__Host-dompis_session=${token}` }
