@@ -6082,3 +6082,9 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Keputusan dicatat pada ADR-097 dan definisi usia PRD diperjelas. Tidak ada perubahan data tersimpan.
 - Verifikasi: tes usia 5 lulus; API auth integration 1 tes/167 assertion lulus pada database disposable `dompis_v3_test_detail_worklog_20261209`; typecheck dan build lulus setelah perubahan review, dan `git diff --check` lulus. Fixture API memakai transaksi rollback.
 - Review: jam reaktif diteruskan ke formatter open; tanggal resolve diterapkan juga pada Detail WO HI, dan PRD membedakan usia dari tanggal hourly close.
+
+## 2026-12-09 WIB — Tampilkan Service Area pada kolom Workzone
+
+- Perubahan: kolom daftar Ticket Management kini menampilkan kode Workzone dan nama Service Area. Judul kolom diperjelas menjadi `Workzone / Service Area`; nama Service Area kosong ditampilkan `—`. DTO API sudah menyediakan field tersebut, jadi tidak ada perubahan API atau database.
+- Tes formatter label ditambahkan untuk nama Service Area dan nilai kosong.
+- Verifikasi: tes label 2 lulus; `bun run typecheck` dan `bun run build:web` lulus.
