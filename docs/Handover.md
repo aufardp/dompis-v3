@@ -2,6 +2,19 @@
 
 Purpose: record the end of every AI agent change, including docs-only, migration, bug fix, failed attempt, or verification. Append entry, never erase prior decisions. Do not log credentials, full customer payload or personal data. Use UTC timestamp plus WIB where useful; record exact branch/commit when available. Latest verified status is not necessarily newest planned task.
 
+## 2026-12-10 WIB — Pisahkan angka tab Open saat tab Close aktif
+
+- Agent / branch / commit: Codex; current workspace; uncommitted.
+- Task / acceptance: saat Close aktif, daftar dan angka Close tetap memakai tiket resolved hari ini; angka Semua, B2C, B2B, dan Validasi tetap dihitung dari populasi Open dengan filter dan scope yang sama.
+- Status: implemented; automated verification not run.
+- Before / after: tab counts used the active Close overview (`closed_today`), causing other tab values to show zero when no matching tickets resolved today. Close view now fetches a separate Open overview for the Open/Validasi tab counts and retains the Close overview for the Close count and summary.
+- Files changed: `apps/web/src/lib/components/ticket-management/TicketManagementPage.svelte`; handover appended.
+- DB / API: no schema or API changes; requests remain permission- and scope-filtered.
+- Tests: not run. Typecheck/build not run.
+- Risks: if the separate Open overview request fails, those tab counts show `…`; Close list and count continue using the Close overview.
+- Rollback: remove `openTabOverview` and use `ticketOverview` for the Open/Validasi tab badges.
+- Next: run web typecheck and ticket-management UI tests when requested.
+
 ## 2026-12-10 02:09 WIB — Close tab harian memakai resolvedAt
 
 - Agent / branch / commit: Codex; current workspace; uncommitted.

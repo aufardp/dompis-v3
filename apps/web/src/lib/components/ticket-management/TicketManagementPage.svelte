@@ -101,7 +101,9 @@
 	let scopeOptionsError = $state('');
 	let tickets = $state<TicketListItem[]>([]);
 	let ticketOverview = $state<TicketOverview | null>(null);
+	let openTabOverview = $state<TicketOverview | null>(null);
 	let closeTabCount = $state<number | null>(null);
+	let tabOverview = $derived(closeOnly ? openTabOverview : ticketOverview);
 	let displayedOverviewTotal = $derived(ticketOverview
 		? validationOnly ? ticketOverview.needsValidation
 			: kpiSeg === 'b2c' ? ticketOverview.kpiSeg.b2c
@@ -428,7 +430,9 @@
 		const parameters = buildFilterParameters();
 		const selectedView = readTicketManagementView(parameters);
 		closeTabCount = null;
-		if (selectedView !== 'close') void loadCloseTabCount(parameters, request);
+		openTabOverview = null;
+		if (selectedView === 'close') void loadOpenTabOverview(parameters, request);
+		else void loadCloseTabCount(parameters, request);
 		parameters.delete('kpiSeg');
 		parameters.delete('needsValidation');
 		try {
@@ -449,6 +453,26 @@
 			if (request === overviewRequest) overviewError = true;
 		} finally {
 			if (request === overviewRequest) overviewLoading = false;
+		}
+	}
+
+	async function loadOpenTabOverview(parameters: URLSearchParams, request: number): Promise<void> {
+		const openParameters = applyTicketManagementView(parameters, 'all');
+		openParameters.delete('kpiSeg');
+		openParameters.delete('needsValidation');
+		try {
+			const response = await fetch(`/tickets/overview?${openParameters.toString()}`, {
+				credentials: 'same-origin', cache: 'no-store'
+			});
+			if (response.status === 401) {
+				await goto('/');
+				return;
+			}
+			if (!response.ok) throw new Error('open_ticket_tab_counts_unavailable');
+			const payload = await response.json() as TicketOverview;
+			if (request === overviewRequest) openTabOverview = payload;
+		} catch {
+			if (request === overviewRequest) openTabOverview = null;
 		}
 	}
 
@@ -701,7 +725,7 @@
 		<div class="view-tabs" role="group" aria-label="Segmen dan lifecycle ticket">
 			{#each kpiSegmentOptions as option (option.value)}
 				{@const tabView = option.value || 'all'}
-				{@const tabCount = ticketManagementTabCount(tabView, ticketOverview)}
+				{@const tabCount = ticketManagementTabCount(tabView, tabOverview)}
 				<button class:tab-active={!validationOnly && !closeOnly && kpiSeg === option.value} type="button" aria-pressed={!validationOnly && !closeOnly && kpiSeg === option.value} onclick={() => selectKpiSegment(option.value)}>
 					<span>{option.label}</span>
 					<strong>{tabCount?.toLocaleString('id-ID') ?? '…'}</strong>
@@ -709,7 +733,7 @@
 			{/each}
 			<button class:tab-active={validationOnly} type="button" aria-pressed={validationOnly} onclick={selectValidation}>
 				<span>Validasi</span>
-				<strong>{ticketOverview?.needsValidation.toLocaleString('id-ID') ?? '…'}</strong>
+				<strong>{tabOverview?.needsValidation.toLocaleString('id-ID') ?? '…'}</strong>
 			</button>
 			<button class:tab-active={closeOnly} type="button" aria-pressed={closeOnly} onclick={selectClose}>
 				<span>Close</span>
