@@ -32,6 +32,8 @@ TTR fields contain decimals, strings (including .085), zero and null. Preserve t
 
 The supplied incident pair demonstrates case variants between `/nossa` and `/nossa-closed` for `summary`, `channel`, `customer_segment`, `service_id`, `service_no`, `service_type`, `witel`, and `last_updated_work_log`. The closed row also contains two property names with a leading CRLF (`JML_TIKET_ANAK_GAMAS` and `TOTAL_INTERNET_INDIHOME`). Recognize only these observed aliases listed in [Field Mapping](Field-Mapping.md), including those exact CRLF-prefixed names. Reject or quarantine collisions created by normalization; do not apply broad case folding, whitespace trimming, or key rewriting to arbitrary unknown fields. This fixture-specific compatibility rule is not evidence that every upstream response contains malformed keys.
 
+Every accepted ticket observation retains its complete upstream `data[]` object in `tickets.source_payload` JSONB alongside the mapped canonical columns. JSONB preserves the complete parsed object and values, not the original HTTP body's whitespace or property order. The snapshot is internal source data and is never returned by ticket APIs. Rejected rows remain redacted in quarantine.
+
 ## Owner-authorized live probe — 2026-11-29 WIB
 
 The owner approved at most 12 GET requests and 10 per minute. Exactly 12 requests returned HTTP 200 with valid object envelopes, spaced by at least 6.2 seconds between starts. No retry, mutation, credentials, incident identifiers, or raw payloads are included in the evidence below.

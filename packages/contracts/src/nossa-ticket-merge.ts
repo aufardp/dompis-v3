@@ -4,6 +4,8 @@ export interface NossaTicketObservationForMerge {
 	readonly incident: string;
 	readonly status: string;
 	readonly fields: NossaTicketSourceFields;
+	/** Full upstream data[] item, kept internally and never returned by ticket DTOs. */
+	readonly sourcePayload?: Readonly<Record<string, unknown>>;
 }
 
 /** Merge only present source keys, then recompute deterministic derived fields from the effective state. */
@@ -21,6 +23,7 @@ export function mergeNossaTicketObservation<Derived extends object>(
 	const effectiveSourceState: Readonly<Record<string, unknown>> = {
 		...(previous ?? {}),
 		...observation.fields,
+		...(observation.sourcePayload === undefined ? {} : { sourcePayload: observation.sourcePayload }),
 		incident: observation.incident,
 		status: observation.status
 	};

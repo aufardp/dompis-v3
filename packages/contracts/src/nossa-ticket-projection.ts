@@ -2,6 +2,7 @@ import { normalizeIncident } from './incident';
 import { readNossaRowAliases } from './nossa-row-aliases';
 import { parseSourceTimestamp } from './source-timestamp';
 
+// validationReason stores only the rule marker, never the raw free-text work log.
 type TicketSourceField =
 	| 'sourceTicket' | 'sourceSegment' | 'channel' | 'customerSegment' | 'serviceId' | 'serviceType'
 	| 'technology' | 'gamasIncident' | 'reportedAt' | 'ttrCustomerRaw' | 'status' | 'sourceUpdatedAt'
@@ -9,7 +10,7 @@ type TicketSourceField =
 	| 'solutionSegment' | 'actualSolution' | 'classificationId' | 'ttrPendingRaw' | 'customerType'
 	| 'isObsolete' | 'resolvedAt' | 'cDescriptionServiceId' | 'ttrEndToEndRaw' | 'guaranteeStatus'
 	| 'bookingAt' | 'ttrSlgRaw' | 'realm' | 'sourceDistrict' | 'sourceTifRegion' | 'sourceInsertedAt'
-	| 'solutionCode' | 'lastWorkLogAt' | 'summary' | 'serviceNo';
+	| 'solutionCode' | 'lastWorkLogAt' | 'summary' | 'serviceNo' | 'validationReason';
 
 export type NossaTicketSourceFields = Partial<Record<TicketSourceField, string | number | boolean | null>>;
 
@@ -48,8 +49,11 @@ const numericFields = {
 } as const satisfies Readonly<Record<string, TicketSourceField>>;
 
 const approvedSourceKeys = [
-	...Object.keys(textFields), ...Object.keys(smallintFields), ...Object.keys(timestampFields), ...Object.keys(numericFields), 'ISOBSOLETE'
+	...Object.keys(textFields), ...Object.keys(smallintFields), ...Object.keys(timestampFields), ...Object.keys(numericFields),
+	'ISOBSOLETE', 'last_updated_work_log'
 ];
+
+export const TECH_CLOSED_VALIDATION_REASON = 'last_updated_work_log_contains_tech_closed';
 
 function numericDecimal(value: unknown): string | null {
 	if (typeof value === 'string') {
@@ -84,6 +88,12 @@ export function projectNossaTicketSourceFields(
 			return { ok: false, reason: 'invalid_source_field', field: sourceKey };
 		}
 		(fields as Record<string, unknown>)[targetKey] = value;
+	}
+	if (Object.hasOwn(aliases.fields, 'last_updated_work_log')) {
+		const workLog = aliases.fields.last_updated_work_log;
+		fields.validationReason = typeof workLog === 'string' && workLog.toLowerCase().includes('tech closed')
+			? TECH_CLOSED_VALIDATION_REASON
+			: null;
 	}
 	for (const [sourceKey, targetKey] of Object.entries(timestampFields)) {
 		if (!Object.hasOwn(source, sourceKey)) continue;

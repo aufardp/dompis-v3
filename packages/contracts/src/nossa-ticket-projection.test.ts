@@ -36,6 +36,20 @@ describe('projectNossaTicketSourceFields', () => {
 		expect(explicitNull.fields.actualSolution).toBe(null);
 	});
 
+	test('derives a validation marker from Tech Closed while keeping the raw work log out of typed fields', () => {
+		const matched = projectNossaTicketSourceFields({
+			Incident: 'INC-VALIDATE-1', Status: 'BACKEND', Last_Updated_Work_Log: 'Technician update: TECH CLOSED, waiting customer'
+		});
+		const noMatch = projectNossaTicketSourceFields({
+			Incident: 'INC-VALIDATE-2', Status: 'BACKEND', last_updated_work_log: 'Technician is on the way'
+		});
+		const omitted = projectNossaTicketSourceFields({ Incident: 'INC-VALIDATE-3', Status: 'BACKEND' });
+
+		expect(matched.ok && matched.fields.validationReason).toBe('last_updated_work_log_contains_tech_closed');
+		expect(noMatch.ok && noMatch.fields.validationReason).toBeNull();
+		expect(omitted.ok && Object.hasOwn(omitted.fields, 'validationReason')).toBe(false);
+	});
+
 	test('rejects invalid required and typed source values without coercion', () => {
 		expect(projectNossaTicketSourceFields({ Incident: 'INC-3', Status: 4 })).toEqual({
 			ok: false, reason: 'invalid_source_field', field: 'Status'

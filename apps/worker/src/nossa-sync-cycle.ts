@@ -51,7 +51,7 @@ export function runNossaSyncCycleWithDatabase(input: NossaSyncCycleDatabaseInput
 	});
 }
 
-/** Writes only allowlisted projections. Scan outcomes remain provisional and never advance checkpoints. */
+/** Writes typed projections plus the full source row snapshot. Scan outcomes remain provisional and never advance checkpoints. */
 export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<NossaSyncCycleResult> {
 	if (input.request.resource !== input.sourceEndpoint || input.stream !== (input.sourceEndpoint === 'nossa' ? 'open' : 'closed')) {
 		throw new Error('nossa_sync_stream_resource_mismatch');
@@ -70,7 +70,11 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 			rejections.push({ incident: observation.incident, reason: projected.reason, fingerprint });
 			continue;
 		}
-		observations.push({ incident: projected.incident, status: projected.status, fields: projected.fields as NossaTicketSourceFields });
+		observations.push({
+			incident: projected.incident, status: projected.status,
+			fields: projected.fields as NossaTicketSourceFields,
+			sourcePayload: observation.sourceRow
+		});
 	}
 	for (let offset = 0; offset < observations.length; offset += writeBatchSize) {
 		await input.writeBatch({

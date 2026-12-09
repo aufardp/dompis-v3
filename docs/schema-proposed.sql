@@ -75,6 +75,7 @@ CREATE TABLE tickets (
  workzone_id uuid REFERENCES workzone(id), source_workzone text, source_witel text, source_region text,
  status text NOT NULL, lifecycle text NOT NULL CHECK(lifecycle IN ('open','closed','unknown')),
  data_origin text NOT NULL CHECK(data_origin IN ('legacy','nossa','nossa_closed')),
+ source_payload jsonb, -- full latest NOSSA data[] item; never expose in API/UI
  migrated_at timestamptz, first_source_seen_at timestamptz,
  source_endpoint text CHECK(source_endpoint IN ('nossa','nossa_closed')),
  reported_at timestamptz, status_at timestamptz, booking_at timestamptz,

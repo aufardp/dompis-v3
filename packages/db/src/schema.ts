@@ -174,6 +174,8 @@ export const tickets = pgTable('tickets', {
 	status: text('status').notNull(),
 	lifecycle: text('lifecycle').notNull(),
 	dataOrigin: text('data_origin').notNull(),
+	/** Latest complete NOSSA data[] item; sensitive and never exposed by API DTOs. */
+	sourcePayload: jsonb('source_payload'),
 	migratedAt: timestamptz('migrated_at'),
 	firstSourceSeenAt: timestamptz('first_source_seen_at'),
 	sourceEndpoint: text('source_endpoint'),

@@ -122,3 +122,7 @@ Before writes: identify target, inspect schema and dependencies, preview matchin
 | Authorization | Owner's standing local-development read/write authorization plus this named disposable test target. |
 | Principal and scope | Local `pakbreng` administrative session, only for create, run migrations, aggregate schema verification, then drop this database. No business rows from `dompis_v3` are copied. |
 | Rollback | Drop only `dompis_v3_test_migration_reconcile` after evidence capture. Do not drop or reset any other database. |
+
+## Task-specific local schema approval — source payload migration (2026-12-08 WIB)
+
+The owner explicitly authorized applying the source-payload migration to persistent local development database `dompis_v3` and testing complete ticket-payload persistence. Drizzle applied pending migrations `0012_mixed_hawkeye.sql` and `0013_parallel_human_robot.sql`; the former creates/seeds `sync_request_gate`, and the latter adds nullable `tickets.source_payload jsonb`. Post-migration checks confirmed 1,221,480 ticket rows unchanged, all source payloads NULL, and 14 migration records. Readback tests ran only in a separately created disposable database, which was dropped afterward. No ticket rows, role grants, sync worker, live endpoint, or production target were changed. `dompis_api` currently retains SELECT access to `source_payload` through its table grant; the provisioning SQL was updated but not applied. Restrict and verify that grant before enabling live payload sync. See `docs/runbooks/2026-12-08-source-payload-local-migration.md`.

@@ -19,18 +19,22 @@ function page(
 }
 
 test('writes validated page observations in bounded batches and leaves coverage provisional', async () => {
-	const writes: Array<{ incidents: string[]; countPage: false }> = [];
+	const writes: Array<{ incidents: string[]; sourcePayload: Readonly<Record<string, unknown>> | undefined; countPage: false }> = [];
 	const result = await runNossaSyncCycle({
 		runId: '00000000-0000-4000-8000-000000000001',
 		stream: 'open', sourceEndpoint: 'nossa',
 		request: { baseUrl: 'https://bridge.example', resource: 'nossa', limit: 10, dateFrom: '2026-12-02', dateTo: '2026-12-03' },
 		fetchPage: async ({ offset }) => page(offset, offset === 0 ? [baseRow] : []),
 		derive: () => ({ lifecycle: 'open', operationalBucket: 'IN_PROGRESS', kpiSeg: 'UNKNOWN', ruleVersion: 'test' }),
-		writeBatch: async (batch) => { writes.push({ incidents: batch.observations.map(({ incident }) => incident), countPage: batch.countPage }); },
+		writeBatch: async (batch) => { writes.push({
+			incidents: batch.observations.map(({ incident }) => incident),
+			sourcePayload: batch.observations[0]?.sourcePayload,
+			countPage: batch.countPage
+		}); },
 		onRejected: async () => {}
 	});
 
-	expect(writes).toEqual([{ incidents: ['INC-SYNTHETIC-1'], countPage: false }]);
+	expect(writes).toEqual([{ incidents: ['INC-SYNTHETIC-1'], sourcePayload: baseRow, countPage: false }]);
 	expect(result.scanState).toBe('observed_end');
 	expect(result.coverageProven).toBe(false);
 	expect(result.checkpointEligible).toBe(false);

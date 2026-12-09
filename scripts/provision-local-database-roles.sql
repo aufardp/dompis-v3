@@ -83,7 +83,21 @@ GRANT UPDATE (next_allowed_at, lease_token, lease_until, auth_paused, consecutiv
     circuit_until, updated_at) ON sync_request_gate TO dompis_worker;
 
 GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessions,
-    areas, regions, branches, service_areas, workzones, tickets, audit_events TO dompis_api;
+    areas, regions, branches, service_areas, workzones, audit_events TO dompis_api;
+-- Keep the retained NOSSA source snapshot unreadable to the API database role.
+REVOKE SELECT ON tickets FROM dompis_api;
+GRANT SELECT (id, incident, workzone_id, source_workzone, source_witel, source_region,
+    status, lifecycle, data_origin, migrated_at, first_source_seen_at, source_endpoint,
+    reported_at, status_at, booking_at, resolved_at, closed_at, source_updated_at,
+    source_ticket, channel, source_segment, service_id, classification_id, classification_flag,
+    classification_path, customer_segment, customer_type, service_type, service_no,
+    jenis_tiket_1, jenis_tiket_2, operational_bucket, kpi_seg, guarantee_status, gamas_incident,
+    owner_group, summary, source_district, source_tif_region, technology, realm, is_obsolete,
+    last_work_log_at, source_inserted_at, ttr_customer_raw, ttr_end_to_end_raw, ttr_pending_raw,
+    ttr_slg_raw, actual_solution, c_description_serviceid, solution_code, solution_segment,
+    symptom, pending_reason, sqm_update_reason, flagging_manja, flagging_datin, needs_validation,
+    validation_reason, sla_seconds, ttr_deadline_at, ttr_comply_status, rule_version,
+    quality_flags, source_hash, version, created_at, updated_at) ON tickets TO dompis_api;
 GRANT SELECT ON ticket_workzone_rollups, ticket_workzone_rollup_state TO dompis_api;
 -- Ticket readers may see run status and pending counts, but not incident or payload columns.
 GRANT SELECT (id, stream, status, started_at, finished_at, rejected) ON sync_runs TO dompis_api;

@@ -29,8 +29,8 @@ Sidebar: Ticket Management (Overview dengan tujuh tautan halaman bucket: Custome
 │ DOMPIS         │ Ticket Management      Sinkron: 14.02 WIB   User │
 │ Overview       ├──────────────────────────────────────────────────┤
 │   Customer     │ Customer · Ticket Management                      │
-│   Proactive    │ [Aktif+hari ini] [Aktif] [Ditutup] [Anomali] ... │
-│   Unspec       │ Cari incident / service no       Filter          │
+│   Proactive    │ [Semua] [B2C] [B2B] [Validasi]                 │
+│   Unspec       │ Cari incident | Populasi | Filter               │
 │   Non Technical├──────────────────────────────────────────────────┤
 │   SQM Update   │ Incident | Status | Workzone | Age | SLA | ...   │
 │   Obsolete     │ ...                                              │
@@ -42,7 +42,7 @@ Sidebar: Ticket Management (Overview dengan tujuh tautan halaman bucket: Custome
 └────────────────┴──────────────────────────────────────────────────┘
 ```
 
-Overview menampilkan ringkasan lintas bucket dan pintasan ke tiap halaman bucket. Setiap halaman bucket memakai tabel bersama dengan bucket yang dikunci dari route; tab di atas tabel memilih populasi tiket yang didukung API (Aktif + ditutup hari ini, Aktif, Ditutup hari ini, Status belum dikenal, Anomali data, Semua riwayat). Filter URL, scope, pagination, detail, dan pembaruan SSE tetap memakai perilaku Ticket Management yang sama. Segmentasi B2C/B2B tidak ditambahkan sebagai tab karena kontrak daftar saat ini belum menyediakan filter segmen yang setara.
+Overview menampilkan ringkasan lintas bucket dan pintasan ke tiap halaman bucket. Setiap halaman bucket memakai tabel bersama dengan bucket yang dikunci dari route. Tab Semua/B2C/B2B menyaring `kpi_seg` di server. Tab Validasi memakai `needs_validation` dari aturan v3 dan membaca semua lifecycle; pemilihan populasi lain tetap tersedia pada tab lain. Filter URL, scope, pagination, detail, dan pembaruan SSE tetap memakai perilaku Ticket Management yang sama.
 
 ## Components & interactions
 - `AppShell`, `SidebarNav`, `FreshnessIndicator`, `MetricCard`, `OperationalFilters`, `TicketTable`, `StatusBadge`, `TicketDrawer`, `CursorPager`, `EmptyState`, `ErrorState`, `ExportDialog`, `RekapMatrix`, `TrendChart`. Svelte typed props; no arbitrary HTML from source payload.

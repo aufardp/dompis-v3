@@ -29,10 +29,13 @@ const bucketQuery = t.Union([
 const populationQuery = t.Union([
 	t.Literal('current'), t.Literal('open'), t.Literal('closed_today'), t.Literal('unknown'), t.Literal('anomaly'), t.Literal('all')
 ]);
+const kpiSegQuery = t.Union([t.Literal('b2c'), t.Literal('b2b')]);
 const listQuery = t.Object({
 	population: t.Optional(populationQuery),
 	lifecycle: t.Optional(lifecycleQuery),
 	bucket: t.Optional(bucketQuery),
+	kpiSeg: t.Optional(kpiSegQuery),
+	needsValidation: t.Optional(t.Literal('true')),
 	status: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
 	jenisTiket1: t.Optional(t.String({ minLength: 1, maxLength: 50 })),
 	jenisTiket2: t.Optional(t.String({ minLength: 1, maxLength: 50 })),
@@ -135,6 +138,8 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				population,
 				...(dayBounds ? { closedAtFrom: dayBounds.from, closedAtBefore: dayBounds.before } : {}),
 				...(query.lifecycle ? { lifecycle: query.lifecycle } : {}), ...(query.bucket ? { bucket: query.bucket } : {}),
+				...(query.kpiSeg ? { kpiSeg: query.kpiSeg } : {}),
+				...(query.needsValidation === 'true' ? { needsValidation: true } : {}),
 				...(status ? { status } : {}),
 				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
 				...(query.jenisTiket2 ? { jenisTiket2: query.jenisTiket2.trim() } : {}),
@@ -164,6 +169,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 						non_technical: t.Number(), sqm_update: t.Number(), obsolete: t.Number(), unknown: t.Number()
 					}),
 					kpiSeg: t.Object({ b2c: t.Number(), b2b: t.Number(), netral: t.Number(), unknown: t.Number() }),
+					needsValidation: t.Number(),
 					flagOverlays: t.Object({ manja: t.Number(), datin: t.Number() }),
 					asOf: t.String()
 				}),
@@ -196,6 +202,8 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				population,
 				lifecycle: query.lifecycle ?? null,
 				bucket: query.bucket ?? null,
+				kpiSeg: query.kpiSeg ?? null,
+				needsValidation: query.needsValidation ?? null,
 				status: status ?? null,
 				jenisTiket1: query.jenisTiket1 ?? null,
 				jenisTiket2: query.jenisTiket2 ?? null,
@@ -234,6 +242,8 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				...(dayBounds ? { closedAtFrom: dayBounds.from, closedAtBefore: dayBounds.before } : {}),
 				...(query.lifecycle ? { lifecycle: query.lifecycle } : {}),
 				...(query.bucket ? { bucket: query.bucket } : {}),
+				...(query.kpiSeg ? { kpiSeg: query.kpiSeg } : {}),
+				...(query.needsValidation === 'true' ? { needsValidation: true } : {}),
 				...(status ? { status } : {}),
 				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
 				...(query.jenisTiket2 ? { jenisTiket2: query.jenisTiket2.trim() } : {}),

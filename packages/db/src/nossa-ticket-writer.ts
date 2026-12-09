@@ -18,6 +18,7 @@ export interface NossaTicketWriteObservation {
 	readonly incident: string;
 	readonly status: string;
 	readonly fields: NossaTicketSourceFields;
+	readonly sourcePayload?: Readonly<Record<string, unknown>>;
 }
 
 export interface NossaTicketWriteBatchInput {
@@ -53,7 +54,10 @@ function sourceHash(observation: NossaTicketWriteObservation): Buffer {
 		Object.entries(observation.fields).sort(([left], [right]) => left.localeCompare(right))
 	);
 	return createHash('sha256')
-		.update(JSON.stringify({ incident: observation.incident, status: observation.status, fields: orderedFields }))
+		.update(JSON.stringify({
+			incident: observation.incident, status: observation.status, fields: orderedFields,
+			sourcePayload: observation.sourcePayload ?? null
+		}))
 		.digest();
 }
 

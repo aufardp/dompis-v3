@@ -9,6 +9,32 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 	const database = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
 	const runStream = 'open';
 	const incident = `SYNC-${randomUUID().toUpperCase()}`;
+	const sourceFieldNames = [
+		'Incident', 'Customer_Name', 'summary', 'Last_Work_Log_Date', 'last_updated_work_log', 'Source', 'Segment',
+		'channel', 'customer_segment', 'service_id', 'service_no', 'service_type', 'Top_Priority', 'Slg', 'Datek', 'RK',
+		'Technology', 'Induk_gamas', 'Reported_Date', 'TTR_Customer', 'TTR_Nasional', 'TTR_Regional', 'TTR_Witel',
+		'TTR_Mitra', 'TTR_Agent', 'Status', 'OSM_Resolved_Code', 'Last_Update_Ticket', 'Status_Date', 'Closed/Reopen_By',
+		'Resolved_By', 'Owner', 'Owner_Group', 'Workzone', 'witel', 'Regional', 'Symptom', 'Solution_Segment',
+		'Actual_Solution', 'reportedpriority', 'AssignedOwnerGroup', 'Customer_ID', 'Classificationid', 'Impacted_Site',
+		'RCA', 'ReportedBy', 'Name', 'Ttr_Pending', 'INCIDENT_DOMAIN', 'ASSIGN_TO', 'TKNODE', 'HOSTNAME',
+		'CUSTOMER_TYPE', 'EXTERNALSYSTEM_TICKETID', 'ROOTCAUSE', 'RESOLUTION', 'GAUL', 'TICKET_DETAILS', 'C_PARENT_ID',
+		'CONTACT_EMAIL', 'ISOBSOLETE', 'C_RESOLVE_DATE', 'C_PENDING_STATUS', 'C_DESCRIPTION_ASSIGMENT',
+		'C_DESCRIPTION_SERVICEID', 'TTR_END_TO_END', 'C_MYCX_RESULT', 'C_HOSTNAME_OLT', 'C_GUARANTE_STATUS',
+		'C_SERVICE_CATEGORY', 'SERVICE_IMPACT_GAMAS', 'C_BOOKING_DATE', 'C_SLG_TTR', 'C_PRIORITY', 'C_WORKING_HOUR',
+		'C_PACKAGE', 'C_REALM', 'C_IBOOSTER_ALERT_ID', 'TOTAL_SERVICE_INDIBIZ', 'TOTAL_SERVICE_INDIHOME',
+		'TOTAL_SERVICE_NODEB', 'TOTAL_ALL_SERVICE', 'TOTAL_LIS_INDIHOME', 'TOTAL_LIS_INDIBIZ', 'TOTAL_SERVICE_DATIN',
+		'TOTAL_SERVICE_VULA', 'TOTAL_SERVICE_SDWAN', 'TOTAL_SERVICE_WIFI', 'C_SOLUTION_DESCRIPTION', 'C_AREA_TIF',
+		'C_DISTRICT_TIF', 'C_REGIONAL_TIF', 'C_TSC_RESULT', 'C_SCC_RESULT', 'C_TSC_RESULT_CATEGORY', 'C_SLG_NCX',
+		'inserted_date', 'C_CTS_CAUSE', 'C_CTS_RESOLUTION', 'JML_TIKET_ANAK_GAMAS', 'C_SOLUTION_CODE',
+		'TOTAL_INTERNET_INDIHOME', 'C_DC_TYPE'
+	] as const;
+	const originalSourcePayload: Readonly<Record<string, unknown>> = {
+		...Object.fromEntries(sourceFieldNames.map((key) => [key, null])),
+		Incident: incident, summary: 'SYNTHETIC FULL SOURCE ROW', last_updated_work_log: 'Synthetic Tech Closed work log',
+		Segment: 3, GAUL: 0, ISOBSOLETE: 0, JML_TIKET_ANAK_GAMAS: 0,
+		unknown_future_field: { marker: 'preserved', values: [null, false, 0] }
+	};
+	const latestSourcePayload = { ...originalSourcePayload, Status: 'CLOSED', unknown_future_field: { latest: true } };
 	let runId: string | undefined;
 	const [revisionBefore] = await database`SELECT revision FROM sync_revision WHERE singleton=true`;
 	try {
@@ -18,27 +44,30 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 			deriveNossaTicketFields(state, createSourceVlookupResolver([]));
 		const first = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa',
-			observations: [{ incident, status: 'BACKEND', fields: { status: 'BACKEND', summary: 'SYNTHETIC SUMMARY' } }],
+			observations: [{ incident, status: 'BACKEND', fields: { status: 'BACKEND', summary: 'SYNTHETIC SUMMARY' }, sourcePayload: originalSourcePayload }],
 			derive
 		});
 		expect(first).toMatchObject({ inserted: 1, updated: 0, unchanged: 0, revisionAdvanced: true });
-		const [initial] = await database`SELECT id,version,first_source_seen_at,source_endpoint,summary FROM tickets WHERE incident=${incident}`;
+		const [initial] = await database`SELECT id,version,first_source_seen_at,source_endpoint,summary,source_payload FROM tickets WHERE incident=${incident}`;
+		expect(initial.source_payload).toEqual(originalSourcePayload);
+		expect(Object.keys(initial.source_payload as Record<string, unknown>)).toHaveLength(sourceFieldNames.length + 1);
 
 		const second = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa_closed',
-			observations: [{ incident, status: 'CLOSED', fields: { status: 'CLOSED', summary: null } }], derive
+			observations: [{ incident, status: 'CLOSED', fields: { status: 'CLOSED', summary: null }, sourcePayload: latestSourcePayload }], derive
 		});
 		expect(second).toMatchObject({ inserted: 0, updated: 1, unchanged: 0, revisionAdvanced: true });
-		const [changed] = await database`SELECT id,version,first_source_seen_at,source_endpoint,source_hash,summary FROM tickets WHERE incident=${incident}`;
+		const [changed] = await database`SELECT id,version,first_source_seen_at,source_endpoint,source_hash,summary,source_payload FROM tickets WHERE incident=${incident}`;
 		expect(changed.id).toBe(initial.id);
 		expect(changed.version).toBe('2');
 		expect(changed.first_source_seen_at).toEqual(initial.first_source_seen_at);
 		expect(changed.source_endpoint).toBe('nossa_closed');
 		expect(changed.summary).toBeNull();
+		expect(changed.source_payload).toEqual(latestSourcePayload);
 
 		const replay = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa_closed',
-			observations: [{ incident, status: 'CLOSED', fields: { status: 'CLOSED', summary: null } }], derive
+			observations: [{ incident, status: 'CLOSED', fields: { status: 'CLOSED', summary: null }, sourcePayload: latestSourcePayload }], derive
 		});
 		expect(replay).toMatchObject({ inserted: 0, updated: 0, unchanged: 1, revisionAdvanced: false });
 		const [eventCount] = await database`SELECT count(*)::int AS count FROM ticket_status_events WHERE ticket_id=${changed.id}`;

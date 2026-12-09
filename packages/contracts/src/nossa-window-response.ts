@@ -14,7 +14,7 @@ export interface NossaWindowObservation {
 	readonly status: string;
 	readonly sourceStatusDate: string | null | undefined;
 	readonly sourceLastUpdate: string | null | undefined;
-	/** Internal use by the sync worker only; never expose or log the source row. */
+	/** Complete upstream data[] item, for the ticket source snapshot only; never expose or log. */
 	readonly sourceRow: Readonly<Record<string, unknown>>;
 }
 

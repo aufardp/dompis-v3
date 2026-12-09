@@ -3,14 +3,17 @@ import { classifyTicketKpiSegment, TICKET_KPI_SEGMENT_RULE_VERSION } from './tic
 import { classifyTicketLifecycle, TICKET_LIFECYCLE_RULE_VERSION } from './ticket-lifecycle';
 import { classifyTicketTypeCandidate, TICKET_TYPE_CANDIDATE_RULE_VERSION } from './ticket-type-candidate';
 import { resolveNossaClassificationCategory } from './nossa-symptom-classification';
+import { TECH_CLOSED_VALIDATION_REASON } from './nossa-ticket-projection';
 import type { createSourceVlookupResolver } from './source-vlookup';
 
 type SourceVlookupResolver = ReturnType<typeof createSourceVlookupResolver>;
 
 export const NOSSA_TICKET_DERIVED_RULE_VERSION = [
 	'nossa-derived-v2', TICKET_TYPE_CANDIDATE_RULE_VERSION, TICKET_KPI_SEGMENT_RULE_VERSION,
-	TICKET_LIFECYCLE_RULE_VERSION, OPERATIONAL_BUCKET_RULE_VERSION
+	TICKET_LIFECYCLE_RULE_VERSION, OPERATIONAL_BUCKET_RULE_VERSION, 'ticket-validation-v1'
 ].join('+');
+
+const validationExcludedStatuses = new Set(['CLOSED', 'RESOLVED', 'SALAMSIM', 'MEDIACARE', 'FINALCHECK']);
 
 function nullableText(state: Readonly<Record<string, unknown>>, key: string): string | null {
 	const value = state[key];
@@ -25,6 +28,7 @@ export function deriveNossaTicketFields(
 	resolver: SourceVlookupResolver
 ) {
 	const status = nullableText(state, 'status');
+	const validationReason = nullableText(state, 'validationReason');
 	const sourceTicket = nullableText(state, 'sourceTicket');
 	const channel = nullableText(state, 'channel');
 	const customerSegment = nullableText(state, 'customerSegment');
@@ -49,6 +53,9 @@ export function deriveNossaTicketFields(
 		sourceTicket, channel, classificationFlag: resolveNossaClassificationCategory(classificationFlag, symptom), classificationPath,
 		ticketTypeOne: classification.ticketTypeOne, sqmUpdateReason
 	});
+	const hasTechClosedWorkLog = validationReason === TECH_CLOSED_VALIDATION_REASON;
+	const needsValidation = hasTechClosedWorkLog &&
+		!validationExcludedStatuses.has((status ?? '').trim().toUpperCase());
 
 	return {
 		lifecycle,
@@ -56,6 +63,8 @@ export function deriveNossaTicketFields(
 		jenisTiket2: classification.ticketTypeTwo,
 		kpiSeg,
 		operationalBucket,
+		needsValidation,
+		validationReason: hasTechClosedWorkLog ? TECH_CLOSED_VALIDATION_REASON : validationReason,
 		ruleVersion: NOSSA_TICKET_DERIVED_RULE_VERSION
 	} as const;
 }

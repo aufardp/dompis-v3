@@ -10,9 +10,9 @@ Bring the useful navigation and grouping pattern from DOMPIS v2 into v3 while re
 - Give each API-supported operational bucket its own route and table view.
 - Show bucket links under Ticket Management in the persistent desktop sidebar and mobile drawer.
 - Keep one shared table implementation so scope, filters, detail, cursor pagination, and SSE refresh remain consistent.
-- Use the existing `population` API filter as the table tabs: current, open, closed today, unknown lifecycle, anomaly, and all history.
+- Add Semua/B2C/B2B table tabs backed by the stored `kpi_seg` field and a Validasi tab backed by v3's owner-approved `needs_validation` rule; keep `population` as a separate filter for other tabs.
 - Keep the bucket filter locked by the route. The overview retains its bucket selector and counts linking to bucket pages; links preserve active population and non-bucket filters while resetting the cursor.
-- Do not add v2-specific B2C/B2B/validation tabs until v3 has an approved list-filter contract for those segments.
+- The Validasi rule is v3-owned: `Last_Updated_Work_Log` contains `Tech Closed` and raw `Status` is not `CLOSED`, `RESOLVED`, `SALAMSIM`, `MEDIACARE`, or `FINALCHECK`.
 
 ## Alternatives considered
 
@@ -22,8 +22,9 @@ Bring the useful navigation and grouping pattern from DOMPIS v2 into v3 while re
 
 ## Constraints and acceptance
 
-- No schema or API changes; use the existing seven bucket values and population filters.
+- Keep the full accepted NOSSA `data[]` row in internal `tickets.source_payload`; expose neither the raw source snapshot nor `validation_reason` through DTOs.
+- Expose the stored KPI segment and `needs_validation` filter through the scoped list/overview predicates, using the existing seven bucket values.
 - Preserve permission checks and server-enforced scope.
 - Keep navigation available across routes and allow mobile sidebar scrolling.
 - Unknown-classification tickets remain discoverable under the explicit “Belum terklasifikasi” route.
-- Build/typecheck must pass; no test suite is run for this UI-only layout change unless requested.
+- Typecheck/build must pass. Test suites are not run for this task.

@@ -4,9 +4,9 @@
 Pemilik mengizinkan agent lokal mengakses MySQL dan PostgreSQL, read dan write. Akses aktual bergantung pada credential, jaringan, privilege dan sandbox agent; jangan mengakali kontrol. Gunakan Database-Access.md sebagai kebijakan otoritatif. Read produksi yang ringan dan write rutin terukur dalam target yang telah didaftarkan tidak memerlukan konfirmasi per query. Operasi produksi berisiko tinggi, perubahan schema produksi, bulk correction, freeze/cutover dan tindakan irreversible memerlukan persetujuan runbook khusus. Source legacy tetap read-only; database bukan source code. Discovery tidak mengubah data bisnis produksi. Semua rancangan teknis termasuk DDL, jumlah tabel/index dan alias adalah kandidat, bukan kontrak tetap. Direct matching Workzone diutamakan; buktikan keunikan global setelah normalisasi, jika ambigu gunakan pembeda yang terverifikasi, jangan menebak. Alias hanya bila terbukti diperlukan. Requirement bisnis, integritas historis, keamanan dan stack tetap wajib. Lihat Discovery-Protocol.md dan Decision-Log.md.
 
 
-Each row is mapped explicitly. `detail.<key>` denotes a possible allowlisted non-sensitive operational metadata key, not full raw duplicate. **No `detail.*` key is approved for storage in the initial release; omit them by default.** A key may be enabled only when an in-scope PRD need, sensitivity classification, retention/source semantics, DTO allowlist, and tests are recorded. Restricted values are not stored there. All fields default nullable unless DDL requires identity/status. Never put PII in list DTO, logs, SSE or fixtures. Source field aliases are case-aware; conflicting aliases quarantine. Preserve leading zeros. Numeric fields accept a finite JSON number or a complete decimal string, parse strictly (never `parseFloat` on malformed input), and bind PostgreSQL `numeric` values as decimal strings; test the chosen JSON parser for source precision before implementation.
+Each row is mapped explicitly. Separately, ADR-091 stores the complete parsed NOSSA `data[]` object in `tickets.source_payload`; a `—` below means “no typed canonical column,” not “discarded.” This sensitive snapshot never enters DTOs, exports, SSE or logs. `detail.<key>` remains a possible allowlisted operational metadata key, not the source snapshot; no `detail.*` key is enabled by default. All fields default nullable unless DDL requires identity/status. Source field aliases are case-aware; conflicting aliases quarantine. Preserve leading zeros. Numeric fields accept a finite JSON number or a complete decimal string, parse strictly (never `parseFloat` on malformed input), and bind PostgreSQL `numeric` values as decimal strings.
 
-Scope reconciliation with PRD: `service_no` is a typed exact-search key because F01 explicitly requires exact incident/service-number search; resolve the result through the normal scope predicate and do not log the input. `GAUL` is not stored as a typed live fact in the initial release because Semesta recurring/GAUL is deferred; legacy MySQL `gaul` remains in its historical archive. PII, internal actor references, and unclassified free-text fields below have no initial product need and are not copied into the hot `detail` JSONB object. These are candidate field dispositions and still require fixture tests before an adapter is implemented.
+Scope reconciliation with PRD: `service_no` is a typed exact-search key because F01 explicitly requires exact incident/service-number search; resolve the result through the normal scope predicate and do not log the input. `GAUL` is not a typed live fact because Semesta recurring/GAUL is deferred. PII, internal actor references, and unclassified free text are retained only in `source_payload`, not copied into the hot `detail` JSONB object or returned to users.
 
 A typed storage candidate is not automatically API output approval. In particular, `summary`, `Symptom`, `Actual_Solution`, and solution/diagnostic text can contain incidental personal or infrastructure identifiers. Keep them out of list/export DTOs and logs until a field-level output allowlist and handling rule is reviewed; do not copy their raw values into `detail` as a workaround.
 
@@ -30,10 +30,10 @@ The overview aggregate still returns its separately scoped `kpiSeg` counts. This
 | Source key | Target | Handling | Non-null sample rows* |
 |---|---|---|---:|
 | `Incident` | `incident` | typed column | 100 |
-| `Customer_Name` | — | restricted; do not store in initial v3 | 0 |
+| `Customer_Name` | — | retained only inside `source_payload`; restricted and not exposed in any DTO | 0 |
 | `summary` | `summary` | typed candidate; free-text output requires field-level review and explicit DTO allowlist | 100 |
 | `Last_Work_Log_Date` | `last_work_log_at` | typed column | 79 |
-| `last_updated_work_log` | — | free-text work log; do not store in initial v3 | 79 |
+| `last_updated_work_log` | `tickets.validation_reason` (rule marker only) and `tickets.source_payload` (full source row) | Full latest `data[]` object is retained in `source_payload`; raw free text is not copied to a typed column or API DTO. The marker `last_updated_work_log_contains_tech_closed` supports the Validasi rule. | 79 |
 | `Source` | `source_ticket` | typed column | 100 |
 | `Segment` | `source_segment` | typed column | 100 |
 | `channel` | `channel` | typed column | 99 |
@@ -58,8 +58,8 @@ The overview aggregate still returns its separately scoped `kpiSeg` counts. This
 | `OSM_Resolved_Code` | `detail.OSM_Resolved_Code` | allowlist only if needed | 0 |
 | `Last_Update_Ticket` | `source_updated_at` | typed column | 100 |
 | `Status_Date` | `status_at` | typed column | 100 |
-| `Closed/Reopen_By` | — | restricted actor reference; do not expose or store in initial v3 | 8 |
-| `Resolved_By` | — | restricted actor reference; do not expose or store in initial v3 | 8 |
+| `Closed/Reopen_By` | — | retained only inside `source_payload`; restricted actor reference, not exposed | 8 |
+| `Resolved_By` | — | retained only inside `source_payload`; restricted actor reference, not exposed | 8 |
 | `Owner` | — | source owner/actor reference; no initial PRD use | 71 |
 | `Owner_Group` | `owner_group` | typed column | 100 |
 | `Workzone` | `source_workzone` | typed column | 100 |
@@ -85,7 +85,7 @@ The overview aggregate still returns its separately scoped `kpiSeg` counts. This
 | `EXTERNALSYSTEM_TICKETID` | — | external identifier; no initial PRD use | 90 |
 | `ROOTCAUSE` | `detail.ROOTCAUSE` | allowlist only if needed | 0 |
 | `RESOLUTION` | `detail.RESOLUTION` | allowlist only if needed | 0 |
-| `GAUL` | — | deferred feature; do not store as a live typed fact in initial v3 | 100 |
+| `GAUL` | — | retained in `source_payload`; deferred feature, not a live typed fact | 100 |
 | `TICKET_DETAILS` | — | unclassified free text; no initial PRD use | 0 |
 | `C_PARENT_ID` | — | external identifier; relationship semantics not approved for local use | 100 |
 | `CONTACT_EMAIL` | — | PII; no initial PRD use | 0 |

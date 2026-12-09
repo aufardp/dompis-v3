@@ -1,0 +1,1 @@
+ALTER TABLE "tickets" ADD COLUMN "source_payload" jsonb;

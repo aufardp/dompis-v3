@@ -19,7 +19,20 @@ test('derives lifecycle, source_vlookup ticket types, KPI and version from appro
 		lifecycle: 'open', jenisTiket1: 'REGULER', jenisTiket2: 'HVC',
 		kpiSeg: 'b2c', operationalBucket: 'kpi_customer'
 	});
-	expect(result.ruleVersion).toBe('nossa-derived-v2+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v2');
+	expect(result.ruleVersion).toBe('nossa-derived-v2+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v2+ticket-validation-v1');
+});
+
+test.each([
+	['BACKEND', true], ['CLOSED', false], ['RESOLVED', false], ['SALAMSIM', false], ['MEDIACARE', false], ['FINALCHECK', false],
+	[' closed ', false], ['NEW-UNMAPPED', true]
+] as const)('flags Tech Closed for status %s as %s', (status, needsValidation) => {
+	const result = deriveNossaTicketFields({
+		status, validationReason: 'last_updated_work_log_contains_tech_closed',
+		customerSegment: null, sourceTicket: null, serviceType: null, serviceNo: null, realm: null,
+		channel: null, customerType: null, symptom: null, summary: null, classificationPath: null,
+		cDescriptionServiceId: null, classificationFlag: null, sqmUpdateReason: null
+	}, resolver);
+	expect(result.needsValidation).toBe(needsValidation);
 });
 
 test('derives technical category from Symptom when no source classification flag exists', () => {

@@ -43,6 +43,8 @@ Existing source contract in `lib/external-db/qosmic-bridge/{nossa,types,window-p
 
 Single scheduler (one worker instance) owns ALL upstream requests, including optional manual incident lookups. Documented upstream cap 50/min per key (configurable); local conservative cap initial 20/min per key; use rolling window with reserved live 14/backfill <=6, lower if operator config; retry attempts also consume budget. Persist rate tokens or conservatively wait 60s on restart; no other clients sharing key without common budget. Single in-flight fetch default; priority live > manual > backfill, fairness closed vs open; request deadline 15s, Retry-After and jittered exponential backoff 429/502/503/504/52x/network; 401/422 pause/config error, no retry storm. No external call while transaction held. Stop graceful on SIGTERM, abort network, rollback or finish batch. PG advisory lock on dedicated session for worker singleton; fail-stop when session lost; do not force-clear locks. Transaction row lock serializes writer; only worker DB role writes canonical data during runtime; approved ETL migrator may write during isolated migration mode, never concurrently without explicit locking protocol.
 
+Each accepted NOSSA observation stores the full parsed `data[]` ticket object in nullable `tickets.source_payload` JSONB. Typed columns remain the query/classification inputs; the JSON snapshot preserves currently unused and future source fields. It contains sensitive free text and identifiers, so it is excluded from all user-facing DTOs and logs. It is replaced by the latest accepted observation for that incident; no historical source-payload versions are created. The API database role receives column-level `SELECT` on typed fields only; the worker has access to the snapshot for sparse-upsert merging.
+
 ```mermaid
 flowchart TD
  S[Choose due stream/window] --> F[Fetch bounded page]
@@ -87,9 +89,9 @@ API `GET /api/v1/sync/status` and `GET /api/v1/events` SSE. Dedicated LISTEN con
 | Method/path (prefix /api/v1) | Contract |
 |---|---|
 | POST /auth/login, POST /auth/logout, GET /auth/me | cookie session, CSRF protections; no password in logs |
-| GET /tickets | mode=daily/history, from/to, bucket, dept, areaId, regionId, branchId, serviceAreaId, workzoneIds, status, incident/serviceNo, limit, cursor, sort whitelist |
+| GET /tickets | population, bucket, kpiSeg (b2c/b2b), status, type/flag, scope, search, limit, cursor; predicates and scope are enforced in SQL |
 | GET /tickets/:uuid | scoped detail + status history, local notes if enabled |
-| GET /tickets/overview | same daily predicate, counts by bucket/segment/flags |
+| GET /tickets/overview | same population/bucket/kpiSeg and scope predicates, counts by bucket/segment/flags |
 | GET /reports/semesta | same historical predicates, counts/trends |
 | GET /reports/rekap | daily aggregate per scope/dimension, hourly close |
 | GET /reports/rekap/members | same cell spec converted to list predicate |

@@ -6,6 +6,7 @@
 	let { routeBucket = '' }: { routeBucket?: TicketBucket | '' } = $props();
 
 	type TicketPopulation = 'current' | 'open' | 'closed_today' | 'unknown' | 'anomaly' | 'all';
+	type TicketKpiSegmentFilter = 'b2c' | 'b2b' | '';
 	type TicketListItem = {
 		incident: string;
 		status: string;
@@ -39,6 +40,7 @@
 		lifecycle: { open: number; closed: number; unknown: number };
 		buckets: Record<TicketBucket, number>;
 		kpiSeg: { b2c: number; b2b: number; netral: number; unknown: number };
+		needsValidation: number;
 		flagOverlays: { manja: number; datin: number };
 		asOf: string;
 	};
@@ -68,12 +70,20 @@
 		{ value: 'all', label: 'Semua riwayat' }
 	];
 	const bucketOptions = ticketManagementBuckets;
+	const kpiSegmentOptions: ReadonlyArray<{ value: TicketKpiSegmentFilter; label: string }> = [
+		{ value: '', label: 'Semua' },
+		{ value: 'b2c', label: 'B2C' },
+		{ value: 'b2b', label: 'B2B' }
+	];
 	const pagePath = $derived(routeBucket ? `/ticket-management/${routeBucket}` : '/ticket-management');
 	const pageTitle = $derived(routeBucket ? bucketLabel(routeBucket) : 'Ticket Management');
 	const pageSize = 50;
 
 	let search = $state('');
 	let population = $state<TicketPopulation>('current');
+	let kpiSeg = $state<TicketKpiSegmentFilter>('');
+	let validationOnly = $state(false);
+	let populationBeforeValidation: TicketPopulation | undefined;
 	let bucket = $state<TicketBucket | ''>('');
 	let status = $state('');
 	let jenisTiket1 = $state('');
@@ -94,6 +104,12 @@
 	let scopeOptionsError = $state('');
 	let tickets = $state<TicketListItem[]>([]);
 	let ticketOverview = $state<TicketOverview | null>(null);
+	let displayedOverviewTotal = $derived(ticketOverview
+		? validationOnly ? ticketOverview.total
+			: kpiSeg === 'b2c' ? ticketOverview.kpiSeg.b2c
+			: kpiSeg === 'b2b' ? ticketOverview.kpiSeg.b2b
+				: ticketOverview.total
+		: null);
 	let overviewLoading = $state(false);
 	let overviewError = $state(false);
 	let overviewRequest = 0;
@@ -211,6 +227,10 @@
 		const parameters = new URLSearchParams(window.location.search);
 		search = parameters.get('search') ?? '';
 		population = parsePopulation(parameters.get('population'));
+		validationOnly = parameters.get('needsValidation') === 'true';
+		populationBeforeValidation = undefined;
+		if (validationOnly) population = 'all';
+		kpiSeg = validationOnly ? '' : parseKpiSeg(parameters.get('kpiSeg'));
 		bucket = routeBucket || parseBucket(parameters.get('bucket'));
 		status = parameters.get('status') ?? '';
 		jenisTiket1 = parameters.get('jenisTiket1') ?? '';
@@ -280,8 +300,30 @@
 		return populationOptions.some((option) => option.value === value) ? value as TicketPopulation : 'current';
 	}
 
+	function parseKpiSeg(value: string | null): TicketKpiSegmentFilter {
+		return value === 'b2c' || value === 'b2b' ? value : '';
+	}
+
 	function parseBucket(value: string | null): TicketBucket | '' {
 		return bucketOptions.some((option) => option.value === value) ? value as TicketBucket : '';
+	}
+
+	function selectKpiSegment(value: TicketKpiSegmentFilter): void {
+		if (validationOnly) {
+			validationOnly = false;
+			population = populationBeforeValidation ?? 'current';
+			populationBeforeValidation = undefined;
+		}
+		kpiSeg = value;
+		void applyFilters();
+	}
+
+	function selectValidation(): void {
+		if (!validationOnly) populationBeforeValidation = population;
+		validationOnly = true;
+		population = 'all';
+		kpiSeg = '';
+		void applyFilters();
 	}
 
 	function setTheme(nextTheme: 'light' | 'dark'): void {
@@ -295,6 +337,8 @@
 	function buildFilterParameters(): URLSearchParams {
 		const parameters = new URLSearchParams();
 		parameters.set('population', population);
+		if (kpiSeg) parameters.set('kpiSeg', kpiSeg);
+		if (validationOnly) parameters.set('needsValidation', 'true');
 		if (search.trim()) parameters.set('search', search.trim());
 		const filterBucket = routeBucket || bucket;
 		if (filterBucket) parameters.set('bucket', filterBucket);
@@ -373,6 +417,7 @@
 		overviewLoading = true;
 		overviewError = false;
 		const parameters = buildFilterParameters();
+		parameters.delete('kpiSeg');
 		try {
 			const response = await fetch(`/tickets/overview?${parameters.toString()}`, {
 				credentials: 'same-origin', cache: 'no-store'
@@ -602,6 +647,12 @@
 						<input bind:value={search} maxlength="160" placeholder="Contoh: INC12345678" autocomplete="off" />
 					</div>
 				</label>
+				<label>
+					<span>Populasi ticket</span>
+					<select bind:value={population} disabled={validationOnly}>
+						{#each populationOptions as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+					</select>
+				</label>
 				{#if !routeBucket}<label>
 					<span>Kelompok ticket</span>
 					<select bind:value={bucket}>
@@ -628,7 +679,7 @@
 					<label><span>Service Area</span><select bind:value={selectedServiceAreaId} disabled={!selectedBranchId}><option value="">Semua Service Area</option>{#each serviceAreaOptions as option (option.id)}<option value={option.id}>{option.code} · {option.name}</option>{/each}</select></label>
 					{#if scopeOptionsError}<p class="scope-options-error" role="status">{scopeOptionsError}</p>{/if}
 					<button class="text-button" type="button" onclick={() => {
-						search = ''; population = 'current'; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = '';
+						search = ''; population = 'current'; kpiSeg = ''; validationOnly = false; populationBeforeValidation = undefined; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = '';
 						selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = '';
 						void applyFilters();
 					}}>Hapus semua filter</button>
@@ -636,10 +687,17 @@
 			</details>
 		</section>
 
-		<div class="view-tabs" role="group" aria-label="Filter tampilan ticket">
-			{#each populationOptions as option (option.value)}
-				<button class:tab-active={population === option.value} type="button" aria-pressed={population === option.value} onclick={() => { population = option.value; void applyFilters(); }}>{option.label}</button>
+		<div class="view-tabs" role="group" aria-label="Kelompok ticket berdasarkan segmen dan kebutuhan validasi">
+			{#each kpiSegmentOptions as option (option.value)}
+				<button class:tab-active={!validationOnly && kpiSeg === option.value} type="button" aria-pressed={!validationOnly && kpiSeg === option.value} onclick={() => selectKpiSegment(option.value)}>
+					<span>{option.label}</span>
+					<strong>{#if !ticketOverview}…{:else if option.value === ''}{ticketOverview.total.toLocaleString('id-ID')}{:else}{ticketOverview.kpiSeg[option.value].toLocaleString('id-ID')}{/if}</strong>
+				</button>
 			{/each}
+			<button class:tab-active={validationOnly} type="button" aria-pressed={validationOnly} onclick={selectValidation}>
+				<span>Validasi</span>
+				<strong>{ticketOverview?.needsValidation.toLocaleString('id-ID') ?? '…'}</strong>
+			</button>
 		</div>
 
 		<section class="overview-panel" aria-label="Ringkasan ticket sesuai cakupan dan filter aktif" aria-busy={overviewLoading}>
@@ -647,8 +705,9 @@
 				<p class="overview-state" role="status">Ringkasan belum dapat dimuat.</p>
 			{:else if ticketOverview}
 				<div class="overview-topline">
-					<div class="overview-total"><span>Total hasil filter</span><strong>{ticketOverview.total.toLocaleString('id-ID')}</strong></div>
-					<div class="overview-lifecycle" aria-label="Ringkasan lifecycle">
+					<div class="overview-total"><span>{validationOnly ? 'Perlu validasi' : kpiSeg ? `Jumlah ${kpiSeg.toUpperCase()}` : 'Total hasil filter'}</span><strong>{displayedOverviewTotal?.toLocaleString('id-ID') ?? '…'}</strong></div>
+					<div class="overview-lifecycle" aria-label="Ringkasan lifecycle seluruh segmen">
+						<span class="overview-lifecycle-label">Status semua segmen</span>
 						<span>Open <strong>{ticketOverview.lifecycle.open.toLocaleString('id-ID')}</strong></span>
 						<span>Closed <strong>{ticketOverview.lifecycle.closed.toLocaleString('id-ID')}</strong></span>
 						<span>Unknown <strong>{ticketOverview.lifecycle.unknown.toLocaleString('id-ID')}</strong></span>
@@ -662,7 +721,7 @@
 					{/each}
 				</nav>{/if}
 				<div class="overview-footnote">
-					<span>B2C {ticketOverview.kpiSeg.b2c.toLocaleString('id-ID')} · B2B {ticketOverview.kpiSeg.b2b.toLocaleString('id-ID')} · Netral {ticketOverview.kpiSeg.netral.toLocaleString('id-ID')} · Unknown {ticketOverview.kpiSeg.unknown.toLocaleString('id-ID')}</span>
+					<span>Netral {ticketOverview.kpiSeg.netral.toLocaleString('id-ID')} · Belum dikenal {ticketOverview.kpiSeg.unknown.toLocaleString('id-ID')}</span>
 					<span>Flag overlay: MANJA {ticketOverview.flagOverlays.manja.toLocaleString('id-ID')} · DATIN {ticketOverview.flagOverlays.datin.toLocaleString('id-ID')}</span>
 				</div>
 			{:else}
@@ -695,7 +754,7 @@
 			<section class="state-card empty-state">
 				<span class="empty-mark" aria-hidden="true">—</span>
 				<div><h2>Belum ada ticket pada tampilan ini</h2><p>Ubah filter atau cari incident untuk memeriksa ticket lain dalam cakupan Anda.</p></div>
-				<button class="text-button" type="button" onclick={() => { search = ''; population = 'current'; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
+				<button class="text-button" type="button" onclick={() => { search = ''; population = 'current'; kpiSeg = ''; validationOnly = false; populationBeforeValidation = undefined; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
 			</section>
 		{:else}
 			<section class="table-panel" aria-label="Daftar ticket" aria-busy={loading}>
@@ -802,8 +861,8 @@
 	.page-summary span { color: var(--muted); font-size: 11px; }
 	.filter-panel, .table-panel, .state-card { border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
 	.filter-panel { padding: 14px; }
-	.filter-form { display: grid; grid-template-columns: minmax(250px, 1.6fr) minmax(170px, .9fr) auto; align-items: end; gap: 11px; }
-	.filter-form.bucket-filter-form { grid-template-columns: minmax(250px, 1fr) auto; }
+	.filter-form { display: grid; grid-template-columns: minmax(250px, 1.6fr) minmax(160px, .8fr) minmax(170px, .9fr) auto; align-items: end; gap: 11px; }
+	.filter-form.bucket-filter-form { grid-template-columns: minmax(250px, 1fr) minmax(160px, .8fr) auto; }
 	.filter-form label, .more-filter-grid label { min-width: 0; display: grid; gap: 6px; }
 	.filter-form label > span, .more-filter-grid label > span { color: var(--muted); font-size: 11px; }
 	input, select { width: 100%; min-height: 40px; padding: 0 11px; border: 1px solid var(--line); border-radius: 6px; outline: none; background: var(--canvas); color: var(--text); }
@@ -824,15 +883,18 @@
 	.text-button { min-height: 36px; padding: 0 5px; border: 0; background: transparent; color: var(--primary); cursor: pointer; font-size: 11px; font-weight: 650; white-space: nowrap; }
 	.text-button:hover { text-decoration: underline; }
 	.view-tabs { display: flex; gap: 3px; overflow-x: auto; margin: 16px 0 11px; padding-bottom: 1px; border-bottom: 1px solid var(--line); }
-	.view-tabs button { min-height: 37px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; white-space: nowrap; }
+	.view-tabs button { min-height: 37px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; white-space: nowrap; }
+	.view-tabs button strong { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 	.view-tabs button:hover { color: var(--text); }
 	.view-tabs button.tab-active { border-bottom-color: var(--primary); color: var(--text); }
+	.view-tabs button.tab-active strong { color: var(--text); }
 	.overview-panel { margin-bottom: 13px; padding: 13px 14px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
 	.overview-topline { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 	.overview-total, .overview-lifecycle { display: flex; align-items: baseline; gap: 11px; }
 	.overview-total > span, .overview-lifecycle, .overview-footnote, .overview-state { color: var(--muted); font-size: 11px; }
 	.overview-total strong { color: var(--text); font-size: 22px; font-variant-numeric: tabular-nums; }
 	.overview-lifecycle span { white-space: nowrap; }
+	.overview-lifecycle .overview-lifecycle-label { color: var(--muted); font-size: 10px; }
 	.overview-lifecycle strong { color: var(--text); font-variant-numeric: tabular-nums; }
 	.overview-buckets { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
 	.overview-buckets a { min-height: 34px; display: inline-flex; align-items: center; gap: 10px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); color: var(--muted); cursor: pointer; font-size: 11px; text-decoration: none; }
@@ -893,7 +955,7 @@
 	.quality-notice ul { margin: 5px 0 0; padding-left: 17px; }
 	.drawer-footnote, .drawer-loading, .drawer-error { margin: 12px 0; color: var(--muted); font-size: 11px; }
 	.drawer-error { color: var(--danger-text); }
-	@media (max-width: 1100px) { .main-content { padding: 0 22px 28px; }.filter-form { grid-template-columns: minmax(220px, 1.4fr) minmax(150px, .9fr) auto; }.filter-form .primary-button { grid-column: 3; }.filter-form.bucket-filter-form { grid-template-columns: minmax(220px, 1fr) auto; }.filter-form.bucket-filter-form .primary-button { grid-column: auto; }.more-filter-grid { grid-template-columns: repeat(3, minmax(130px, 1fr)); } }
+	@media (max-width: 1100px) { .main-content { padding: 0 22px 28px; }.filter-form { grid-template-columns: minmax(220px, 1.4fr) minmax(150px, .9fr) minmax(150px, .9fr); }.filter-form .primary-button { grid-column: 3; }.filter-form.bucket-filter-form { grid-template-columns: minmax(220px, 1fr) minmax(150px, .9fr) auto; }.more-filter-grid { grid-template-columns: repeat(3, minmax(130px, 1fr)); } }
 	@media (max-width: 760px) { .main-content { padding: 0 14px 22px; }.topbar { height: 48px; }.local-status { display: none; }.page-heading { padding: 22px 0 16px; }.page-summary { display: none; }.filter-form { grid-template-columns: 1fr 1fr; }.filter-form .search-field { grid-column: 1 / -1; }.filter-form .primary-button { grid-column: 1 / -1; }.more-filter-grid { grid-template-columns: 1fr 1fr; }.view-tabs { margin-top: 12px; }.overview-topline { align-items: flex-start; flex-direction: column; gap: 4px; }.overview-lifecycle { width: 100%; justify-content: space-between; }.overview-footnote, .sync-health { display: grid; }.table-footer { align-items: flex-start; flex-direction: column; }.pagination { width: 100%; justify-content: space-between; }.state-card { align-items: flex-start; flex-wrap: wrap; }.state-card > div { min-width: calc(100% - 52px); }.state-card .secondary-button { margin-left: 48px; }.ticket-drawer { padding: 15px 16px 22px; } }
 	@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
 </style>

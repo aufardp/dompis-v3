@@ -15,7 +15,7 @@ Nama role target: `superadmin`, `team_leader`, `helpdesk`, `teknisi`, `senior_le
 ## 3. Ruang lingkup produk
 | ID | Menu | Kebutuhan utama | Prioritas |
 |---|---|---|---|
-| F01 | Ticket Management | Overview; Customer, Proactive, Unspec, Non Technical, SQM Update, Obsolete; anomaly Unknown/Unspec/Blank; daftar active dan closed hari ini, filter area/region/branch/service area/workzone/dept/jenis/status/flag; detail incident, status freshness, SLA/aging, pencarian exact incident/service no | P0 |
+| F01 | Ticket Management | Overview; Customer, Proactive, Unspec, Non Technical, SQM Update, Obsolete; tab Semua/B2C/B2B/Validasi; anomaly Unknown/Unspec/Blank; daftar active dan closed hari ini, filter area/region/branch/service area/workzone/dept/jenis/status/flag; detail incident, status freshness, SLA/aging, pencarian exact incident/service no | P0 |
 | F02 | Semesta | Daftar historis, rentang tanggal reported, kartu summary, breakdown B2C/B2B/netral, trend jenis dan workzone; default 30 hari dengan rentang sama untuk summary/trend; recurring/GAUL ditunda dari rilis awal; export scoped | P1 |
 | F03 | Rekap Workorder | Matrix per workzone/SA/branch, bucket, open/close, detail sel, hourly close; hilangkan metrik jumlah teknisi/assignment | P1 |
 | F04 | Detail WO HI | Daftar operasional hari ini, incident, status, workzone, usia, reported/booking/resolve/closed, jenis dan Max TTR; export sesuai scope | P1 |

@@ -9,6 +9,8 @@ export interface TicketListFilters {
 	readonly population?: 'current' | 'open' | 'closed_today' | 'unknown' | 'anomaly' | 'all';
 	readonly lifecycle?: 'open' | 'closed' | 'unknown';
 	readonly bucket?: 'kpi_customer' | 'kpi_proactive' | 'non_kpi_unspec' | 'non_technical' | 'sqm_update' | 'obsolete' | 'unknown';
+	readonly kpiSeg?: 'b2c' | 'b2b';
+	readonly needsValidation?: boolean;
 	readonly status?: string;
 	readonly jenisTiket1?: string;
 	readonly jenisTiket2?: string;
@@ -92,6 +94,8 @@ function buildTicketPredicatesWithScope(
 	}
 	if (filters.lifecycle) predicates.push(eq(schema.tickets.lifecycle, filters.lifecycle));
 	if (filters.bucket) predicates.push(eq(schema.tickets.operationalBucket, filters.bucket));
+	if (filters.kpiSeg) predicates.push(eq(schema.tickets.kpiSeg, filters.kpiSeg));
+	if (filters.needsValidation !== undefined) predicates.push(eq(schema.tickets.needsValidation, filters.needsValidation));
 	if (filters.status) predicates.push(eq(schema.tickets.status, filters.status));
 	if (filters.jenisTiket1) predicates.push(eq(schema.tickets.jenisTiket1, filters.jenisTiket1));
 	if (filters.jenisTiket2) predicates.push(eq(schema.tickets.jenisTiket2, filters.jenisTiket2));
@@ -364,6 +368,19 @@ function formatOverview(row: { [K in keyof ReturnType<typeof overviewSelection>]
 	};
 }
 
+async function countTicketsNeedingValidation(
+	database: TicketReader,
+	context: AuthorizationContext,
+	filters: TicketListFilters
+): Promise<number> {
+	const [row] = await database.select({ total: sql<number>`count(*)::int` })
+		.from(schema.tickets)
+		.where(and(...buildPreselectedTicketPredicates(context, { ...filters, needsValidation: true })))
+		.limit(1);
+	if (!row) throw new Error('ticket_validation_count_unavailable');
+	return row.total;
+}
+
 /** Current counts can use only dimensions retained by the existing transactional rollup. */
 export function selectCurrentTicketCounts(
 	database: TicketReader,
@@ -424,20 +441,27 @@ export async function getTicketOverview(
 	context: AuthorizationContext,
 	filters: TicketListFilters
 ) {
+	let overview: ReturnType<typeof formatOverview> | undefined;
 	if (Bun.env.TICKET_CURRENT_ROLLUPS === 'true') {
-		const overview = await getCurrentTicketRollupOverview(database, context, filters);
-		if (overview !== undefined) return overview;
+		const rollupOverview = await getCurrentTicketRollupOverview(database, context, filters);
+		if (rollupOverview !== undefined) overview = rollupOverview;
 	}
-	const [row] = await database.select(overviewSelection({
-		lifecycle: schema.tickets.lifecycle, operationalBucket: schema.tickets.operationalBucket, kpiSeg: schema.tickets.kpiSeg,
-		manja: sql`${schema.tickets.flaggingManja} IS NOT NULL`,
-		datin: sql`${schema.tickets.flaggingDatin} IS NOT NULL`
-	}))
-		.from(schema.tickets)
-		.where(and(...buildPreselectedTicketPredicates(context, filters)))
-		.limit(1);
-	if (!row) throw new Error('ticket_overview_query_returned_no_row');
-	return formatOverview(row);
+	if (!overview) {
+		const [row] = await database.select(overviewSelection({
+			lifecycle: schema.tickets.lifecycle, operationalBucket: schema.tickets.operationalBucket, kpiSeg: schema.tickets.kpiSeg,
+			manja: sql`${schema.tickets.flaggingManja} IS NOT NULL`,
+			datin: sql`${schema.tickets.flaggingDatin} IS NOT NULL`
+		}))
+			.from(schema.tickets)
+			.where(and(...buildPreselectedTicketPredicates(context, filters)))
+			.limit(1);
+		if (!row) throw new Error('ticket_overview_query_returned_no_row');
+		overview = formatOverview(row);
+	}
+	const needsValidation = filters.needsValidation === true
+		? overview.total
+		: await countTicketsNeedingValidation(database, context, filters);
+	return { ...overview, needsValidation };
 }
 
 /** Read only operational sync state; this projection never includes ticket identity or payload data. */
