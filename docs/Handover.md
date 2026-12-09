@@ -6027,3 +6027,27 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Status: perubahan dan verifikasi lokal selesai; belum dibuat commit.
 - Ringkasan: tab Validasi kini tidak mengubah ringkasan segmen, tetap memuat semua lifecycle, dan tidak menerima hasil dari permintaan daftar yang sudah usang.
 - Pesan commit yang disarankan: `fix(tickets): keep validation tab summaries stable`
+
+## 2026-12-09 WIB — Perbaikan proxy stream event ticket
+
+- Gejala: browser dev menerima 404 untuk `GET /api/tickets/events` saat halaman ticket membuka `EventSource`.
+- Akar masalah: handler endpoint sudah diregistrasikan pada API melalui `createTicketRevisionEventRoutes`, tetapi Vite hanya mem-proxy `/api/admin`; request `/api/tickets/events` jatuh ke server frontend.
+- Perubahan: menambahkan proxy `/api/tickets` ke target API yang sama dengan `/api/admin` di `apps/web/vite.config.ts`. Restart dev server web diperlukan agar konfigurasi proxy baru dimuat.
+- Verifikasi: review konfigurasi dan route; automated test tidak dijalankan.
+- Berikutnya: restart proses web dev yang aktif dan reload halaman ticket. Jika 404 masih muncul, periksa kolom Request URL/port: URL harus menuju origin web dan diteruskan proxy ke API port dari `API_PORT` (default 3000); panggilan langsung ke API harus mencapai handler terdaftar.
+
+## 2026-12-09 WIB — Izin database untuk revision SSE
+
+- Gejala: `GET /api/tickets/events` kini mencapai API, tetapi SSE gagal saat query `sync_revision` dengan `permission denied for table sync_revision`; handler hanya mencatat `ticket_revision_catchup_failed` lalu koneksi gagal.
+- Akar masalah: provision script memberi akses `sync_revision` ke worker, tetapi tidak ke `dompis_api`, walaupun API perlu membaca revision saat membuka dan menyambung ulang stream.
+- Perubahan: provision script menambah grant kolom `singleton, revision` saja untuk `dompis_api`; Security mendokumentasikan batas akses ini. Tidak ada grant database persisten yang diterapkan dalam langkah ini.
+- Verifikasi: ditelusuri dari stack trace ke query `readCurrentRevision` pada `ticket-revision-events.ts` dan dibandingkan dengan grants provisioning. `git diff --check` perlu dijalankan setelah persetujuan penerapan.
+- Tertunda: terapkan grant kolom terbatas pada database lokal `dompis_v3` dengan sesi pemilik, lalu verifikasi `has_column_privilege` untuk `singleton` dan `revision`; tidak perlu restart API, cukup buka ulang halaman.
+
+## 2026-12-09 WIB — Penerapan izin revision SSE di database lokal
+
+- Otorisasi: pemilik menyetujui grant pada `dompis_v3` lokal.
+- Target: diverifikasi sebelum write sebagai `current_database=dompis_v3`, koneksi local socket, role sesi `pakbreng`.
+- Perubahan: menerapkan `GRANT SELECT (singleton, revision) ON public.sync_revision TO dompis_api`.
+- Verifikasi: `has_column_privilege` bernilai true untuk kedua kolom; `has_table_privilege(..., 'SELECT')` bernilai false. Tidak ada akses table-wide yang diberikan.
+- Langkah pengguna: reload halaman ticket agar EventSource tersambung ulang. API tidak perlu direstart.

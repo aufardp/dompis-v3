@@ -84,6 +84,8 @@ GRANT UPDATE (next_allowed_at, lease_token, lease_until, auth_paused, consecutiv
 
 GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessions,
     areas, regions, branches, service_areas, workzones, audit_events TO dompis_api;
+-- SSE sends only compact revision invalidations; the API does not need ticket rows here.
+GRANT SELECT (singleton, revision) ON sync_revision TO dompis_api;
 -- Keep the retained NOSSA source snapshot unreadable to the API database role.
 REVOKE SELECT ON tickets FROM dompis_api;
 GRANT SELECT (id, incident, workzone_id, source_workzone, source_witel, source_region,
