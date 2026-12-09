@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { buildUserListSearchParams, clearPasswordResetDraft, type PasswordResetDraft } from '../../../lib/components/admin/user-management';
 
 	type RoleCode = 'superadmin' | 'team_leader' | 'helpdesk' | 'teknisi' | 'senior_leader' | 'officer';
 	type ScopeLevel = 'area' | 'region' | 'branch' | 'service_area' | 'workzone';
@@ -40,6 +41,8 @@
 	let users = $state<UserRow[]>([]);
 	let selectedUser = $state<UserDetail | null>(null);
 	let selectedUserId = $state('');
+	let userSearch = $state('');
+	let appliedUserSearch = $state('');
 	let nextCursor = $state<string | null>(null);
 	let previousCursors = $state<(string | null)[]>([null]);
 	let currentCursor = $state<string | null>(null);
@@ -47,6 +50,7 @@
 	let pageLoading = $state(true);
 	let mutationLoading = $state(false);
 	let currentPassword = $state('');
+	let resetPasswordDraft = $state<PasswordResetDraft>({ password: '', passwordConfirm: '', currentPassword: '' });
 	let currentUserId = $state('');
 	let canManage = $state(false);
 	let hasGlobalScope = $state(false);
@@ -134,11 +138,10 @@
 		} finally { pageLoading = false; }
 	}
 
-	async function loadUsers(after: string | null): Promise<void> {
+	async function loadUsers(after: string | null, search = appliedUserSearch): Promise<void> {
 		listLoading = true;
 		try {
-			const params = new URLSearchParams({ limit: '50' });
-			if (after) params.set('after', after);
+			const params = buildUserListSearchParams(search, after);
 			const page = await request<{ users: UserRow[]; nextCursor: string | null }>(`/api/admin/users?${params}`);
 			users = page.users;
 			nextCursor = page.nextCursor;
@@ -149,6 +152,25 @@
 		} finally { listLoading = false; }
 	}
 
+	async function searchUsers(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		await applyUserSearch();
+	}
+
+	async function applyUserSearch(): Promise<void> {
+		if (listLoading) return;
+		appliedUserSearch = userSearch.trim();
+		previousCursors = [null];
+		selectedUserId = '';
+		selectedUser = null;
+		editScopes = [];
+		editGlobal = false;
+		currentPassword = '';
+		resetPasswordDraft = clearPasswordResetDraft(resetPasswordDraft);
+		showDeactivateConfirm = false;
+		await loadUsers(null);
+	}
+
 	async function selectUser(user: UserRow): Promise<void> {
 		selectedUserId = user.id;
 		selectedUser = null;
@@ -157,6 +179,7 @@
 			editGlobal = selectedUser.globalScope;
 			editScopes = selectedUser.scopes.map(toScopeGrant);
 			currentPassword = '';
+			resetPasswordDraft = clearPasswordResetDraft(resetPasswordDraft);
 			showDeactivateConfirm = false;
 		} catch {
 			noticeKind = 'error';
@@ -361,6 +384,27 @@
 		} finally { mutationLoading = false; }
 	}
 
+	async function resetUserPassword(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		if (!selectedUser || selectedUser.id === currentUserId || mutationLoading) return;
+		mutationLoading = true;
+		try {
+			const token = await csrfToken();
+			await request(`/api/admin/users/${selectedUser.id}/reset-password`, {
+				method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+				body: JSON.stringify(resetPasswordDraft)
+			});
+			updateNotice('success', 'Password diperbarui. Pengguna perlu masuk kembali dengan password baru.');
+		} catch (error: unknown) {
+			updateNotice('error', error instanceof Error && error.message === 'reauthentication_required'
+				? 'Password konfirmasi superadmin tidak sesuai.'
+				: 'Password belum dapat direset. Periksa data dan coba lagi.');
+		} finally {
+			resetPasswordDraft = clearPasswordResetDraft(resetPasswordDraft);
+			mutationLoading = false;
+		}
+	}
+
 	async function logout(): Promise<void> {
 		try {
 			const token = await csrfToken();
@@ -414,8 +458,8 @@
 							<label>Username<input bind:value={createUsername} minlength="4" maxlength="50" autocomplete="off" required placeholder="contoh.nama" /></label>
 							<label>Nama pengguna<input bind:value={createDisplayName} minlength="2" maxlength="120" required placeholder="Nama yang tampil di aplikasi" /></label>
 							<label>Role<select value={createRole} onchange={(event) => changeCreateRole(event.currentTarget.value as RoleCode)}>{#each roles as role}<option value={role.code}>{role.label}</option>{/each}</select></label>
-							<label>Password awal<input bind:value={createPassword} type="password" minlength="12" maxlength="1024" autocomplete="new-password" required /></label>
-							<label>Ulangi password awal<input bind:value={createPasswordConfirm} type="password" minlength="12" maxlength="1024" autocomplete="new-password" required /></label>
+							<label>Password awal<input bind:value={createPassword} type="password" minlength="8" maxlength="1024" autocomplete="new-password" required /></label>
+							<label>Ulangi password awal<input bind:value={createPasswordConfirm} type="password" minlength="8" maxlength="1024" autocomplete="new-password" required /></label>
 						</div>
 						{#if createRole !== 'superadmin'}<p class="inline-warning">Role ini belum memiliki permission produk. Akun dapat dibuat, tetapi tidak bisa membuka ticket atau laporan sampai akses role disetujui.</p>{/if}
 						{#if createGlobal}
@@ -453,8 +497,13 @@
 			<div class="admin-grid">
 				<section class="panel user-list-panel" aria-labelledby="users-title">
 					<div class="panel-heading"><div><p class="section-kicker">AKSES APLIKASI</p><h2 id="users-title">Daftar pengguna</h2></div><span class="panel-note">Maks. 50 per halaman</span></div>
+					<form class="user-search" onsubmit={searchUsers}>
+						<label>Cari username atau nama<input bind:value={userSearch} maxlength="80" autocomplete="off" placeholder="Ketik username atau nama" /></label>
+						<button class="secondary-button" type="submit" disabled={listLoading}>{listLoading ? 'Mencari…' : 'Cari'}</button>
+						{#if appliedUserSearch}<button class="secondary-button" type="button" onclick={() => { userSearch = ''; void applyUserSearch(); }} disabled={listLoading}>Hapus pencarian</button>{/if}
+					</form>
 					{#if listLoading}<p class="empty-state">Memuat pengguna…</p>
-					{:else if users.length === 0}<div class="empty-state"><strong>Belum ada pengguna.</strong><span>Mulai dengan menambahkan akun yang perlu mengakses DOMPIS.</span></div>
+					{:else if users.length === 0}<div class="empty-state"><strong>{appliedUserSearch ? 'Tidak ada pengguna yang cocok.' : 'Belum ada pengguna.'}</strong><span>{appliedUserSearch ? 'Coba username atau nama lain.' : 'Mulai dengan menambahkan akun yang perlu mengakses DOMPIS.'}</span></div>
 					{:else}
 						<ul class="user-list">{#each users as user (user.id)}
 							<li><button class="user-row" class:selected={selectedUserId === user.id} type="button" onclick={() => void selectUser(user)}>
@@ -509,6 +558,17 @@
 							{#if showDeactivateConfirm}<div class="confirm-inline"><span>Nonaktifkan akun ini?</span><button class="danger-button" type="button" onclick={() => void deactivateUser()} disabled={mutationLoading}>Ya, nonaktifkan</button><button class="quiet-button" type="button" onclick={() => showDeactivateConfirm = false}>Batal</button></div>
 							{:else}<button class="danger-button" type="button" onclick={() => showDeactivateConfirm = true} disabled={!selectedUser.active || selectedUser.id === currentUserId}>Nonaktifkan</button>{/if}
 						</div>
+						{#if selectedUser.id !== currentUserId}
+							<form class="password-reset" onsubmit={resetUserPassword}>
+								<div class="builder-heading"><div><h3>Reset password</h3><p>Semua sesi aktif pengguna akan dicabut. Pengguna perlu masuk kembali.</p></div></div>
+								<div class="form-grid">
+									<label>Password baru<input bind:value={resetPasswordDraft.password} type="password" minlength="8" maxlength="1024" autocomplete="new-password" required /></label>
+									<label>Ulangi password baru<input bind:value={resetPasswordDraft.passwordConfirm} type="password" minlength="8" maxlength="1024" autocomplete="new-password" required /></label>
+									<label class="reauth-label">Konfirmasi password superadmin<input bind:value={resetPasswordDraft.currentPassword} type="password" autocomplete="current-password" required /></label>
+								</div>
+								<button class="primary-button" type="submit" disabled={mutationLoading || !selectedUser.active}>{mutationLoading ? 'Mereset…' : 'Reset password'}</button>
+							</form>
+						{/if}
 					{/if}
 				</section>
 			</div>
@@ -572,6 +632,7 @@
 	.user-list-panel,.detail-panel { min-height:360px; padding:20px; }
 	.user-list-panel .panel-heading { align-items:center; margin-bottom:12px; }
 	.user-list-panel .panel-heading h2 { font-size:17px; }
+	.user-search { display:grid; grid-template-columns:minmax(160px,1fr) auto auto; align-items:end; gap:8px; margin:12px 0; }
 	.user-list { list-style:none; margin:0; padding:0; }
 	.user-list li+li { border-top:1px solid var(--raised); }
 	.user-row { display:flex; width:100%; min-height:70px; align-items:center; gap:11px; padding:10px 2px; border:0; text-align:left; color:var(--text); background:transparent; cursor:pointer; }
@@ -605,6 +666,7 @@
 	.danger-zone { display:flex; justify-content:space-between; align-items:center; gap:14px; margin-top:22px; padding-top:18px; border-top:1px solid var(--raised); }
 	.danger-zone div:first-child { display:grid; gap:2px; }
 	.danger-zone div:first-child span { color:var(--muted); font-size:12px; }
+	.password-reset { margin-top:22px; padding-top:18px; border-top:1px solid var(--raised); }
 	.confirm-inline { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 	.confirm-inline span { color:var(--text)!important; }
 	@media(max-width:1000px) { .admin-grid { grid-template-columns:1fr; } .user-list-panel { min-height:unset; } }
@@ -619,6 +681,7 @@
 		.page-heading p { max-width:250px; font-size:13px; }
 		.page-heading>.primary-button { flex-shrink:0; padding-inline:10px; font-size:12px; }
 		.create-panel,.user-list-panel,.detail-panel { padding:15px; }
+		.user-search { grid-template-columns:1fr 1fr; }
 		.form-grid,.global-callout,.scope-controls { grid-template-columns:1fr; }
 		.account-facts { grid-template-columns:1fr 1fr; gap:12px; }
 		.user-row { gap:8px; }

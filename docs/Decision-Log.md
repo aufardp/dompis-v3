@@ -926,3 +926,11 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Rationale: owner clarified that v2 `closedAt` represented technician closing through the DOMPIS application, a workflow not present in v3. The source resolution date is the selected stop time.
 - Consequences: add nullable `resolvedAt` to the scoped ticket list DTO and reuse it in Detail WO HI. The PRD's generic closed age wording is narrowed to age displays; report date and hourly close predicates continue using their own documented fields. No stored ticket values, schema, or lifecycle mapping change.
 - Rollback: restore current-time-only age calculation and remove `resolvedAt` from the list DTO; no database rollback.
+
+## ADR-098 — Search and securely reset users (2026-12-09 WIB)
+
+- Status: owner-approved in this conversation.
+- Decision: User Management searches case-insensitive substrings in username and display name, with the existing bounded keyset pagination. New and reset passwords accept any composition from 8 through 1024 characters.
+- Security: reset is available to an active global superadmin for another account only; require exact Origin, CSRF, current-password reauthentication, active-admin revalidation in a serialized transaction, Argon2id hashing, revocation of active target sessions, and an atomic allowlisted audit event. Do not log/store credentials in audit metadata. There is no self-service password change flow.
+- Consequences: user-list search and reset are exposed in the existing User Management page; no database schema changes are needed.
+- Rollback: remove the search parameter/UI and reset route/form, restore the 12-character minimum, and restore the previous Security guidance; no data rollback is required.

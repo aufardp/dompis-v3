@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { createSession, database, schema } from '@dompis/db';
 import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
 import { hashSessionToken } from './auth';
@@ -62,6 +62,11 @@ test('superadmin user create, scope replacement and deactivation are audited and
 				origin: appOrigin,
 				'x-csrf-token': csrfToken
 			};
+			const sendPasswordReset = (targetId: string, body: Record<string, string>, headers = authHeaders) => app.handle(new Request(
+				`http://localhost/api/admin/users/${targetId}/reset-password`, {
+					method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body)
+				}
+			));
 			const list = await app.handle(new Request('http://localhost/api/admin/users?limit=1', {
 				headers: { cookie: `__Host-dompis_session=${actorToken}` }
 			}));
@@ -69,16 +74,127 @@ test('superadmin user create, scope replacement and deactivation are audited and
 			expect((await list.json() as { users: unknown[] }).users.length).toBe(1);
 
 			const username = `synthetic_user_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
+			const secondSearchUser = firstInserted(await tx.insert(schema.users).values({
+				username: `${username}_second`, displayName: `Second ${username}`, passwordHash: 'synthetic-not-used-for-login',
+				roleId: officerRole.id
+			}).returning({ id: schema.users.id }), 'second_search_user');
+			await tx.insert(schema.users).values({
+				username: `syntheticxuser_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`,
+				displayName: 'Wildcard lookalike', passwordHash: 'synthetic-not-used-for-login', roleId: officerRole.id
+			});
 			const create = await app.handle(new Request('http://localhost/api/admin/users', {
 				method: 'POST',
 				headers: { ...authHeaders, 'content-type': 'application/json' },
 				body: JSON.stringify({
-					username, displayName: 'Synthetic Scoped User', roleCode: 'officer', password: 'synthetic-user-password-42',
-					passwordConfirm: 'synthetic-user-password-42', globalScope: false, scopes: [{ level: 'area', targetId: area.id }]
+					username, displayName: 'Synthetic Scoped User', roleCode: 'officer', password: 'abcdefgh',
+					passwordConfirm: 'abcdefgh', globalScope: false, scopes: [{ level: 'area', targetId: area.id }]
 				})
 			}));
+			const shortCreate = await app.handle(new Request('http://localhost/api/admin/users', {
+				method: 'POST', headers: { ...authHeaders, 'content-type': 'application/json' },
+				body: JSON.stringify({ username: `${username}_short`, displayName: 'Too Short User', roleCode: 'officer',
+					password: '1234567', passwordConfirm: '1234567', globalScope: false, scopes: [] })
+			}));
+			expect(shortCreate.status).toBe(422);
 			expect(create.status).toBe(201);
 			const { id: userId } = await create.json() as { id: string };
+			const resetToken = randomBytes(32).toString('base64url');
+			const secondResetToken = randomBytes(32).toString('base64url');
+			const expiredResetToken = randomBytes(32).toString('base64url');
+			await createSession(tx, userId, hashSessionToken(resetToken), new Date(Date.now() + 60 * 60 * 1000));
+			await createSession(tx, userId, hashSessionToken(secondResetToken), new Date(Date.now() + 2 * 60 * 60 * 1000));
+			const expiredCreatedAt = new Date(Date.now() - 2 * 60 * 1000);
+			await tx.insert(schema.sessions).values({ userId, tokenHash: hashSessionToken(expiredResetToken),
+				createdAt: expiredCreatedAt, expiresAt: new Date(expiredCreatedAt.getTime() + 60 * 1000) });
+			const noManageToken = randomBytes(32).toString('base64url');
+			await createSession(tx, secondSearchUser.id, hashSessionToken(noManageToken), new Date(Date.now() + 60 * 60 * 1000));
+			const resetBody = { password: '12345678', passwordConfirm: '12345678', currentPassword: actorPassword };
+			expect((await sendPasswordReset(userId, { ...resetBody, password: '1234567', passwordConfirm: '1234567' })).status).toBe(422);
+			expect((await sendPasswordReset(userId, { ...resetBody, passwordConfirm: '87654321' })).status).toBe(400);
+			expect((await sendPasswordReset(userId, { ...resetBody, currentPassword: 'wrong-admin-password' })).status).toBe(403);
+			expect((await sendPasswordReset(userId, resetBody, { ...authHeaders, 'x-csrf-token': 'invalid' })).status).toBe(403);
+			expect((await sendPasswordReset(userId, resetBody, { ...authHeaders, origin: 'https://attacker.example' })).status).toBe(403);
+			expect((await sendPasswordReset(actor.id, resetBody)).status).toBe(409);
+			expect((await sendPasswordReset(crypto.randomUUID(), resetBody)).status).toBe(404);
+			const noManageHeaders = {
+				cookie: `__Host-dompis_session=${noManageToken}; __Host-dompis_csrf=${csrfToken}`,
+				origin: appOrigin, 'x-csrf-token': csrfToken
+			};
+			expect((await sendPasswordReset(userId, resetBody, noManageHeaders)).status).toBe(403);
+			const [unchangedTarget] = await tx.select({ passwordHash: schema.users.passwordHash }).from(schema.users)
+				.where(eq(schema.users.id, userId)).limit(1);
+			expect(await Bun.password.verify('abcdefgh', unchangedTarget!.passwordHash)).toBe(true);
+			const unchangedSessions = await tx.select({ revokedAt: schema.sessions.revokedAt }).from(schema.sessions)
+				.where(and(eq(schema.sessions.userId, userId), inArray(schema.sessions.tokenHash, [
+					hashSessionToken(resetToken), hashSessionToken(secondResetToken)
+				])));
+			expect(unchangedSessions.every((session) => session.revokedAt === null)).toBe(true);
+			const rejectedResetAudits = await tx.select({ id: schema.auditEvents.id }).from(schema.auditEvents)
+				.where(and(eq(schema.auditEvents.targetId, userId), eq(schema.auditEvents.action, 'user.password_reset')));
+			expect(rejectedResetAudits).toHaveLength(0);
+			const reset = await sendPasswordReset(userId, resetBody);
+			expect(reset.status).toBe(200);
+			expect(await reset.json()).toEqual({ status: 'password_reset' });
+			const [resetUser] = await tx.select({ passwordHash: schema.users.passwordHash }).from(schema.users)
+				.where(eq(schema.users.id, userId)).limit(1);
+			expect(await Bun.password.verify('12345678', resetUser!.passwordHash)).toBe(true);
+			const resetSessions = await tx.select({ tokenHash: schema.sessions.tokenHash, revokedAt: schema.sessions.revokedAt })
+				.from(schema.sessions).where(and(eq(schema.sessions.userId, userId), inArray(schema.sessions.tokenHash, [
+					hashSessionToken(resetToken), hashSessionToken(secondResetToken), hashSessionToken(expiredResetToken)
+				])));
+			expect(resetSessions.filter((session) => session.revokedAt instanceof Date)).toHaveLength(2);
+			expect(resetSessions.find((session) => Buffer.from(session.tokenHash).equals(hashSessionToken(expiredResetToken)))?.revokedAt).toBeNull();
+			const resetAudit = await tx.select({ action: schema.auditEvents.action, metadata: schema.auditEvents.metadata }).from(schema.auditEvents)
+				.where(and(eq(schema.auditEvents.targetId, userId), eq(schema.auditEvents.action, 'user.password_reset')));
+			expect(resetAudit).toHaveLength(1);
+			expect(resetAudit[0]?.metadata).toEqual({ revokedSessionCount: 2 });
+
+			const usernameSearch = await app.handle(new Request(
+				`http://localhost/api/admin/users?search=${encodeURIComponent(username.slice(0, 12).toUpperCase())}&limit=1`,
+				{ headers: { cookie: `__Host-dompis_session=${actorToken}` } }
+			));
+			expect(usernameSearch.status).toBe(200);
+			const firstSearchPage = await usernameSearch.json() as { users: Array<{ id: string }>; nextCursor: string | null };
+			expect(firstSearchPage.users).toHaveLength(1);
+			expect(firstSearchPage.nextCursor).toBeTruthy();
+
+			const secondSearchPageResponse = await app.handle(new Request(
+				`http://localhost/api/admin/users?search=${encodeURIComponent(username.slice(0, 12).toUpperCase())}&limit=1&after=${firstSearchPage.nextCursor}`,
+				{ headers: { cookie: `__Host-dompis_session=${actorToken}` } }
+			));
+			expect(secondSearchPageResponse.status).toBe(200);
+			const secondSearchPage = await secondSearchPageResponse.json() as { users: Array<{ id: string }>; nextCursor: string | null };
+			expect(secondSearchPage.users).toHaveLength(1);
+			expect(secondSearchPage.users[0]?.id).toBe(secondSearchUser.id);
+			expect(secondSearchPage.nextCursor).toBeNull();
+
+			const underscoreSearch = await app.handle(new Request('http://localhost/api/admin/users?search=synthetic_user', {
+				headers: { cookie: `__Host-dompis_session=${actorToken}` }
+			}));
+			expect((await underscoreSearch.json() as { users: unknown[] }).users).toHaveLength(2);
+
+			const displaySearch = await app.handle(new Request('http://localhost/api/admin/users?search=scoped%20user', {
+				headers: { cookie: `__Host-dompis_session=${actorToken}` }
+			}));
+			expect(displaySearch.status).toBe(200);
+			expect((await displaySearch.json() as { users: Array<{ id: string }> }).users.map((user) => user.id)).toEqual([userId]);
+
+			const wildcardSearch = await app.handle(new Request('http://localhost/api/admin/users?search=%25', {
+				headers: { cookie: `__Host-dompis_session=${actorToken}` }
+			}));
+			expect(wildcardSearch.status).toBe(200);
+			expect((await wildcardSearch.json() as { users: unknown[] }).users).toHaveLength(0);
+			const backslashSearch = await app.handle(new Request('http://localhost/api/admin/users?search=%5C', {
+				headers: { cookie: `__Host-dompis_session=${actorToken}` }
+			}));
+			expect((await backslashSearch.json() as { users: unknown[] }).users).toHaveLength(0);
+
+			await tx.update(schema.users).set({ globalScope: false }).where(eq(schema.users.id, actor.id));
+			const withoutGlobalScope = await app.handle(new Request('http://localhost/api/admin/users?search=scoped', {
+				headers: { cookie: `__Host-dompis_session=${actorToken}` }
+			}));
+			expect(withoutGlobalScope.status).toBe(403);
+			await tx.update(schema.users).set({ globalScope: true }).where(eq(schema.users.id, actor.id));
 
 			const detail = await app.handle(new Request(`http://localhost/api/admin/users/${userId}`, {
 				headers: { cookie: `__Host-dompis_session=${actorToken}` }
@@ -146,7 +262,7 @@ test('superadmin user create, scope replacement and deactivation are audited and
 			const auditActions = await tx.select({ action: schema.auditEvents.action }).from(schema.auditEvents)
 				.where(eq(schema.auditEvents.targetId, userId)).orderBy(schema.auditEvents.createdAt);
 			expect(auditActions.map((event) => event.action)).toEqual([
-				'user.created', 'user.scope_updated', 'user.deactivated'
+				'user.created', 'user.password_reset', 'user.scope_updated', 'user.deactivated'
 			]);
 
 			const selfDeactivation = await app.handle(new Request(`http://localhost/api/admin/users/${actor.id}`, {

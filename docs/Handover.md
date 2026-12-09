@@ -2,6 +2,17 @@
 
 Purpose: record the end of every AI agent change, including docs-only, migration, bug fix, failed attempt, or verification. Append entry, never erase prior decisions. Do not log credentials, full customer payload or personal data. Use UTC timestamp plus WIB where useful; record exact branch/commit when available. Latest verified status is not necessarily newest planned task.
 
+## 2026-12-09 WIB — User Management: pencarian dan reset password
+
+- Perubahan dalam worktree terisolasi: daftar pengguna dapat dicari berdasarkan substring username/nama; pencarian mempertahankan cursor pagination dan meng-escape wildcard SQL. Form tambah dan reset menerima password 8–1024 karakter dengan komposisi bebas.
+- Reset password hanya untuk akun lain dan mengharuskan superadmin global aktif mengonfirmasi password sendiri. API memvalidasi Origin/CSRF, mengunci/revalidasi otorisasi, menyimpan hash Argon2id, mencabut sesi target yang masih aktif, dan menulis audit atomik tanpa credential. UI mengosongkan semua input rahasia setelah request.
+- Dokumen: Security, ADR-098, dan spesifikasi/plan di `docs/superpowers/`.
+- Verifikasi terfokus: UI helper test 3 pass/0 fail; `bun run typecheck:web` 0 error/0 warning, API dan worker typecheck exit 0; `bun run build:web && bun run build:api` exit 0; `git diff --check` exit 0. API search/reset integration sebelumnya lulus pada database disposable (1 test/56 assertions).
+- Verifikasi suite penuh `bun test`: 319 pass, 23 fail, 11 errors dari 342 test/94 file. Banyak test DB berhenti pada guard karena `DATABASE_URL` dan nama database disposable tidak disetel; test compliance yang tidak disentuh meminta `comply` tetapi helper menerima `Comply`. Rerun integrasi API fitur pada akhir turn juga tertahan karena socket `/tmp/.s.PGSQL.5432` menolak koneksi; tidak memakai database aplikasi sebagai pengganti.
+- Batas bukti: UI helper tests tidak menjalankan browser/component interaction. Tidak ada migration atau write database aplikasi.
+- Review: diff akhir memuat route dengan permission/global-scope/Origin/CSRF/reauth checks, transaction dan audit; UI menyembunyikan reset untuk diri sendiri dan menghapus input rahasia sesudah request maupun saat pilihan/pencarian dibersihkan. Tidak ditemukan perubahan data atau kredensial di dokumen.
+- Status: implementasi task ini selesai dan bisa ditinjau pada worktree terisolasi; suite penuh tidak hijau karena kegagalan environment dan assertion lain yang tidak disentuh. Belum di-commit atau digabung.
+
 ## 2026-12-08 WIB — Tailwind CSS dan penyelarasan tema web
 
 - Sebelum perubahan ini, frontend belum memakai Tailwind. Tailwind CSS dan plugin Vite dipasang dengan versi 4.3.5 yang dipin untuk workspace web; plugin terhubung di konfigurasi Vite dan stylesheet global diimpor dari root layout Svelte.

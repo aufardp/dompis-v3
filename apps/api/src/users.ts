@@ -37,6 +37,10 @@ function escapeLikePrefix(value: string): string {
 	return `${value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`;
 }
 
+function escapeLikeContains(value: string): string {
+	return `%${value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`;
+}
+
 function hasDuplicateScopes(scopes: readonly ScopeGrant[]): boolean {
 	const keys = new Set(scopes.map((scope) => `${scope.level}:${scope.targetId}`));
 	return keys.size !== scopes.length;
@@ -214,6 +218,7 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 				return { error: 'user_management_unavailable' as const };
 			}
 			const limit = query.limit ?? 50;
+			const searchPattern = query.search?.trim() ? escapeLikeContains(query.search.trim()) : undefined;
 			const rows = await database.select({
 				id: schema.users.id,
 				username: schema.users.username,
@@ -225,7 +230,10 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 				createdAt: schema.users.createdAt
 			}).from(schema.users)
 				.innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id))
-				.where(query.after ? lt(schema.users.id, query.after) : undefined)
+				.where(and(
+					query.after ? lt(schema.users.id, query.after) : undefined,
+					searchPattern ? or(ilike(schema.users.username, searchPattern), ilike(schema.users.displayName, searchPattern)) : undefined
+				))
 				.orderBy(desc(schema.users.id))
 				.limit(limit + 1);
 			const hasMore = rows.length > limit;
@@ -233,6 +241,7 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 			return { users, nextCursor: hasMore ? users.at(-1)?.id ?? null : null };
 		}, {
 			query: t.Object({
+				search: t.Optional(t.String({ minLength: 1, maxLength: 80 })),
 				limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })),
 				after: t.Optional(t.String({ format: 'uuid' }))
 			}),
@@ -294,6 +303,78 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 				}))
 			}), 401: apiError, 403: apiError, 404: apiError, 503: apiError, 422: invalidRequest, 500: apiError }
 		})
+		.post('/api/admin/users/:id/reset-password', async ({ authorization, body, cookie, params, request, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			const mutationSecurity = validateMutationSecurity(request, cookie[CSRF_COOKIE]?.value, appOrigin);
+			if (mutationSecurity !== 'allowed') {
+				set.status = 403;
+				return { error: mutationSecurity === 'origin_rejected' ? 'request_origin_rejected' as const : 'csrf_rejected' as const };
+			}
+			if (!authorization.globalScope) {
+				set.status = 403;
+				return { error: 'global_scope_required' as const };
+			}
+			if (!database) {
+				set.status = 503;
+				return { error: 'user_management_unavailable' as const };
+			}
+			if (body.password !== body.passwordConfirm) {
+				set.status = 400;
+				return { error: 'invalid_user_input' as const };
+			}
+			if (params.id === authorization.userId) {
+				set.status = 409;
+				return { error: 'self_password_reset_forbidden' as const };
+			}
+
+			const passwordHash = await Bun.password.hash(body.password, { algorithm: 'argon2id' });
+			const now = new Date();
+			const requestIdValue = requestId(set.headers['x-request-id']);
+			try {
+				await database.transaction(async (tx) => {
+					await lockUserAdministration(tx);
+					if (!(await verifyGlobalAdministrator(tx, authorization.userId))) throw new Error('admin_authorization_changed');
+					if (!(await verifyReauthentication(tx, authorization.userId, body.currentPassword))) throw new Error('reauthentication_required');
+					const [target] = await tx.select({ id: schema.users.id }).from(schema.users)
+						.where(eq(schema.users.id, params.id)).for('update').limit(1);
+					if (!target) throw new Error('user_not_found');
+
+					await tx.update(schema.users).set({ passwordHash, updatedAt: now }).where(eq(schema.users.id, target.id));
+					const revokedSessions = await tx.update(schema.sessions).set({ revokedAt: now })
+						.where(and(eq(schema.sessions.userId, target.id), isNull(schema.sessions.revokedAt), gt(schema.sessions.expiresAt, now)))
+						.returning({ id: schema.sessions.id });
+					await appendAuditEvent(tx, {
+						actorId: authorization.userId, action: 'user.password_reset', targetId: target.id, requestId: requestIdValue,
+						metadata: { revokedSessionCount: revokedSessions.length }
+					});
+				});
+				return { status: 'password_reset' as const };
+			} catch (error: unknown) {
+				if (error instanceof Error && error.message === 'user_not_found') {
+					set.status = 404;
+					return { error: 'user_not_found' as const };
+				}
+				if (error instanceof Error && (error.message === 'reauthentication_required' || error.message === 'admin_authorization_changed')) {
+					set.status = 403;
+					return { error: error.message === 'reauthentication_required' ? 'reauthentication_required' as const : 'forbidden' as const };
+				}
+				throw error;
+			}
+		}, {
+			params: t.Object({ id: t.String({ format: 'uuid' }) }),
+			body: t.Object({
+				password: t.String({ minLength: 8, maxLength: 1024 }),
+				passwordConfirm: t.String({ minLength: 8, maxLength: 1024 }),
+				currentPassword: t.String({ minLength: 1, maxLength: 1024 })
+			}),
+			cookie: t.Cookie({ [CSRF_COOKIE]: t.Optional(t.String()) }),
+			requirePermission: 'users.manage',
+			response: {
+				200: t.Object({ status: t.Literal('password_reset') }),
+				400: apiError, 401: apiError, 403: apiError, 404: apiError, 409: apiError,
+				503: apiError, 422: invalidRequest, 500: apiError
+			}
+		})
 		.post('/api/admin/users', async ({ authorization, body, cookie, request, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			const mutationSecurity = validateMutationSecurity(request, cookie[CSRF_COOKIE]?.value, appOrigin);
@@ -322,7 +403,7 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 				set.status = 403;
 				return { error: 'reauthentication_required' as const };
 			}
-			if (body.password.length < 12 || body.password.length > 1024 || body.password !== body.passwordConfirm) {
+			if (body.password.length < 8 || body.password.length > 1024 || body.password !== body.passwordConfirm) {
 				set.status = 400;
 				return { error: 'invalid_user_input' as const };
 			}
@@ -373,8 +454,8 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 		}, {
 			body: t.Object({
 				username: t.String({ minLength: 4, maxLength: 50 }), displayName: t.String({ minLength: 2, maxLength: 120 }),
-				roleCode: t.Union(ROLE_CODES.map((code) => t.Literal(code))), password: t.String({ minLength: 12, maxLength: 1024 }),
-				passwordConfirm: t.String({ minLength: 12, maxLength: 1024 }),
+				roleCode: t.Union(ROLE_CODES.map((code) => t.Literal(code))), password: t.String({ minLength: 8, maxLength: 1024 }),
+				passwordConfirm: t.String({ minLength: 8, maxLength: 1024 }),
 				globalScope: t.Boolean(), currentPassword: t.Optional(t.String({ minLength: 1, maxLength: 1024 })),
 				scopes: t.Array(scopeGrant, { maxItems: 100 })
 			}),
