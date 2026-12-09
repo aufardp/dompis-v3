@@ -5957,3 +5957,27 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Tes: 37 tes terarah lulus / 131 assertions, termasuk tes PostgreSQL round-trip kedua kolom, pengosongan eksplisit dengan null, kontrak projection, merge, derive, worker cycle, dan daftar kolom import. `bun run typecheck` lulus. Full suite pada disposable DB sebelum kolom baru didaftarkan untuk import: 310 lulus, 16 gagal; 15 gagal karena role grants request-gate/rollup tidak diprovisikan ke DB uji, satu gagal karena disposition kolom import belum diperbarui. Kegagalan disposition kemudian diperbaiki dan tes fokusnya lulus; 15 tes bergantung grant belum dijalankan ulang. Database uji sudah dihapus.
 - Tidak dilakukan: tidak ada panggilan live NOSSA, backfill, perubahan baris tiket lama, restart worker, atau production deployment.
 - Pesan commit: `feat(tickets): retain NOSSA payloads and add validation tab`
+
+## 2026-12-09 WIB — Pemeriksaan sumber backfill worklog
+
+- Permintaan: pemilik meminta backfill agar tab Validasi dapat diuji.
+- Pemeriksaan read-only: 1.221.480 tiket; `last_updated_work_log` terisi 0; `source_payload` terisi 0; marker rule NOSSA `last_updated_work_log_contains_tech_closed` ada pada 0 tiket. Ada 19.704 tiket dengan `needs_validation=true`, tetapi alasan dan versinya berasal dari `legacy-import-v1` atau rule lama.
+- Sumber historis: arsip legacy memiliki `worklog_summary` dalam payload terenkripsi; field itu secara eksplisit archive-only di `Legacy-Field-Mapping.md` dan belum disetujui sebagai ekuivalen `Last_Updated_Work_Log`. Contoh respons NOSSA yang diberikan juga memiliki nilai worklog `null`. Tidak ada sumber lokal yang bisa mengisi nilai NOSSA tanpa menebak.
+- Tindakan: tidak mengubah baris tiket dan tidak memanggil endpoint live. Backfill exact-field memerlukan pengambilan ulang data NOSSA dengan anggaran request/window yang disetujui; penggunaan legacy `worklog_summary` memerlukan keputusan eksplisit bahwa field itu boleh dianggap ekuivalen. Tes rule untuk data sintetis sudah lulus; tab sudah memiliki tiket legacy yang ditandai untuk ditampilkan.
+
+## 2026-12-09 WIB — Preflight backfill uji (maksimum 8 GET)
+
+- Otorisasi GET: pemilik menyetujui anggaran maksimum delapan GET untuk backfill uji. Budget belum digunakan; 0 GET dikirim.
+- Preflight: konfigurasi endpoint dan kredensial tersedia, tetapi pemeriksaan worker menolak runtime sebelum jaringan. Role `dompis_worker` tidak punya SELECT pada `sync_request_gate` dan tidak punya UPDATE pada kolom gate `next_allowed_at`, `lease_token`, `lease_until`, `auth_paused`, `consecutive_failures`, `circuit_until`, atau `updated_at`.
+- Batas keamanan: worker diwajibkan menggunakan gate durable. Tidak ada GET melalui role admin atau jalur yang melewati gate. Tidak ada baris ticket yang diubah.
+- Lanjut setelah persetujuan: berikan hanya SELECT tabel gate dan UPDATE daftar kolom di atas kepada `dompis_worker`, verifikasi kesiapan, lalu jalankan maksimal delapan exact incident GET serial tanpa retry/redirect dan dengan batas respons. Stop setelah budget habis.
+
+## 2026-12-09 WIB — Backfill uji worklog dan Validasi
+
+- Otorisasi: pemilik menyetujui grant minimum worker dan maksimum 8 GET exact-incident untuk backfill uji.
+- Grant: pada `dompis_v3`, `dompis_worker` diberi SELECT pada `sync_request_gate` dan UPDATE hanya pada `next_allowed_at`, `lease_token`, `lease_until`, `auth_paused`, `consecutive_failures`, `circuit_until`, `updated_at`. Pemeriksaan readiness worker lulus.
+- Probe: 8 GET serial ke `/nossa`, exact incident mode, `limit=1`, `offset=0`, timeout 15 detik, maksimum respons 1 MiB, tanpa retry/redirect, request gate 6 per menit. Semua 8 sukses, exact-match, dan projection valid. Tidak ada ID atau payload dicetak.
+- Persistensi: 8 row diperbarui lewat `writeNossaTicketBatch`; tidak ada tiket baru. Run tercatat `partial`/`incident_review` dengan `pages=8`, `fetched=8`, `updated=8`, `inserted=0`, sesuai exact lookup yang tidak membuktikan coverage penuh.
+- Verifikasi agregat: total tiket tetap 1.221.480; 8 mempunyai `last_updated_work_log`, 8 mempunyai `source_payload`, dan 8 memenuhi marker NOSSA `last_updated_work_log_contains_tech_closed` serta `needs_validation=true`. `dompis_api` tetap tidak dapat SELECT kolom teks; worker dapat membaca ticket.
+- Dampak tab: 8 tiket sekarang memenuhi predicate server-side `needsValidation=true` untuk tab Validasi. Reload aplikasi lokal untuk melihat data terbaru. Contoh response yang sebelumnya diberikan tetap bernilai null; nilai non-null berasal dari exact lookup untuk delapan kandidat lainnya.
+- Anggaran GET habis (8/8). Tidak ada request tambahan, full sync, restart worker, atau production deployment.

@@ -94,6 +94,10 @@ Semua response menyatakan `resource=nossa_closed`, `matched_by=induk_gamas`, `is
 
 `meta.count=1` pada kedua page tetap hanya sama dengan row count page satu baris. Offset 2 belum diperiksa; jumlah total anak dan complete set tetap **NOT VERIFIED**. Payload/ID tidak dicetak atau disimpan; hash hanya dipakai di memori. Budget empat GET ini habis dan tidak ada request lanjutan.
 
+## Backfill lokal terbatas — worklog Validasi, budget 8 GET, 2026-12-09 WIB
+
+Pemilik menyetujui maksimal delapan exact incident GET untuk mengisi data uji lokal. Setelah readiness worker diperbaiki dengan grant minimum `sync_request_gate`, delapan request serial ke `/nossa` memakai `limit=1`, `offset=0`, timeout 15 detik, cap respons 1 MiB, tanpa retry/redirect, melalui durable request gate enam GET per menit. Semua delapan respons HTTP 200, exact incident match, dan lolos projection. Kolom worklog non-null pada delapan row dan semuanya menghasilkan marker `Tech Closed` pada status yang memenuhi rule Validasi. Delapan row disimpan via writer canonical; run dicatat `partial` karena exact lookup tidak membuktikan coverage. Tidak ada ID, teks, payload, atau credential dicatat. Budget 8/8 habis; tidak ada request tambahan.
+
 ## Kontrak upstream yang perlu diminta
 
 Untuk cakupan snapshot, minta cursor yang diikat ke snapshot stabil dan tie-breaker unik `(Status_Date, Incident)` dengan `has_more/next_cursor`. Untuk perubahan yang tidak menggeser Status_Date, minta sequence perubahan monoton atau feed dengan retention/replay yang terdokumentasi termasuk koreksi dan tombstone. GAMAS memerlukan mode parent eksplisit serta paginasi anak yang bisa divalidasi. Lookup historis exact membantu incident yang sudah diketahui, tetapi tidak menemukan incident tak dikenal sebelum floor. Rekomendasi ini bukan kemampuan provider saat ini.
