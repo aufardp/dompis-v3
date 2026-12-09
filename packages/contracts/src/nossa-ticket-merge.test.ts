@@ -6,6 +6,7 @@ describe('mergeNossaTicketObservation', () => {
 	test('preserves omitted facts and local metadata while applying explicit null and re-deriving fields', () => {
 		const result = mergeNossaTicketObservation({
 			id: 'stable-id', incident: 'INC-1', serviceNo: 'SERVICE-1', actualSolution: 'old',
+			lastUpdatedWorkLog: 'previous work log', lastWorkLogAt: '2026-12-08T14:08:15.000Z',
 			legacyArchiveId: 'archive-1', status: 'BACKEND', lifecycle: 'open', derivedStatus: 'open'
 		}, { incident: 'INC-1', status: 'CLOSED', fields: { status: 'CLOSED', actualSolution: null } }, (state) => ({
 			lifecycle: classifyTicketLifecycle(String(state.status)),
@@ -16,6 +17,8 @@ describe('mergeNossaTicketObservation', () => {
 		expect(result.incident).toBe('INC-1');
 		expect(result.serviceNo).toBe('SERVICE-1');
 		expect(result.actualSolution).toBe(null);
+		expect(result.lastUpdatedWorkLog).toBe('previous work log');
+		expect(result.lastWorkLogAt).toBe('2026-12-08T14:08:15.000Z');
 		expect(result.legacyArchiveId).toBe('archive-1');
 		expect(result.lifecycle).toBe('closed');
 		expect(result.derivedStatus).toBe('closed');

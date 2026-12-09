@@ -1,0 +1,1 @@
+ALTER TABLE "tickets" ADD COLUMN "last_updated_work_log" text;

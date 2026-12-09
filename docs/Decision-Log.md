@@ -870,3 +870,10 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Reclassification: existing tickets are classified as each future accepted NOSSA observation includes `Last_Updated_Work_Log`; omission preserves the prior marker, explicit null or nonmatching text clears it. No historical raw work logs exist in current canonical rows, so no bulk backfill is inferred.
 - Consequences: JSONB retains parsed keys/values but not the HTTP body's whitespace or key order. The latest source row contains sensitive free text and identifiers; database snapshots/backups must be treated as sensitive. No production payload was fetched or written.
 - Rollback: revert runtime snapshot/validation writes and UI/API filters, then apply a reviewed migration to remove `source_payload` only if its contents are no longer needed. Keep the migration unapplied until a target-specific runbook authorizes it.
+
+## ADR-092 — Add a typed ticket work-log column (2026-12-09 WIB)
+
+- Status: owner-approved; implementation and additive migration `0014_clever_whiplash.sql` are applied to local `dompis_v3`.
+- Decision: keep `Last_Work_Log_Date` in its existing nullable `tickets.last_work_log_at timestamptz` column, and add nullable `tickets.last_updated_work_log text` for the complete source work-log string. Continue retaining the entire latest `data[]` object in `source_payload`. A present JSON null clears the corresponding typed field; an omitted key preserves its prior value. The text column is sensitive and stays outside API/UI/report/export/SSE DTOs and the `dompis_api` SELECT allowlist.
+- Reason: operators need direct SQL access to the work-log value without unpacking JSONB, while other untyped source fields remain preserved in the full snapshot.
+- Backfill: none; historical work-log text is unavailable in current ticket rows. New values are populated on subsequent accepted NOSSA observations.

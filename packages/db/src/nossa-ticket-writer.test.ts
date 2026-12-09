@@ -30,7 +30,8 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 	] as const;
 	const originalSourcePayload: Readonly<Record<string, unknown>> = {
 		...Object.fromEntries(sourceFieldNames.map((key) => [key, null])),
-		Incident: incident, summary: 'SYNTHETIC FULL SOURCE ROW', last_updated_work_log: 'Synthetic Tech Closed work log',
+		Incident: incident, summary: 'SYNTHETIC FULL SOURCE ROW', Last_Work_Log_Date: '2026-12-08T21:08:15+07:00',
+		last_updated_work_log: 'Synthetic Tech Closed work log',
 		Segment: 3, GAUL: 0, ISOBSOLETE: 0, JML_TIKET_ANAK_GAMAS: 0,
 		unknown_future_field: { marker: 'preserved', values: [null, false, 0] }
 	};
@@ -44,30 +45,41 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 			deriveNossaTicketFields(state, createSourceVlookupResolver([]));
 		const first = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa',
-			observations: [{ incident, status: 'BACKEND', fields: { status: 'BACKEND', summary: 'SYNTHETIC SUMMARY' }, sourcePayload: originalSourcePayload }],
+			observations: [{ incident, status: 'BACKEND', fields: {
+				status: 'BACKEND', summary: 'SYNTHETIC SUMMARY', lastWorkLogAt: '2026-12-08T14:08:15.000000Z',
+				lastUpdatedWorkLog: 'Synthetic Tech Closed work log'
+			}, sourcePayload: originalSourcePayload }],
 			derive
 		});
 		expect(first).toMatchObject({ inserted: 1, updated: 0, unchanged: 0, revisionAdvanced: true });
-		const [initial] = await database`SELECT id,version,first_source_seen_at,source_endpoint,summary,source_payload FROM tickets WHERE incident=${incident}`;
+		const [initial] = await database`SELECT id,version,first_source_seen_at,source_endpoint,summary,last_work_log_at,last_updated_work_log,source_payload FROM tickets WHERE incident=${incident}`;
 		expect(initial.source_payload).toEqual(originalSourcePayload);
 		expect(Object.keys(initial.source_payload as Record<string, unknown>)).toHaveLength(sourceFieldNames.length + 1);
+		expect(initial.last_work_log_at).toEqual(new Date('2026-12-08T14:08:15.000Z'));
+		expect(initial.last_updated_work_log).toBe('Synthetic Tech Closed work log');
 
 		const second = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa_closed',
-			observations: [{ incident, status: 'CLOSED', fields: { status: 'CLOSED', summary: null }, sourcePayload: latestSourcePayload }], derive
+			observations: [{ incident, status: 'CLOSED', fields: {
+				status: 'CLOSED', summary: null, lastWorkLogAt: null, lastUpdatedWorkLog: null
+			}, sourcePayload: latestSourcePayload }], derive
 		});
 		expect(second).toMatchObject({ inserted: 0, updated: 1, unchanged: 0, revisionAdvanced: true });
-		const [changed] = await database`SELECT id,version,first_source_seen_at,source_endpoint,source_hash,summary,source_payload FROM tickets WHERE incident=${incident}`;
+		const [changed] = await database`SELECT id,version,first_source_seen_at,source_endpoint,source_hash,summary,last_work_log_at,last_updated_work_log,source_payload FROM tickets WHERE incident=${incident}`;
 		expect(changed.id).toBe(initial.id);
 		expect(changed.version).toBe('2');
 		expect(changed.first_source_seen_at).toEqual(initial.first_source_seen_at);
 		expect(changed.source_endpoint).toBe('nossa_closed');
 		expect(changed.summary).toBeNull();
+		expect(changed.last_work_log_at).toBeNull();
+		expect(changed.last_updated_work_log).toBeNull();
 		expect(changed.source_payload).toEqual(latestSourcePayload);
 
 		const replay = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa_closed',
-			observations: [{ incident, status: 'CLOSED', fields: { status: 'CLOSED', summary: null }, sourcePayload: latestSourcePayload }], derive
+			observations: [{ incident, status: 'CLOSED', fields: {
+				status: 'CLOSED', summary: null, lastWorkLogAt: null, lastUpdatedWorkLog: null
+			}, sourcePayload: latestSourcePayload }], derive
 		});
 		expect(replay).toMatchObject({ inserted: 0, updated: 0, unchanged: 1, revisionAdvanced: false });
 		const [eventCount] = await database`SELECT count(*)::int AS count FROM ticket_status_events WHERE ticket_id=${changed.id}`;

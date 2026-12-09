@@ -32,8 +32,8 @@ The overview aggregate still returns its separately scoped `kpiSeg` counts. This
 | `Incident` | `incident` | typed column | 100 |
 | `Customer_Name` | — | retained only inside `source_payload`; restricted and not exposed in any DTO | 0 |
 | `summary` | `summary` | typed candidate; free-text output requires field-level review and explicit DTO allowlist | 100 |
-| `Last_Work_Log_Date` | `last_work_log_at` | typed column | 79 |
-| `last_updated_work_log` | `tickets.validation_reason` (rule marker only) and `tickets.source_payload` (full source row) | Full latest `data[]` object is retained in `source_payload`; raw free text is not copied to a typed column or API DTO. The marker `last_updated_work_log_contains_tech_closed` supports the Validasi rule. | 79 |
+| `Last_Work_Log_Date` | `last_work_log_at` | nullable `timestamptz` typed column | 79 |
+| `last_updated_work_log` | `last_updated_work_log`, `validation_reason`, and `source_payload` | Nullable `text` typed column stores the full latest work-log text for internal use; excluded from API/UI/export/SSE DTOs. The marker `last_updated_work_log_contains_tech_closed` supports the Validasi rule. The full source object remains in `source_payload`. | 79 |
 | `Source` | `source_ticket` | typed column | 100 |
 | `Segment` | `source_segment` | typed column | 100 |
 | `channel` | `channel` | typed column | 99 |

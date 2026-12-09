@@ -2,7 +2,6 @@ import { normalizeIncident } from './incident';
 import { readNossaRowAliases } from './nossa-row-aliases';
 import { parseSourceTimestamp } from './source-timestamp';
 
-// validationReason stores only the rule marker, never the raw free-text work log.
 type TicketSourceField =
 	| 'sourceTicket' | 'sourceSegment' | 'channel' | 'customerSegment' | 'serviceId' | 'serviceType'
 	| 'technology' | 'gamasIncident' | 'reportedAt' | 'ttrCustomerRaw' | 'status' | 'sourceUpdatedAt'
@@ -10,7 +9,7 @@ type TicketSourceField =
 	| 'solutionSegment' | 'actualSolution' | 'classificationId' | 'ttrPendingRaw' | 'customerType'
 	| 'isObsolete' | 'resolvedAt' | 'cDescriptionServiceId' | 'ttrEndToEndRaw' | 'guaranteeStatus'
 	| 'bookingAt' | 'ttrSlgRaw' | 'realm' | 'sourceDistrict' | 'sourceTifRegion' | 'sourceInsertedAt'
-	| 'solutionCode' | 'lastWorkLogAt' | 'summary' | 'serviceNo' | 'validationReason';
+	| 'solutionCode' | 'lastWorkLogAt' | 'lastUpdatedWorkLog' | 'summary' | 'serviceNo' | 'validationReason';
 
 export type NossaTicketSourceFields = Partial<Record<TicketSourceField, string | number | boolean | null>>;
 
@@ -91,6 +90,10 @@ export function projectNossaTicketSourceFields(
 	}
 	if (Object.hasOwn(aliases.fields, 'last_updated_work_log')) {
 		const workLog = aliases.fields.last_updated_work_log;
+		if (workLog === undefined) {
+			return { ok: false, reason: 'invalid_source_field', field: 'last_updated_work_log' };
+		}
+		fields.lastUpdatedWorkLog = workLog;
 		fields.validationReason = typeof workLog === 'string' && workLog.toLowerCase().includes('tech closed')
 			? TECH_CLOSED_VALIDATION_REASON
 			: null;

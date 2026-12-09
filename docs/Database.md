@@ -123,7 +123,7 @@ CREATE TABLE tickets (
  guarantee_status text, gamas_incident text, owner_group text, summary text,
  source_district text, source_tif_region text, technology text, realm text,
  is_obsolete boolean, gaul_count integer CHECK(gaul_count>=0),
- last_work_log_at timestamptz, source_inserted_at timestamptz,
+ last_work_log_at timestamptz, last_updated_work_log text, source_inserted_at timestamptz,
  ttr_customer_raw numeric, ttr_end_to_end_raw numeric, ttr_pending_raw numeric, ttr_slg_raw numeric,
  actual_solution text, c_description_serviceid text, solution_code text, solution_segment text, reported_by text,
  symptom text, pending_reason text, sqm_update_reason text,

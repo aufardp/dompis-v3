@@ -36,7 +36,7 @@ describe('projectNossaTicketSourceFields', () => {
 		expect(explicitNull.fields.actualSolution).toBe(null);
 	});
 
-	test('derives a validation marker from Tech Closed while keeping the raw work log out of typed fields', () => {
+	test('maps the raw work log to its typed field and derives the validation marker', () => {
 		const matched = projectNossaTicketSourceFields({
 			Incident: 'INC-VALIDATE-1', Status: 'BACKEND', Last_Updated_Work_Log: 'Technician update: TECH CLOSED, waiting customer'
 		});
@@ -46,8 +46,19 @@ describe('projectNossaTicketSourceFields', () => {
 		const omitted = projectNossaTicketSourceFields({ Incident: 'INC-VALIDATE-3', Status: 'BACKEND' });
 
 		expect(matched.ok && matched.fields.validationReason).toBe('last_updated_work_log_contains_tech_closed');
+		expect(matched.ok && matched.fields.lastUpdatedWorkLog).toBe('Technician update: TECH CLOSED, waiting customer');
 		expect(noMatch.ok && noMatch.fields.validationReason).toBeNull();
+		expect(noMatch.ok && noMatch.fields.lastUpdatedWorkLog).toBe('Technician is on the way');
 		expect(omitted.ok && Object.hasOwn(omitted.fields, 'validationReason')).toBe(false);
+		expect(omitted.ok && Object.hasOwn(omitted.fields, 'lastUpdatedWorkLog')).toBe(false);
+	});
+
+	test('preserves an explicit null work log for clearing the dedicated column', () => {
+		const result = projectNossaTicketSourceFields({
+			Incident: 'INC-VALIDATE-4', Status: 'BACKEND', last_updated_work_log: null
+		});
+		expect(result.ok && Object.hasOwn(result.fields, 'lastUpdatedWorkLog')).toBe(true);
+		expect(result.ok && result.fields.lastUpdatedWorkLog).toBeNull();
 	});
 
 	test('rejects invalid required and typed source values without coercion', () => {

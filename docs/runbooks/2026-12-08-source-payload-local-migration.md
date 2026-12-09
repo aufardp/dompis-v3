@@ -24,3 +24,13 @@ No full backup is required for this bounded additive DDL because it makes no exi
 ## Verification
 
 Tests passed: 29 focused contract/worker tests (81 assertions) and the PostgreSQL writer round-trip test (14 assertions). The fixture used the full set of field names from the supplied sample with synthetic values; JSONB readback matched deeply, including NULLs, numbers, booleans, nested objects, and an unknown future field. The DB test also verified replacement on a later observation and idempotent replay. The disposable database was removed after testing. No live NOSSA endpoint was called.
+
+## Follow-up: dedicated work-log column (2026-12-09 WIB)
+
+- Owner request: add a separate column for the raw `last_updated_work_log` text; keep `Last_Work_Log_Date` too.
+- Schema: `Last_Work_Log_Date` already maps to `tickets.last_work_log_at timestamptz`. Migration `0014_clever_whiplash.sql` adds nullable `tickets.last_updated_work_log text` without a default or backfill.
+- Runtime: the NOSSA projection stores both fields. Explicit JSON null clears its typed column; omission preserves the previous value. The raw work-log text remains excluded from API/UI/export/SSE and from `dompis_api`'s column grants. `dompis_worker` can write it through its existing ticket privileges.
+- Historical data: no text backfill is possible from current canonical rows; old snapshots are NULL and no raw work-log value was retained. New accepted NOSSA observations populate the column.
+- Local persistent migration authorization: owner request on 2026-12-09 authorized applying only migration `0014` to local `dompis_v3`, after target/migration preflight. No production or live endpoint calls were authorized or made.
+- Applied: migration `0014_clever_whiplash.sql` succeeded on local `dompis_v3`; latest migration hash `8cd546204990b380595a96d3d34135523630e33d845e25871bad4c9e3ea48a21`. Ticket count stayed at 1,221,480. The new work-log text column is NULL on all existing rows. API SELECT on that column is false; worker SELECT is true.
+- Tests: full migration chain applied to disposable `dompis_v3_test_worklog_column_20261209`; the focused PostgreSQL writer test verified both `last_work_log_at` and `last_updated_work_log` round-trip and explicit NULL clearing. Targeted suite passed 37 tests / 131 assertions. Disposable database was dropped. A full suite run before the legacy-import disposition was updated reported 310 pass / 16 fail: 15 request-gate/rollup integration tests lacked runtime role grants on the disposable DB, and one legacy import column-accounting assertion failed because the new column was not yet listed. The latter was fixed and its focused test passes; the 15 role-grant dependent tests were not rerun.

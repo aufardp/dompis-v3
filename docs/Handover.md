@@ -5947,3 +5947,13 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Dampak: grant API sekarang sesuai allowlist di skrip provisioning. Sinkronisasi live belum dijalankan dan worker tidak direstart; payload tiket lama tetap NULL sampai observasi NOSSA baru diproses.
 - Dokumentasi: hasil grant dan verifikasi dicatat di runbook migration serta bagian Database Access.
 - Pesan commit: `feat(tickets): retain NOSSA payloads and add validation tab`
+
+## 2026-12-09 WIB — Kolom typed untuk worklog NOSSA
+
+- Permintaan: pemilik meminta worklog sebagai kolom ticket tersendiri dan memastikan `Last_Work_Log_Date` juga tersedia.
+- Temuan schema: `Last_Work_Log_Date` sudah punya kolom `tickets.last_work_log_at timestamptz`. Field teks `last_updated_work_log` sebelumnya hanya berada dalam snapshot JSONB; tidak ada kolom typed.
+- Implementasi: projection NOSSA kini memetakan `last_updated_work_log` dan alias `Last_Updated_Work_Log` ke `tickets.last_updated_work_log text`; worklog date tetap memakai `last_work_log_at`. Null eksplisit mengosongkan kolom; field yang dihilangkan mempertahankan nilai sebelumnya. Teks worklog tetap tidak diberikan ke `dompis_api` dan tidak keluar melalui DTO/UI/export/SSE.
+- Migration: `0014_clever_whiplash.sql` diterapkan ke database lokal `dompis_v3` setelah target terverifikasi. Jumlah ticket tetap 1.221.480; kolom teks baru NULL untuk semua tiket lama karena tidak ada nilai historis yang tersedia. `dompis_worker` dapat menulis kolom melalui privilege tiketnya.
+- Tes: 37 tes terarah lulus / 131 assertions, termasuk tes PostgreSQL round-trip kedua kolom, pengosongan eksplisit dengan null, kontrak projection, merge, derive, worker cycle, dan daftar kolom import. `bun run typecheck` lulus. Full suite pada disposable DB sebelum kolom baru didaftarkan untuk import: 310 lulus, 16 gagal; 15 gagal karena role grants request-gate/rollup tidak diprovisikan ke DB uji, satu gagal karena disposition kolom import belum diperbarui. Kegagalan disposition kemudian diperbaiki dan tes fokusnya lulus; 15 tes bergantung grant belum dijalankan ulang. Database uji sudah dihapus.
+- Tidak dilakukan: tidak ada panggilan live NOSSA, backfill, perubahan baris tiket lama, restart worker, atau production deployment.
+- Pesan commit: `feat(tickets): retain NOSSA payloads and add validation tab`

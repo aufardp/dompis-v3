@@ -210,6 +210,7 @@ export const tickets = pgTable('tickets', {
 	realm: text('realm'),
 	isObsolete: boolean('is_obsolete'),
 	lastWorkLogAt: timestamptz('last_work_log_at'),
+	lastUpdatedWorkLog: text('last_updated_work_log'),
 	sourceInsertedAt: timestamptz('source_inserted_at'),
 	ttrCustomerRaw: numeric('ttr_customer_raw'),
 	ttrEndToEndRaw: numeric('ttr_end_to_end_raw'),
