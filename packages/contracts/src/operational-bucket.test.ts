@@ -12,6 +12,8 @@ const bucketFixtures: ReadonlyArray<{ description: string; facts: OperationalBuc
 	{ description: 'SQM-CCAN channel 83 is Proactive', facts: { ...proactive, channel: '83', ticketTypeOne: 'SQM-CCAN' }, expected: 'kpi_proactive' },
 	{ description: 'SQM channel 28 is unclassified', facts: { ...proactive, channel: '28', ticketTypeOne: 'SQM' }, expected: 'unknown' },
 	{ description: 'eligible Customer is Technical', facts: { ...customer, ticketTypeOne: 'REGULER' }, expected: 'kpi_customer' },
+	{ description: 'PREMAN on both ticket types is Proactive', facts: { sourceTicket: 'CUSTOMER', classificationFlag: 'TECHNICAL', ticketTypeOne: ' preman ', ticketTypeTwo: 'PREMAN' }, expected: 'kpi_proactive' },
+	{ description: 'PREMAN on only one ticket type does not trigger Proactive', facts: { sourceTicket: 'CUSTOMER', classificationFlag: 'TECHNICAL', ticketTypeOne: 'PREMAN' }, expected: 'unknown' },
 	{ description: 'Customer missing the flag is unclassified', facts: { sourceTicket: 'CUSTOMER', ticketTypeOne: 'REGULER' }, expected: 'unknown' },
 	{ description: 'known billing flag is Non Technical', facts: { sourceTicket: 'CUSTOMER', classificationFlag: 'BILLING' }, expected: 'non_technical' },
 	{ description: 'missing Customer type alone is unclassified', facts: customer, expected: 'unknown' },

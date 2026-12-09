@@ -1,4 +1,4 @@
-export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v2';
+export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v3';
 
 const operationalBucketPrecedence = [
 	'obsolete',
@@ -18,6 +18,7 @@ export interface OperationalBucketFacts {
 	readonly classificationFlag?: string | null;
 	readonly classificationPath?: string | null;
 	readonly ticketTypeOne?: string | null;
+	readonly ticketTypeTwo?: string | null;
 	readonly sqmUpdateReason?: string | null;
 }
 
@@ -44,12 +45,14 @@ export function classifyOperationalBucket(facts: OperationalBucketFacts): Operat
 	const classificationFlag = normalizeBucketToken(facts.classificationFlag);
 	const inputTicketType = normalizeBucketToken(facts.ticketTypeOne);
 	const ticketType = inputTicketType === 'RESELLER' ? 'INDIBIZ' : inputTicketType;
+	const ticketTypeTwo = normalizeBucketToken(facts.ticketTypeTwo);
 	const channel = facts.channel?.trim();
 	const customerSource = sourceTicket === 'CUSTOMER';
 	const proactiveSource = sourceTicket === 'PROACTIVE';
 	const technical = classificationFlag === 'TECHNICAL';
 	const technicalSqm = proactiveSource && technical && (ticketType === 'SQM' || ticketType === 'SQM-CCAN');
 	const matches = new Set<MatchedOperationalBucket>();
+	if (ticketType === 'PREMAN' && ticketTypeTwo === 'PREMAN') matches.add('kpi_proactive');
 
 	if (normalizeBucketToken(facts.classificationPath) === 'Z_PERMINTAAN_044') matches.add('obsolete');
 	if (technicalSqm && facts.sqmUpdateReason?.trim()) matches.add('sqm_update');

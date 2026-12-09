@@ -9,7 +9,7 @@ import type { createSourceVlookupResolver } from './source-vlookup';
 type SourceVlookupResolver = ReturnType<typeof createSourceVlookupResolver>;
 
 export const NOSSA_TICKET_DERIVED_RULE_VERSION = [
-	'nossa-derived-v2', TICKET_TYPE_CANDIDATE_RULE_VERSION, TICKET_KPI_SEGMENT_RULE_VERSION,
+	'nossa-derived-v3', TICKET_TYPE_CANDIDATE_RULE_VERSION, TICKET_KPI_SEGMENT_RULE_VERSION,
 	TICKET_LIFECYCLE_RULE_VERSION, OPERATIONAL_BUCKET_RULE_VERSION, 'ticket-validation-v2'
 ].join('+');
 
@@ -51,7 +51,7 @@ export function deriveNossaTicketFields(
 	const kpiSeg = classifyTicketKpiSegment({ ticketTypeTwo: classification.ticketTypeTwo, customerSegment });
 	const operationalBucket = classifyOperationalBucket({
 		sourceTicket, channel, classificationFlag: resolveNossaClassificationCategory(classificationFlag, symptom), classificationPath,
-		ticketTypeOne: classification.ticketTypeOne, sqmUpdateReason
+		ticketTypeOne: classification.ticketTypeOne, ticketTypeTwo: classification.ticketTypeTwo, sqmUpdateReason
 	});
 	const hasTechClosedWorkLog = lastUpdatedWorkLog?.toLowerCase().includes('tech closed') ?? false;
 	const needsValidation = hasTechClosedWorkLog &&

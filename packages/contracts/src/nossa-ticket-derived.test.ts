@@ -19,7 +19,7 @@ test('derives lifecycle, source_vlookup ticket types, KPI and version from appro
 		lifecycle: 'open', jenisTiket1: 'REGULER', jenisTiket2: 'HVC',
 		kpiSeg: 'b2c', operationalBucket: 'kpi_customer'
 	});
-	expect(result.ruleVersion).toBe('nossa-derived-v2+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v2+ticket-validation-v2');
+	expect(result.ruleVersion).toBe('nossa-derived-v3+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v3+ticket-validation-v2');
 });
 
 test.each([
@@ -63,6 +63,16 @@ test('derives technical category from Symptom when no source classification flag
 		classificationFlag: null, classificationPath: null, sqmUpdateReason: null
 	}, resolver);
 	expect(result.operationalBucket).toBe('kpi_customer');
+});
+
+test('derives PREMAN/PREMAN into the Proactive operational bucket while keeping neutral KPI segment', () => {
+	const result = deriveNossaTicketFields({
+		status: 'BACKEND', customerSegment: null, channel: null, customerType: null,
+		sourceTicket: 'CUSTOMER', serviceType: null, serviceNo: '00123', realm: null,
+		symptom: null, summary: 'PREMAN_P1 ODP', cDescriptionServiceId: null,
+		classificationFlag: 'TECHNICAL', classificationPath: null, sqmUpdateReason: null
+	}, resolver);
+	expect(result).toMatchObject({ jenisTiket1: 'PREMAN', jenisTiket2: 'PREMAN', kpiSeg: 'netral', operationalBucket: 'kpi_proactive' });
 });
 
 test('derives non-technical category from Symptom when no source classification flag exists', () => {

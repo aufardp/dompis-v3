@@ -6088,3 +6088,14 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: kolom daftar Ticket Management kini menampilkan kode Workzone dan nama Service Area. Judul kolom diperjelas menjadi `Workzone / Service Area`; nama Service Area kosong ditampilkan `—`. DTO API sudah menyediakan field tersebut, jadi tidak ada perubahan API atau database.
 - Tes formatter label ditambahkan untuk nama Service Area dan nilai kosong.
 - Verifikasi: tes label 2 lulus; `bun run typecheck` dan `bun run build:web` lulus.
+
+## 2026-12-09 WIB — PREMAN/PREMAN ke bucket Proactive
+
+- Keputusan owner: ticket dengan `jenisTiket1=PREMAN` dan `jenisTiket2=PREMAN` masuk operational bucket Proactive. KPI segment tetap `netral`.
+- Perubahan kode: classifier kini membaca kedua jenis tiket; versi aturan bucket menjadi `operational-bucket-v3` dan versi turunan NOSSA menjadi `nossa-derived-v3`. Prioritas bucket yang telah ada tetap dipakai jika beberapa aturan cocok.
+- Tes: `bun test packages/contracts/src/operational-bucket.test.ts packages/contracts/src/nossa-ticket-derived.test.ts` — 41 lulus, 0 gagal, 47 assertion. Sebelum implementasi, dua tes baru gagal untuk bucket `unknown`.
+- Preview database lokal: `dompis_v3`, role `pakbreng`, local socket; 1,221,480 ticket, 3,989 kandidat PREMAN/PREMAN, seluruhnya `unknown`, 0 sudah Proactive.
+- Backfill dijalankan di `dompis_v3` sebagai role `pakbreng` melalui local Unix socket. Snapshot rollback terenkripsi AES-256-GCM berhasil didekripsi di memori dan lolos verifikasi hash serta jumlah 3.989 baris sebelum transaksi.
+- Hasil: 3.989 ticket diubah ke `kpi_proactive`; semua pasangan PREMAN/PREMAN sekarang berada di bucket tersebut. 715 rule version diperbarui ke derived v3, sedangkan 3.274 baris berlabel `legacy-import-v1` dipertahankan. Versi ticket dan timestamp diperbarui; trigger workzone rollup berjalan; `sync_revision` menjadi 7220 dan notifikasi `tickets_changed` dikirim sekali.
+- Rollback artifact disimpan di direktori backup privat pengguna dengan ID `dompis-v3-preman-backfill-2026-12-09T153427-594Z`, mode file 0600, plaintext SHA-256 `e094dd95ac6441634ef98504ba855db303633e70f36baa76b8f6fa7421aafdcf` (manifest menyimpan metadata; data rollback tetap terenkripsi).
+- Verifikasi sesudah backfill: agregat DB menunjukkan `kpi_proactive=3989`, versi v2 tersisa 0, revision 7220; rollup workzone berstatus ready dan parity bucket Proactive dengan agregat ticket menghasilkan 0 perbedaan. Targeted tests 41 lulus/0 gagal (47 assertion), `bun run typecheck` lulus, `git diff --check` lulus, script backfill berhasil dibundle.

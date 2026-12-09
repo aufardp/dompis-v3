@@ -28,6 +28,17 @@
 | ADR-025 | Prevent caching of all global API error responses | Implemented locally | Error-hook path review; API typecheck/build |
 | ADR-026 | Normalize logged error type to a fixed safe label | Implemented locally | Error log review; API typecheck/build |
 
+| ADR-098 | Ticket type pair PREMAN/PREMAN enters operational bucket Proactive | Implemented locally; 3,989 existing tickets backfilled | `packages/contracts/src/operational-bucket.ts`; targeted tests; encrypted rollback snapshot |
+
+## ADR-098 — PREMAN/PREMAN operational bucket (2026-12-09)
+
+- Decision: when normalized `jenisTiket1` and `jenisTiket2` are both `PREMAN`, include `kpi_proactive` in operational bucket classification. Existing bucket precedence continues to apply when multiple bucket rules match. KPI segment classification is unchanged, so PREMAN remains `netral`.
+- Versioning: operational bucket rule becomes `operational-bucket-v3`; composed NOSSA derived rule becomes `nossa-derived-v3`.
+- Reclassification scope: rows where `upper(btrim(jenis_tiket_1))='PREMAN' AND upper(btrim(jenis_tiket_2))='PREMAN'`; the current local `dompis_v3` read-only preview found 3,989 candidates, all currently `unknown` and none already `kpi_proactive`.
+- Backfill: owner requested and approved. In local `dompis_v3`, 3,989 matching rows were updated in one transaction after row-level rollback evidence was captured and authenticated from an AES-256-GCM encrypted artifact. The ticket writer advisory lock was acquired; target identity and exact snapshot cohort were rechecked under row locks. Ticket `version` and `updated_at` advanced; the existing workzone-rollup trigger maintained aggregates; `sync_revision` advanced to 7220 and `tickets_changed` was notified once.
+- Rollback evidence: backup ID `dompis-v3-preman-backfill-2026-12-09T153427-594Z`, at the owner's private PostgreSQL Backups directory; 3,989 rows, mode 0600, plaintext SHA-256 `e094dd95ac6441634ef98504ba855db303633e70f36baa76b8f6fa7421aafdcf`. The backup key is retrieved from the existing PostgreSQL backup Keychain item. The artifact was decrypted in memory and its hash and row count verified before the write.
+- Validation: targeted rule tests passed (41 tests, 47 assertions). Post-write aggregate confirmed exactly 3,989 matching rows in `kpi_proactive`, 0 remaining `nossa-derived-v2` versions, 715 rows on derived v3 and 3,274 retained `legacy-import-v1`. `sync_revision` is 7220.
+
 ## ADR-007 details — 2026-11-26
 
 - Context: scaffold had only `regions → branches → workzones`, direct `user_workzones`, and hardcoded role strings; required model is five levels, multiple scopes and role/action separation. The registered local project database contained no business rows before migration.
