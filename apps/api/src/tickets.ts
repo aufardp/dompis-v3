@@ -60,6 +60,7 @@ const listQuery = t.Object({
 
 const ticketListItem = t.Object({
 	incident: t.String(),
+	serviceNo: t.Nullable(t.String()),
 	status: t.String(),
 	lifecycle: t.String(),
 	reportedAt: t.Nullable(t.Date()),
@@ -293,6 +294,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					}, currentTime);
 					return {
 						incident: ticket.incident,
+						serviceNo: ticket.serviceNo,
 						status: ticket.status,
 						lifecycle: ticket.lifecycle,
 						reportedAt: ticket.reportedAt,

@@ -950,3 +950,11 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Implementation: use `resolvedAt` for `closed_today` and `current` population boundaries, the Close tab list and count, and hourly closed summaries. Keep `closedAt` for its existing ticket detail/history display only.
 - Consequences: no schema or data migration. Existing closed-age behavior remains based on `resolvedAt`.
 - Rollback: restore all-history Close tab and `closedAt` population boundaries; no data rollback is needed.
+
+## ADR-101 — Show service number in Ticket Management list (2026-12-10 WIB)
+
+- Status: owner-approved by explicit request in this conversation.
+- Decision: show the stored `service_no` value in the scope-filtered Ticket Management list, immediately after Incident. Return it as a nullable field in the list DTO and show `—` when absent.
+- Security: do not add it to report/export DTOs or logs. Existing ticket read permission and server-side data scope continue to apply.
+- Consequences: no schema or data change.
+- Rollback: remove the list column and DTO field; no data rollback is needed.

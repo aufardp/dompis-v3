@@ -270,6 +270,7 @@ export async function listTickets(
 				priority,
 				id: schema.tickets.id,
 				incident: schema.tickets.incident,
+				serviceNo: schema.tickets.serviceNo,
 				status: schema.tickets.status,
 				lifecycle: schema.tickets.lifecycle,
 				sourceWorkzone: schema.tickets.sourceWorkzone,

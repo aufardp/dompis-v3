@@ -2,6 +2,18 @@
 
 Purpose: record the end of every AI agent change, including docs-only, migration, bug fix, failed attempt, or verification. Append entry, never erase prior decisions. Do not log credentials, full customer payload or personal data. Use UTC timestamp plus WIB where useful; record exact branch/commit when available. Latest verified status is not necessarily newest planned task.
 
+## 2026-12-10 WIB — Tambah Service No ke tabel Ticket Management
+
+- Agent / branch / commit: Codex; current workspace; uncommitted.
+- Task / acceptance: add a Service No column between Incident and Status; show `—` for null values.
+- Status: implemented; automated verification not run.
+- Changes: added `serviceNo` to the scoped DB list projection and allowlisted API list DTO; rendered it in the requested table position. Updated the API fixture assertion and documented the field exposure decision.
+- Security / data: value remains behind `tickets.read` and the existing server-side scope predicate. It is not added to reports, exports, or logs. No schema or data changes.
+- Tests: not run. Typecheck/build not run.
+- Risks: the full stored service number is now visible to users who can read that ticket within their scope.
+- Rollback: remove the DTO projection, API field, and table column.
+- Next: run targeted API/UI tests and web/API typecheck when requested.
+
 ## 2026-12-10 WIB — Pisahkan angka tab Open saat tab Close aktif
 
 - Agent / branch / commit: Codex; current workspace; uncommitted.

@@ -18,6 +18,7 @@
 	type TicketKpiSegmentFilter = 'b2c' | 'b2b' | '';
 	type TicketListItem = {
 		incident: string;
+		serviceNo: string | null;
 		status: string;
 		lifecycle: string;
 		reportedAt: string | null;
@@ -801,7 +802,7 @@
 				<div class="table-scroll">
 					<table>
 						<thead><tr>
-							<th scope="col">Incident</th><th scope="col">Status</th><th scope="col">Bucket</th>
+							<th scope="col">Incident</th><th scope="col">Service No</th><th scope="col">Status</th><th scope="col">Bucket</th>
 							<th scope="col">Jenis ticket</th><th scope="col">Workzone / Service Area</th><th scope="col">Reported Date</th>
 							<th scope="col">Max TTR</th><th scope="col">Countdown</th><th scope="col">Compliance</th><th scope="col">Usia</th>
 							{#if validationOnly}<th scope="col">Keterangan</th>{/if}
@@ -810,6 +811,7 @@
 							{#each tickets as ticket (ticket.incident)}
 								<tr class:priority-row={isPriorityTicket(ticket)}>
 									<td><button class="incident-link" type="button" onclick={() => void openTicket(ticket.incident)}>{ticket.incident}</button>{#if isPriorityTicket(ticket)}<span class="priority-tag">Prioritas</span>{/if}</td>
+								<td>{ticket.serviceNo ?? '—'}</td>
 									<td><span class="status-pill" class:status-open={ticket.lifecycle === 'open'} class:status-closed={ticket.lifecycle === 'closed'} class:status-unknown={ticket.lifecycle === 'unknown'}><i></i>{ticket.status || lifecycleLabel(ticket.lifecycle)}</span></td>
 									<td><span class={`bucket-mark bucket-${ticket.operationalBucket}`}></span>{bucketLabel(ticket.operationalBucket)}</td>
 									<td><span>{ticket.jenisTiket1 ?? '—'}</span>{#if ticket.jenisTiket2}<small class="cell-subtitle">{ticket.jenisTiket2}</small>{/if}</td>

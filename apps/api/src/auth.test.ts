@@ -360,11 +360,11 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			};
 			expect(pageOne.items.map((item) => item.incident)).toEqual([olderIncident]);
 			expect(pageOne.nextCursor).toBeString();
-			expect(pageOne.items[0]).not.toHaveProperty('serviceNo');
+			expect(pageOne.items[0]?.serviceNo).toBe(`SYN-SERVICE-${suffix}`);
 			expect(pageOne.items[0]).not.toHaveProperty('summary');
 			expect(pageOne.items[0]).not.toHaveProperty('detail');
 			expect(Object.keys(pageOne.items[0] ?? {}).sort()).toEqual([
-				'bookingAt', 'classificationFlag', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource', 'incident',
+				'bookingAt', 'classificationFlag', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource', 'incident', 'serviceNo',
 				'jenisTiket1', 'jenisTiket2', 'lifecycle', 'manjaTtrComplianceStatus', 'operationalBucket', 'priorityCountdownAt',
 				'priorityCountdownNearThresholdMilliseconds', 'qualityFlags', 'reportedAt', 'resolvedAt', 'status', 'statusAt', 'ttrComplianceStatus', 'workzone'
 			].sort());
