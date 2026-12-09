@@ -138,7 +138,7 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 			const asOfDate = new Date();
 			const bounds = getJakartaDayBounds(asOfDate);
 			const filters: TicketListFilters = {
-				population: 'current', closedAtFrom: bounds.from, closedAtBefore: bounds.before
+				population: 'current', resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before
 			};
 			const [summary, matrix] = await Promise.all([
 				getTicketOverview(database, authorization, filters),
@@ -153,9 +153,9 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 			const population = query.lifecycle === 'closed' ? 'closed_today' as const : 'open' as const;
 			const filters: TicketListFilters = {
 				population, bucket: query.bucket, workzoneId: query.workzoneId,
-				...(population === 'closed_today' ? { closedAtFrom: bounds.from, closedAtBefore: bounds.before } : {})
+				...(population === 'closed_today' ? { resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before } : {})
 			};
-			const filterKey = JSON.stringify({ ...filters, closedAtFrom: filters.closedAtFrom?.toISOString(), closedAtBefore: filters.closedAtBefore?.toISOString(), limit: query.limit ?? 50 });
+			const filterKey = JSON.stringify({ ...filters, resolvedAtFrom: filters.resolvedAtFrom?.toISOString(), resolvedAtBefore: filters.resolvedAtBefore?.toISOString(), limit: query.limit ?? 50 });
 			const position = query.cursor ? cursorCodec.decode(query.cursor, authorization, filterKey) : undefined;
 			if (query.cursor && !position) { set.status = 400; return { error: 'invalid_cursor' as const }; }
 			const limit = query.limit ?? 50;
@@ -172,8 +172,8 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 		.get('/reports/detail-wo-hi', async ({ authorization, query, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const bounds = getJakartaDayBounds(new Date());
-			const filters: TicketListFilters = { population: 'current', closedAtFrom: bounds.from, closedAtBefore: bounds.before };
-			const filterKey = JSON.stringify({ population: 'current', closedAtFrom: bounds.from.toISOString(), closedAtBefore: bounds.before.toISOString(), limit: query.limit ?? 50 });
+			const filters: TicketListFilters = { population: 'current', resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before };
+			const filterKey = JSON.stringify({ population: 'current', resolvedAtFrom: bounds.from.toISOString(), resolvedAtBefore: bounds.before.toISOString(), limit: query.limit ?? 50 });
 			const position = query.cursor ? cursorCodec.decode(query.cursor, authorization, filterKey) : undefined;
 			if (query.cursor && !position) { set.status = 400; return { error: 'invalid_cursor' as const }; }
 			const limit = query.limit ?? 50;
@@ -203,7 +203,7 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const bounds = getJakartaDayBounds(new Date());
 			return await createTicketReportCsvResponse(database, authorization, {
-				population: 'current', closedAtFrom: bounds.from, closedAtBefore: bounds.before
+				population: 'current', resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before
 			}, 'detail-wo-hi.csv');
 		}, { requirePermission: 'tickets.read' });
 }

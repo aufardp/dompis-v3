@@ -90,7 +90,7 @@ export async function getWorkorderMatrix(
 			schema.serviceAreas.name, schema.branches.name, schema.tickets.operationalBucket, schema.tickets.lifecycle)
 		.orderBy(asc(schema.workzones.code), asc(schema.tickets.operationalBucket), asc(schema.tickets.lifecycle));
 	const hourlyClosed = await database.select({
-		hour: sql<number>`extract(hour from ${schema.tickets.closedAt} AT TIME ZONE 'Asia/Jakarta')::int`,
+		hour: sql<number>`extract(hour from ${schema.tickets.resolvedAt} AT TIME ZONE 'Asia/Jakarta')::int`,
 		count: sql<number>`count(*)::int`
 	}).from(schema.tickets)
 		.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
@@ -99,7 +99,7 @@ export async function getWorkorderMatrix(
 		.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
 		.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
 		.where(and(...buildJoinedTicketPredicates(context, { ...filters, population: 'closed_today' })))
-		.groupBy(sql`extract(hour from ${schema.tickets.closedAt} AT TIME ZONE 'Asia/Jakarta')`)
-		.orderBy(asc(sql`extract(hour from ${schema.tickets.closedAt} AT TIME ZONE 'Asia/Jakarta')`));
+		.groupBy(sql`extract(hour from ${schema.tickets.resolvedAt} AT TIME ZONE 'Asia/Jakarta')`)
+		.orderBy(asc(sql`extract(hour from ${schema.tickets.resolvedAt} AT TIME ZONE 'Asia/Jakarta')`));
 	return { rows, hourlyClosed };
 }

@@ -5,7 +5,7 @@ import {
 	ticketManagementTabCount
 } from '../src/lib/components/ticket-management/ticket-management-view';
 
-test('Close selects all closed tickets and preserves unrelated filters in the URL', () => {
+test('Close selects tickets resolved today and preserves unrelated filters in the URL', () => {
 	const parameters = new URLSearchParams({
 		population: 'current', kpiSeg: 'b2b', needsValidation: 'true', search: 'INC-42', status: 'BACKEND',
 		bucket: 'kpi_customer', areaId: 'area-1', regionId: 'region-1', branchId: 'branch-1',
@@ -14,7 +14,7 @@ test('Close selects all closed tickets and preserves unrelated filters in the UR
 
 	const closeParameters = applyTicketManagementView(parameters, 'close');
 
-	expect(closeParameters.get('population')).toBe('all');
+	expect(closeParameters.get('population')).toBe('closed_today');
 	expect(closeParameters.get('lifecycle')).toBe('closed');
 	expect(closeParameters.has('kpiSeg')).toBe(false);
 	expect(closeParameters.has('needsValidation')).toBe(false);

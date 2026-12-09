@@ -141,7 +141,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			const normalizedSearch = search ? normalizeIncident(search) : undefined;
 			const ticketFilters: TicketListFilters = {
 				population,
-				...(dayBounds ? { closedAtFrom: dayBounds.from, closedAtBefore: dayBounds.before } : {}),
+				...(dayBounds ? { resolvedAtFrom: dayBounds.from, resolvedAtBefore: dayBounds.before } : {}),
 				...(query.lifecycle ? { lifecycle: query.lifecycle } : {}), ...(query.bucket ? { bucket: query.bucket } : {}),
 				...(query.kpiSeg ? { kpiSeg: query.kpiSeg } : {}),
 				...(query.needsValidation === 'true' ? { needsValidation: true } : {}),
@@ -217,8 +217,8 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				flaggingManja: query.flaggingManja ?? null,
 				flaggingDatin: query.flaggingDatin ?? null,
 				workzone: query.workzone ?? null,
-				closedAtFrom: dayBounds?.from.toISOString() ?? null,
-				closedAtBefore: dayBounds?.before.toISOString() ?? null,
+				resolvedAtFrom: dayBounds?.from.toISOString() ?? null,
+				resolvedAtBefore: dayBounds?.before.toISOString() ?? null,
 				search: search ?? null,
 				normalizedIncident: canonicalSearch,
 				areaId: query.areaId ?? null,
@@ -244,7 +244,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 
 			const ticketFilters: TicketListFilters = {
 				population: query.needsValidation === 'true' ? 'all' : population,
-				...(dayBounds ? { closedAtFrom: dayBounds.from, closedAtBefore: dayBounds.before } : {}),
+				...(dayBounds ? { resolvedAtFrom: dayBounds.from, resolvedAtBefore: dayBounds.before } : {}),
 				...(query.lifecycle ? { lifecycle: query.lifecycle } : {}),
 				...(query.bucket ? { bucket: query.bucket } : {}),
 				...(query.kpiSeg ? { kpiSeg: query.kpiSeg } : {}),

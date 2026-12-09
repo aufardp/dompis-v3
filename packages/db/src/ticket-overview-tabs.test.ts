@@ -34,7 +34,7 @@ test('validation overview count stays cross-lifecycle while segment totals keep 
 			]);
 			const filters = {
 				population: 'current', needsValidation: true,
-				closedAtFrom: new Date('2026-12-08T17:00:00Z'), closedAtBefore: new Date('2026-12-09T17:00:00Z')
+				resolvedAtFrom: new Date('2026-12-08T17:00:00Z'), resolvedAtBefore: new Date('2026-12-09T17:00:00Z')
 			} as const;
 			const overview = await getTicketOverview(tx, context, filters);
 			expect(overview.total).toBe(2);

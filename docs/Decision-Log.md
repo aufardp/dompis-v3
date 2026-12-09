@@ -942,3 +942,11 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Security: preserve Origin/CSRF checks, serialized transactions, actor revalidation, atomic audit writes, self-deactivation prevention, and last-active-global-superadmin protection. Scope changes retain their existing administrator reauthentication. Never include credentials in audit records or responses.
 - Consequences: add an additive users column migration, an `/auth/change-password` flow, a `/password-change` page, and `PATCH /api/admin/users/:id/status`. Existing accounts default to no forced change; only password resets set the flag.
 - Rollback: disable reset/status UI and API, route users away from the forced-change page, then remove the column only after no accounts have the flag set and a reviewed rollback migration is prepared.
+
+## ADR-100 — Use resolve time for the daily Close tab (2026-12-10 WIB)
+
+- Status: owner-approved in this conversation; supersedes ADR-096's all-history Close tab population.
+- Decision: open tickets remain in their respective open tabs for as long as `lifecycle = open`, with no sync-date cutoff. The Close tab contains only `lifecycle = closed` tickets whose `resolved_at` falls within the current Jakarta day. Closed tickets resolved yesterday or earlier are excluded.
+- Implementation: use `resolvedAt` for `closed_today` and `current` population boundaries, the Close tab list and count, and hourly closed summaries. Keep `closedAt` for its existing ticket detail/history display only.
+- Consequences: no schema or data migration. Existing closed-age behavior remains based on `resolvedAt`.
+- Rollback: restore all-history Close tab and `closedAt` population boundaries; no data rollback is needed.

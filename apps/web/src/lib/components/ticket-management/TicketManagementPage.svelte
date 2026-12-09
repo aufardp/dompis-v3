@@ -14,7 +14,7 @@
 
 	let { routeBucket = '' }: { routeBucket?: TicketBucket | '' } = $props();
 
-	type TicketPopulation = 'open' | 'all';
+	type TicketPopulation = 'open' | 'closed_today';
 	type TicketKpiSegmentFilter = 'b2c' | 'b2b' | '';
 	type TicketListItem = {
 		incident: string;
@@ -228,7 +228,7 @@
 		const selectedView = readTicketManagementView(parameters);
 		validationOnly = selectedView === 'validation';
 		closeOnly = selectedView === 'close';
-		population = closeOnly ? 'all' : 'open';
+		population = closeOnly ? 'closed_today' : 'open';
 		kpiSeg = selectedView === 'b2c' || selectedView === 'b2b' ? selectedView : '';
 		bucket = routeBucket || parseBucket(parameters.get('bucket'));
 		status = parameters.get('status') ?? '';
@@ -318,7 +318,7 @@
 	function selectClose(): void {
 		validationOnly = false;
 		closeOnly = true;
-		population = 'all';
+		population = 'closed_today';
 		kpiSeg = '';
 		void applyFilters();
 	}
@@ -661,7 +661,7 @@
 					<span>Populasi ticket</span>
 					<select bind:value={population} disabled>
 						<option value="open">Open saja</option>
-						<option value="all">Semua riwayat (Close)</option>
+						<option value="closed_today">Close hari ini</option>
 					</select>
 				</label>
 				{#if !routeBucket}<label>

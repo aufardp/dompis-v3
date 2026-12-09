@@ -26,8 +26,8 @@ export interface TicketListFilters {
 	readonly branchId?: string;
 	readonly serviceAreaId?: string;
 	readonly workzoneId?: string;
-	readonly closedAtFrom?: Date;
-	readonly closedAtBefore?: Date;
+	readonly resolvedAtFrom?: Date;
+	readonly resolvedAtBefore?: Date;
 	readonly reportedAtFrom?: Date;
 	readonly reportedAtBefore?: Date;
 }
@@ -82,11 +82,11 @@ function buildTicketPredicatesWithScope(
 		and(eq(schema.tickets.lifecycle, 'closed'), isNull(schema.tickets.closedAt))
 	)!);
 	if (filters.population === 'closed_today' || filters.population === 'current') {
-		if (!filters.closedAtFrom || !filters.closedAtBefore) throw new Error('ticket_population_bounds_required');
+		if (!filters.resolvedAtFrom || !filters.resolvedAtBefore) throw new Error('ticket_population_bounds_required');
 		const closedToday = and(
 			eq(schema.tickets.lifecycle, 'closed'),
-			gte(schema.tickets.closedAt, filters.closedAtFrom),
-			lt(schema.tickets.closedAt, filters.closedAtBefore)
+			gte(schema.tickets.resolvedAt, filters.resolvedAtFrom),
+			lt(schema.tickets.resolvedAt, filters.resolvedAtBefore)
 		)!;
 		predicates.push(filters.population === 'closed_today' ? closedToday : or(
 			eq(schema.tickets.lifecycle, 'open'), closedToday
@@ -174,7 +174,7 @@ export async function findTicketDetail(
 
 function supportsCurrentTicketOptimization(filters: TicketListFilters): boolean {
 	return filters.population === 'current' && Object.entries(filters).every(([key, value]) =>
-		value === undefined || ['population', 'closedAtFrom', 'closedAtBefore', 'areaId', 'regionId',
+		value === undefined || ['population', 'resolvedAtFrom', 'resolvedAtBefore', 'areaId', 'regionId',
 			'branchId', 'serviceAreaId', 'workzoneId'].includes(key));
 }
 
@@ -190,13 +190,13 @@ export function selectCurrentTicketFirstPageKeys(
 		return undefined;
 	}
 	const { id, reportedAt, workzoneId, lifecycle } = schema.tickets;
-	const { closedAtFrom, closedAtBefore } = filters;
-	if (!closedAtFrom || !closedAtBefore) throw new Error('ticket_population_bounds_required');
+	const { resolvedAtFrom, resolvedAtBefore } = filters;
+	if (!resolvedAtFrom || !resolvedAtBefore) throw new Error('ticket_population_bounds_required');
 	const prefixSize = 1024;
 	const size = limit + 1;
 	const hierarchy = ticketHierarchyPredicates(filters);
 	const scope = ticketAccessPredicate(context, 'tickets.read', workzoneId, hierarchy);
-	const closed = and(...buildTicketPredicatesWithScope({ population: 'closed_today', closedAtFrom, closedAtBefore }, scope));
+	const closed = and(...buildTicketPredicatesWithScope({ population: 'closed_today', resolvedAtFrom, resolvedAtBefore }, scope));
 	const openKeys = (restriction: SQL) => sql`(
 			SELECT ${id}, ${reportedAt}, ${ticketPriority} AS priority
 			FROM ${schema.tickets}
@@ -389,8 +389,8 @@ export function selectCurrentTicketCounts(
 	filters: TicketListFilters
 ) {
 	if (!supportsCurrentTicketOptimization(filters)) return undefined;
-	const { closedAtFrom, closedAtBefore } = filters;
-	if (!closedAtFrom || !closedAtBefore) throw new Error('ticket_population_bounds_required');
+	const { resolvedAtFrom, resolvedAtBefore } = filters;
+	if (!resolvedAtFrom || !resolvedAtBefore) throw new Error('ticket_population_bounds_required');
 
 	const hierarchy = ticketHierarchyPredicates(filters);
 	const rollups = schema.ticketWorkzoneRollups;
@@ -416,7 +416,7 @@ export function selectCurrentTicketCounts(
 			datin: sql<boolean>`${schema.tickets.flaggingDatin} IS NOT NULL`.as('flagging_datin'),
 			weight: sql<number>`1::bigint`.as('weight')
 		}).from(schema.tickets).where(and(readiness, ...buildTicketPredicatesWithScope({
-			population, closedAtFrom, closedAtBefore
+			population, resolvedAtFrom, resolvedAtBefore
 		}, ticketAccessPredicate(context, 'tickets.read', schema.tickets.workzoneId, hierarchy))));
 	return open.unionAll(raw('closed_today', ready)).unionAll(raw('current', sql`NOT ${ready}`)).as('current_counts');
 }
@@ -466,8 +466,8 @@ export async function getTicketOverview(
 		population: 'all' as const,
 		needsValidation: true
 	};
-	delete validationFilters.closedAtFrom;
-	delete validationFilters.closedAtBefore;
+	delete validationFilters.resolvedAtFrom;
+	delete validationFilters.resolvedAtBefore;
 	const needsValidation = await countTicketsNeedingValidation(database, context, validationFilters);
 	return { ...overview, needsValidation };
 }

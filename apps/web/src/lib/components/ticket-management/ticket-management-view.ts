@@ -16,7 +16,7 @@ export function applyTicketManagementView(
 	for (const key of viewParameterKeys) parameters.delete(key);
 
 	if (view === 'close') {
-		parameters.set('population', 'all');
+		parameters.set('population', 'closed_today');
 		parameters.set('lifecycle', 'closed');
 	} else {
 		parameters.set('population', 'open');

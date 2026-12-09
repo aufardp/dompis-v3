@@ -33,8 +33,8 @@ test('current rollup agrees with raw overview across readiness and hierarchy sco
 				globalScope: false, mustChangePassword: false, permissions: new Set(['tickets.read'])
 			};
 			const filters = {
-				population: 'current', closedAtFrom: new Date('2026-12-07T17:00:00Z'),
-				closedAtBefore: new Date('2026-12-08T17:00:00Z')
+				population: 'current', resolvedAtFrom: new Date('2026-12-07T17:00:00Z'),
+				resolvedAtBefore: new Date('2026-12-08T17:00:00Z')
 			} satisfies TicketListFilters;
 			const fixture = {
 				status: 'BACKEND', lifecycle: 'open', workzoneId: allowed!.id, dataOrigin: 'legacy',
@@ -42,8 +42,8 @@ test('current rollup agrees with raw overview across readiness and hierarchy sco
 			} as const;
 			await tx.insert(schema.tickets).values([
 				{ ...fixture, incident: 'SYN-OPEN-' + suffix.toUpperCase(), flaggingManja: 'SYN' },
-				{ ...fixture, incident: 'SYN-TODAY-' + suffix.toUpperCase(), status: 'CLOSED', lifecycle: 'closed', closedAt: filters.closedAtFrom },
-				{ ...fixture, incident: 'SYN-TOMORROW-' + suffix.toUpperCase(), status: 'CLOSED', lifecycle: 'closed', closedAt: filters.closedAtBefore },
+				{ ...fixture, incident: 'SYN-TODAY-' + suffix.toUpperCase(), status: 'CLOSED', lifecycle: 'closed', resolvedAt: filters.resolvedAtFrom },
+				{ ...fixture, incident: 'SYN-TOMORROW-' + suffix.toUpperCase(), status: 'CLOSED', lifecycle: 'closed', resolvedAt: filters.resolvedAtBefore },
 				{ ...fixture, incident: 'SYN-DENIED-' + suffix.toUpperCase(), workzoneId: denied!.id }
 			]);
 			const expected = await getTicketOverview(tx, context, filters);

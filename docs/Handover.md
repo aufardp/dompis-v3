@@ -2,6 +2,19 @@
 
 Purpose: record the end of every AI agent change, including docs-only, migration, bug fix, failed attempt, or verification. Append entry, never erase prior decisions. Do not log credentials, full customer payload or personal data. Use UTC timestamp plus WIB where useful; record exact branch/commit when available. Latest verified status is not necessarily newest planned task.
 
+## 2026-12-10 02:09 WIB — Close tab harian memakai resolvedAt
+
+- Agent / branch / commit: Codex; current workspace; uncommitted.
+- Task / acceptance: open tickets remain visible in their open tabs; Close tab includes only tickets with `lifecycle=closed` resolved during today (Jakarta time); H-1 and older closed tickets are excluded.
+- Status: implemented; verification not run.
+- Before / after: `current` and `closed_today` population boundaries used `closedAt`; Close tab selected all historical closed tickets. They now use `resolvedAt`, and Close tab selects `closed_today`.
+- Files changed: `packages/db/src/tickets.ts`, `apps/api/src/tickets.ts`, `apps/api/src/reports.ts`, `packages/db/src/reports.ts`, Ticket Management view component/helper; existing DB test fixtures updated to the renamed resolved-time filter; ADR-100 added.
+- DB / API: no schema or data change. API query parameters remain unchanged; cursor filter identity now includes resolved-time bounds.
+- Tests: not run. Typecheck/build also not run.
+- Risks: this changes `current` closed-ticket membership and hourly closed summaries to follow `resolved_at`, as agreed; no query-plan or index review was performed.
+- Rollback: revert ADR-100 and restore the prior closedAt filter and all-history Close tab selection.
+- Next: run targeted database/API tests and typecheck/build when requested.
+
 ## 2026-12-10 WIB — Ringkas status pembaruan tiket
 
 - Perubahan: ringkasan sinkronisasi di halaman Ticket Management kini hanya menampilkan NOSSA dan NOSSA-closed beserta waktu proses pembaruan terakhir. Status, jumlah ditolak, dan quarantine tidak lagi memenuhi ringkasan.
