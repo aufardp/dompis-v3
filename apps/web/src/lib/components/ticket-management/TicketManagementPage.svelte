@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { ticketManagementBuckets, type TicketBucket } from '#lib/ticket-management-buckets.js';
+	import { ticketComplianceLabel } from './ticket-compliance-label';
 	import {
 		applyTicketManagementView,
 		readTicketManagementView,
@@ -624,18 +625,6 @@
 		return remainingMilliseconds <= 0 ? `Lewat ${durationLabel}` : `${durationLabel} tersisa`;
 	}
 
-	function complianceLabel(value: TicketListItem['ttrComplianceStatus']): string {
-		if (value === 'comply') return 'Patuh';
-		if (value === 'not_comply') return 'Tidak patuh';
-		return 'Belum dinilai';
-	}
-
-	function manjaComplianceLabel(value: TicketListItem['manjaTtrComplianceStatus']): string {
-		if (value === 'comply') return 'Patuh';
-		if (value === 'not_comply') return 'Tidak patuh';
-		return 'Belum dinilai';
-	}
-
 	function maxTtrSourceLabel(value: string | null): string {
 		if (value === 'booking_date') return 'Waktu booking';
 		if (value === 'guarantee_manja_flag') return 'Guarantee / flag';
@@ -828,7 +817,7 @@
 									<td>{formatDate(ticket.reportedAt)}</td>
 									<td>{formatDate(ticket.displayedMaxTtrAt)}<small class="cell-subtitle">{maxTtrSourceLabel(ticket.displayedMaxTtrSource)}</small></td>
 									<td><span class:warning-text={currentCountdownState(ticket) === 'near'} class:danger-text={currentCountdownState(ticket) === 'over'}>{countdownLabel(currentCountdownState(ticket))}</span>{#if ticket.priorityCountdownAt}<small class="cell-subtitle">{countdownRemainingLabel(ticket.priorityCountdownAt)}</small>{/if}</td>
-									<td><span class:warning-text={ticket.ttrComplianceStatus === 'not_comply'}>{complianceLabel(ticket.ttrComplianceStatus)}</span>{#if ticket.manjaTtrComplianceStatus}<small class="cell-subtitle">MANJA: {manjaComplianceLabel(ticket.manjaTtrComplianceStatus)}</small>{/if}</td>
+									<td><span class:warning-text={ticket.ttrComplianceStatus === 'not_comply'}>{ticketComplianceLabel(ticket.ttrComplianceStatus)}</span>{#if ticket.manjaTtrComplianceStatus}<small class="cell-subtitle">MANJA: {ticketComplianceLabel(ticket.manjaTtrComplianceStatus)}</small>{/if}</td>
 									<td class="age-cell">{formatAge(ticket.reportedAt)}{#if ticket.qualityFlags.length}<small class="cell-subtitle warning-text">Perlu pemeriksaan</small>{/if}</td>
 									{#if validationOnly}<td class="validation-note">Perlu pengecekan di Insera</td>{/if}
 								</tr>
@@ -887,8 +876,8 @@
 					<div><dt>Usia ticket</dt><dd>{formatAge(selectedTicket.reportedAt)}</dd></div>
 					<div><dt>Max TTR</dt><dd>{formatDate(selectedTicket.displayedMaxTtrAt)} · {maxTtrSourceLabel(selectedTicket.displayedMaxTtrSource)}</dd></div>
 					<div><dt>Countdown</dt><dd>{countdownLabel(currentCountdownState(selectedTicket))} · {countdownRemainingLabel(selectedTicket.priorityCountdownAt)} · {formatDate(selectedTicket.priorityCountdownAt)}</dd></div>
-					<div><dt>Compliance SLA</dt><dd>{complianceLabel(selectedTicket.ttrComplianceStatus)}</dd></div>
-					<div><dt>Compliance MANJA</dt><dd>{manjaComplianceLabel(selectedTicket.manjaTtrComplianceStatus)}</dd></div>
+					<div><dt>Compliance SLA</dt><dd>{ticketComplianceLabel(selectedTicket.ttrComplianceStatus)}</dd></div>
+					<div><dt>Compliance MANJA</dt><dd>{ticketComplianceLabel(selectedTicket.manjaTtrComplianceStatus)}</dd></div>
 				</dl></section>
 				<p class="drawer-footnote">Rincian ini hanya memuat field operasional yang diizinkan. Kontak pelanggan dan arsip historis tidak ditampilkan.</p>
 			{/if}

@@ -6067,3 +6067,10 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Implementasi: view helper menulis `population=open&lifecycle=open` untuk tab open dan Validasi, serta `population=all&lifecycle=closed` untuk Close. Label `Semua` menjadi `Semua (open)`; kontrol populasi menjadi read-only dengan label berdasarkan tab. Badge Close mengambil total dari query overview terpisah dengan lifecycle closed.
 - Kontrak lama: keputusan ini dicatat sebagai ADR-096 dan secara eksplisit menggantikan perilaku list Validasi lintas lifecycle pada ADR-095. Status unknown tidak masuk Semua (open) atau Close.
 - Verifikasi: helper URL dan badge Close 4 tes/33 assertions; API auth integration 1 tes/167 assertions pada disposable `dompis_v3_test_detail_worklog_20261209` menguji list dan overview open/closed, serta ticket closed in/out-of-scope. `bun run typecheck` dan `bun run build` lulus. Tidak ada tes browser.
+
+## 2026-12-09 WIB — Label compliance berbahasa Inggris
+
+- Permintaan: tampilkan compliance sebagai `comply` / `not comply` pada daftar dan detail, termasuk compliance SLA dan MANJA.
+- Perubahan: formatter UI memetakan status API `comply` ke `comply` dan `not_comply` ke `not comply`; status null tetap `Belum dinilai`.
+- Data: tidak ada backfill row DB. `tickets.ttr_comply_status` sudah dibatasi ke nilai `comply`/`not_comply`, dan UI memakai status yang dihitung API dari fakta ticket saat dibaca. Perubahan formatter berlaku pada semua ticket existing.
+- Verifikasi: tes formatter 1 lulus/3 assertions; `bun run typecheck` dan `bun run build` lulus; pencarian tidak menemukan label “Patuh/Tidak patuh” yang tersisa di komponen Ticket Management.
