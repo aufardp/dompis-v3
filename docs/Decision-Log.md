@@ -899,3 +899,11 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Decision: B2C/B2B/All summaries use the selected base population and shared filters, regardless of the active tab. The Validasi list always queries all lifecycle states while preserving the base population in the URL for return to the segment tabs. The Validasi count is separately scoped and counts all matching validation tickets across lifecycle states.
 - UI behavior: tab changes replace only the visible list; an older asynchronous list response cannot replace the latest selection. Hide base-population lifecycle breakdown while Validasi is active so it cannot be mistaken for validation-only counts.
 - Validation: synthetic DB integration confirms current-population totals remain unchanged while the validation count includes qualifying historical tickets; API integration confirms the Validasi list includes lifecycle states outside the base population.
+
+## ADR-096 — Separate open and closed Ticket Management tabs (2026-12-09 WIB)
+
+- Status: owner-approved clarification in this conversation; supersedes ADR-095's Validasi all-lifecycle list behavior for the Ticket Management UI.
+- Decision: `Semua (open)`, B2B, B2C, and Validasi use `population=open&lifecycle=open`. The Close tab uses `population=all&lifecycle=closed`, covering all historical tickets in the canonical closed lifecycle. No tab other than Close may widen its population to include closed tickets.
+- UI behavior: keep the population control read-only to show `Open saja` on open tabs and `Semua riwayat (Close)` on Close. Preserve other filters and server-side scope. Unknown lifecycle tickets appear in neither open nor Close. Show Close's count from an independent all-history closed overview query; do not reuse the active open overview total.
+- Consequences: closed tickets do not appear in B2C/B2B/Validasi; the special cross-lifecycle Validasi list behavior from ADR-095 no longer applies. No lifecycle status mappings or database rows change.
+- Rollback: restore prior population selection behavior and ADR-095 Validasi query semantics; no schema or data rollback is needed.

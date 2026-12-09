@@ -6051,3 +6051,19 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: menerapkan `GRANT SELECT (singleton, revision) ON public.sync_revision TO dompis_api`.
 - Verifikasi: `has_column_privilege` bernilai true untuk kedua kolom; `has_table_privilege(..., 'SELECT')` bernilai false. Tidak ada akses table-wide yang diberikan.
 - Langkah pengguna: reload halaman ticket agar EventSource tersambung ulang. API tidak perlu direstart.
+
+## 2026-12-09 WIB — Tab Close Ticket Management
+
+- Permintaan: tambah tab `Close` untuk ticket berstatus `FINALCHECK`, `RESOLVED`, `MEDIACARE`, `SALAMSIM`, atau `CLOSED`.
+- Implementasi: tab memakai filter URL `population=all&lifecycle=closed`; aturan lifecycle canonical yang sudah ada tetap menjadi sumber status. Search, filter status/bucket/hierarki, scope server-side, pagination, dan DTO tidak berubah. Population selector dinonaktifkan saat Close aktif.
+- Tes: helper URL 4 tes/33 assertions; API auth integration 1 tes/167 assertions pada disposable `dompis_v3_test_detail_worklog_20261209`, termasuk fixture `FINALCHECK` in-scope, `CLOSED` out-of-scope yang tersaring, dan parity overview/list. Transaksi fixture rollback; database aplikasi `dompis_v3` tidak dipakai.
+- UX: badge Close dihitung melalui overview terpisah untuk `population=all&lifecycle=closed`, dengan filter bersama dan scope server-side; tidak memakai total dari tab open.
+- Verifikasi: `bun run typecheck` lulus (Svelte 0 error/0 warning, API dan worker lulus); `bun run build` lulus untuk web dan API; `git diff --check` dijalankan lagi setelah dokumentasi.
+- Batasan: browser E2E tidak dijalankan. Tidak ada perubahan schema, data persisten, atau lifecycle mapping.
+
+## 2026-12-09 WIB — Batasi tab Ticket Management ke lifecycle
+
+- Keputusan owner: `Semua (open)`, B2B, B2C, dan Validasi hanya memuat lifecycle `open`; semua riwayat lifecycle `closed` hanya melalui tab Close. Filter populasi tidak dapat memperluas tab open.
+- Implementasi: view helper menulis `population=open&lifecycle=open` untuk tab open dan Validasi, serta `population=all&lifecycle=closed` untuk Close. Label `Semua` menjadi `Semua (open)`; kontrol populasi menjadi read-only dengan label berdasarkan tab. Badge Close mengambil total dari query overview terpisah dengan lifecycle closed.
+- Kontrak lama: keputusan ini dicatat sebagai ADR-096 dan secara eksplisit menggantikan perilaku list Validasi lintas lifecycle pada ADR-095. Status unknown tidak masuk Semua (open) atau Close.
+- Verifikasi: helper URL dan badge Close 4 tes/33 assertions; API auth integration 1 tes/167 assertions pada disposable `dompis_v3_test_detail_worklog_20261209` menguji list dan overview open/closed, serta ticket closed in/out-of-scope. `bun run typecheck` dan `bun run build` lulus. Tidak ada tes browser.

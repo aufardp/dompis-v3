@@ -113,8 +113,15 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 					operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				},
 				{
+					incident: `AUTH-CLOSED-${suffix}`.toUpperCase(), workzoneId: allowedWorkzone.id, sourceWorkzone: allowedWorkzoneCode,
+					status: 'FINALCHECK', lifecycle: 'closed', dataOrigin: 'legacy', migratedAt: new Date(),
+					closedAt: new Date('2026-11-27T11:00:00Z'),
+					operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'auth-test'
+				},
+				{
 					incident: deniedIncident, workzoneId: deniedWorkzone.id, sourceWorkzone: deniedWorkzoneCode,
-					status: 'OPEN', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
+					status: 'CLOSED', lifecycle: 'closed', dataOrigin: 'legacy', migratedAt: new Date(),
+					closedAt: new Date('2026-11-27T12:00:00Z'),
 					customerType: 'HVC_PLATINUM',
 					operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				}
@@ -379,10 +386,35 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				lifecycle: { open: number; closed: number; unknown: number };
 				kpiSeg: { b2c: number; b2b: number; netral: number; unknown: number };
 			};
-			expect(overview.total).toBe(3);
-			expect(overview.lifecycle).toEqual({ open: 2, closed: 0, unknown: 1 });
+			expect(overview.total).toBe(4);
+			expect(overview.lifecycle).toEqual({ open: 2, closed: 1, unknown: 1 });
 			expect(Object.values(overview.kpiSeg).reduce((sum, count) => sum + count, 0)).toBe(overview.total);
-			expect(overview.kpiSeg.unknown).toBe(3);
+			expect(overview.kpiSeg.unknown).toBe(4);
+			const closeTabResponse = await ticketApp.handle(new Request('http://localhost/tickets?population=all&lifecycle=closed', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(closeTabResponse.status).toBe(200);
+			const closeTab = await closeTabResponse.json() as { items: Array<{ incident: string; status: string; lifecycle: string }> };
+			expect(closeTab.items).toEqual([expect.objectContaining({
+				incident: `AUTH-CLOSED-${suffix}`.toUpperCase(), status: 'FINALCHECK', lifecycle: 'closed'
+			})]);
+			const closeTabOverviewResponse = await ticketApp.handle(new Request('http://localhost/tickets/overview?population=all&lifecycle=closed', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(closeTabOverviewResponse.status).toBe(200);
+			expect((await closeTabOverviewResponse.json() as { total: number }).total).toBe(closeTab.items.length);
+			const openTabResponse = await ticketApp.handle(new Request('http://localhost/tickets?population=open&lifecycle=open', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(openTabResponse.status).toBe(200);
+			const openTab = await openTabResponse.json() as { items: Array<{ incident: string; lifecycle: string }> };
+			expect(openTab.items.map(({ lifecycle }) => lifecycle)).toEqual(['open', 'open']);
+			expect(openTab.items.map(({ incident }) => incident).sort()).toEqual([allowedIncident, olderIncident].sort());
+			const openTabOverviewResponse = await ticketApp.handle(new Request('http://localhost/tickets/overview?population=open&lifecycle=open', {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(openTabOverviewResponse.status).toBe(200);
+			expect((await openTabOverviewResponse.json() as { total: number }).total).toBe(openTab.items.length);
 			for (const population of ['current', 'open', 'closed_today', 'unknown', 'anomaly', 'all'] as const) {
 				const populationQuery = new URLSearchParams({ population }).toString();
 				const populationListResponse = await ticketApp.handle(new Request(`http://localhost/tickets?${populationQuery}`, {
@@ -426,7 +458,16 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(pageThreeResponse.status).toBe(200);
 			const pageThree = await pageThreeResponse.json() as { items: Array<{ incident: string }>; nextCursor: string | null };
 			expect(pageThree.items.map((item) => item.incident)).toEqual([allowedIncident]);
-			expect(pageThree.nextCursor).toBeNull();
+			expect(pageThree.nextCursor).toBeString();
+			if (!pageThree.nextCursor) throw new Error('synthetic_ticket_cursor_missing');
+
+			const pageFourResponse = await ticketApp.handle(new Request(cursorUrl(pageThree.nextCursor), {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(pageFourResponse.status).toBe(200);
+			const pageFour = await pageFourResponse.json() as { items: Array<{ incident: string }>; nextCursor: string | null };
+			expect(pageFour.items.map((item) => item.incident)).toEqual([`AUTH-CLOSED-${suffix}`.toUpperCase()]);
+			expect(pageFour.nextCursor).toBeNull();
 
 			const filteredResponse = await ticketApp.handle(new Request('http://localhost/tickets?bucket=kpi_customer&status=BACKEND', {
 				headers: { cookie: `__Host-dompis_session=${token}` }
@@ -520,7 +561,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			}));
 			expect(invalidLimit.status).toBe(422);
 
-			const deniedPathFilter = await ticketApp.handle(new Request(`http://localhost/tickets?workzoneId=${deniedWorkzone.id}`, {
+			const deniedPathFilter = await ticketApp.handle(new Request(`http://localhost/tickets?population=all&workzoneId=${deniedWorkzone.id}`, {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(deniedPathFilter.status).toBe(200);

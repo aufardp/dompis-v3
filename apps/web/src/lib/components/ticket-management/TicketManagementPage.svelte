@@ -2,10 +2,16 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { ticketManagementBuckets, type TicketBucket } from '#lib/ticket-management-buckets.js';
+	import {
+		applyTicketManagementView,
+		readTicketManagementView,
+		ticketManagementTabCount,
+		type TicketManagementView
+	} from './ticket-management-view';
 
 	let { routeBucket = '' }: { routeBucket?: TicketBucket | '' } = $props();
 
-	type TicketPopulation = 'current' | 'open' | 'closed_today' | 'unknown' | 'anomaly' | 'all';
+	type TicketPopulation = 'open' | 'all';
 	type TicketKpiSegmentFilter = 'b2c' | 'b2b' | '';
 	type TicketListItem = {
 		incident: string;
@@ -62,17 +68,9 @@
 	type ScopeLevel = 'area' | 'region' | 'branch' | 'service_area';
 	type ScopeOption = { id: string; code: string; name: string; grantable?: boolean };
 
-	const populationOptions: ReadonlyArray<{ value: TicketPopulation; label: string }> = [
-		{ value: 'current', label: 'Aktif + ditutup hari ini' },
-		{ value: 'open', label: 'Aktif' },
-		{ value: 'closed_today', label: 'Ditutup hari ini' },
-		{ value: 'unknown', label: 'Status belum dikenal' },
-		{ value: 'anomaly', label: 'Anomali data' },
-		{ value: 'all', label: 'Semua riwayat' }
-	];
 	const bucketOptions = ticketManagementBuckets;
 	const kpiSegmentOptions: ReadonlyArray<{ value: TicketKpiSegmentFilter; label: string }> = [
-		{ value: '', label: 'Semua' },
+		{ value: '', label: 'Semua (open)' },
 		{ value: 'b2c', label: 'B2C' },
 		{ value: 'b2b', label: 'B2B' }
 	];
@@ -81,9 +79,10 @@
 	const pageSize = 50;
 
 	let search = $state('');
-	let population = $state<TicketPopulation>('current');
+	let population = $state<TicketPopulation>('open');
 	let kpiSeg = $state<TicketKpiSegmentFilter>('');
 	let validationOnly = $state(false);
+	let closeOnly = $state(false);
 	let bucket = $state<TicketBucket | ''>('');
 	let status = $state('');
 	let jenisTiket1 = $state('');
@@ -104,6 +103,7 @@
 	let scopeOptionsError = $state('');
 	let tickets = $state<TicketListItem[]>([]);
 	let ticketOverview = $state<TicketOverview | null>(null);
+	let closeTabCount = $state<number | null>(null);
 	let displayedOverviewTotal = $derived(ticketOverview
 		? validationOnly ? ticketOverview.needsValidation
 			: kpiSeg === 'b2c' ? ticketOverview.kpiSeg.b2c
@@ -227,9 +227,11 @@
 	function readFiltersFromUrl(): void {
 		const parameters = new URLSearchParams(window.location.search);
 		search = parameters.get('search') ?? '';
-		population = parsePopulation(parameters.get('population'));
-		validationOnly = parameters.get('needsValidation') === 'true';
-		kpiSeg = validationOnly ? '' : parseKpiSeg(parameters.get('kpiSeg'));
+		const selectedView = readTicketManagementView(parameters);
+		validationOnly = selectedView === 'validation';
+		closeOnly = selectedView === 'close';
+		population = closeOnly ? 'all' : 'open';
+		kpiSeg = selectedView === 'b2c' || selectedView === 'b2b' ? selectedView : '';
 		bucket = routeBucket || parseBucket(parameters.get('bucket'));
 		status = parameters.get('status') ?? '';
 		jenisTiket1 = parameters.get('jenisTiket1') ?? '';
@@ -295,28 +297,38 @@
 		} catch { scopeOptionsError = 'Pilihan Service Area belum dapat dimuat.'; }
 	}
 
-	function parsePopulation(value: string | null): TicketPopulation {
-		return populationOptions.some((option) => option.value === value) ? value as TicketPopulation : 'current';
-	}
-
-	function parseKpiSeg(value: string | null): TicketKpiSegmentFilter {
-		return value === 'b2c' || value === 'b2b' ? value : '';
-	}
-
 	function parseBucket(value: string | null): TicketBucket | '' {
 		return bucketOptions.some((option) => option.value === value) ? value as TicketBucket : '';
 	}
 
 	function selectKpiSegment(value: TicketKpiSegmentFilter): void {
 		validationOnly = false;
+		closeOnly = false;
+		population = 'open';
 		kpiSeg = value;
 		void applyFilters();
 	}
 
 	function selectValidation(): void {
 		validationOnly = true;
+		closeOnly = false;
+		population = 'open';
 		kpiSeg = '';
 		void applyFilters();
+	}
+
+	function selectClose(): void {
+		validationOnly = false;
+		closeOnly = true;
+		population = 'all';
+		kpiSeg = '';
+		void applyFilters();
+	}
+
+	function currentTicketManagementView(): TicketManagementView {
+		if (closeOnly) return 'close';
+		if (validationOnly) return 'validation';
+		return kpiSeg || 'all';
 	}
 
 	function setTheme(nextTheme: 'light' | 'dark'): void {
@@ -330,8 +342,6 @@
 	function buildFilterParameters(): URLSearchParams {
 		const parameters = new URLSearchParams();
 		parameters.set('population', population);
-		if (kpiSeg) parameters.set('kpiSeg', kpiSeg);
-		if (validationOnly) parameters.set('needsValidation', 'true');
 		if (search.trim()) parameters.set('search', search.trim());
 		const filterBucket = routeBucket || bucket;
 		if (filterBucket) parameters.set('bucket', filterBucket);
@@ -347,7 +357,7 @@
 		if (selectedRegionId) parameters.set('regionId', selectedRegionId);
 		if (selectedBranchId) parameters.set('branchId', selectedBranchId);
 		if (selectedServiceAreaId) parameters.set('serviceAreaId', selectedServiceAreaId);
-		return parameters;
+		return applyTicketManagementView(parameters, currentTicketManagementView());
 	}
 
 	function bucketPageHref(nextBucket: TicketBucket): string {
@@ -418,6 +428,9 @@
 		overviewLoading = true;
 		overviewError = false;
 		const parameters = buildFilterParameters();
+		const selectedView = readTicketManagementView(parameters);
+		closeTabCount = null;
+		if (selectedView !== 'close') void loadCloseTabCount(parameters, request);
 		parameters.delete('kpiSeg');
 		parameters.delete('needsValidation');
 		try {
@@ -430,11 +443,32 @@
 			}
 			if (!response.ok) throw new Error('ticket_overview_failed');
 			const payload = await response.json() as TicketOverview;
-			if (request === overviewRequest) ticketOverview = payload;
+			if (request === overviewRequest) {
+				ticketOverview = payload;
+				if (selectedView === 'close') closeTabCount = payload.total;
+			}
 		} catch {
 			if (request === overviewRequest) overviewError = true;
 		} finally {
 			if (request === overviewRequest) overviewLoading = false;
+		}
+	}
+
+	async function loadCloseTabCount(parameters: URLSearchParams, request: number): Promise<void> {
+		const closeParameters = applyTicketManagementView(parameters, 'close');
+		try {
+			const response = await fetch(`/tickets/overview?${closeParameters.toString()}`, {
+				credentials: 'same-origin', cache: 'no-store'
+			});
+			if (response.status === 401) {
+				await goto('/');
+				return;
+			}
+			if (!response.ok) throw new Error('closed_ticket_count_unavailable');
+			const payload = await response.json() as Pick<TicketOverview, 'total'>;
+			if (request === overviewRequest) closeTabCount = payload.total;
+		} catch {
+			if (request === overviewRequest) closeTabCount = null;
 		}
 	}
 
@@ -659,8 +693,9 @@
 				</label>
 				<label>
 					<span>Populasi ticket</span>
-					<select bind:value={population} disabled={validationOnly}>
-						{#each populationOptions as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+					<select bind:value={population} disabled>
+						<option value="open">Open saja</option>
+						<option value="all">Semua riwayat (Close)</option>
 					</select>
 				</label>
 				{#if !routeBucket}<label>
@@ -689,7 +724,7 @@
 					<label><span>Service Area</span><select bind:value={selectedServiceAreaId} disabled={!selectedBranchId}><option value="">Semua Service Area</option>{#each serviceAreaOptions as option (option.id)}<option value={option.id}>{option.code} · {option.name}</option>{/each}</select></label>
 					{#if scopeOptionsError}<p class="scope-options-error" role="status">{scopeOptionsError}</p>{/if}
 					<button class="text-button" type="button" onclick={() => {
-						search = ''; population = 'current'; kpiSeg = ''; validationOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = '';
+						search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = '';
 						selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = '';
 						void applyFilters();
 					}}>Hapus semua filter</button>
@@ -697,16 +732,22 @@
 			</details>
 		</section>
 
-		<div class="view-tabs" role="group" aria-label="Segmen dan validasi ticket">
+		<div class="view-tabs" role="group" aria-label="Segmen dan lifecycle ticket">
 			{#each kpiSegmentOptions as option (option.value)}
-				<button class:tab-active={!validationOnly && kpiSeg === option.value} type="button" aria-pressed={!validationOnly && kpiSeg === option.value} onclick={() => selectKpiSegment(option.value)}>
+				{@const tabView = option.value || 'all'}
+				{@const tabCount = ticketManagementTabCount(tabView, ticketOverview)}
+				<button class:tab-active={!validationOnly && !closeOnly && kpiSeg === option.value} type="button" aria-pressed={!validationOnly && !closeOnly && kpiSeg === option.value} onclick={() => selectKpiSegment(option.value)}>
 					<span>{option.label}</span>
-					<strong>{#if !ticketOverview}…{:else if option.value === ''}{ticketOverview.total.toLocaleString('id-ID')}{:else}{ticketOverview.kpiSeg[option.value].toLocaleString('id-ID')}{/if}</strong>
+					<strong>{tabCount?.toLocaleString('id-ID') ?? '…'}</strong>
 				</button>
 			{/each}
 			<button class:tab-active={validationOnly} type="button" aria-pressed={validationOnly} onclick={selectValidation}>
 				<span>Validasi</span>
 				<strong>{ticketOverview?.needsValidation.toLocaleString('id-ID') ?? '…'}</strong>
+			</button>
+			<button class:tab-active={closeOnly} type="button" aria-pressed={closeOnly} onclick={selectClose}>
+				<span>Close</span>
+				<strong>{ticketManagementTabCount('close', ticketOverview, closeTabCount)?.toLocaleString('id-ID') ?? '…'}</strong>
 			</button>
 		</div>
 
@@ -764,7 +805,7 @@
 			<section class="state-card empty-state">
 				<span class="empty-mark" aria-hidden="true">—</span>
 				<div><h2>Belum ada ticket pada tampilan ini</h2><p>Ubah filter atau cari incident untuk memeriksa ticket lain dalam cakupan Anda.</p></div>
-				<button class="text-button" type="button" onclick={() => { search = ''; population = 'current'; kpiSeg = ''; validationOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
+				<button class="text-button" type="button" onclick={() => { search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
 			</section>
 		{:else}
 			<section class="table-panel" aria-label="Daftar ticket" aria-busy={loading}>
