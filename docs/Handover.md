@@ -5938,3 +5938,12 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Verifikasi tambahan: hasil agregat migration dan hak akses tercatat di `docs/runbooks/2026-12-08-source-payload-local-migration.md`; disposable test suite lulus. Perubahan docs dicocokkan dengan hasil database aktual.
 - Berikutnya: terapkan perubahan grant least-privilege secara khusus pada database lokal, verifikasi `dompis_api` tidak dapat membaca `source_payload`, lalu deploy/restart worker agar observasi mendatang mengisi snapshot.
 - Pesan commit: `feat(tickets): retain NOSSA payloads and add validation tab`
+
+## 2026-12-09 WIB — Pembatasan akses API ke snapshot NOSSA
+
+- Otorisasi: pemilik mengizinkan penerapan seluruh perubahan yang diminta pada database lokal `dompis_v3`, termasuk grant.
+- Perubahan DB: grant SELECT tabel `public.tickets` dicabut dari `dompis_api`, lalu SELECT hanya diberikan untuk daftar kolom typed yang sama dengan `scripts/provision-local-database-roles.sql`. Tidak ada grant role/tabel lain yang diubah.
+- Verifikasi: `has_table_privilege(dompis_api, tickets, SELECT)=false`; `has_column_privilege` untuk `source_payload` false dan untuk `incident` serta `needs_validation` true. Query `SELECT incident, needs_validation ... LIMIT 0` berhasil dengan `SET ROLE dompis_api`; query ke `source_payload` ditolak dengan `insufficient_privilege`. `dompis_worker` tetap memiliki SELECT untuk `source_payload` agar upsert sparse dapat merge snapshot. Database tetap memiliki 1.221.480 tiket; tidak ada data ticket diubah.
+- Dampak: grant API sekarang sesuai allowlist di skrip provisioning. Sinkronisasi live belum dijalankan dan worker tidak direstart; payload tiket lama tetap NULL sampai observasi NOSSA baru diproses.
+- Dokumentasi: hasil grant dan verifikasi dicatat di runbook migration serta bagian Database Access.
+- Pesan commit: `feat(tickets): retain NOSSA payloads and add validation tab`
