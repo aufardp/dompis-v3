@@ -1,9 +1,3 @@
-export interface PasswordResetDraft {
-	readonly password: string;
-	readonly passwordConfirm: string;
-	readonly currentPassword: string;
-}
-
 export function buildUserListSearchParams(search: string, after: string | null): URLSearchParams {
 	const parameters = new URLSearchParams({ limit: '50' });
 	const normalizedSearch = search.trim();
@@ -12,6 +6,7 @@ export function buildUserListSearchParams(search: string, after: string | null):
 	return parameters;
 }
 
-export function clearPasswordResetDraft(draft: PasswordResetDraft): PasswordResetDraft {
-	return { ...draft, password: '', passwordConfirm: '', currentPassword: '' };
+export function authenticatedDestination(mustChangePassword: boolean, canReadTickets: boolean): string {
+	if (mustChangePassword) return '/password-change';
+	return canReadTickets ? '/ticket-management' : '/';
 }

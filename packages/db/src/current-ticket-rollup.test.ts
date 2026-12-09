@@ -30,7 +30,7 @@ test('current rollup agrees with raw overview across readiness and hierarchy sco
 			await tx.insert(schema.userScopes).values({ userId: user!.id, workzoneId: allowed!.id });
 			const context: AuthorizationContext = {
 				userId: user!.id, username: user!.username, displayName: user!.displayName, scopeVersion: 1,
-				globalScope: false, permissions: new Set(['tickets.read'])
+				globalScope: false, mustChangePassword: false, permissions: new Set(['tickets.read'])
 			};
 			const filters = {
 				population: 'current', closedAtFrom: new Date('2026-12-07T17:00:00Z'),

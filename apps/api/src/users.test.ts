@@ -20,7 +20,7 @@ function firstInserted<T>(rows: readonly T[], label: string): T {
 	return row;
 }
 
-test('superadmin user create, scope replacement and deactivation are audited and revoke sessions', async () => {
+test('superadmin can reset credentials and change user status without weakening scope safeguards', async () => {
 	try {
 		await db.transaction(async (tx) => {
 			const [superadminRole] = await tx.select({ id: schema.roles.id }).from(schema.roles)
@@ -108,19 +108,15 @@ test('superadmin user create, scope replacement and deactivation are audited and
 				createdAt: expiredCreatedAt, expiresAt: new Date(expiredCreatedAt.getTime() + 60 * 1000) });
 			const noManageToken = randomBytes(32).toString('base64url');
 			await createSession(tx, secondSearchUser.id, hashSessionToken(noManageToken), new Date(Date.now() + 60 * 60 * 1000));
-			const resetBody = { password: '12345678', passwordConfirm: '12345678', currentPassword: actorPassword };
-			expect((await sendPasswordReset(userId, { ...resetBody, password: '1234567', passwordConfirm: '1234567' })).status).toBe(422);
-			expect((await sendPasswordReset(userId, { ...resetBody, passwordConfirm: '87654321' })).status).toBe(400);
-			expect((await sendPasswordReset(userId, { ...resetBody, currentPassword: 'wrong-admin-password' })).status).toBe(403);
-			expect((await sendPasswordReset(userId, resetBody, { ...authHeaders, 'x-csrf-token': 'invalid' })).status).toBe(403);
-			expect((await sendPasswordReset(userId, resetBody, { ...authHeaders, origin: 'https://attacker.example' })).status).toBe(403);
-			expect((await sendPasswordReset(actor.id, resetBody)).status).toBe(409);
-			expect((await sendPasswordReset(crypto.randomUUID(), resetBody)).status).toBe(404);
+			expect((await sendPasswordReset(userId, {}, { ...authHeaders, 'x-csrf-token': 'invalid' })).status).toBe(403);
+			expect((await sendPasswordReset(userId, {}, { ...authHeaders, origin: 'https://attacker.example' })).status).toBe(403);
+			expect((await sendPasswordReset(actor.id, {})).status).toBe(409);
+			expect((await sendPasswordReset(crypto.randomUUID(), {})).status).toBe(404);
 			const noManageHeaders = {
 				cookie: `__Host-dompis_session=${noManageToken}; __Host-dompis_csrf=${csrfToken}`,
 				origin: appOrigin, 'x-csrf-token': csrfToken
 			};
-			expect((await sendPasswordReset(userId, resetBody, noManageHeaders)).status).toBe(403);
+			expect((await sendPasswordReset(userId, {}, noManageHeaders)).status).toBe(403);
 			const [unchangedTarget] = await tx.select({ passwordHash: schema.users.passwordHash }).from(schema.users)
 				.where(eq(schema.users.id, userId)).limit(1);
 			expect(await Bun.password.verify('abcdefgh', unchangedTarget!.passwordHash)).toBe(true);
@@ -132,12 +128,15 @@ test('superadmin user create, scope replacement and deactivation are audited and
 			const rejectedResetAudits = await tx.select({ id: schema.auditEvents.id }).from(schema.auditEvents)
 				.where(and(eq(schema.auditEvents.targetId, userId), eq(schema.auditEvents.action, 'user.password_reset')));
 			expect(rejectedResetAudits).toHaveLength(0);
-			const reset = await sendPasswordReset(userId, resetBody);
+			const reset = await sendPasswordReset(userId, {});
 			expect(reset.status).toBe(200);
 			expect(await reset.json()).toEqual({ status: 'password_reset' });
 			const [resetUser] = await tx.select({ passwordHash: schema.users.passwordHash }).from(schema.users)
 				.where(eq(schema.users.id, userId)).limit(1);
-			expect(await Bun.password.verify('12345678', resetUser!.passwordHash)).toBe(true);
+			expect(await Bun.password.verify(username, resetUser!.passwordHash)).toBe(true);
+			const [resetFlag] = await tx.select({ mustChangePassword: schema.users.mustChangePassword }).from(schema.users)
+				.where(eq(schema.users.id, userId)).limit(1);
+			expect(resetFlag?.mustChangePassword).toBe(true);
 			const resetSessions = await tx.select({ tokenHash: schema.sessions.tokenHash, revokedAt: schema.sessions.revokedAt })
 				.from(schema.sessions).where(and(eq(schema.sessions.userId, userId), inArray(schema.sessions.tokenHash, [
 					hashSessionToken(resetToken), hashSessionToken(secondResetToken), hashSessionToken(expiredResetToken)
@@ -252,21 +251,40 @@ test('superadmin user create, scope replacement and deactivation are audited and
 				.where(eq(schema.sessions.tokenHash, hashSessionToken(targetToken))).limit(1);
 			expect(revokedSession?.revokedAt).toBeInstanceOf(Date);
 
-			const deactivate = await app.handle(new Request(`http://localhost/api/admin/users/${userId}`, {
-				method: 'DELETE', headers: authHeaders
+			const deactivate = await app.handle(new Request(`http://localhost/api/admin/users/${userId}/status`, {
+				method: 'PATCH', headers: { ...authHeaders, 'content-type': 'application/json' }, body: JSON.stringify({ active: false })
 			}));
 			expect(deactivate.status).toBe(200);
+			expect(await deactivate.json()).toEqual({ status: 'deactivated' });
 			const [deactivatedUser] = await tx.select({ active: schema.users.active }).from(schema.users)
 				.where(eq(schema.users.id, userId)).limit(1);
 			expect(deactivatedUser?.active).toBe(false);
+			const inactiveReset = await sendPasswordReset(userId, {});
+			expect(inactiveReset.status).toBe(200);
+			const [inactiveResetUser] = await tx.select({ active: schema.users.active, mustChangePassword: schema.users.mustChangePassword })
+				.from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+			expect(inactiveResetUser?.active).toBe(false);
+			expect(inactiveResetUser?.mustChangePassword).toBe(true);
+			const activate = await app.handle(new Request(`http://localhost/api/admin/users/${userId}/status`, {
+				method: 'PATCH', headers: { ...authHeaders, 'content-type': 'application/json' }, body: JSON.stringify({ active: true })
+			}));
+			expect(activate.status).toBe(200);
+			expect(await activate.json()).toEqual({ status: 'activated' });
+			const [stillRevoked] = await tx.select({ revokedAt: schema.sessions.revokedAt }).from(schema.sessions)
+				.where(eq(schema.sessions.tokenHash, hashSessionToken(targetToken))).limit(1);
+			expect(stillRevoked?.revokedAt).toBeInstanceOf(Date);
+			const idempotentActivate = await app.handle(new Request(`http://localhost/api/admin/users/${userId}/status`, {
+				method: 'PATCH', headers: { ...authHeaders, 'content-type': 'application/json' }, body: JSON.stringify({ active: true })
+			}));
+			expect(await idempotentActivate.json()).toEqual({ status: 'unchanged' });
 			const auditActions = await tx.select({ action: schema.auditEvents.action }).from(schema.auditEvents)
 				.where(eq(schema.auditEvents.targetId, userId)).orderBy(schema.auditEvents.createdAt);
 			expect(auditActions.map((event) => event.action)).toEqual([
-				'user.created', 'user.password_reset', 'user.scope_updated', 'user.deactivated'
+				'user.created', 'user.password_reset', 'user.scope_updated', 'user.deactivated', 'user.password_reset', 'user.activated'
 			]);
 
-			const selfDeactivation = await app.handle(new Request(`http://localhost/api/admin/users/${actor.id}`, {
-				method: 'DELETE', headers: authHeaders
+			const selfDeactivation = await app.handle(new Request(`http://localhost/api/admin/users/${actor.id}/status`, {
+				method: 'PATCH', headers: { ...authHeaders, 'content-type': 'application/json' }, body: JSON.stringify({ active: false })
 			}));
 			expect(selfDeactivation.status).toBe(409);
 

@@ -934,3 +934,11 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Security: reset is available to an active global superadmin for another account only; require exact Origin, CSRF, current-password reauthentication, active-admin revalidation in a serialized transaction, Argon2id hashing, revocation of active target sessions, and an atomic allowlisted audit event. Do not log/store credentials in audit metadata. There is no self-service password change flow.
 - Consequences: user-list search and reset are exposed in the existing User Management page; no database schema changes are needed.
 - Rollback: remove the search parameter/UI and reset route/form, restore the 12-character minimum, and restore the previous Security guidance; no data rollback is required.
+
+## ADR-099 — Superadmin user controls and forced password replacement (2026-12-10 WIB)
+
+- Status: owner-approved in this conversation; implementation is in the isolated worktree and awaits review.
+- Decision: an active global superadmin can activate/deactivate another account, change that account's scope, and reset its password without entering the administrator's current password. Reset uses the target username as a temporary password, revokes live sessions, and sets `must_change_password=true`; the user must choose a different password of at least 8 characters before any protected API access. Successful replacement clears the flag and revokes sessions. Activation does not recreate old sessions.
+- Security: preserve Origin/CSRF checks, serialized transactions, actor revalidation, atomic audit writes, self-deactivation prevention, and last-active-global-superadmin protection. Scope changes retain their existing administrator reauthentication. Never include credentials in audit records or responses.
+- Consequences: add an additive users column migration, an `/auth/change-password` flow, a `/password-change` page, and `PATCH /api/admin/users/:id/status`. Existing accounts default to no forced change; only password resets set the flag.
+- Rollback: disable reset/status UI and API, route users away from the forced-change page, then remove the column only after no accounts have the flag set and a reviewed rollback migration is prepared.

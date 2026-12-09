@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import { authenticatedDestination } from '../lib/components/admin/user-management';
 
 	type LoginResponse = {
 		user?: {
@@ -10,7 +11,7 @@
 	};
 
 	type CsrfResponse = { csrfToken?: unknown };
-	type SessionResponse = { displayName?: unknown; globalScope?: unknown; permissions?: unknown };
+	type SessionResponse = { displayName?: unknown; globalScope?: unknown; permissions?: unknown; mustChangePassword?: unknown };
 
 	class HttpResponseError extends Error {
 		readonly requestId: string | null;
@@ -33,6 +34,7 @@
 	let showPassword = $state(false);
 	let currentUser = $state<string | null>(null);
 	let canReadTickets = $state(false);
+	let mustChangePassword = $state(false);
 	let canManageUsers = $state(false);
 	let canManageOrganization = $state(false);
 	let canReadAudit = $state(false);
@@ -103,7 +105,8 @@
 					? payload.displayName
 					: 'Pengguna DOMPIS';
 				updateCapabilities(payload);
-				if (canReadTickets) await goto('/ticket-management', { replaceState: true });
+				const destination = authenticatedDestination(mustChangePassword, canReadTickets);
+				if (destination !== '/') await goto(destination, { replaceState: true });
 			}
 			else if (response.status >= 500) {
 				const requestId = readRequestId(response);
@@ -184,7 +187,8 @@
 			showPassword = false;
 			messageKind = 'success';
 			message = 'Sesi DOMPIS Anda sudah aktif.';
-			if (ticketAccessGranted) await goto('/ticket-management');
+			const destination = authenticatedDestination(mustChangePassword, ticketAccessGranted);
+			if (destination !== '/') await goto(destination);
 		} catch (error: unknown) {
 			messageKind = 'error';
 			const failureRequestId = error instanceof HttpResponseError ? error.requestId : requestId;
@@ -199,6 +203,7 @@
 	function updateCapabilities(payload: SessionResponse): void {
 		const permissions = Array.isArray(payload.permissions) ? payload.permissions : [];
 		canReadTickets = permissions.includes('tickets.read');
+		mustChangePassword = payload.mustChangePassword === true;
 		canManageUsers = payload.globalScope === true && permissions.includes('users.manage');
 		canManageOrganization = payload.globalScope === true && permissions.includes('organization.manage');
 		canReadAudit = payload.globalScope === true && permissions.includes('audit.read');
@@ -211,7 +216,7 @@
 			const payload = await response.json() as SessionResponse;
 			updateCapabilities(payload);
 			return canReadTickets;
-		} catch { canReadTickets = false; canManageUsers = false; canManageOrganization = false; canReadAudit = false; return false; }
+		} catch { canReadTickets = false; mustChangePassword = false; canManageUsers = false; canManageOrganization = false; canReadAudit = false; return false; }
 	}
 
 	async function logout(): Promise<void> {

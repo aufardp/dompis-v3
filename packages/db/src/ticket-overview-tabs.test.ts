@@ -20,7 +20,7 @@ test('validation overview count stays cross-lifecycle while segment totals keep 
 			const [workzone] = await tx.insert(schema.workzones).values({ serviceAreaId: serviceArea!.id, code: `SYN-WZ-${suffix}`, name: 'Synthetic' }).returning();
 			const context: AuthorizationContext = {
 				userId: crypto.randomUUID(), username: 'synthetic', displayName: 'Synthetic', globalScope: true,
-				scopeVersion: 1, permissions: new Set(['tickets.read'])
+				scopeVersion: 1, mustChangePassword: false, permissions: new Set(['tickets.read'])
 			};
 			const common = {
 				workzoneId: workzone!.id, dataOrigin: 'legacy', migratedAt: new Date(),

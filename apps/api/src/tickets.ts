@@ -12,6 +12,10 @@ import { getTicketSyncFreshness, type TicketSyncResource } from './ticket-sync-f
 export const TICKET_READ_PERMISSION = 'tickets.read';
 const invalidRequestResponse = t.Object({ error: t.Literal('invalid_request'), requestId: t.String() });
 const internalErrorResponse = t.Object({ error: t.Literal('internal_error'), requestId: t.String() });
+const authorizationDeniedResponse = t.Union([
+	t.Object({ error: t.Literal('forbidden') }),
+	t.Object({ error: t.Literal('password_change_required') })
+]);
 const syncResourceResponse = t.Object({
 	status: t.Union([t.Literal('running'), t.Literal('succeeded'), t.Literal('partial'), t.Literal('failed'), t.Literal('unknown'), t.Literal('never')]),
 	freshness: t.Union([t.Literal('fresh'), t.Literal('stale'), t.Literal('unknown')]),
@@ -112,7 +116,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					asOf: t.String()
 				}),
 				401: t.Object({ error: t.Literal('unauthenticated') }),
-				403: t.Object({ error: t.Literal('forbidden') }),
+				403: authorizationDeniedResponse,
 				503: t.Union([t.Object({ error: t.Literal('authorization_unavailable') }), t.Object({ error: t.Literal('ticket_data_unavailable') })]),
 				500: internalErrorResponse
 			}
@@ -176,7 +180,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				}),
 				400: invalidRequestResponse,
 				401: t.Object({ error: t.Literal('unauthenticated') }),
-				403: t.Object({ error: t.Literal('forbidden') }),
+				403: authorizationDeniedResponse,
 				503: t.Union([t.Object({ error: t.Literal('authorization_unavailable') }), t.Object({ error: t.Literal('ticket_data_unavailable') })]),
 				422: invalidRequestResponse,
 				500: internalErrorResponse
@@ -326,7 +330,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				200: t.Object({ items: t.Array(ticketListItem), nextCursor: t.Nullable(t.String()) }),
 				400: invalidRequestResponse,
 				401: t.Object({ error: t.Literal('unauthenticated') }),
-				403: t.Object({ error: t.Literal('forbidden') }),
+				403: authorizationDeniedResponse,
 				503: t.Union([
 					t.Object({ error: t.Literal('authorization_unavailable') }),
 					t.Object({ error: t.Literal('ticket_data_unavailable') })
@@ -428,7 +432,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					})
 				}),
 				401: t.Object({ error: t.Literal('unauthenticated') }),
-				403: t.Object({ error: t.Literal('forbidden') }),
+				403: authorizationDeniedResponse,
 				404: t.Object({ error: t.Literal('ticket_not_found') }),
 				503: t.Union([
 					t.Object({ error: t.Literal('authorization_unavailable') }),

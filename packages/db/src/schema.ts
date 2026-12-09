@@ -127,6 +127,7 @@ export const users = pgTable('users', {
 	username: text('username').notNull().unique(),
 	displayName: text('display_name').notNull(),
 	passwordHash: text('password_hash').notNull(),
+	mustChangePassword: boolean('must_change_password').notNull().default(false),
 	roleId: uuid('role_id').notNull().references(() => roles.id),
 	globalScope: boolean('global_scope').notNull().default(false),
 	active: boolean('active').notNull().default(true),

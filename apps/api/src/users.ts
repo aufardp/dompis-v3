@@ -318,28 +318,23 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 				set.status = 503;
 				return { error: 'user_management_unavailable' as const };
 			}
-			if (body.password !== body.passwordConfirm) {
-				set.status = 400;
-				return { error: 'invalid_user_input' as const };
-			}
 			if (params.id === authorization.userId) {
 				set.status = 409;
 				return { error: 'self_password_reset_forbidden' as const };
 			}
 
-			const passwordHash = await Bun.password.hash(body.password, { algorithm: 'argon2id' });
-			const now = new Date();
 			const requestIdValue = requestId(set.headers['x-request-id']);
 			try {
 				await database.transaction(async (tx) => {
 					await lockUserAdministration(tx);
 					if (!(await verifyGlobalAdministrator(tx, authorization.userId))) throw new Error('admin_authorization_changed');
-					if (!(await verifyReauthentication(tx, authorization.userId, body.currentPassword))) throw new Error('reauthentication_required');
-					const [target] = await tx.select({ id: schema.users.id }).from(schema.users)
+					const [target] = await tx.select({ id: schema.users.id, username: schema.users.username }).from(schema.users)
 						.where(eq(schema.users.id, params.id)).for('update').limit(1);
 					if (!target) throw new Error('user_not_found');
 
-					await tx.update(schema.users).set({ passwordHash, updatedAt: now }).where(eq(schema.users.id, target.id));
+					const now = new Date();
+					const passwordHash = await Bun.password.hash(target.username, { algorithm: 'argon2id' });
+					await tx.update(schema.users).set({ passwordHash, mustChangePassword: true, updatedAt: now }).where(eq(schema.users.id, target.id));
 					const revokedSessions = await tx.update(schema.sessions).set({ revokedAt: now })
 						.where(and(eq(schema.sessions.userId, target.id), isNull(schema.sessions.revokedAt), gt(schema.sessions.expiresAt, now)))
 						.returning({ id: schema.sessions.id });
@@ -354,24 +349,20 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 					set.status = 404;
 					return { error: 'user_not_found' as const };
 				}
-				if (error instanceof Error && (error.message === 'reauthentication_required' || error.message === 'admin_authorization_changed')) {
+				if (error instanceof Error && error.message === 'admin_authorization_changed') {
 					set.status = 403;
-					return { error: error.message === 'reauthentication_required' ? 'reauthentication_required' as const : 'forbidden' as const };
+					return { error: 'forbidden' as const };
 				}
 				throw error;
 			}
 		}, {
 			params: t.Object({ id: t.String({ format: 'uuid' }) }),
-			body: t.Object({
-				password: t.String({ minLength: 8, maxLength: 1024 }),
-				passwordConfirm: t.String({ minLength: 8, maxLength: 1024 }),
-				currentPassword: t.String({ minLength: 1, maxLength: 1024 })
-			}),
+			body: t.Object({}),
 			cookie: t.Cookie({ [CSRF_COOKIE]: t.Optional(t.String()) }),
 			requirePermission: 'users.manage',
 			response: {
 				200: t.Object({ status: t.Literal('password_reset') }),
-				400: apiError, 401: apiError, 403: apiError, 404: apiError, 409: apiError,
+				401: apiError, 403: apiError, 404: apiError, 409: apiError,
 				503: apiError, 422: invalidRequest, 500: apiError
 			}
 		})
@@ -587,7 +578,7 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 			response: { 200: t.Object({ status: t.Union([t.Literal('updated'), t.Literal('unchanged')]) }), 400: apiError, 401: apiError,
 				403: apiError, 404: apiError, 409: apiError, 503: apiError, 422: invalidRequest, 500: apiError }
 		})
-		.delete('/api/admin/users/:id', async ({ authorization, cookie, params, request, set }) => {
+		.patch('/api/admin/users/:id/status', async ({ authorization, body, cookie, params, request, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			const mutationSecurity = validateMutationSecurity(request, cookie[CSRF_COOKIE]?.value, appOrigin);
 			if (mutationSecurity !== 'allowed') {
@@ -602,38 +593,42 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 				set.status = 503;
 				return { error: 'user_management_unavailable' as const };
 			}
-			if (params.id === authorization.userId) {
+			if (params.id === authorization.userId && !body.active) {
 				set.status = 409;
 				return { error: 'self_deactivation_forbidden' as const };
 			}
 			const requestIdValue = requestId(set.headers['x-request-id']);
 			try {
-				await database.transaction(async (tx) => {
+				const result = await database.transaction(async (tx) => {
 					await lockUserAdministration(tx);
 					if (!(await verifyGlobalAdministrator(tx, authorization.userId))) throw new Error('admin_authorization_changed');
 					const [target] = await tx.select({ id: schema.users.id, roleId: schema.users.roleId, active: schema.users.active,
 						globalScope: schema.users.globalScope })
 						.from(schema.users).where(eq(schema.users.id, params.id)).for('update').limit(1);
 					if (!target) throw new Error('user_not_found');
-					if (target.active) {
-						const [role] = await tx.select({ code: schema.roles.code }).from(schema.roles)
-							.where(eq(schema.roles.id, target.roleId)).limit(1);
-						if (role?.code === 'superadmin') {
-							const remainingAdmins = await tx.select({ id: schema.users.id }).from(schema.users)
-								.where(and(eq(schema.users.roleId, target.roleId), eq(schema.users.active, true), eq(schema.users.globalScope, true), ne(schema.users.id, target.id)))
-								.for('update');
-							if (target.globalScope && remainingAdmins.length === 0) throw new Error('last_global_superadmin');
+					if (target.active !== body.active) {
+						if (!body.active) {
+							const [role] = await tx.select({ code: schema.roles.code }).from(schema.roles)
+								.where(eq(schema.roles.id, target.roleId)).limit(1);
+							if (role?.code === 'superadmin') {
+								const remainingAdmins = await tx.select({ id: schema.users.id }).from(schema.users)
+									.where(and(eq(schema.users.roleId, target.roleId), eq(schema.users.active, true), eq(schema.users.globalScope, true), ne(schema.users.id, target.id)))
+									.for('update');
+								if (target.globalScope && remainingAdmins.length === 0) throw new Error('last_global_superadmin');
+							}
 						}
-						await tx.update(schema.users).set({ active: false, updatedAt: new Date() }).where(eq(schema.users.id, target.id));
-						await tx.update(schema.sessions).set({ revokedAt: new Date() })
-							.where(and(eq(schema.sessions.userId, target.id), isNull(schema.sessions.revokedAt), gt(schema.sessions.expiresAt, new Date())));
+						const now = new Date();
+						await tx.update(schema.users).set({ active: body.active, updatedAt: now }).where(eq(schema.users.id, target.id));
+						if (!body.active) await tx.update(schema.sessions).set({ revokedAt: now })
+							.where(and(eq(schema.sessions.userId, target.id), isNull(schema.sessions.revokedAt), gt(schema.sessions.expiresAt, now)));
+						await appendAuditEvent(tx, {
+							actorId: authorization.userId, action: body.active ? 'user.activated' : 'user.deactivated', targetId: target.id,
+							requestId: requestIdValue, metadata: {}
+						});
 					}
-					await appendAuditEvent(tx, {
-						actorId: authorization.userId, action: 'user.deactivated', targetId: target.id, requestId: requestIdValue,
-						metadata: { alreadyInactive: !target.active }
-					});
+					return target.active === body.active ? 'unchanged' as const : body.active ? 'activated' as const : 'deactivated' as const;
 				});
-				return { status: 'deactivated' as const };
+				return { status: result };
 			} catch (error: unknown) {
 				if (error instanceof Error && error.message === 'user_not_found') {
 					set.status = 404;
@@ -651,9 +646,10 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 			}
 		}, {
 			params: t.Object({ id: t.String({ format: 'uuid' }) }),
+			body: t.Object({ active: t.Boolean() }),
 			cookie: t.Cookie({ [CSRF_COOKIE]: t.Optional(t.String()) }),
 			requirePermission: 'users.manage',
-			response: { 200: t.Object({ status: t.Literal('deactivated') }), 401: apiError, 403: apiError,
+			response: { 200: t.Object({ status: t.Union([t.Literal('activated'), t.Literal('deactivated'), t.Literal('unchanged')]) }), 401: apiError, 403: apiError,
 				404: apiError, 409: apiError, 503: apiError, 422: invalidRequest, 500: apiError }
 		});
 }

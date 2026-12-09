@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { and, eq, gt, isNull } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
-import { createSession, findActiveLoginIdentity, loadAuthorizationContext, pingDatabase, revokeSession } from '@dompis/db';
+import { appendAuditEvent, createSession, findActiveLoginIdentity, loadAuthorizationContext, pingDatabase, revokeSession, schema } from '@dompis/db';
 import { database } from '@dompis/db';
 
 const SESSION_COOKIE = '__Host-dompis_session';
@@ -260,6 +261,104 @@ export function createAuthRoutes(database: AuthDatabase | undefined, appOrigin: 
 				500: internalErrorResponse
 			}
 		})
+		.post('/auth/change-password', async ({ body, cookie, request, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (!database || !appOrigin) {
+				set.status = 503;
+				return { error: 'authentication_unavailable' as const };
+			}
+			if (!isAllowedOrigin(request, appOrigin)) {
+				set.status = 403;
+				return { error: 'request_origin_rejected' as const };
+			}
+			if (!isValidCsrf(request, cookie[CSRF_COOKIE]?.value)) {
+				set.status = 403;
+				return { error: 'csrf_rejected' as const };
+			}
+			const token = cookie[SESSION_COOKIE]?.value;
+			if (!isSessionToken(token)) {
+				set.status = 401;
+				return { error: 'unauthenticated' as const };
+			}
+			const authorization = await loadAuthorizationContext(database, hashSessionToken(token));
+			if (!authorization) {
+				cookie[SESSION_COOKIE]?.set(expiredSessionCookie);
+				set.status = 401;
+				return { error: 'unauthenticated' as const };
+			}
+			if (!authorization.mustChangePassword) {
+				set.status = 409;
+				return { error: 'password_change_not_required' as const };
+			}
+			if (body.password !== body.passwordConfirm || body.password === authorization.username) {
+				set.status = 400;
+				return { error: 'invalid_user_input' as const };
+			}
+
+			const passwordHash = await Bun.password.hash(body.password, { algorithm: 'argon2id' });
+			const now = new Date();
+			const responseRequestId = set.headers['x-request-id'];
+			const requestId = typeof responseRequestId === 'string' ? responseRequestId : 'unknown';
+			try {
+				await database.transaction(async (tx) => {
+					const [target] = await tx.select({ active: schema.users.active,
+						mustChangePassword: schema.users.mustChangePassword }).from(schema.users)
+						.where(eq(schema.users.id, authorization.userId)).for('update').limit(1);
+					if (!target?.active) throw new Error('unauthenticated');
+					if (!target.mustChangePassword) throw new Error('password_change_not_required');
+					const currentSession = await tx.select({ id: schema.sessions.id }).from(schema.sessions)
+						.where(and(eq(schema.sessions.userId, authorization.userId),
+							eq(schema.sessions.tokenHash, hashSessionToken(token)), isNull(schema.sessions.revokedAt),
+							gt(schema.sessions.expiresAt, now))).for('update').limit(1);
+					if (currentSession.length === 0) throw new Error('unauthenticated');
+					await tx.update(schema.users).set({ passwordHash, mustChangePassword: false, updatedAt: now })
+						.where(eq(schema.users.id, authorization.userId));
+					await tx.update(schema.sessions).set({ revokedAt: now }).where(and(
+						eq(schema.sessions.userId, authorization.userId), isNull(schema.sessions.revokedAt),
+						gt(schema.sessions.expiresAt, now)
+					));
+					await appendAuditEvent(tx, {
+						actorId: authorization.userId, action: 'user.password_changed',
+						targetId: authorization.userId, requestId, metadata: { forcedChangeCompleted: true }
+					});
+				});
+			} catch (error: unknown) {
+				if (error instanceof Error && error.message === 'unauthenticated') {
+					cookie[SESSION_COOKIE]?.set(expiredSessionCookie);
+					set.status = 401;
+					return { error: 'unauthenticated' as const };
+				}
+				if (error instanceof Error && error.message === 'password_change_not_required') {
+					set.status = 409;
+					return { error: 'password_change_not_required' as const };
+				}
+				throw error;
+			}
+			cookie[SESSION_COOKIE]?.set(expiredSessionCookie);
+			return { status: 'password_changed' as const };
+		}, {
+			body: t.Object({
+				password: t.String({ minLength: 8, maxLength: 1024 }),
+				passwordConfirm: t.String({ minLength: 8, maxLength: 1024 })
+			}),
+			cookie: t.Cookie({
+				[SESSION_COOKIE]: t.Optional(t.String()),
+				[CSRF_COOKIE]: t.Optional(t.String())
+			}),
+			response: {
+				200: t.Object({ status: t.Literal('password_changed') }),
+				400: t.Object({ error: t.Literal('invalid_user_input') }),
+				401: t.Object({ error: t.Literal('unauthenticated') }),
+				403: t.Union([
+					t.Object({ error: t.Literal('request_origin_rejected') }),
+					t.Object({ error: t.Literal('csrf_rejected') })
+				]),
+				409: t.Object({ error: t.Literal('password_change_not_required') }),
+				422: invalidRequestResponse,
+				503: t.Object({ error: t.Literal('authentication_unavailable') }),
+				500: internalErrorResponse
+			}
+		})
 		.get('/auth/me', async ({ cookie, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			if (!database) {
@@ -300,6 +399,7 @@ export function createAuthRoutes(database: AuthDatabase | undefined, appOrigin: 
 				username: context.username,
 				displayName: context.displayName,
 				globalScope: context.globalScope,
+				mustChangePassword: context.mustChangePassword,
 				scopeVersion: context.scopeVersion,
 				permissions: [...context.permissions].sort()
 			};
@@ -311,6 +411,7 @@ export function createAuthRoutes(database: AuthDatabase | undefined, appOrigin: 
 					username: t.String(),
 					displayName: t.String(),
 					globalScope: t.Boolean(),
+					mustChangePassword: t.Boolean(),
 					scopeVersion: t.Number(),
 					permissions: t.Array(t.String())
 				}),

@@ -192,6 +192,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(me.status).toBe(200);
+			expect(await me.json()).toMatchObject({ mustChangePassword: false });
 
 			const unavailableDatabase = {
 				select: () => { throw new Error('synthetic_database_connection_failure'); },
@@ -597,6 +598,98 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(priorityPage.status).toBe(200);
 			expect((await priorityPage.json() as { items: Array<{ incident: string }> }).items.map((item) => item.incident))
 				.toEqual([olderIncident, platinumIncident, allowedIncident]);
+
+			const pendingUsername = `pending-${suffix}`;
+			const pendingUser = firstInserted(await tx.insert(schema.users).values({
+				username: pendingUsername,
+				displayName: 'Synthetic pending password user',
+				passwordHash: await Bun.password.hash(pendingUsername, { algorithm: 'argon2id' }),
+				roleId: role.id,
+				mustChangePassword: true
+			}).returning({ id: schema.users.id }), 'pending_user');
+			const pendingLogin = await app.handle(new Request('http://localhost/auth/login', {
+				method: 'POST',
+				headers: {
+					origin: 'https://dompis.example.test',
+					'content-type': 'application/json',
+					'x-csrf-token': csrfToken,
+					cookie: `__Host-dompis_csrf=${csrfCookie}`
+				},
+				body: JSON.stringify({ username: pendingUsername, password: pendingUsername })
+			}));
+			expect(pendingLogin.status).toBe(200);
+			const pendingSetCookie = pendingLogin.headers.get('set-cookie') ?? '';
+			const pendingToken = /__Host-dompis_session=([^;]+)/.exec(pendingSetCookie)?.[1];
+			if (!pendingToken) throw new Error('synthetic_pending_auth_cookie_missing');
+			const pendingMe = await app.handle(new Request('http://localhost/auth/me', {
+				headers: { cookie: `__Host-dompis_session=${pendingToken}` }
+			}));
+			expect(pendingMe.status).toBe(200);
+			expect(await pendingMe.json()).toMatchObject({ mustChangePassword: true });
+			const pendingProtected = await guardedApp.handle(new Request('http://localhost/protected', {
+				headers: { cookie: `__Host-dompis_session=${pendingToken}` }
+			}));
+			expect(pendingProtected.status).toBe(403);
+			expect(await pendingProtected.json()).toEqual({ error: 'password_change_required' });
+			const pendingTicketList = await ticketApp.handle(new Request('http://localhost/tickets', {
+				headers: { cookie: `__Host-dompis_session=${pendingToken}` }
+			}));
+			expect(pendingTicketList.status).toBe(403);
+			expect(await pendingTicketList.json()).toEqual({ error: 'password_change_required' });
+			const passwordChangeRequest = (password: string, passwordConfirm: string, headers: Record<string, string> = {}) =>
+				app.handle(new Request('http://localhost/auth/change-password', {
+					method: 'POST',
+					headers: {
+						origin: 'https://dompis.example.test',
+						'content-type': 'application/json',
+						'x-csrf-token': csrfToken,
+						cookie: `__Host-dompis_session=${pendingToken}; __Host-dompis_csrf=${csrfCookie}`,
+						...headers
+					},
+					body: JSON.stringify({ password, passwordConfirm })
+				}));
+			expect((await passwordChangeRequest('replacement-password', 'replacement-password', { origin: 'https://attacker.example' })).status).toBe(403);
+			expect((await passwordChangeRequest('replacement-password', 'replacement-password', { 'x-csrf-token': 'invalid' })).status).toBe(403);
+			expect((await passwordChangeRequest('1234567', '1234567')).status).toBe(422);
+			expect((await passwordChangeRequest('replacement-password', 'different-password')).status).toBe(400);
+			expect((await passwordChangeRequest(pendingUsername, pendingUsername)).status).toBe(400);
+			const replacementPassword = 'new-synthetic-strong-password';
+			const passwordChanged = await passwordChangeRequest(replacementPassword, replacementPassword);
+			expect(passwordChanged.status).toBe(200);
+			expect(await passwordChanged.json()).toEqual({ status: 'password_changed' });
+			expect(passwordChanged.headers.get('set-cookie') ?? '').toContain('__Host-dompis_session=;');
+			const [changedPendingUser] = await tx.select({ passwordHash: schema.users.passwordHash,
+				mustChangePassword: schema.users.mustChangePassword }).from(schema.users).where(eq(schema.users.id, pendingUser.id)).limit(1);
+			expect(changedPendingUser?.mustChangePassword).toBe(false);
+			expect(await Bun.password.verify(replacementPassword, changedPendingUser!.passwordHash)).toBe(true);
+			const pendingSession = await tx.select({ revokedAt: schema.sessions.revokedAt }).from(schema.sessions)
+				.where(eq(schema.sessions.tokenHash, hashSessionToken(pendingToken))).limit(1);
+			expect(pendingSession[0]?.revokedAt).toBeInstanceOf(Date);
+			const passwordChangedAudits = await tx.select({ action: schema.auditEvents.action, metadata: schema.auditEvents.metadata })
+				.from(schema.auditEvents).where(eq(schema.auditEvents.targetId, pendingUser.id));
+			expect(passwordChangedAudits).toHaveLength(1);
+			expect(passwordChangedAudits[0]?.action).toBe('user.password_changed');
+			expect(JSON.stringify(passwordChangedAudits[0]?.metadata)).not.toContain(replacementPassword);
+			const invalidatedPendingSession = await app.handle(new Request('http://localhost/auth/me', {
+				headers: { cookie: `__Host-dompis_session=${pendingToken}` }
+			}));
+			expect(invalidatedPendingSession.status).toBe(401);
+			const replacementLogin = await app.handle(new Request('http://localhost/auth/login', {
+				method: 'POST',
+				headers: {
+					origin: 'https://dompis.example.test', 'content-type': 'application/json',
+					'x-csrf-token': csrfToken, cookie: `__Host-dompis_csrf=${csrfCookie}`
+				},
+				body: JSON.stringify({ username: pendingUsername, password: replacementPassword })
+			}));
+			expect(replacementLogin.status).toBe(200);
+			const replacementToken = /__Host-dompis_session=([^;]+)/.exec(replacementLogin.headers.get('set-cookie') ?? '')?.[1];
+			if (!replacementToken) throw new Error('synthetic_replacement_auth_cookie_missing');
+			const replacementMe = await app.handle(new Request('http://localhost/auth/me', {
+				headers: { cookie: `__Host-dompis_session=${replacementToken}` }
+			}));
+			expect(replacementMe.status).toBe(200);
+			expect(await replacementMe.json()).toMatchObject({ mustChangePassword: false });
 
 			const logout = await app.handle(new Request('http://localhost/auth/logout', {
 				method: 'POST',

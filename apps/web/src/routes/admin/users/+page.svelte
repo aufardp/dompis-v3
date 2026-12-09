@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { buildUserListSearchParams, clearPasswordResetDraft, type PasswordResetDraft } from '../../../lib/components/admin/user-management';
+	import { buildUserListSearchParams } from '../../../lib/components/admin/user-management';
 
 	type RoleCode = 'superadmin' | 'team_leader' | 'helpdesk' | 'teknisi' | 'senior_leader' | 'officer';
 	type ScopeLevel = 'area' | 'region' | 'branch' | 'service_area' | 'workzone';
@@ -50,7 +50,6 @@
 	let pageLoading = $state(true);
 	let mutationLoading = $state(false);
 	let currentPassword = $state('');
-	let resetPasswordDraft = $state<PasswordResetDraft>({ password: '', passwordConfirm: '', currentPassword: '' });
 	let currentUserId = $state('');
 	let canManage = $state(false);
 	let hasGlobalScope = $state(false);
@@ -166,7 +165,6 @@
 		editScopes = [];
 		editGlobal = false;
 		currentPassword = '';
-		resetPasswordDraft = clearPasswordResetDraft(resetPasswordDraft);
 		showDeactivateConfirm = false;
 		await loadUsers(null);
 	}
@@ -179,7 +177,6 @@
 			editGlobal = selectedUser.globalScope;
 			editScopes = selectedUser.scopes.map(toScopeGrant);
 			currentPassword = '';
-			resetPasswordDraft = clearPasswordResetDraft(resetPasswordDraft);
 			showDeactivateConfirm = false;
 		} catch {
 			noticeKind = 'error';
@@ -368,19 +365,21 @@
 		} finally { mutationLoading = false; }
 	}
 
-	async function deactivateUser(): Promise<void> {
+	async function setUserActive(active: boolean): Promise<void> {
 		if (!selectedUser || mutationLoading) return;
 		mutationLoading = true;
 		try {
 			const token = await csrfToken();
-			await request(`/api/admin/users/${selectedUser.id}`, { method: 'DELETE', headers: { 'x-csrf-token': token } });
+			await request(`/api/admin/users/${selectedUser.id}/status`, {
+				method: 'PATCH', headers: { 'content-type': 'application/json', 'x-csrf-token': token }, body: JSON.stringify({ active })
+			});
 			showDeactivateConfirm = false;
 			await loadUsers(currentCursor);
 			const refreshed = users.find((user) => user.id === selectedUser?.id);
 			if (refreshed) await selectUser(refreshed);
-			updateNotice('success', 'Akun dinonaktifkan dan seluruh sesinya dicabut. Riwayat akun tetap tersimpan.');
+			updateNotice('success', active ? 'Akun diaktifkan. Sesi lama tidak dipulihkan.' : 'Akun dinonaktifkan dan seluruh sesinya dicabut.');
 		} catch {
-			updateNotice('error', 'Akun tidak dapat dinonaktifkan. Superadmin aktif terakhir tidak bisa dinonaktifkan.');
+			updateNotice('error', active ? 'Akun tidak dapat diaktifkan. Coba muat ulang lalu ulangi.' : 'Akun tidak dapat dinonaktifkan. Superadmin aktif terakhir tidak bisa dinonaktifkan.');
 		} finally { mutationLoading = false; }
 	}
 
@@ -391,16 +390,12 @@
 		try {
 			const token = await csrfToken();
 			await request(`/api/admin/users/${selectedUser.id}/reset-password`, {
-				method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': token },
-				body: JSON.stringify(resetPasswordDraft)
+				method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': token }, body: '{}'
 			});
-			updateNotice('success', 'Password diperbarui. Pengguna perlu masuk kembali dengan password baru.');
-		} catch (error: unknown) {
-			updateNotice('error', error instanceof Error && error.message === 'reauthentication_required'
-				? 'Password konfirmasi superadmin tidak sesuai.'
-				: 'Password belum dapat direset. Periksa data dan coba lagi.');
+			updateNotice('success', `Password sementara akun ini adalah username: ${selectedUser.username}. Pengguna wajib menggantinya saat login berikutnya.`);
+		} catch {
+			updateNotice('error', 'Password belum dapat direset. Periksa akses admin lalu coba lagi.');
 		} finally {
-			resetPasswordDraft = clearPasswordResetDraft(resetPasswordDraft);
 			mutationLoading = false;
 		}
 	}
@@ -553,20 +548,15 @@
 								<button class="primary-button" type="submit" disabled={mutationLoading || !selectedUser.active}>{mutationLoading ? 'Menyimpan…' : 'Simpan cakupan'}</button>
 							{/if}
 						</form>
-						<div class="danger-zone">
-							<div><strong>Nonaktifkan akun</strong><span>Akses berhenti; riwayat dan audit tetap disimpan.</span></div>
-							{#if showDeactivateConfirm}<div class="confirm-inline"><span>Nonaktifkan akun ini?</span><button class="danger-button" type="button" onclick={() => void deactivateUser()} disabled={mutationLoading}>Ya, nonaktifkan</button><button class="quiet-button" type="button" onclick={() => showDeactivateConfirm = false}>Batal</button></div>
-							{:else}<button class="danger-button" type="button" onclick={() => showDeactivateConfirm = true} disabled={!selectedUser.active || selectedUser.id === currentUserId}>Nonaktifkan</button>{/if}
+		<div class="danger-zone">
+			<div><strong>{selectedUser.active ? 'Nonaktifkan akun' : 'Aktifkan akun'}</strong><span>{selectedUser.active ? 'Akses berhenti; seluruh sesi dicabut.' : 'Akses dipulihkan; pengguna harus login kembali.'}</span></div>
+			{#if selectedUser.active && showDeactivateConfirm}<div class="confirm-inline"><span>Nonaktifkan akun ini?</span><button class="danger-button" type="button" onclick={() => void setUserActive(false)} disabled={mutationLoading}>Ya, nonaktifkan</button><button class="quiet-button" type="button" onclick={() => showDeactivateConfirm = false}>Batal</button></div>
+			{:else}<button class:danger-button={selectedUser.active} class:primary-button={!selectedUser.active} type="button" onclick={() => selectedUser?.active ? showDeactivateConfirm = true : void setUserActive(true)} disabled={selectedUser.id === currentUserId}>{selectedUser.active ? 'Nonaktifkan' : 'Aktifkan'}</button>{/if}
 						</div>
 						{#if selectedUser.id !== currentUserId}
 							<form class="password-reset" onsubmit={resetUserPassword}>
-								<div class="builder-heading"><div><h3>Reset password</h3><p>Semua sesi aktif pengguna akan dicabut. Pengguna perlu masuk kembali.</p></div></div>
-								<div class="form-grid">
-									<label>Password baru<input bind:value={resetPasswordDraft.password} type="password" minlength="8" maxlength="1024" autocomplete="new-password" required /></label>
-									<label>Ulangi password baru<input bind:value={resetPasswordDraft.passwordConfirm} type="password" minlength="8" maxlength="1024" autocomplete="new-password" required /></label>
-									<label class="reauth-label">Konfirmasi password superadmin<input bind:value={resetPasswordDraft.currentPassword} type="password" autocomplete="current-password" required /></label>
-								</div>
-								<button class="primary-button" type="submit" disabled={mutationLoading || !selectedUser.active}>{mutationLoading ? 'Mereset…' : 'Reset password'}</button>
+				<div class="builder-heading"><div><h3>Reset password</h3><p>Password sementara disamakan dengan username. Semua sesi dicabut dan pengguna wajib mengganti password saat login.</p></div></div>
+								<button class="primary-button" type="submit" disabled={mutationLoading}>{mutationLoading ? 'Mereset…' : 'Reset password'}</button>
 							</form>
 						{/if}
 					{/if}

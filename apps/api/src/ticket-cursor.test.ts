@@ -7,6 +7,7 @@ const context: AuthorizationContext = {
 	username: 'synthetic-user',
 	displayName: 'Synthetic User',
 	globalScope: false,
+	mustChangePassword: false,
 	scopeVersion: 4,
 	permissions: new Set(['tickets.read'])
 };

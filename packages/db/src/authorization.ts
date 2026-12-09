@@ -27,6 +27,7 @@ export interface AuthorizationContext {
 	readonly username: string;
 	readonly displayName: string;
 	readonly globalScope: boolean;
+	readonly mustChangePassword: boolean;
 	readonly scopeVersion: number;
 	readonly permissions: ReadonlySet<string>;
 }
@@ -47,6 +48,7 @@ export async function loadAuthorizationContext(
 			displayName: schema.users.displayName,
 			roleId: schema.users.roleId,
 			globalScope: schema.users.globalScope,
+			mustChangePassword: schema.users.mustChangePassword,
 			scopeVersion: schema.users.scopeVersion
 		})
 		.from(schema.sessions)
@@ -74,6 +76,7 @@ export async function loadAuthorizationContext(
 		username: identity.username,
 		displayName: identity.displayName,
 		globalScope: identity.globalScope,
+		mustChangePassword: identity.mustChangePassword,
 		scopeVersion: identity.scopeVersion,
 		permissions: new Set(grants.map((grant) => grant.code))
 	};

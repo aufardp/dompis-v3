@@ -23,6 +23,9 @@ export function createPermissionGuard(database: AuthDatabase | undefined) {
 				}
 				const authorization = await loadAuthorizationContext(database, hashSessionToken(token));
 				if (!authorization) return status(401, { error: 'unauthenticated' as const });
+				if (authorization.mustChangePassword) {
+					return status(403, { error: 'password_change_required' as const });
+				}
 				if (!authorization.permissions.has(permissionCode)) {
 					return status(403, { error: 'forbidden' as const });
 				}

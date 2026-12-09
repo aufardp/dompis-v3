@@ -2,6 +2,32 @@
 
 Purpose: record the end of every AI agent change, including docs-only, migration, bug fix, failed attempt, or verification. Append entry, never erase prior decisions. Do not log credentials, full customer payload or personal data. Use UTC timestamp plus WIB where useful; record exact branch/commit when available. Latest verified status is not necessarily newest planned task.
 
+## 2026-12-10 01:37 WIB — Apply migration 0016 to local application DB
+
+- Agent / branch / commit: Codex; main project checkout based on `22a19212c57dab36185e4ea402aba6b2c8cfdd35`; feature changes remain uncommitted.
+- Task / status: applied the owner-requested forced-password migration to the local application database `dompis_v3`.
+- Preflight: verified `.env` runtime connection targeted loopback `127.0.0.1:5432/dompis_v3` as `dompis_api`; `must_change_password` was absent. Migration execution used the local migration-capable `pakbreng` role over the local socket because `dompis_api` cannot access the Drizzle migration ledger and no `MIGRATION_DATABASE_URL` is configured.
+- Change: migration `0016_superb_black_widow.sql` added `users.must_change_password BOOLEAN NOT NULL DEFAULT FALSE`; Drizzle ledger now has 17 entries and its newest checksum matches the migration file.
+- Verification: database identity confirmed `dompis_v3`; the column is non-null with default `false`; `dompis_api` has SELECT and UPDATE column privileges; zero existing users have the pending-change flag. No user accounts or passwords were changed.
+- Risks / rollback: additive migration only. Do not drop the column after any account has been reset; rollback requires first clearing all pending flags and reviewing application compatibility.
+- Next: review and commit the code/schema/docs changes when ready. No deployment or API endpoint call was performed.
+
+## 2026-12-10 WIB — Superadmin reset, status controls, and forced password change
+
+- Agent / branch / commit: Codex; managed isolated worktree based on `22a19212c57dab36185e4ea402aba6b2c8cfdd35`; no commit created.
+- Task / acceptance: implement owner-approved superadmin activation/deactivation, reset password to temporary username, force replacement at next login, preserve scope editing.
+- Status: implementation complete in the isolated worktree; independent review finding fixed and reverified. Not committed or merged.
+- Before / after: reset previously accepted an operator-entered password and current-admin reauthentication. It now hashes the target username, sets `must_change_password`, revokes live sessions, and does not return credential data. Added PATCH status API for activate/deactivate with idempotent unchanged result, audit, self-deactivation/last-superadmin safeguards, and no session restoration after activation. Scope edits retain reauthentication.
+- Files changed: auth guard/route/tests, user admin API/tests, web login/password-change/admin pages, Drizzle schema/migration, Security/PRD/Decision Log/spec/plan.
+- DB migration / data effect: additive migration `0016_superb_black_widow.sql`; applied only to disposable `dompis_v3_test_user_admin_20261210` for integration verification. No application `dompis_v3` database migration or user changes.
+- API / UI / security: `/auth/me` exposes the forced-change flag; protected API guard blocks pending accounts; `/auth/change-password` clears the flag, revokes sessions, audits completion, and expires the cookie. Login routes pending users to `/password-change`. User Management has reset and activate/deactivate controls.
+- Tests executed: `bun test apps/api/src/users.test.ts apps/api/src/auth.test.ts packages/db/src/authorization.test.ts` against named disposable DB passed 3 tests/279 expectations; `bun test apps/web/tests/user-management.test.ts` passed 3 tests/5 expectations; `bun run typecheck` passed web/API/worker; `bun run build` passed web/API; `bun run db:generate` reported no schema changes; `git diff --check` passed. The HTTP test verifies `password_change_required` remains a valid 403 on `/tickets`.
+- Tests not run / reason: full test suite and browser UI test were not run; manual browser behavior needs a UI QA pass before release.
+- Decisions / assumptions: ADR-099 supersedes the reset reauthentication portion of ADR-098. Reset is allowed for inactive targets without activating them. Username length follows the existing username policy; replacement password requires 8–1024 characters.
+- Known issues / blockers: no known implementation blocker; browser behavior has not been exercised.
+- Rollback steps: stop using reset/status UI/API; revert login redirect and forced-change page only after confirming no accounts remain flagged; remove the column only through a reviewed rollback migration.
+- Next action: incorporate any important independent-review findings, then report the worktree path and remaining limits. No merge/deployment requested.
+
 ## 2026-12-09 WIB — User Management: pencarian dan reset password
 
 - Perubahan dalam worktree terisolasi: daftar pengguna dapat dicari berdasarkan substring username/nama; pencarian mempertahankan cursor pagination dan meng-escape wildcard SQL. Form tambah dan reset menerima password 8–1024 karakter dengan komposisi bebas.

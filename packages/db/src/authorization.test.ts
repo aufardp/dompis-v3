@@ -138,6 +138,13 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 				roleId: roleWithRead.id,
 				globalScope: true
 			}).returning({ id: schema.users.id }), 'user');
+			const pendingPasswordUser = firstInserted(await tx.insert(schema.users).values({
+				username: `pending-${suffix}`,
+				displayName: 'Synthetic pending-password user',
+				passwordHash: 'synthetic-not-a-password-hash',
+				roleId: roleWithRead.id,
+				mustChangePassword: true
+			}).returning({ id: schema.users.id }), 'user');
 			const globalWithoutRead = firstInserted(await tx.insert(schema.users).values({
 				username: `global-denied-${suffix}`,
 				displayName: 'Synthetic global user without permission',
@@ -148,6 +155,7 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 			const scopedTokenHash = crypto.getRandomValues(new Uint8Array(32));
 			const unscopedTokenHash = crypto.getRandomValues(new Uint8Array(32));
 			const globalTokenHash = crypto.getRandomValues(new Uint8Array(32));
+			const pendingPasswordTokenHash = crypto.getRandomValues(new Uint8Array(32));
 			const deniedGlobalTokenHash = crypto.getRandomValues(new Uint8Array(32));
 			const revokedTokenHash = crypto.getRandomValues(new Uint8Array(32));
 			const expiredTokenHash = crypto.getRandomValues(new Uint8Array(32));
@@ -159,6 +167,7 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 				{ userId: scopedUser.id, tokenHash: scopedTokenHash, expiresAt },
 				{ userId: unscopedUser.id, tokenHash: unscopedTokenHash, expiresAt },
 				{ userId: globalUser.id, tokenHash: globalTokenHash, expiresAt },
+				{ userId: pendingPasswordUser.id, tokenHash: pendingPasswordTokenHash, expiresAt },
 				{ userId: globalWithoutRead.id, tokenHash: deniedGlobalTokenHash, expiresAt },
 				{ userId: scopedUser.id, tokenHash: revokedTokenHash, expiresAt, revokedAt: now },
 				{ userId: scopedUser.id, tokenHash: expiredTokenHash, createdAt: expiredCreatedAt, expiresAt: expiredAt }
@@ -201,13 +210,16 @@ test('ticket access requires permission and active hierarchy scope', async () =>
 			const scopedContext = await loadAuthorizationContext(tx, scopedTokenHash);
 			const unscopedContext = await loadAuthorizationContext(tx, unscopedTokenHash);
 			const globalContext = await loadAuthorizationContext(tx, globalTokenHash);
+			const pendingPasswordContext = await loadAuthorizationContext(tx, pendingPasswordTokenHash);
 			const deniedGlobalContext = await loadAuthorizationContext(tx, deniedGlobalTokenHash);
 			expect(await loadAuthorizationContext(tx, revokedTokenHash)).toBeNull();
 			expect(await loadAuthorizationContext(tx, expiredTokenHash)).toBeNull();
 			expect(await loadAuthorizationContext(tx, crypto.getRandomValues(new Uint8Array(32)))).toBeNull();
-			if (!scopedContext || !unscopedContext || !globalContext || !deniedGlobalContext) {
+			if (!scopedContext || !unscopedContext || !globalContext || !pendingPasswordContext || !deniedGlobalContext) {
 				throw new Error('synthetic_authorization_context_missing');
 			}
+			expect(scopedContext.mustChangePassword).toBe(false);
+			expect(pendingPasswordContext.mustChangePassword).toBe(true);
 
 			const scopedTickets = await tx.select({ incident: schema.tickets.incident })
 				.from(schema.tickets)

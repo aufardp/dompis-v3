@@ -10,6 +10,10 @@ import { calculateTicketTtrView } from './ticket-ttr-view';
 
 type ReportDatabase = NonNullable<typeof database>;
 const date = t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
+const authorizationDeniedResponse = t.Union([
+	t.Object({ error: t.Literal('forbidden') }),
+	t.Object({ error: t.Literal('password_change_required') })
+]);
 const semestaQuery = t.Object({ dateFrom: t.Optional(date), dateTo: t.Optional(date) });
 const pageQuery = t.Object({ limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })), cursor: t.Optional(t.String({ minLength: 1, maxLength: 2048 })) });
 const semestaPageQuery = t.Object({ ...semestaQuery.properties, ...pageQuery.properties });
@@ -99,7 +103,7 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 				}),
 				400: t.Object({ error: t.Literal('invalid_date_range') }),
 				401: t.Object({ error: t.Literal('unauthenticated') }),
-				403: t.Object({ error: t.Literal('forbidden') }),
+				403: authorizationDeniedResponse,
 				503: t.Object({ error: t.Literal('ticket_data_unavailable') })
 			}
 		})

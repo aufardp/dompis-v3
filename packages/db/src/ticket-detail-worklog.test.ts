@@ -31,7 +31,7 @@ test('scoped ticket detail returns the work log while list rows omit it', async 
 			});
 			const context: AuthorizationContext = {
 				userId: user!.id, username: user!.username, displayName: user!.displayName,
-				globalScope: false, scopeVersion: 1, permissions: new Set(['tickets.read'])
+				globalScope: false, scopeVersion: 1, mustChangePassword: false, permissions: new Set(['tickets.read'])
 			};
 
 			const detail = await findTicketDetail(tx, context, incident);

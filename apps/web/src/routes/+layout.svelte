@@ -12,7 +12,7 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-{#if page.url.pathname === '/'}
+{#if page.url.pathname === '/' || page.url.pathname === '/password-change'}
 	{@render children()}
 {:else}
 	<AppShell>{@render children()}</AppShell>
