@@ -2,6 +2,25 @@
 
 Purpose: record the end of every AI agent change, including docs-only, migration, bug fix, failed attempt, or verification. Append entry, never erase prior decisions. Do not log credentials, full customer payload or personal data. Use UTC timestamp plus WIB where useful; record exact branch/commit when available. Latest verified status is not necessarily newest planned task.
 
+## 2026-12-10 WIB — Panduan deploy aaPanel dan Proxmox
+
+- Permintaan: buat tutorial deploy DOMPIS V3 ke VPS pemilik dengan database dan web pada container terpisah.
+- Topologi yang dicatat: PostgreSQL/pgAdmin `192.168.88.7` (PostgreSQL `5432`, pgAdmin HTTP `8080`); web/aaPanel `192.168.88.4:9020`; hostname web `dops.telkomakses-area3.id`.
+- Perubahan: menambahkan `docs/Deployment-aaPanel-Proxmox.md` dengan jaringan, database access, build Bun, systemd, konfigurasi aaPanel/Nginx, health check, dan checklist cutover.
+- Batas kesiapan: dokumen menegaskan Phase 7 belum siap cutover, migrasi historis dan bootstrap superadmin produksi belum memiliki prosedur yang disetujui, dan worker NOSSA tidak boleh diaktifkan ke produksi. Tidak ada koneksi atau perubahan pada VPS/database.
+- Verifikasi: dokumentasi direview terhadap `Execution-Readiness.md`, `Getting-Started.md`, `Architecture.md`, package scripts, API host/port, dan worker config. `git diff --check` dijalankan; tidak ada tes/build karena perubahan dokumentasi saja.
+- Risiko/lanjutan: validasi dengan DBA alamat DNS/TLS, port web publik, role production, backup/restore, dan persetujuan seluruh gate Phase 7 sebelum cutover. Perubahan `docs/Handover.md` yang sudah ada sebelumnya dipertahankan.
+
+## 2026-12-10 WIB — Audit read-only seluruh operational bucket unknown
+
+- Agent / branch / commit: Codex; current workspace; uncommitted.
+- Task: identify the current-rule bucket projection for every `dompis_v3.tickets` row stored as `operational_bucket=unknown`.
+- Target / method: local `dompis_v3`, PostgreSQL Unix socket, role `pakbreng`; one read-only query snapshot. Recomputed projections using `deriveNossaTicketFields` and the database's 135-row `source_vlookup` catalog. Raw ticket facts were processed in memory and not emitted.
+- Result: 559,944 existing unknown rows: 533,954 closed, 25,983 open, 7 unknown lifecycle. Current-rule projection: 205,124 Customer, 136,943 Proactive, 35,844 Unspec, 88 SQM Update, 181,945 remain unknown. Open subset: 3,580 Customer, 5,028 Proactive, 9,241 Unspec, 7 SQM Update, 8,127 remain unknown.
+- Provenance: 556,196 current unknown rows carry `legacy-import-v1`; this is a projection only. Frequent unresolved patterns lack `source_ticket` or have source/channel/type combinations outside approved rules. No data was updated or backfilled.
+- Verification: database identity guard passed; audit exited 0. No tests/build. No ticket identifiers, service numbers, summaries, or symptoms were printed.
+- Decision boundary: do not backfill from this projection without the required rule-version review, golden fixture parity, and explicit business sign-off.
+
 ## 2026-12-10 WIB — Tambah Service No ke tabel Ticket Management
 
 - Agent / branch / commit: Codex; current workspace; uncommitted.
