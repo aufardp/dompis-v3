@@ -97,6 +97,29 @@ export {
 	type LegacySourceVlookupSnapshotResult
 } from './legacy-source-vlookup-snapshot';
 export {
+	buildLegacyLiveTicketPageQuery,
+	decodeLegacyLiveTicketPage,
+	getLegacyLiveMysqlConnectionConfig,
+	maximumLegacyLiveTicketPageSize,
+	type LegacyLiveMysqlConfigResult,
+	type LegacyLiveMysqlConnectionConfig,
+	type LegacyLiveTicketPageResult
+} from './legacy-ticket-live-source';
+export {
+	createLegacyLivePageSha256,
+	fingerprintLegacyLiveImportManifest,
+	type LegacyLiveImportManifest,
+	type LegacyLiveImportManifestError,
+	type LegacyLiveImportPageManifest,
+	type LegacyLiveImportManifestResult
+} from './legacy-ticket-live-manifest';
+export {
+	areLegacyLivePostgresRolesSeparated,
+	isLegacyMysqlGrantSetReadOnly,
+	parseLegacyLiveImportArguments,
+	type LegacyLiveImportArgumentsResult
+} from './legacy-ticket-live-import-config';
+export {
 	legacyTicketTargetColumnDisposition,
 	validateLegacyTicketProjectionColumnNames,
 	type LegacyTicketProjectionColumnValidationResult
