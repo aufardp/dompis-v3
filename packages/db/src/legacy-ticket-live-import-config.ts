@@ -81,6 +81,7 @@ export interface LegacyLiveSafeFailureDetails {
 	readonly errorCode: string;
 	readonly stage: string;
 	readonly databaseErrorCode: string | null;
+	readonly databaseErrorNumber: number | null;
 	readonly driverErrorCode: string | null;
 }
 
@@ -88,17 +89,20 @@ export interface LegacyLiveSafeFailureDetails {
 export function getLegacyLiveSafeFailureDetails(error: unknown, stage: string): LegacyLiveSafeFailureDetails {
 	const root = typeof error === 'object' && error !== null && 'cause' in error ? error.cause : error;
 	const record = typeof root === 'object' && root !== null ? root as Record<string, unknown> : null;
-	const databaseCode = [record?.errno, record?.sqlState, record?.sqlstate]
-		.find((value): value is string | number => typeof value === 'string' || typeof value === 'number');
-	const normalizedDatabaseCode = databaseCode === undefined ? null : String(databaseCode);
+	const sqlState = [record?.sqlState, record?.sqlstate, record?.errno]
+		.find((value): value is string => typeof value === 'string' && /^[A-Z0-9]{5}$/.test(value));
+	const rawErrorNumber = record?.errno;
+	const databaseErrorNumber = typeof rawErrorNumber === 'number' && Number.isSafeInteger(rawErrorNumber) && rawErrorNumber > 0
+		? rawErrorNumber : typeof rawErrorNumber === 'string' && /^\d{1,6}$/.test(rawErrorNumber)
+			? Number(rawErrorNumber) : null;
 	const driverCode = typeof record?.code === 'string' ? record.code : null;
 	const errorMessage = error instanceof Error ? error.message : '';
 	return {
 		errorCode: /^legacy_[a-z0-9_]+(?::[a-z0-9_,]+)?$/.test(errorMessage)
 			? errorMessage.slice(0, 120) : 'legacy_live_import_failed',
 		stage: /^[a-z_]{1,48}$/.test(stage) ? stage : 'unknown',
-		databaseErrorCode: normalizedDatabaseCode && /^[A-Z0-9]{5}$/.test(normalizedDatabaseCode)
-			? normalizedDatabaseCode : null,
+		databaseErrorCode: sqlState ?? null,
+		databaseErrorNumber,
 		driverErrorCode: driverCode && /^[A-Z0-9_]{2,48}$/.test(driverCode) ? driverCode : null
 	};
 }

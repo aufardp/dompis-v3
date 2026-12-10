@@ -50,11 +50,11 @@ test('requires separate PostgreSQL control and batch-writer identities', () => {
 
 test('returns safe stage and database codes without exposing raw error messages', () => {
 	const failure = getLegacyLiveSafeFailureDetails({
-		message: 'password=private SELECT * FROM tickets', code: 'ERR_POSTGRES_SERVER_ERROR', errno: '42501'
+		message: 'password=private SELECT * FROM tickets', code: 'ERR_MYSQL_SERVER_ERROR', errno: 1231, sqlState: '42000'
 	}, 'writer_role_preflight');
 	expect(failure).toEqual({
 		errorCode: 'legacy_live_import_failed', stage: 'writer_role_preflight',
-		databaseErrorCode: '42501', driverErrorCode: 'ERR_POSTGRES_SERVER_ERROR'
+		databaseErrorCode: '42000', databaseErrorNumber: 1231, driverErrorCode: 'ERR_MYSQL_SERVER_ERROR'
 	});
 	expect(JSON.stringify(failure)).not.toContain('private');
 });
