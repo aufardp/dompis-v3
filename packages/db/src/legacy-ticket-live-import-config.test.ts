@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import {
 	areLegacyLivePostgresRolesSeparated,
 	isLegacyMysqlGrantSetReadOnly,
-	parseLegacyLiveImportArguments
+	parseLegacyLiveImportArguments,
+	getLegacyLiveSafeFailureDetails
 } from './legacy-ticket-live-import-config';
 
 test('defaults to dry-run and requires explicit manifest and target confirmation for apply', () => {
@@ -45,4 +46,15 @@ test('requires separate PostgreSQL control and batch-writer identities', () => {
 	expect(areLegacyLivePostgresRolesSeparated('dompis_ticket_writer', 'dompis_migration_control')).toBe(true);
 	expect(areLegacyLivePostgresRolesSeparated('dompis_ticket_writer', 'dompis_ticket_writer')).toBe(false);
 	expect(areLegacyLivePostgresRolesSeparated('', 'dompis_migration_control')).toBe(false);
+});
+
+test('returns safe stage and database codes without exposing raw error messages', () => {
+	const failure = getLegacyLiveSafeFailureDetails({
+		message: 'password=private SELECT * FROM tickets', code: 'ERR_POSTGRES_SERVER_ERROR', errno: '42501'
+	}, 'writer_role_preflight');
+	expect(failure).toEqual({
+		errorCode: 'legacy_live_import_failed', stage: 'writer_role_preflight',
+		databaseErrorCode: '42501', driverErrorCode: 'ERR_POSTGRES_SERVER_ERROR'
+	});
+	expect(JSON.stringify(failure)).not.toContain('private');
 });

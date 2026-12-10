@@ -76,3 +76,29 @@ export function isLegacyMysqlGrantSetReadOnly(grants: readonly string[], databas
 export function areLegacyLivePostgresRolesSeparated(writerRole: string, controlRole: string): boolean {
 	return writerRole.trim().length > 0 && controlRole.trim().length > 0 && writerRole !== controlRole;
 }
+
+export interface LegacyLiveSafeFailureDetails {
+	readonly errorCode: string;
+	readonly stage: string;
+	readonly databaseErrorCode: string | null;
+	readonly driverErrorCode: string | null;
+}
+
+/** Extract only stable codes from a driver error; never return its message or query text. */
+export function getLegacyLiveSafeFailureDetails(error: unknown, stage: string): LegacyLiveSafeFailureDetails {
+	const root = typeof error === 'object' && error !== null && 'cause' in error ? error.cause : error;
+	const record = typeof root === 'object' && root !== null ? root as Record<string, unknown> : null;
+	const databaseCode = [record?.errno, record?.sqlState, record?.sqlstate]
+		.find((value): value is string | number => typeof value === 'string' || typeof value === 'number');
+	const normalizedDatabaseCode = databaseCode === undefined ? null : String(databaseCode);
+	const driverCode = typeof record?.code === 'string' ? record.code : null;
+	const errorMessage = error instanceof Error ? error.message : '';
+	return {
+		errorCode: /^legacy_[a-z0-9_]+(?::[a-z0-9_,]+)?$/.test(errorMessage)
+			? errorMessage.slice(0, 120) : 'legacy_live_import_failed',
+		stage: /^[a-z_]{1,48}$/.test(stage) ? stage : 'unknown',
+		databaseErrorCode: normalizedDatabaseCode && /^[A-Z0-9]{5}$/.test(normalizedDatabaseCode)
+			? normalizedDatabaseCode : null,
+		driverErrorCode: driverCode && /^[A-Z0-9_]{2,48}$/.test(driverCode) ? driverCode : null
+	};
+}

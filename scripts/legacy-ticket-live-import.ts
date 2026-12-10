@@ -19,7 +19,8 @@ import { importLegacyTicketPage } from '../packages/db/src/legacy-ticket-import-
 import {
 	areLegacyLivePostgresRolesSeparated,
 	isLegacyMysqlGrantSetReadOnly,
-	parseLegacyLiveImportArguments
+	parseLegacyLiveImportArguments,
+	getLegacyLiveSafeFailureDetails
 } from '../packages/db/src/legacy-ticket-live-import-config';
 import { legacyTicketArchiveFields } from '../packages/db/src/legacy-ticket-archive-fields';
 import { transformLegacyTicketBatch } from '../packages/db/src/legacy-ticket-batch-transform';
@@ -227,6 +228,7 @@ async function readTargetIdentity(target: SQL, address: PgTargetAddress, rolePur
 		has_table_privilege(current_user,'public.sync_checkpoints','INSERT') AS canInsertCheckpoints,
 		has_table_privilege(current_user,'public.sync_revision','INSERT') AS canInsertRevision,
 		has_table_privilege(current_user,'public.sync_revision','UPDATE') AS canUpdateRevision,
+		has_column_privilege(current_user,'public.sync_revision','singleton','SELECT') AS canReadRevisionSingleton,
 		has_column_privilege(current_user,'public.sync_revision','revision','SELECT') AS canReadRevision
 		FROM pg_roles role WHERE role.rolname=current_user`;
 	if (identity?.databaseName !== address.database || typeof identity?.roleName !== 'string' ||
@@ -243,7 +245,8 @@ async function readTargetIdentity(target: SQL, address: PgTargetAddress, rolePur
 	}
 	if (rolePurpose === 'control' && (!identity.canInsertRuns || !identity.canUpdateRuns || !identity.canReadRuns ||
 		!identity.canInsertCheckpoints || !identity.canReadCheckpoint || !identity.canUpdateCheckpoint ||
-		!identity.canInsertRevision || !identity.canUpdateRevision || !identity.canReadRevision)) {
+		!identity.canInsertRevision || !identity.canUpdateRevision ||
+		!identity.canReadRevisionSingleton || !identity.canReadRevision)) {
 		fail('legacy_live_target_control_grants_incomplete');
 	}
 	const tables = await target`SELECT table_name AS tableName FROM information_schema.tables
@@ -628,7 +631,7 @@ async function applyManifest(
 		const safeError = error instanceof Error && /^legacy_[a-z0-9_]+(?::[a-z0-9_,]+)?$/.test(error.message)
 			? error.message.slice(0, 120) : 'legacy_live_import_failed';
 		try { await updateRunStatus(controlDb, run.id, 'partial', safeError); } catch { /* retain original failure */ }
-		throw new Error(safeError);
+		throw new Error(safeError, { cause: error });
 	} finally {
 		archiveKey.fill(0);
 	}
@@ -656,19 +659,25 @@ async function run(): Promise<void> {
 	const writerDb = new SQL(writerUrl, { max: 1, connectionTimeout: postgresConnectionTimeoutSeconds });
 	const controlDb = new SQL(controlUrl, { max: 1, connectionTimeout: postgresConnectionTimeoutSeconds });
 	let activeRunId: string | null = null;
+	let currentStage = 'mysql_session_setup';
 	try {
 		await sourceDb`SET SESSION time_zone = '+00:00'`;
+		currentStage = 'writer_role_preflight';
 		const writerRole = await readTargetIdentity(writerDb, writerAddress, 'writer');
+		currentStage = 'control_role_preflight';
 		const controlRole = await readTargetIdentity(controlDb, controlAddress, 'control');
 		if (!areLegacyLivePostgresRolesSeparated(writerRole, controlRole)) fail('legacy_live_target_roles_not_separated');
+		currentStage = 'mysql_source_preflight';
 		const sourceDescriptor = await readSourceDescriptor(sourceDb);
 		if (options.mode === 'dry-run') {
+			currentStage = 'dry_run_stream_and_audit';
 			const snapshotId = Bun.env.LEGACY_IMPORT_SNAPSHOT_ID?.trim();
 			if (!snapshotId || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(snapshotId)) fail('legacy_live_snapshot_id_invalid');
 			const dryRun = await buildDryRunManifest(sourceDb, writerDb, sourceDescriptor, writerAddress, snapshotId);
 			const fingerprintResult = fingerprintLegacyLiveImportManifest(dryRun.manifest);
 			if (!fingerprintResult.ok) fail('legacy_live_manifest_invalid');
 			writeManifestFile(manifestPath, dryRun.manifest);
+			currentStage = 'dry_run_report';
 			console.info(JSON.stringify({
 				event: 'legacy_live_dry_run_complete',
 				manifestPath: resolve(manifestPath),
@@ -679,6 +688,7 @@ async function run(): Promise<void> {
 			}));
 			return;
 		}
+		currentStage = 'apply_manifest_validation';
 		const manifest = readManifestFile(manifestPath);
 		const fingerprintResult = fingerprintLegacyLiveImportManifest(manifest);
 		if (!fingerprintResult.ok || fingerprintResult.fingerprint !== options.manifestFingerprint) {
@@ -695,21 +705,21 @@ async function run(): Promise<void> {
 		const [writerLock] = await writerDb`SELECT pg_try_advisory_lock(hashtextextended('dompis-ticket-writer',0)) AS acquired`;
 		if (!writerLock?.acquired) fail('legacy_live_ticket_writer_busy');
 		try {
+			currentStage = 'apply_run_registration';
 			const run = await createOrResumeRun(controlDb, writerDb, manifest, fingerprintResult.fingerprint);
 			activeRunId = run.id;
+			currentStage = 'apply_pages_and_reconciliation';
 			await applyManifest(sourceDb, writerDb, controlDb, sourceDescriptor, writerAddress, manifest, fingerprintResult.fingerprint);
 		} finally {
 			await writerDb`SELECT pg_advisory_unlock(hashtextextended('dompis-ticket-writer',0))`;
 		}
 	} catch (error) {
-		const safeMessage = error instanceof Error && /^legacy_[a-z0-9_]+(?::[a-z0-9_,]+)?$/.test(error.message)
-			? error.message.slice(0, 120) : 'legacy_live_import_failed';
+		const failure = getLegacyLiveSafeFailureDetails(error, currentStage);
+		const safeMessage = failure.errorCode;
 		if (activeRunId) {
 			try { await updateRunStatus(controlDb, activeRunId, 'partial', safeMessage); } catch { /* sanitized failure is preserved */ }
 		}
-		const errorCode = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
-			? error.code.match(/^[A-Z0-9_]{2,20}$/)?.[0] ?? null : null;
-		console.error(JSON.stringify({ event: 'legacy_live_import_failed', errorCode: safeMessage, databaseErrorCode: errorCode }));
+		console.error(JSON.stringify({ event: 'legacy_live_import_failed', ...failure }));
 		process.exitCode = 1;
 	} finally {
 		await Promise.all([sourceDb.close(), writerDb.close(), controlDb.close()]);
