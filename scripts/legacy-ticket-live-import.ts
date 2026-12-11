@@ -17,6 +17,7 @@ import {
 } from '../packages/db/src/legacy-ticket-live-manifest';
 import { encodeLegacyTicketArchive } from '../packages/db/src/legacy-ticket-archive';
 import { importLegacyTicketPage } from '../packages/db/src/legacy-ticket-import-page';
+import { buildLegacyLiveTargetIdentityQuery } from '../packages/db/src/legacy-ticket-live-postgres-query';
 import {
 	areLegacyLivePostgresRolesSeparated,
 	isLegacyMysqlGrantSetReadOnly,
@@ -208,31 +209,7 @@ async function readSourcePage(source: SQL, previousId: number, highWaterId: numb
 
 
 async function readTargetIdentity(target: SQL, address: PgTargetAddress, rolePurpose: 'writer' | 'control'): Promise<string> {
-	const [identity] = await target`SELECT current_database() AS databaseName, current_user AS roleName,
-		role.rolsuper AS isSuperuser, role.rolcreatedb AS canCreateDatabase, role.rolcreaterole AS canCreateRole,
-		role.rolreplication AS canReplicate, role.rolbypassrls AS bypassesRls,
-		has_table_privilege(current_user,'public.tickets','INSERT') AS canInsertTickets,
-		has_column_privilege(current_user,'public.tickets','incident','SELECT') AS canReadTicketIncident,
-		has_table_privilege(current_user,'public.ticket_legacy_archive','INSERT') AS canInsertArchive,
-		has_column_privilege(current_user,'public.ticket_legacy_archive','legacy_ticket_id','SELECT') AS canReadArchiveLegacyId,
-		has_column_privilege(current_user,'public.ticket_legacy_archive','run_id','SELECT') AS canReadArchiveRunId,
-		has_column_privilege(current_user,'public.ticket_legacy_archive','ticket_id','SELECT') AS canReadArchiveTicketId,
-		has_column_privilege(current_user,'public.ticket_legacy_archive','row_hash','SELECT') AS canReadArchiveHash,
-		has_column_privilege(current_user,'public.ticket_legacy_archive','reason_code','SELECT') AS canReadArchiveReason,
-		has_column_privilege(current_user,'public.ticket_legacy_archive','disposition','SELECT') AS canReadArchiveDisposition,
-		has_column_privilege(current_user,'public.ticket_legacy_archive','legacy_payload','SELECT') AS canReadArchivePayload,
-		has_table_privilege(current_user,'public.sync_checkpoints','SELECT') AS canReadCheckpoint,
-		has_table_privilege(current_user,'public.sync_checkpoints','UPDATE') AS canUpdateCheckpoint,
-		has_table_privilege(current_user,'public.sync_runs','SELECT') AS canReadRuns,
-		has_table_privilege(current_user,'public.workzones','SELECT') AS canReadWorkzones,
-		has_table_privilege(current_user,'public.sync_runs','INSERT') AS canInsertRuns,
-		has_table_privilege(current_user,'public.sync_runs','UPDATE') AS canUpdateRuns,
-		has_table_privilege(current_user,'public.sync_checkpoints','INSERT') AS canInsertCheckpoints,
-		has_table_privilege(current_user,'public.sync_revision','INSERT') AS canInsertRevision,
-		has_table_privilege(current_user,'public.sync_revision','UPDATE') AS canUpdateRevision,
-		has_column_privilege(current_user,'public.sync_revision','singleton','SELECT') AS canReadRevisionSingleton,
-		has_column_privilege(current_user,'public.sync_revision','revision','SELECT') AS canReadRevision
-		FROM pg_roles role WHERE role.rolname=current_user`;
+	const [identity] = await target.unsafe(buildLegacyLiveTargetIdentityQuery());
 	if (identity?.databaseName !== address.database || typeof identity?.roleName !== 'string' ||
 		identity.isSuperuser || identity.canCreateDatabase || identity.canCreateRole || identity.canReplicate || identity.bypassesRls) {
 		fail('legacy_live_target_identity_or_role_rejected');
@@ -251,7 +228,7 @@ async function readTargetIdentity(target: SQL, address: PgTargetAddress, rolePur
 		!identity.canReadRevisionSingleton || !identity.canReadRevision)) {
 		fail('legacy_live_target_control_grants_incomplete');
 	}
-	const tables = await target`SELECT table_name AS tableName FROM information_schema.tables
+	const tables = await target`SELECT table_name AS "tableName" FROM information_schema.tables
 		WHERE table_schema='public' AND table_name IN ('tickets','ticket_legacy_archive','sync_runs','sync_checkpoints','workzones','sync_revision')`;
 	const tableNames = new Set(tables.map((row: { tableName: string }) => row.tableName));
 	if (['tickets', 'ticket_legacy_archive', 'sync_runs', 'sync_checkpoints', 'workzones', 'sync_revision']
@@ -272,7 +249,7 @@ async function getTargetWorkzones(target: SQL): Promise<{
 	readonly idsByNormalizedName: ReadonlyMap<string, string>;
 	readonly mappingSha256: string;
 }> {
-	const rows = await target`SELECT id::text AS workzoneId, name AS workzoneName FROM public.workzones` as {
+	const rows = await target`SELECT id::text AS "workzoneId", name AS "workzoneName" FROM public.workzones` as {
 		workzoneId: string; workzoneName: string
 	}[];
 	const idsByNormalizedName = createLegacyWorkzoneIdByNormalizedName(rows);
@@ -478,7 +455,7 @@ async function createOrResumeRun(
 ): Promise<ImportRun> {
 	const stream = `legacy_migration:${manifest.snapshotId}`;
 	const [existing] = await controlDb`
-		SELECT c.state, c.last_run_id::text AS runId, r.status
+		SELECT c.state, c.last_run_id::text AS "runId", r.status
 		FROM public.sync_checkpoints c LEFT JOIN public.sync_runs r ON r.id=c.last_run_id
 		WHERE c.stream=${stream}`;
 	if (existing) {
