@@ -228,11 +228,15 @@ async function readTargetIdentity(target: SQL, address: PgTargetAddress, rolePur
 		!identity.canReadRevisionSingleton || !identity.canReadRevision)) {
 		fail('legacy_live_target_control_grants_incomplete');
 	}
-	const tables = await target`SELECT table_name AS "tableName" FROM information_schema.tables
-		WHERE table_schema='public' AND table_name IN ('tickets','ticket_legacy_archive','sync_runs','sync_checkpoints','workzones','sync_revision')`;
-	const tableNames = new Set(tables.map((row: { tableName: string }) => row.tableName));
-	if (['tickets', 'ticket_legacy_archive', 'sync_runs', 'sync_checkpoints', 'workzones', 'sync_revision']
-		.some((tableName) => !tableNames.has(tableName))) fail('legacy_live_target_schema_incomplete');
+	// information_schema.tables hides relations the current restricted role cannot access.
+	// Inspect pg_class instead so each role checks schema presence independently of grants.
+	const requiredTables = await target`SELECT required.table_name AS "tableName",
+		to_regclass('public.' || quote_ident(required.table_name)) IS NOT NULL AS "exists"
+		FROM unnest(ARRAY['tickets','ticket_legacy_archive','sync_runs','sync_checkpoints','workzones','sync_revision'])
+			AS required(table_name)`;
+	if (requiredTables.some((row: { tableName: string; exists: boolean }) => !row.exists)) {
+		fail('legacy_live_target_schema_incomplete');
+	}
 	return identity.roleName;
 }
 
