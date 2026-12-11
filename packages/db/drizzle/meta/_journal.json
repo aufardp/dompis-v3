@@ -134,6 +134,13 @@
       "when": 1797010538537,
       "tag": "0018_superadmin_bulk_nossa_ingestion",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797096938537,
+      "tag": "0019_ticket_sqm_update_actions",
+      "breakpoints": true
     }
   ]
 }

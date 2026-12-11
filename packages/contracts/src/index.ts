@@ -16,6 +16,7 @@ export {
 export type { NossaIncidentBatchInputError, NossaIncidentBatchInputResult } from './nossa-incident-batch-input';
 export { classifyOperationalBucket, OPERATIONAL_BUCKET_RULE_VERSION, resolveOperationalBucket } from './operational-bucket';
 export type { OperationalBucket, OperationalBucketFacts } from './operational-bucket';
+export { resolveNossaClassificationCategory } from './nossa-symptom-classification';
 export { createSourceVlookupResolver, DuplicateSourceVlookupKeyError } from './source-vlookup';
 export type { SourceVlookupCatalogRow, SourceVlookupKeyFamily } from './source-vlookup';
 export { classifyTicketTypeCandidate } from './ticket-type-candidate';

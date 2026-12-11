@@ -20,7 +20,8 @@ const bucketFixtures: ReadonlyArray<{ description: string; facts: OperationalBuc
 	{ description: 'old Reseller label is evaluated as Indibiz', facts: { ...customer, ticketTypeOne: ' reseller ' }, expected: 'kpi_customer' },
 	{ description: 'blank update reason is absent', facts: { ...proactive, channel: '50', ticketTypeOne: 'SQM', sqmUpdateReason: ' ' }, expected: 'kpi_proactive' },
 	{ description: 'SQM Update beats eligible Proactive', facts: { ...proactive, channel: '50', ticketTypeOne: 'SQM', sqmUpdateReason: 'synthetic reason' }, expected: 'sqm_update' },
-	{ description: 'Obsolete beats eligible SQM Update', facts: { ...proactive, channel: '50', ticketTypeOne: 'SQM', sqmUpdateReason: 'synthetic reason', classificationPath: 'Z_PERMINTAAN_044' }, expected: 'obsolete' },
+	{ description: 'a nonblank manual SQM Update reason remains authoritative after upstream facts change', facts: { ...proactive, sourceTicket: 'CUSTOMER', channel: '28', ticketTypeOne: 'REGULER', sqmUpdateReason: 'synthetic reason' }, expected: 'sqm_update' },
+	{ description: 'a nonblank SQM Update reason stays authoritative over other bucket matches', facts: { ...proactive, channel: '50', ticketTypeOne: 'SQM', sqmUpdateReason: 'synthetic reason', classificationPath: 'Z_PERMINTAAN_044' }, expected: 'sqm_update' },
 	{ description: 'empty facts are unclassified', facts: {}, expected: 'unknown' }
 ];
 

@@ -27,9 +27,15 @@ export function mergeNossaTicketObservation<Derived extends object>(
 		incident: observation.incident,
 		status: observation.status
 	};
+	const previousSqmUpdateReason = previous?.sqmUpdateReason;
+	const hasPreviousSqmUpdateReason = typeof previousSqmUpdateReason === 'string' && previousSqmUpdateReason.trim().length > 0;
+	if (hasPreviousSqmUpdateReason) {
+		(effectiveSourceState as Record<string, unknown>).sqmUpdateReason = previousSqmUpdateReason;
+	}
 	const merged: Record<string, unknown> = { ...effectiveSourceState, ...derive(effectiveSourceState) };
 	merged.incident = observation.incident;
 	merged.status = observation.status;
+	if (hasPreviousSqmUpdateReason) merged.sqmUpdateReason = previousSqmUpdateReason;
 	if (previous !== null) {
 		for (const field of [
 			'id', 'createdAt', 'updatedAt', 'dataOrigin', 'migratedAt', 'version',

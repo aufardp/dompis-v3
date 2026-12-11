@@ -64,6 +64,7 @@
 		resources: { nossa: SyncResourceHealth; nossa_closed: SyncResourceHealth };
 	};
 	type SessionResponse = { displayName?: unknown; globalScope?: unknown; permissions?: unknown };
+	type SqmUpdateDialog = { incident: string; action: 'mark' | 'clear' };
 	type ScopeLevel = 'area' | 'region' | 'branch' | 'service_area';
 	type ScopeOption = { id: string; code: string; name: string; grantable?: boolean };
 
@@ -127,6 +128,11 @@
 	let errorMessage = $state('');
 	let detailError = $state('');
 	let canManageUsers = $state(false);
+	let canManageSqmUpdate = $state(false);
+	let sqmUpdateDialog = $state<SqmUpdateDialog | null>(null);
+	let sqmUpdateReason = $state('');
+	let sqmUpdateError = $state('');
+	let sqmUpdateSaving = $state(false);
 	let theme = $state<'light' | 'dark'>('dark');
 	let pageNumber = $state(1);
 	let currentTimeMilliseconds = $state(Date.now());
@@ -171,6 +177,7 @@
 				return;
 			}
 			canManageUsers = permissions.includes('users.manage') && session.globalScope === true;
+			canManageSqmUpdate = permissions.includes('tickets.sqm_update');
 			readFiltersFromUrl();
 			await loadSelectedScopeOptions();
 			await loadTickets(undefined);
@@ -181,6 +188,51 @@
 			errorMessage = 'Layanan ticket belum dapat dijangkau. Periksa API dan database lokal.';
 		} finally {
 			loading = false;
+		}
+	}
+
+	function openSqmUpdateDialog(ticket: TicketListItem): void {
+		const action = ticket.operationalBucket === 'sqm_update' ? 'clear' : 'mark';
+		sqmUpdateDialog = { incident: ticket.incident, action };
+		sqmUpdateReason = '';
+		sqmUpdateError = '';
+	}
+
+	async function saveSqmUpdate(): Promise<void> {
+		if (!sqmUpdateDialog || sqmUpdateSaving) return;
+		const dialog = sqmUpdateDialog;
+		const reason = dialog.action === 'clear' ? null : sqmUpdateReason.trim();
+		if (reason !== null && (reason.length < 10 || reason.length > 255)) {
+			sqmUpdateError = 'Alasan harus berisi 10–255 karakter.';
+			return;
+		}
+		sqmUpdateSaving = true;
+		sqmUpdateError = '';
+		try {
+			const csrfResponse = await fetch('/auth/csrf', { credentials: 'same-origin', cache: 'no-store' });
+			if (!csrfResponse.ok) throw new Error('csrf');
+			const csrfPayload = await csrfResponse.json() as { csrfToken?: unknown };
+			if (typeof csrfPayload.csrfToken !== 'string') throw new Error('csrf');
+			const response = await fetch(`/api/tickets/${encodeURIComponent(dialog.incident)}/sqm-update`, {
+				method: 'PATCH', credentials: 'same-origin', cache: 'no-store',
+				headers: { 'content-type': 'application/json', 'x-csrf-token': csrfPayload.csrfToken },
+				body: JSON.stringify({ reason })
+			});
+			if (!response.ok) {
+				const errorPayload = await response.json().catch(() => null) as { error?: unknown } | null;
+				if (errorPayload?.error === 'ticket_not_open') throw new Error('Tiket sudah tidak open. Muat ulang daftar tiket.');
+				if (errorPayload?.error === 'ticket_not_sqm_update_eligible') throw new Error('Tiket ini sudah tidak memenuhi syarat untuk SQM Update.');
+				throw new Error('Perubahan SQM Update gagal disimpan.');
+			}
+			const incident = dialog.incident;
+			sqmUpdateDialog = null;
+			await loadTickets(currentCursor);
+			if (selectedTicket?.incident === incident) await openTicket(incident);
+		} catch (error) {
+			sqmUpdateError = error instanceof Error && error.message !== 'csrf'
+				? error.message : 'Layanan belum dapat menyimpan perubahan SQM Update.';
+		} finally {
+			sqmUpdateSaving = false;
 		}
 	}
 
@@ -805,6 +857,7 @@
 							<th scope="col">Incident</th><th scope="col">Service No</th><th scope="col">Status</th><th scope="col">Bucket</th>
 							<th scope="col">Jenis ticket</th><th scope="col">Workzone / Service Area</th><th scope="col">Reported Date</th>
 							<th scope="col">Max TTR</th><th scope="col">Countdown</th><th scope="col">Compliance</th><th scope="col">Usia</th>
+							{#if canManageSqmUpdate}<th scope="col">Aksi</th>{/if}
 							{#if validationOnly}<th scope="col">Keterangan</th>{/if}
 						</tr></thead>
 						<tbody>
@@ -821,6 +874,7 @@
 									<td><span class:warning-text={currentCountdownState(ticket) === 'near'} class:danger-text={currentCountdownState(ticket) === 'over'}>{countdownLabel(currentCountdownState(ticket))}</span>{#if ticket.priorityCountdownAt}<small class="cell-subtitle">{countdownRemainingLabel(ticket.priorityCountdownAt)}</small>{/if}</td>
 									<td><span class:warning-text={ticket.ttrComplianceStatus === 'not_comply'}>{ticketComplianceLabel(ticket.ttrComplianceStatus)}</span>{#if ticket.manjaTtrComplianceStatus}<small class="cell-subtitle">MANJA: {ticketComplianceLabel(ticket.manjaTtrComplianceStatus)}</small>{/if}</td>
 										<td class="age-cell">{formatTicketAge(ticket.reportedAt, ticket.lifecycle, ticket.resolvedAt, currentTimeMilliseconds)}{#if ticket.qualityFlags.length}<small class="cell-subtitle warning-text">Perlu pemeriksaan</small>{/if}</td>
+										{#if canManageSqmUpdate}<td class="sqm-action-cell">{#if ticket.lifecycle === 'open' && (ticket.operationalBucket === 'kpi_proactive' || ticket.operationalBucket === 'sqm_update')}<button class="sqm-action-button" type="button" onclick={() => openSqmUpdateDialog(ticket)}>{ticket.operationalBucket === 'sqm_update' ? 'Batalkan SQM' : 'Tandai SQM'}</button>{:else}<span>—</span>{/if}</td>{/if}
 									{#if validationOnly}<td class="validation-note">Perlu pengecekan di Insera</td>{/if}
 								</tr>
 							{/each}
@@ -840,6 +894,26 @@
 		<p class="data-note"><span aria-hidden="true">ⓘ</span> Data berasal dari penyimpanan lokal. Halaman ini tidak memanggil NOSSA.</p>
 	</main>
 </div>
+
+{#if sqmUpdateDialog}
+	<div class="drawer-backdrop sqm-dialog-backdrop" role="presentation">
+		<dialog open class="sqm-dialog" aria-modal="true" aria-labelledby="sqm-dialog-title">
+			<header class="drawer-header"><div><p class="eyebrow">PEMBARUAN BUCKET</p><h2 id="sqm-dialog-title">{sqmUpdateDialog.action === 'mark' ? 'Tandai SQM Update' : 'Batalkan SQM Update'}</h2></div></header>
+			<p class="sqm-dialog-incident">Incident {sqmUpdateDialog.incident}</p>
+			{#if sqmUpdateDialog.action === 'mark'}
+				<label class="sqm-reason-label" for="sqm-update-reason">Alasan</label>
+				<textarea id="sqm-update-reason" bind:value={sqmUpdateReason} maxlength="255" rows="4" placeholder="Tuliskan alasan pembaruan SQM Update (10–255 karakter)."></textarea>
+			{:else}
+				<p>Alasan SQM Update akan dihapus dan bucket tiket dihitung kembali dari klasifikasi NOSSA terbaru.</p>
+			{/if}
+			{#if sqmUpdateError}<p class="sqm-dialog-error" role="alert">{sqmUpdateError}</p>{/if}
+			<footer class="sqm-dialog-actions">
+				<button class="secondary-button" type="button" disabled={sqmUpdateSaving} onclick={() => { sqmUpdateDialog = null; sqmUpdateError = ''; }}>Kembali</button>
+				<button class="primary-button" type="button" disabled={sqmUpdateSaving} onclick={() => void saveSqmUpdate()}>{sqmUpdateSaving ? 'Menyimpan…' : sqmUpdateDialog.action === 'mark' ? 'Simpan SQM Update' : 'Batalkan SQM Update'}</button>
+			</footer>
+		</dialog>
+	</div>
+{/if}
 
 {#if loadingDetail || selectedTicket || detailError}
 	<div class="drawer-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) closeTicket(); }}>
@@ -992,6 +1066,17 @@
 	@keyframes shimmer { to { background-position: -200% 0; } }
 	.data-note { display: flex; align-items: center; gap: 7px; margin: 12px 2px; color: var(--muted); font-size: 10px; }
 	.drawer-backdrop { position: fixed; z-index: 10; inset: 0; display: flex; justify-content: end; background: rgba(6, 7, 13, .62); }
+	.sqm-dialog-backdrop { z-index: 12; justify-content: center; align-items: center; padding: 18px; }
+	.sqm-dialog { width: min(460px, 100%); margin: 0; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 20px 70px rgba(0,0,0,.38); }
+	.sqm-dialog .drawer-header { margin-bottom: 12px; }
+	.sqm-dialog-incident { color: var(--muted); font-size: 12px; }
+	.sqm-reason-label { display: block; margin: 14px 0 6px; font-size: 12px; font-weight: 700; }
+	.sqm-dialog textarea { width: 100%; resize: vertical; border: 1px solid var(--line); border-radius: 7px; padding: 10px; background: var(--surface-soft); color: var(--text); font: inherit; font-size: 12px; }
+	.sqm-dialog-error { color: var(--danger-text); font-size: 12px; }
+	.sqm-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+	.sqm-action-cell { white-space: nowrap; }
+	.sqm-action-button { border: 0; padding: 4px 0; color: var(--accent-text); background: none; cursor: pointer; font: inherit; font-size: 11px; font-weight: 700; }
+	.sqm-action-button:hover { text-decoration: underline; }
 	.ticket-drawer { position: fixed; z-index: 11; inset: 0 0 0 auto; width: min(520px, 100%); max-width: none; max-height: none; height: 100%; margin: 0; overflow-y: auto; padding: 20px 22px 28px; border: 0; border-left: 1px solid var(--line); background: var(--canvas); color: var(--text); box-shadow: -18px 0 54px rgba(0, 0, 0, .25); }
 	.drawer-header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 17px; border-bottom: 1px solid var(--line); }
 	.drawer-header h2 { margin: 0; font-size: 21px; font-weight: 660; letter-spacing: -.02em; }

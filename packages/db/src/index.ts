@@ -33,6 +33,7 @@ export { hasUserScopeGrant, loadAuthorizationContext, ticketAccessPredicate, typ
 export { writeNossaRejections, type NossaRejection, type NossaRejectionReason } from './nossa-rejection-writer';
 export { writeNossaTicketBatch, type NossaSyncStream, type NossaTicketWriteBatchInput, type NossaTicketWriteBatchResult, type NossaTicketWriteObservation } from './nossa-ticket-writer';
 export { appendAuditEvent, type AuditEventInput } from './audit';
+export { setTicketSqmUpdateReason, type TicketSqmUpdateResult } from './ticket-sqm-update';
 export {
 	readSyncControl,
 	updateSyncControlRow,

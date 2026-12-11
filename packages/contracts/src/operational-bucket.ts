@@ -1,4 +1,4 @@
-export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v3';
+export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v4';
 
 const operationalBucketPrecedence = [
 	'obsolete',
@@ -41,6 +41,7 @@ export function resolveOperationalBucket(matches: ReadonlySet<MatchedOperational
 
 /** Classifies operational membership independently of ticket lifecycle and TTR. */
 export function classifyOperationalBucket(facts: OperationalBucketFacts): OperationalBucket {
+	if (typeof facts.sqmUpdateReason === 'string' && facts.sqmUpdateReason.trim().length > 0) return 'sqm_update';
 	const sourceTicket = normalizeBucketToken(facts.sourceTicket);
 	const classificationFlag = normalizeBucketToken(facts.classificationFlag);
 	const inputTicketType = normalizeBucketToken(facts.ticketTypeOne);
@@ -55,7 +56,6 @@ export function classifyOperationalBucket(facts: OperationalBucketFacts): Operat
 	if (ticketType === 'PREMAN' && ticketTypeTwo === 'PREMAN') matches.add('kpi_proactive');
 
 	if (normalizeBucketToken(facts.classificationPath) === 'Z_PERMINTAAN_044') matches.add('obsolete');
-	if (technicalSqm && facts.sqmUpdateReason?.trim()) matches.add('sqm_update');
 	if ((customerSource || proactiveSource) &&
 		(classificationFlag === 'NONTECHNICAL' || classificationFlag === 'NON TECHNICAL' ||
 			classificationFlag === 'BILLING' || nonTechnicalTicketTypes.has(ticketType))) matches.add('non_technical');

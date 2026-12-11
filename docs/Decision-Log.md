@@ -958,3 +958,11 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Security: do not add it to report/export DTOs or logs. Existing ticket read permission and server-side data scope continue to apply.
 - Consequences: no schema or data change.
 - Rollback: remove the list column and DTO field; no data rollback is needed.
+
+## ADR-102 — Keep proactive and SQM Update actions connected (2026-12-12 WIB)
+
+- Status: owner-approved by explicit implementation request.
+- Decision: eligible open Proactive tickets can be marked SQM Update with a local reason; the action can be explicitly cancelled. A nonblank `sqmUpdateReason` is authoritative for the `sqm_update` bucket even when upstream facts change, and NOSSA observations cannot clear or replace an existing nonblank reason. Explicit cancellation clears the marker and recomputes the bucket from current ticket facts.
+- Access: `tickets.sqm_update` is granted to active superadmin role only; endpoint also requires `tickets.read`, exact Origin/CSRF, and the active ticket workzone scope. Reason text is not included in normal DTOs or audit metadata. Mutation and ticket revision notification are atomic and serialized with the NOSSA writer.
+- Consequences: operational-bucket rule version increments; additive migration 0019 adds the capability and least-privilege API column grants. Existing ticket reasons require no backfill.
+- Rollback: remove mutation route/UI and permission grant; keep reason values and the rule behavior until a reviewed data restoration plan is approved. Do not clear reasons as part of rollback.

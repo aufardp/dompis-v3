@@ -87,6 +87,7 @@ GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessio
     areas, regions, branches, service_areas, workzones, audit_events TO dompis_api;
 -- SSE sends only compact revision invalidations; the API does not need ticket rows here.
 GRANT SELECT (singleton, revision) ON sync_revision TO dompis_api;
+GRANT UPDATE (revision, updated_at) ON sync_revision TO dompis_api;
 -- Keep the retained NOSSA source snapshot unreadable to the API database role.
 REVOKE SELECT ON tickets FROM dompis_api;
 GRANT SELECT (id, incident, workzone_id, source_workzone, source_witel, source_region,
@@ -101,6 +102,7 @@ GRANT SELECT (id, incident, workzone_id, source_workzone, source_witel, source_r
     symptom, pending_reason, sqm_update_reason, flagging_manja, flagging_datin, needs_validation,
     validation_reason, sla_seconds, ttr_deadline_at, ttr_comply_status, rule_version,
     quality_flags, source_hash, version, created_at, updated_at) ON tickets TO dompis_api;
+GRANT UPDATE (sqm_update_reason, operational_bucket, version, updated_at) ON tickets TO dompis_api;
 GRANT SELECT ON ticket_workzone_rollups, ticket_workzone_rollup_state TO dompis_api;
 -- Ticket readers may see run status and pending counts, but not incident or payload columns.
 GRANT SELECT (id, stream, status, started_at, finished_at, rejected) ON sync_runs TO dompis_api;

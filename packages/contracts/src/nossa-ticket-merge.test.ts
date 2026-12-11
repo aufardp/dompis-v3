@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { classifyTicketLifecycle } from './ticket-lifecycle';
-import { mergeNossaTicketObservation } from './nossa-ticket-merge';
+import { mergeNossaTicketObservation, type NossaTicketObservationForMerge } from './nossa-ticket-merge';
 
 describe('mergeNossaTicketObservation', () => {
 	test('preserves omitted facts and local metadata while applying explicit null and re-deriving fields', () => {
@@ -38,6 +38,15 @@ describe('mergeNossaTicketObservation', () => {
 		expect(result.version).toBe(4);
 		expect(result.status).toBe('BACKEND');
 		expect(result.lifecycle).toBe('open');
+	});
+
+	test('keeps a nonblank SQM Update reason when NOSSA explicitly clears it', () => {
+		const result = mergeNossaTicketObservation({ incident: 'INC-SQM', sqmUpdateReason: 'Alamat tidak ditemukan' },
+			{ incident: 'INC-SQM', status: 'BACKEND', fields: { status: 'BACKEND', sqmUpdateReason: null } as NossaTicketObservationForMerge['fields'] },
+			(state) => ({ effectiveReason: state.sqmUpdateReason }));
+
+		expect(result.sqmUpdateReason).toBe('Alamat tidak ditemukan');
+		expect(result.effectiveReason).toBe('Alamat tidak ditemukan');
 	});
 
 	test('refuses an observation for a different incident', () => {

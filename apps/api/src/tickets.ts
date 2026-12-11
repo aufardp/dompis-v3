@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Elysia, t } from 'elysia';
-import { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, type TicketListFilters } from '@dompis/db';
+import { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, setTicketSqmUpdateReason, type TicketListFilters } from '@dompis/db';
 import { normalizeIncident } from '@dompis/contracts';
 import { database } from '@dompis/db';
+import { hashSessionToken, validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
 import { createTicketCursorCodec } from './ticket-cursor';
 import { getJakartaDayBounds } from './ticket-time';
@@ -25,6 +26,16 @@ const syncResourceResponse = t.Object({
 	lastSuccessfulAt: t.Nullable(t.String())
 });
 type TicketDatabase = NonNullable<typeof database>;
+function configuredAppOrigin(): string | undefined {
+	const value = Bun.env.APP_ORIGIN;
+	if (!value) return undefined;
+	try {
+		const parsed = new URL(value);
+		return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === value ? value : undefined;
+	} catch {
+		return undefined;
+	}
+}
 const lifecycleQuery = t.Union([t.Literal('open'), t.Literal('closed'), t.Literal('unknown')]);
 const bucketQuery = t.Union([
 	t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'),
@@ -34,6 +45,8 @@ const populationQuery = t.Union([
 	t.Literal('current'), t.Literal('open'), t.Literal('closed_today'), t.Literal('unknown'), t.Literal('anomaly'), t.Literal('all')
 ]);
 const kpiSegQuery = t.Union([t.Literal('b2c'), t.Literal('b2b')]);
+const csrfCookieName = '__Host-dompis_csrf';
+const sessionCookieName = '__Host-dompis_session';
 const listQuery = t.Object({
 	population: t.Optional(populationQuery),
 	lifecycle: t.Optional(lifecycleQuery),
@@ -441,6 +454,68 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					t.Object({ error: t.Literal('ticket_data_unavailable') })
 				]),
 				422: invalidRequestResponse,
+				500: internalErrorResponse
+			}
+		})
+		.patch('/api/tickets/:incident/sqm-update', async ({ authorization, body, cookie, params, request, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			const csrfCookie = cookie[csrfCookieName]?.value;
+			const security = validateMutationSecurity(request, typeof csrfCookie === 'string' ? csrfCookie : undefined, configuredAppOrigin());
+			if (security !== 'allowed') {
+				set.status = 403;
+				return { error: security === 'origin_rejected' ? 'request_origin_rejected' as const : 'csrf_rejected' as const };
+			}
+			if (!authorization.permissions.has(TICKET_READ_PERMISSION)) {
+				set.status = 403;
+				return { error: 'forbidden' as const };
+			}
+			if (!database) {
+				set.status = 503;
+				return { error: 'ticket_data_unavailable' as const };
+			}
+			const normalized = normalizeIncident(params.incident);
+			const reason = body.reason === null ? null : body.reason.trim();
+			if (!normalized.ok || (reason !== null && (reason.length < 10 || reason.length > 255))) {
+				set.status = 400;
+				return { error: 'invalid_request' as const, requestId: String(set.headers['x-request-id'] ?? randomUUID()) };
+			}
+			const requestId = set.headers['x-request-id'];
+			const sessionToken = cookie[sessionCookieName]?.value;
+			if (typeof sessionToken !== 'string') {
+				set.status = 403;
+				return { error: 'forbidden' as const };
+			}
+			const result = await setTicketSqmUpdateReason(database, authorization, normalized.incident, reason,
+				typeof requestId === 'string' ? requestId : randomUUID(), hashSessionToken(sessionToken));
+			if (result.kind === 'authorization_changed') {
+				set.status = 403;
+				return { error: 'forbidden' as const };
+			}
+			if (result.kind === 'not_found') {
+				set.status = 404;
+				return { error: 'ticket_not_found' as const };
+			}
+			if (result.kind === 'not_open') {
+				set.status = 409;
+				return { error: 'ticket_not_open' as const };
+			}
+			if (result.kind === 'not_eligible') {
+				set.status = 409;
+				return { error: 'ticket_not_sqm_update_eligible' as const };
+			}
+			return { operationalBucket: result.bucket, changed: result.kind === 'updated' };
+		}, {
+			params: t.Object({ incident: t.String({ minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9_-]+$' }) }),
+			body: t.Object({ reason: t.Union([t.String({ minLength: 10, maxLength: 255 }), t.Null()]) }),
+			requirePermission: 'tickets.sqm_update',
+			response: {
+				200: t.Object({ operationalBucket: t.String(), changed: t.Boolean() }),
+				400: invalidRequestResponse,
+				401: t.Object({ error: t.Literal('unauthenticated') }),
+				403: t.Union([authorizationDeniedResponse, t.Object({ error: t.Literal('request_origin_rejected') }), t.Object({ error: t.Literal('csrf_rejected') })]),
+				404: t.Object({ error: t.Literal('ticket_not_found') }),
+				409: t.Union([t.Object({ error: t.Literal('ticket_not_open') }), t.Object({ error: t.Literal('ticket_not_sqm_update_eligible') })]),
+				503: t.Object({ error: t.Literal('ticket_data_unavailable') }),
 				500: internalErrorResponse
 			}
 		});

@@ -19,7 +19,7 @@ test('derives lifecycle, source_vlookup ticket types, KPI and version from appro
 		lifecycle: 'open', jenisTiket1: 'REGULER', jenisTiket2: 'HVC',
 		kpiSeg: 'b2c', operationalBucket: 'kpi_customer'
 	});
-	expect(result.ruleVersion).toBe('nossa-derived-v3+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v3+ticket-validation-v2');
+	expect(result.ruleVersion).toBe('nossa-derived-v3+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v4+ticket-validation-v2');
 });
 
 test.each([

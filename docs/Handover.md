@@ -6277,3 +6277,12 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Error Vite pada halaman ingestion disebabkan `@dompis/web` belum mendeklarasikan workspace dependency `@dompis/contracts`, walaupun route mengimpor parser bersama darinya.
 - Ditambahkan dependency `@dompis/contracts: workspace:*` ke `apps/web/package.json` dan lockfile diperbarui dengan `bun install`. `bun run build:web` berhasil dan output build memuat route `admin/nossa-ingestion`. `git diff --check` lulus.
 - Tidak ada perubahan database, request NOSSA, deployment, atau commit.
+
+## 2026-12-12 WIB — Hubungkan aksi Proactive dan SQM Update
+
+- Owner meminta aksi di Ticket Management agar tiket open Proactive dapat ditandai SQM Update, serta memastikan GET/sinkronisasi NOSSA tidak menghapus atau mengembalikan tiket beralasan SQM ke Proactive.
+- Ditambahkan aksi UI `Tandai SQM` dan `Batalkan SQM` hanya untuk tiket open di bucket Proactive/SQM Update. Alasan wajib 10–255 karakter. API `PATCH /api/tickets/:incident/sqm-update` mensyaratkan `tickets.sqm_update` dan `tickets.read`, Origin/CSRF valid, serta scope tiket saat ini. Aksi dan audit terjadi dalam transaksi; teks alasan tidak masuk DTO/log/audit metadata.
+- SQM reason nonkosong kini dipertahankan oleh merge meskipun observation sumber berisi null, dan classifier menetapkan bucket `sqm_update` sampai alasan dihapus eksplisit. Aturan versi naik menjadi `operational-bucket-v4`. Mutasi mengambil advisory writer lock yang sama dengan NOSSA, memperbarui revision/notifikasi agar UI merefresh, dan membatasi grant API pada kolom tiket/revision yang diperlukan.
+- Migration additive `0019_ticket_sqm_update_actions.sql` menambah permission khusus untuk role superadmin aktif dan grant DB kolom terbatas. Skrip bootstrap dan provisioning diselaraskan. Migration belum diterapkan pada database lokal atau produksi.
+- Verifikasi: 46 test kontrak lulus, 0 gagal; API dan web typecheck lulus; web dan API build lulus; `git diff --check` lulus. Tidak ada endpoint NOSSA dipanggil, tidak ada backfill atau perubahan data, deployment, atau commit.
+- Lanjutan untuk mencoba lokal: jalankan migration 0019 pada database pengembangan, restart API dan web, lalu login ulang agar permission baru dimuat. Untuk VPS, review/commit/deploy dan jalankan migration melalui prosedur deployment sebelum memakai aksi. Perubahan yang sudah ada di worktree tetap dipertahankan.
