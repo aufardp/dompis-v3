@@ -6286,3 +6286,26 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Migration additive `0019_ticket_sqm_update_actions.sql` menambah permission khusus untuk role superadmin aktif dan grant DB kolom terbatas. Skrip bootstrap dan provisioning diselaraskan. Migration belum diterapkan pada database lokal atau produksi.
 - Verifikasi: 46 test kontrak lulus, 0 gagal; API dan web typecheck lulus; web dan API build lulus; `git diff --check` lulus. Tidak ada endpoint NOSSA dipanggil, tidak ada backfill atau perubahan data, deployment, atau commit.
 - Lanjutan untuk mencoba lokal: jalankan migration 0019 pada database pengembangan, restart API dan web, lalu login ulang agar permission baru dimuat. Untuk VPS, review/commit/deploy dan jalankan migration melalui prosedur deployment sebelum memakai aksi. Perubahan yang sudah ada di worktree tetap dipertahankan.
+
+## 2026-12-12 WIB — Terapkan migration pending ke database lokal
+
+- Owner meminta menerapkan semua migration yang belum tercatat pada database lokal `dompis_v3`. `.env` menunjuk ke `127.0.0.1:5432/dompis_v3` dengan role aplikasi `dompis_api`; verifikasi mutasi memakai koneksi Unix socket lokal sebagai `pakbreng`, recovery mode false. Ledger sebelum perubahan berhenti pada 0017.
+- Migration 0018 dan 0019 diterapkan memakai `MIGRATION_DATABASE_URL` yang menunjuk target lokal terverifikasi. Tidak ada koneksi atau perubahan database produksi.
+- Verifikasi pasca-migration: ledger terbaru `0019_ticket_sqm_update_actions`; tabel `sync_ingestion_batches` dan `sync_ingestion_batch_items` tersedia; superadmin aktif mendapat `sync.manage` dan `tickets.sqm_update`; akun `19950191` aktif/global/superadmin memiliki permission SQM; `dompis_api` dapat update kolom SQM/bucket/revision terbatas; akses queue API/worker tersedia.
+- Tidak ada data ticket diubah, tidak ada NOSSA dipanggil, worker tidak diaktifkan, dan tidak ada deployment/commit. Agar kolom Aksi muncul pada web lokal, muat ulang halaman Ticket Management. Jika masih memakai proses API lama, restart `bun run dev:api`; tidak perlu logout karena permission dibaca ulang pada request berikutnya.
+
+## 2026-12-12 WIB — Ringkas aksi SQM Update menjadi ikon
+
+- Atas permintaan owner, label teks pada kolom Aksi diganti dengan ikon tag untuk menandai SQM Update dan ikon X untuk membatalkannya. Tombol tetap punya `aria-label`, tooltip, fokus keyboard, serta gaya fokus terlihat.
+- Perubahan hanya pada UI dan dokumentasi. Tidak ada migration/data/endpoint/deployment yang dijalankan.
+
+## 2026-12-12 WIB — Pusatkan dialog SQM Update
+
+- Dialog SQM sebelumnya masih memakai posisi absolut bawaan elemen HTML `<dialog>`, sehingga tidak mengikuti centering pada backdrop flex. Posisi kini ditetapkan relatif dan area kontennya dapat scroll pada viewport rendah; parent overlay tetap memusatkan dialog secara horizontal dan vertikal.
+- Verifikasi: typecheck web dan build web lulus; `git diff --check` lulus. Tidak ada perubahan database atau deployment.
+
+## 2026-12-12 WIB — Samakan pilihan alasan SQM dengan v2
+
+- Pemeriksaan read-only `dompis_v2/app/admin/components/dashboard/SqmUpdateModal.tsx` dan writer-nya mengonfirmasi enam kode baku: `CABUT`, `ISOLIR`, `ALAMAT_TIDAK_DITEMUKAN`, `PELANGGAN_TIDAK_MAU_DIKUNJUNGI`, `LOKASI_KOSONG`, `ONT_DIMATIKAN`; ada penjabaran bebas wajib 10–255 karakter. Kolom v2 menyimpan `[KODE] penjabaran`, maksimum 300 karakter.
+- Modal v3 kini meminta pilihan kode dan penjabaran. Kontrak bersama memvalidasi dan menyerialisasi format v2; API menolak kode di luar allowlist dan pasangan kode/penjabaran yang tidak valid. Penghapusan SQM Update tetap mengirim null.
+- Verifikasi: API/web typecheck lulus, 3 tes kontrak baru lulus, `git diff --check` lulus. Tidak ada migration, perubahan data, atau deployment.

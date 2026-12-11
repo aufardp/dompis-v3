@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Elysia, t } from 'elysia';
 import { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, setTicketSqmUpdateReason, type TicketListFilters } from '@dompis/db';
-import { normalizeIncident } from '@dompis/contracts';
+import { formatSqmUpdateReason, normalizeIncident } from '@dompis/contracts';
 import { database } from '@dompis/db';
 import { hashSessionToken, validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
@@ -474,8 +474,9 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				return { error: 'ticket_data_unavailable' as const };
 			}
 			const normalized = normalizeIncident(params.incident);
-			const reason = body.reason === null ? null : body.reason.trim();
-			if (!normalized.ok || (reason !== null && (reason.length < 10 || reason.length > 255))) {
+			const clearing = body.reasonCode === null && body.note === null;
+			const reason = clearing ? null : formatSqmUpdateReason(body.reasonCode, body.note);
+			if (!normalized.ok || (!clearing && reason === null)) {
 				set.status = 400;
 				return { error: 'invalid_request' as const, requestId: String(set.headers['x-request-id'] ?? randomUUID()) };
 			}
@@ -506,7 +507,13 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			return { operationalBucket: result.bucket, changed: result.kind === 'updated' };
 		}, {
 			params: t.Object({ incident: t.String({ minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9_-]+$' }) }),
-			body: t.Object({ reason: t.Union([t.String({ minLength: 10, maxLength: 255 }), t.Null()]) }),
+			body: t.Object({
+				reasonCode: t.Union([
+					t.Literal('CABUT'), t.Literal('ISOLIR'), t.Literal('ALAMAT_TIDAK_DITEMUKAN'),
+					t.Literal('PELANGGAN_TIDAK_MAU_DIKUNJUNGI'), t.Literal('LOKASI_KOSONG'), t.Literal('ONT_DIMATIKAN'), t.Null()
+				]),
+				note: t.Union([t.String({ minLength: 10, maxLength: 255 }), t.Null()])
+			}),
 			requirePermission: 'tickets.sqm_update',
 			response: {
 				200: t.Object({ operationalBucket: t.String(), changed: t.Boolean() }),

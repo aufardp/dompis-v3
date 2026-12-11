@@ -966,3 +966,10 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Access: `tickets.sqm_update` is granted to active superadmin role only; endpoint also requires `tickets.read`, exact Origin/CSRF, and the active ticket workzone scope. Reason text is not included in normal DTOs or audit metadata. Mutation and ticket revision notification are atomic and serialized with the NOSSA writer.
 - Consequences: operational-bucket rule version increments; additive migration 0019 adds the capability and least-privilege API column grants. Existing ticket reasons require no backfill.
 - Rollback: remove mutation route/UI and permission grant; keep reason values and the rule behavior until a reviewed data restoration plan is approved. Do not clear reasons as part of rollback.
+
+## ADR-103 — Match v2 SQM Update reason choices (2026-12-12 WIB)
+
+- Status: owner-approved by follow-up request to preserve the v2 reason choices and free-text explanation.
+- Decision: require one reason code (`CABUT`, `ISOLIR`, `ALAMAT_TIDAK_DITEMUKAN`, `PELANGGAN_TIDAK_MAU_DIKUNJUNGI`, `LOKASI_KOSONG`, or `ONT_DIMATIKAN`) and a trimmed explanation of 10–255 characters. Store the canonical annotation as `[CODE] explanation`, matching v2; keep the combined value within 300 characters.
+- Validation: shared contract validates the code, explanation length and serialized length in the API; UI requires both inputs. Clear action sends null code and explanation.
+- Consequences: no schema or backfill needed; existing nonblank annotations remain sticky through NOSSA. The SQL column is text in v3.
