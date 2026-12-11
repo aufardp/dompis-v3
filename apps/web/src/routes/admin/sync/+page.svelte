@@ -1,0 +1,291 @@
+<script lang="ts">
+	import { onDestroy, onMount } from 'svelte';
+
+	type LatestRun = {
+		id: string;
+		status: 'running' | 'succeeded' | 'partial' | 'failed';
+		startedAt: string;
+		finishedAt: string | null;
+		pages: number;
+		fetched: string;
+		inserted: string;
+		updated: string;
+		unchanged: string;
+		rejected: string;
+		errorCode: string | null;
+		lastSuccessfulAt: string | null;
+		freshness: 'fresh' | 'stale';
+	};
+	type SyncControlResponse = {
+		control: { pollingEnabled: boolean; requestsPerMinute: number; updatedAt: string; revision: number; updatedBy: string | null };
+		worker: { connected: boolean; heartbeatAt: string | null; heartbeatAgeSeconds: number | null; appliedControlRevision: number | null };
+		pollingStatus: 'disconnected' | 'running' | 'paused';
+		cadenceMinutes: { open: 2; closed: 5 };
+		asOf: string;
+		latestRuns: { open: LatestRun | null; closed: LatestRun | null };
+	};
+	type ApiError = { error?: string };
+
+	let isLoading = $state(true);
+	let isSaving = $state(false);
+	let hasPermission = $state(false);
+	let status = $state<SyncControlResponse | null>(null);
+	let pageMessage = $state('');
+	let messageTone = $state<'success' | 'error' | 'neutral'>('neutral');
+	let requestedRate = $state('20');
+	let resumeConfirmation = $state(false);
+	let currentPassword = $state('');
+	let refreshTimer: ReturnType<typeof setInterval> | undefined;
+
+	onMount(() => {
+		void initializePage();
+		refreshTimer = setInterval(() => {
+			if (document.visibilityState === 'visible' && hasPermission && !isSaving) void loadControl();
+		}, 15_000);
+	});
+
+	onDestroy(() => {
+		if (refreshTimer) clearInterval(refreshTimer);
+	});
+
+	async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+		const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init });
+		if (!response.ok) {
+			let code = `http_${response.status}`;
+			try {
+				const body = await response.json() as ApiError;
+				if (body.error) code = body.error;
+			} catch { /* Use the response status when the server body is unavailable. */ }
+			throw new Error(code);
+		}
+		return await response.json() as T;
+	}
+
+	async function initializePage(): Promise<void> {
+		isLoading = true;
+		pageMessage = '';
+		try {
+			const session = await requestJson<{ globalScope: boolean; permissions: string[] }>('/auth/me');
+			hasPermission = session.globalScope && session.permissions.includes('sync.manage');
+			if (!hasPermission) {
+				pageMessage = 'Halaman ini hanya tersedia untuk superadmin dengan cakupan global.';
+				return;
+			}
+			await loadControl();
+		} catch {
+			pageMessage = 'Sesi tidak aktif atau status worker belum tersedia. Masuk kembali atau coba muat ulang.';
+			messageTone = 'error';
+		} finally {
+			isLoading = false;
+		}
+	}
+
+	async function loadControl(): Promise<void> {
+		try {
+			status = await requestJson<SyncControlResponse>('/api/admin/sync-control');
+			requestedRate = String(status.control.requestsPerMinute);
+		} catch (cause) {
+			if (cause instanceof Error && cause.message === 'forbidden') {
+				hasPermission = false;
+				pageMessage = 'Hak akses berubah. Masuk kembali atau hubungi superadmin.';
+			} else {
+				pageMessage = 'Status sinkronisasi belum tersedia. Periksa koneksi database atau muat ulang halaman.';
+			}
+			messageTone = 'error';
+		}
+	}
+
+	async function csrfToken(): Promise<string> {
+		const payload = await requestJson<{ csrfToken: string }>('/auth/csrf');
+		return payload.csrfToken;
+	}
+
+	async function saveControl(patch: { pollingEnabled?: boolean; requestsPerMinute?: number; currentPassword?: string }): Promise<void> {
+		if (isSaving) return;
+		isSaving = true;
+		pageMessage = '';
+		try {
+			const token = await csrfToken();
+			await requestJson<{ control: SyncControlResponse['control'] }>('/api/admin/sync-control', {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+				body: JSON.stringify(patch)
+			});
+			messageTone = 'success';
+			pageMessage = patch.pollingEnabled === true ? 'Polling dilanjutkan.' : patch.pollingEnabled === false ? 'Polling dijeda.' : 'Batas request diperbarui.';
+			resumeConfirmation = false;
+			currentPassword = '';
+			await loadControl();
+		} catch (cause) {
+			messageTone = 'error';
+			pageMessage = cause instanceof Error && cause.message === 'reauthentication_required'
+				? 'Password superadmin tidak cocok. Coba lagi.'
+				: cause instanceof Error && cause.message === 'worker_not_connected'
+					? 'Worker belum terhubung. Polling tidak bisa dilanjutkan sampai worker aktif.'
+				: cause instanceof Error && cause.message === 'csrf_rejected'
+					? 'Sesi keamanan kedaluwarsa. Muat ulang halaman lalu coba lagi.'
+					: 'Perubahan belum tersimpan. Periksa koneksi dan coba lagi.';
+		} finally {
+			isSaving = false;
+		}
+	}
+
+	function beginResume(): void {
+		resumeConfirmation = true;
+		pageMessage = '';
+	}
+
+	async function confirmResume(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		if (!currentPassword) return;
+		await saveControl({ pollingEnabled: true, currentPassword });
+	}
+
+	async function pausePolling(): Promise<void> {
+		await saveControl({ pollingEnabled: false });
+	}
+
+	async function saveRate(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		const parsedRate = Number(requestedRate);
+		if (!Number.isInteger(parsedRate) || parsedRate < 1 || parsedRate > 50) {
+			messageTone = 'error';
+			pageMessage = 'Masukkan batas antara 1 dan 50 request per menit.';
+			return;
+		}
+		await saveControl({ requestsPerMinute: parsedRate });
+	}
+
+	function formatTimestamp(timestamp: string | null): string {
+		if (!timestamp) return '—';
+		return new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(new Date(timestamp));
+	}
+
+	function formatCount(value: string): string {
+		try { return new Intl.NumberFormat('id-ID').format(BigInt(value)); }
+		catch { return '—'; }
+	}
+
+	function statusLabel(value: SyncControlResponse['pollingStatus']): string {
+		if (value === 'disconnected') return 'Worker tidak terhubung';
+		if (value === 'running') return 'Polling berjalan';
+		return 'Polling dijeda';
+	}
+
+	function runLabel(value: LatestRun['status']): string {
+		if (value === 'succeeded') return 'Sukses';
+		if (value === 'partial') return 'Parsial';
+		if (value === 'failed') return 'Gagal';
+		return 'Berjalan';
+	}
+</script>
+
+<svelte:head>
+	<title>Sinkronisasi · DOMPIS</title>
+	<meta name="description" content="Status dan pengaturan polling sinkronisasi NOSSA." />
+	<meta name="theme-color" content="#111820" />
+</svelte:head>
+
+<main class="sync-page">
+	<section class="page-heading">
+		<div><h1>Sinkronisasi NOSSA</h1><p>Atur polling ticket dan pantau siklus sinkronisasi terbaru.</p></div>
+		<button class="refresh-button" type="button" onclick={() => void loadControl()} disabled={isLoading || isSaving} aria-label="Muat ulang status">Muat ulang</button>
+	</section>
+
+	{#if isLoading}
+		<section class="notice" aria-live="polite">Memuat status worker…</section>
+	{:else if !hasPermission}
+		<section class="notice access-denied" role="alert"><strong>Akses tidak tersedia</strong><p>{pageMessage || 'Halaman ini hanya tersedia untuk superadmin global.'}</p><a href="/">Kembali ke beranda</a></section>
+	{:else if status}
+		{#if pageMessage}<p class:message-error={messageTone === 'error'} class:message-success={messageTone === 'success'} class="message" role={messageTone === 'error' ? 'alert' : 'status'}>{pageMessage}</p>{/if}
+		<section class="status-strip" aria-label="Status worker">
+			<div class="status-primary"><span class:state-running={status.pollingStatus === 'running'} class:state-paused={status.pollingStatus === 'paused'} class:state-offline={status.pollingStatus === 'disconnected'} class="status-dot"></span>
+				<div><strong>{statusLabel(status.pollingStatus)}</strong><p>{#if status.worker.connected}Heartbeat {status.worker.heartbeatAgeSeconds ?? 0} detik lalu{:else}Tidak ada heartbeat dalam 45 detik terakhir{/if}</p></div>
+			</div>
+			<div class="status-meta"><span>Revisi konfigurasi <strong>{status.control.revision}</strong></span><span>Diubah {formatTimestamp(status.control.updatedAt)}</span></div>
+		</section>
+
+		<div class="control-grid">
+			<section class="panel polling-panel" aria-labelledby="polling-heading">
+				<div class="panel-heading"><div><h2 id="polling-heading">Polling</h2><p>Jadwal sinkronisasi yang berjalan saat worker terhubung.</p></div></div>
+				<dl class="cadence-list"><div><dt>Ticket open</dt><dd>Setiap {status.cadenceMinutes.open} menit</dd></div><div><dt>Ticket closed</dt><dd>Setiap {status.cadenceMinutes.closed} menit</dd></div></dl>
+				{#if status.control.pollingEnabled}
+					<button class="danger-button" type="button" onclick={pausePolling} disabled={isSaving}>{isSaving ? 'Menyimpan…' : 'Jeda polling'}</button>
+				{:else if resumeConfirmation}
+					<form class="resume-form" onsubmit={confirmResume}>
+						<label for="resume-password">Konfirmasi password superadmin</label>
+						<input id="resume-password" bind:value={currentPassword} type="password" autocomplete="current-password" required maxlength="1024" />
+						<div class="form-actions"><button class="primary-button" type="submit" disabled={isSaving || !currentPassword}>{isSaving ? 'Menyimpan…' : 'Konfirmasi lanjutkan'}</button><button class="quiet-button" type="button" onclick={() => { resumeConfirmation = false; currentPassword = ''; }}>Batal</button></div>
+					</form>
+				{:else}
+					<button class="primary-button" type="button" onclick={beginResume} disabled={!status.worker.connected}>Lanjutkan polling</button>
+					{#if !status.worker.connected}<p class="fine-print">Worker harus terhubung sebelum polling dapat dilanjutkan.</p>{/if}
+				{/if}
+				<p class="fine-print">Pause menghentikan request berikutnya setelah request yang sedang berjalan selesai. Systemd tetap mengelola proses worker.</p>
+			</section>
+
+			<section class="panel rate-panel" aria-labelledby="rate-heading">
+				<div class="panel-heading"><div><h2 id="rate-heading">Batas request</h2><p>Batas bersama untuk request ke provider NOSSA.</p></div></div>
+				<form class="rate-form" onsubmit={saveRate}>
+					<label for="request-rate">Request per menit</label>
+					<div class="rate-input-row"><input id="request-rate" bind:value={requestedRate} type="number" min="1" max="50" step="1" inputmode="numeric" required /><span>request/menit</span><button class="secondary-button" type="submit" disabled={isSaving || Number(requestedRate) === status.control.requestsPerMinute}>{isSaving ? 'Menyimpan…' : 'Simpan'}</button></div>
+					<p class="fine-print">Nilai yang diizinkan 1–50. Batas default 20 request per menit.</p>
+				</form>
+			</section>
+		</div>
+
+		<section class="panel runs-panel" aria-labelledby="runs-heading">
+			<div class="panel-heading runs-heading"><div><h2 id="runs-heading">Siklus terbaru</h2><p>Ringkasan per stream; data ticket dan payload provider tidak ditampilkan.</p></div><span class="best-effort">Sinkronisasi best-effort</span></div>
+			<div class="run-grid">
+				{#each [{ key: 'open', label: 'Ticket open', run: status.latestRuns.open }, { key: 'closed', label: 'Ticket closed', run: status.latestRuns.closed }] as item (item.key)}
+					<article class="run-section">
+						<div class="run-title"><h3>{item.label}</h3>{#if item.run}<span class:run-success={item.run.status === 'succeeded'} class:run-warning={item.run.status === 'partial' || item.run.status === 'running'} class:run-error={item.run.status === 'failed'} class="run-state">{runLabel(item.run.status)}</span>{/if}</div>
+						{#if item.run}
+							<p class="run-time">Mulai {formatTimestamp(item.run.startedAt)}{#if item.run.finishedAt} · selesai {formatTimestamp(item.run.finishedAt)}{/if}</p>
+							<p class="run-freshness" class:run-stale={item.run.freshness === 'stale'}>{item.run.freshness === 'stale' ? 'Siklus terlambat' : 'Siklus terkini'} · terakhir sukses {formatTimestamp(item.run.lastSuccessfulAt)}</p>
+							<dl class="run-metrics"><div><dt>Halaman</dt><dd>{item.run.pages}</dd></div><div><dt>Diambil</dt><dd>{formatCount(item.run.fetched)}</dd></div><div><dt>Ditambahkan</dt><dd>{formatCount(item.run.inserted)}</dd></div><div><dt>Diubah</dt><dd>{formatCount(item.run.updated)}</dd></div><div><dt>Tetap</dt><dd>{formatCount(item.run.unchanged)}</dd></div><div><dt>Ditolak</dt><dd>{formatCount(item.run.rejected)}</dd></div></dl>
+							{#if item.run.errorCode}<p class="run-error-code">Kode: {item.run.errorCode}</p>{/if}
+						{:else}<p class="empty-run">Belum ada siklus tersimpan.</p>{/if}
+					</article>
+				{/each}
+			</div>
+			<p class="coverage-note">Status sukses menunjukkan siklus selesai, bukan jaminan bahwa seluruh data provider telah tercakup.</p>
+		</section>
+	{:else}
+		<section class="notice" role="alert">{pageMessage || 'Status sinkronisasi belum tersedia.'}</section>
+	{/if}
+</main>
+
+<style>
+	.sync-page{max-width:1440px;margin:0 auto;padding:30px 48px 56px;color:var(--text)}
+	.page-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:24px}
+	.page-heading h1{font-size:clamp(28px,3vw,38px);line-height:1.12;letter-spacing:-.035em;margin:0 0 8px}
+	.page-heading p,.panel-heading p{color:var(--muted);font-size:13px;margin:0}
+	.refresh-button,.quiet-button{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:8px;padding:9px 13px;font-size:12px;font-weight:650;cursor:pointer}
+	.refresh-button:disabled,.quiet-button:disabled{opacity:.5;cursor:wait}
+	.status-strip{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:17px 20px;background:var(--surface);border:1px solid var(--line);border-radius:14px;margin-bottom:17px}
+	.status-primary{display:flex;align-items:center;gap:13px}.status-primary strong{font-size:15px}.status-primary p{margin:3px 0 0;color:var(--muted);font-size:12px}
+	.status-dot{width:11px;height:11px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 4px color-mix(in srgb,var(--muted) 16%,transparent)}
+	.status-dot.state-running{background:var(--status-open);box-shadow:0 0 0 4px color-mix(in srgb,var(--status-open) 18%,transparent)}
+	.status-dot.state-paused{background:var(--warning);box-shadow:0 0 0 4px color-mix(in srgb,var(--warning) 18%,transparent)}
+	.status-dot.state-offline{background:var(--danger-text);box-shadow:0 0 0 4px color-mix(in srgb,var(--danger-text) 18%,transparent)}
+	.status-meta{display:flex;flex-direction:column;align-items:flex-end;gap:3px;color:var(--muted);font-size:11px}.status-meta strong{color:var(--text);font-variant-numeric:tabular-nums}
+	.control-grid{display:grid;grid-template-columns:1fr 1fr;gap:17px;margin-bottom:17px}
+	.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:21px}
+	.panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:19px}.panel-heading h2{font-size:17px;letter-spacing:-.02em;margin:0 0 5px}
+	.cadence-list{display:flex;gap:32px;margin:0 0 20px}.cadence-list div{display:grid;gap:3px}.cadence-list dt,.run-metrics dt{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.cadence-list dd{font-weight:650;font-size:13px;margin:0;font-variant-numeric:tabular-nums}
+	.primary-button,.secondary-button,.danger-button{border:0;border-radius:8px;padding:10px 14px;font-size:12px;font-weight:700;cursor:pointer;transition:filter .15s ease,transform .15s ease}
+	.primary-button{background:var(--primary);color:#fff}.secondary-button{background:var(--raised);color:var(--text);border:1px solid var(--line)}.danger-button{background:color-mix(in srgb,var(--danger-text) 18%,var(--surface));color:var(--danger-text);border:1px solid color-mix(in srgb,var(--danger-text) 44%,var(--line))}
+	.primary-button:hover,.secondary-button:hover,.danger-button:hover{filter:brightness(1.08);transform:translateY(-1px)}.primary-button:disabled,.secondary-button:disabled,.danger-button:disabled{opacity:.5;cursor:wait;transform:none}
+	.resume-form,.rate-form{display:grid;gap:9px}.resume-form label,.rate-form label{font-size:12px;font-weight:650}
+	.resume-form input,.rate-input-row input{width:100%;min-width:0;background:var(--canvas);border:1px solid var(--line);border-radius:8px;padding:10px 11px;color:var(--text)}
+	.form-actions{display:flex;gap:8px;align-items:center;margin-top:2px}.rate-input-row{display:flex;align-items:center;gap:9px}.rate-input-row input{max-width:110px;font-variant-numeric:tabular-nums}.rate-input-row span{font-size:11px;color:var(--muted);white-space:nowrap;margin-right:auto}
+	.fine-print{font-size:11px;color:var(--muted);line-height:1.55;margin:14px 0 0;max-width:62ch}
+	.runs-panel{padding-bottom:16px}.runs-heading{align-items:center}.best-effort{font-size:10px;font-weight:700;letter-spacing:.04em;color:var(--warning);border:1px solid color-mix(in srgb,var(--warning) 40%,var(--line));border-radius:20px;padding:5px 9px;white-space:nowrap}
+	.run-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}.run-section{padding:17px 0 19px;border-top:1px solid var(--line);min-width:0}.run-title{display:flex;align-items:center;justify-content:space-between;gap:12px}.run-title h3{font-size:13px;margin:0}.run-state{font-size:10px;font-weight:700;border-radius:20px;padding:4px 8px;background:var(--raised);color:var(--muted)}.run-state.run-success{color:var(--status-open);background:color-mix(in srgb,var(--status-open) 12%,var(--surface))}.run-state.run-warning{color:var(--warning);background:color-mix(in srgb,var(--warning) 12%,var(--surface))}.run-state.run-error{color:var(--danger-text);background:color-mix(in srgb,var(--danger-text) 12%,var(--surface))}
+	.run-time,.run-freshness,.empty-run{font-size:11px;color:var(--muted);margin:8px 0 12px}.run-freshness{margin-top:-7px}.run-stale{color:var(--warning)}.run-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 15px;margin:0}.run-metrics div{min-width:0}.run-metrics dd{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;margin:4px 0 0;overflow-wrap:anywhere}.run-error-code{font-size:10px;color:var(--danger-text);margin:13px 0 0;overflow-wrap:anywhere}.coverage-note{border-top:1px solid var(--line);padding-top:13px;margin:0;color:var(--muted);font-size:11px;line-height:1.55}
+	.notice,.message{padding:14px 16px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-size:12px;margin:0 0 16px}.access-denied p{color:var(--muted)}.access-denied a{color:var(--accent-text)}.message-success{color:var(--status-open)}.message-error{color:var(--danger-text)}
+	@media(max-width:850px){.sync-page{padding:24px 24px 42px}.control-grid{grid-template-columns:1fr}.run-grid{grid-template-columns:1fr 1fr}}
+	@media(max-width:600px){.sync-page{padding:20px 15px 34px}.page-heading{align-items:flex-start;flex-direction:column}.refresh-button{align-self:flex-end}.status-strip{align-items:flex-start;flex-direction:column}.status-meta{align-items:flex-start}.cadence-list{gap:20px}.rate-input-row{flex-wrap:wrap}.rate-input-row input{flex:1;max-width:none}.rate-input-row span{margin-right:0}.rate-input-row button{width:100%}.run-grid{grid-template-columns:1fr}.run-section{padding:15px 0}.runs-heading{align-items:flex-start;flex-direction:column}}
+	@media(prefers-reduced-motion:reduce){.primary-button,.secondary-button,.danger-button{transition:none}.primary-button:hover,.secondary-button:hover,.danger-button:hover{transform:none}}
+</style>

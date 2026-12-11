@@ -1,8 +1,10 @@
 import { SQL } from 'bun';
+import { randomUUID } from 'node:crypto';
 import { readNossaRuntimeConfig } from './nossa-runtime-config';
 import { runNossaPollScheduler } from './nossa-poll-scheduler';
 import { checkNossaWorkerDatabaseReadiness } from './nossa-worker-database-readiness';
 import { evaluateNossaWorkerReadiness } from './nossa-worker-startup';
+import { readNossaSyncControl, writeNossaSyncHeartbeat } from './nossa-sync-control';
 
 async function main(): Promise<void> {
 	const config = readNossaRuntimeConfig(Bun.env);
@@ -29,6 +31,30 @@ async function main(): Promise<void> {
 		process.exitCode = 1;
 		return;
 	}
+	const workerId = randomUUID();
+	let heartbeatInProgress = false;
+	const publishHeartbeat = async (): Promise<void> => {
+		if (heartbeatInProgress) return;
+		heartbeatInProgress = true;
+		try {
+			const control = await readNossaSyncControl(database);
+			await writeNossaSyncHeartbeat(database, workerId, control.revision);
+		} catch {
+			console.error({ event: 'sync_worker_heartbeat_failed' });
+		} finally {
+			heartbeatInProgress = false;
+		}
+	};
+	try {
+		const control = await readNossaSyncControl(database);
+		await writeNossaSyncHeartbeat(database, workerId, control.revision);
+	} catch {
+		console.error({ event: 'sync_worker_control_unavailable' });
+		await database.close();
+		process.exitCode = 1;
+		return;
+	}
+	const heartbeatInterval = setInterval(() => { void publishHeartbeat(); }, 15_000);
 	const abortController = new AbortController();
 	const stop = () => abortController.abort();
 	process.on('SIGINT', stop);
@@ -39,6 +65,7 @@ async function main(): Promise<void> {
 		console.error({ event: 'sync_worker_stopped', error: 'worker_runtime_failed' });
 		process.exitCode = 1;
 	} finally {
+		clearInterval(heartbeatInterval);
 		process.off('SIGINT', stop);
 		process.off('SIGTERM', stop);
 		await database.close();

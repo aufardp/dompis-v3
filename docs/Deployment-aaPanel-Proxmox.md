@@ -15,15 +15,11 @@ Port `8080` adalah pgAdmin. Aplikasi harus memakai PostgreSQL di `192.168.88.7:5
 
 ## Gerbang kesiapan sebelum produksi
 
-Status repo saat panduan ini ditulis: implementasi Ticket Management lokal tersedia, tetapi Phase 7 cutover belum disetujui atau dijalankan. Beberapa kebutuhan produksi masih terbuka:
+Status produksi diperbarui 2026-12-11 berdasarkan pemeriksaan pemilik di CT PostgreSQL: migrasi satu kali berhasil, dengan `tickets=2,516,815`, `ticket_legacy_archive=2,516,857`, terdiri dari `2,516,815 imported` dan `42 quarantined`; run berstatus `succeeded`. Ini membuktikan data sudah masuk, tetapi belum membuktikan seluruh klasifikasi/laporan telah disetujui untuk keputusan bisnis.
 
-- Belum ada snapshot produksi NOSSA/legacy yang disetujui dan direkonsiliasi dengan target.
-- Migrasi historis memerlukan kunci arsip yang dapat dipulihkan, kapasitas disk yang dibuktikan, uji restore, dan rekonsiliasi data/laporan.
-- Worker NOSSA lokal bersifat best-effort dan dokumentasi melarang menjalankannya ke produksi saat ini; kelengkapan provider belum terbukti.
-- Belum ada prosedur bootstrap superadmin produksi. `bun run auth:bootstrap` sengaja menolak target produksi.
-- Script provisioning role yang ada ditujukan untuk database lokal; jangan jalankan terhadap database server.
+Worker NOSSA tetap best-effort dengan cakupan provider yang belum terbukti lengkap. Jangan aktifkan worker produksi sebelum review reliability, role worker terpisah, monitoring, dan persetujuan operasional. Prosedur bootstrap superadmin produksi serta review paritas klasifikasi/laporan juga masih harus diselesaikan. Script provisioning role yang ada ditujukan untuk database lokal; jangan jalankan terhadap database server.
 
-Karena itu, langkah di bawah membantu menyiapkan jaringan dan deployment untuk preflight/staging. **Jangan lakukan cutover, migrasi schema/data, aktifkan worker produksi, atau umumkan tabel ticket siap sampai gate Phase 7 dan prosedur akun awal diselesaikan.** Deploy aplikasi saja tidak mengisi tabel ticket.
+Konfigurasi di repo ini menyiapkan service API dan unit worker terpisah. Unit worker sengaja tidak diaktifkan. Deploy aplikasi tidak mengubah atau mengulang impor historis.
 
 Rujukan status: [Execution Readiness](Execution-Readiness.md), [Migration Validation](Migration-Validation.md), [Getting Started](Getting-Started.md), dan [Security](Security.md).
 
@@ -74,12 +70,12 @@ Masukkan password pada prompt, bukan di command line. Hasil koneksi harus menunj
 
 ## 4. Siapkan container web
 
-Gunakan user Linux khusus, misalnya `dompis`, untuk menjalankan aplikasi. Pasang Bun versi repo, `1.4.5`, pada user tersebut. Bun menyediakan panduan instalasi Linux dan service `systemd`; gunakan path Bun absolut pada service. [Panduan systemd Bun](https://github.com/oven-sh/bun/blob/main/docs/guides/ecosystem/systemd.mdx)
+Pada CT web, proses API yang diamati berjalan sebagai `www` dengan Bun di `/usr/local/bin/bun`, checkout `/www/wwwroot/dompis-v3`, dan environment `/etc/dompis/dompis-api.env`. Unit yang disiapkan di [dompis-api.service](../ops/systemd/dompis-api.service) mencerminkan nilai tersebut. Pastikan versi Bun tetap `1.4.5` dan path binary sesuai sebelum memasangnya. [Panduan systemd Bun](https://github.com/oven-sh/bun/blob/main/docs/guides/ecosystem/systemd.mdx)
 
-Tempatkan checkout release di direktori seperti `/srv/dompis-v3`, lalu sebagai user deploy:
+Gunakan checkout release `/www/wwwroot/dompis-v3`, lalu sebagai user deploy:
 
 ```bash
-cd /srv/dompis-v3
+cd /www/wwwroot/dompis-v3
 bun install --frozen-lockfile
 bun run build
 ```
@@ -101,33 +97,9 @@ Gunakan password acak dari password manager/secret manager. Jangan menambahkan `
 
 ### Service API systemd
 
-Setelah migrasi dan role produksi mendapat persetujuan, service API dapat mengikuti pola ini. Sesuaikan path Bun dan direktori checkout:
+Unit API yang disiapkan di repo dapat dipasang setelah proses API saat ini diketahui dan dihentikan dengan benar. Jangan menjalankan unit baru bersamaan dengan PID Bun yang sudah ada karena keduanya akan berebut port 3000. Periksa dahulu pemilik PID dan cgroup/service yang mengelolanya; unit ini memakai user `www` dan path produksi yang sudah dilaporkan:
 
-```ini
-[Unit]
-Description=DOMPIS V3 API
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=dompis
-Group=dompis
-WorkingDirectory=/srv/dompis-v3
-EnvironmentFile=/etc/dompis/dompis-api.env
-ExecStart=/usr/local/bin/bun /srv/dompis-v3/apps/api/dist/index.js
-Restart=on-failure
-RestartSec=5
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=read-only
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Simpan sebagai `/etc/systemd/system/dompis-api.service`, pastikan `/usr/local/bin/bun` adalah executable Bun `1.4.5` yang sudah dipasang untuk service, lalu setelah environment dan target database diverifikasi:
+Salin file unit ke `/etc/systemd/system/dompis-api.service`, lalu:
 
 ```bash
 sudo systemctl daemon-reload
@@ -141,7 +113,7 @@ API mendengarkan hanya di loopback container web. Jangan bind API ke `0.0.0.0` b
 
 Tambahkan website `dops.telkomakses-area3.id` di aaPanel dan aktifkan HTTPS. Pertahankan port listener yang digunakan aaPanel/container; `9020` adalah alamat web yang Anda berikan, tetapi pengguna sebaiknya memakai URL domain HTTPS tanpa port jika reverse proxy/firewall Anda menyediakan port 443.
 
-Set document root website ke `/srv/dompis-v3/apps/web/build`. Di konfigurasi Nginx website aaPanel, tambahkan lokasi API berikut di dalam `server` block yang sudah dibuat aaPanel. Jangan membuat `server` block kedua dengan port yang sama.
+Set document root website ke `/www/wwwroot/dompis-v3/apps/web/build`. Di konfigurasi Nginx website aaPanel, tambahkan lokasi API berikut di dalam `server` block yang sudah dibuat aaPanel. Jangan membuat `server` block kedua dengan port yang sama.
 
 ```nginx
 location = /api/tickets/events {
@@ -184,16 +156,23 @@ location / {
 
 Urutan ini menjaga `/api/...` dan `/tickets` dari fallback frontend. Endpoint events memakai SSE, jadi proxy buffering harus mati. Setelah mengubah konfigurasi, gunakan tombol Test/Reload Nginx aaPanel dan pastikan syntax valid. Dokumentasi aaPanel mencakup pengelolaan website dan reverse proxy: [Website](https://www.aapanel.com/docs/SubaaPanel/Website.html), [Proxy Project](https://www.aapanel.com/docs/Function/proxy.html).
 
-## 6. Migrations, akun awal, dan pengisian ticket
+## 6. Role database, akun awal, dan worker
 
-Jangan lanjutkan langkah ini di produksi sampai semua gate di bagian awal ditutup.
-
-- **Schema:** jalankan migrasi hanya dengan prosedur produksi yang menunjuk tepat ke `dompis_v3`, memakai akun migrator terpisah dan backup yang sudah diuji restore. Akun migrator tidak boleh tersedia pada service API/worker.
+- **Schema:** migrasi historis sudah selesai; jangan jalankan ulang importer. Untuk perubahan schema berikutnya, gunakan prosedur produksi yang menunjuk tepat ke `dompis_v3`, memakai akun migrator terpisah dan backup yang sudah diuji restore. Akun migrator tidak boleh tersedia pada service API/worker.
+- **Kontrol worker:** migration `0017_superadmin_sync_control.sql` membuat kontrol polling dengan default `polling_enabled=false` dan rate 20, serta permission `sync.manage`. Migration memberi grant kontrol minimum ke role `dompis_api`/`dompis_worker` bila role sudah ada saat migrasi, termasuk SELECT terbatas pada kolom ringkasan `sync_runs` untuk monitor API; verifikasi grant setelah migrasi. Jangan memakai role importer untuk salah satu service.
 - **Akun superadmin pertama:** `bun run auth:bootstrap` menolak `NODE_ENV=production`. Jangan menghapus guard, memasukkan hash password manual, atau memakai akun demo. Buat dan review prosedur bootstrap produksi yang diaudit sebelum login pertama.
-- **Ticket historis:** tidak otomatis tersalin saat deploy. Migrasi memerlukan snapshot sumber produksi yang disetujui, archive recovery key, kapasitas, restore rehearsal, serta rekonsiliasi.
-- **Sinkronisasi berjalan:** jangan set `SYNC_ENABLED=true` pada VPS saat ini. Worker lokal belum disetujui untuk produksi dan belum membuktikan kelengkapan data provider. Aktivasi memerlukan review reliability, batas request, role worker khusus, monitoring, dan persetujuan operasional.
+- **Ticket historis:** sudah dimuat satu kali. Runbook dan hasil verifikasi dicatat di handover; jangan mengulang `--apply` untuk manifest yang sudah sukses.
+- **Sinkronisasi berjalan:** unit [dompis-worker.service](../ops/systemd/dompis-worker.service) sudah disediakan, tetapi jangan dipasang/diaktifkan dulu. Belum ada bukti role produksi `dompis_worker` yang terpisah, `SYNC_DATABASE_URL`, URL/key QOSMIC yang valid, coverage lengkap, monitoring, atau persetujuan operasional. Jangan memakai kredensial importer (`dompis_legacy_writer`/`dompis_legacy_control`) sebagai role worker. Setelah rollout worker disetujui, superadmin dapat mengatur polling dari `/admin/sync`; key tetap di `/etc/dompis/dompis-worker.env`. Laman tidak dapat menjalankan systemd, dan resume ditolak bila heartbeat worker tidak fresh.
 
-Jika database kosong dan proses migrasi/sync belum dijalankan, Ticket Management tidak akan menampilkan data ticket. Lihat gate terkini sebelum cutover di [Execution Readiness](Execution-Readiness.md) dan [Migration Validation](Migration-Validation.md).
+### Panel kontrol sinkronisasi
+
+Migration `0017_superadmin_sync_control.sql` menambahkan dua tabel kontrol/heartbeat dan permission `sync.manage`. Nilai awal polling adalah **jeda** dengan batas 20 request/menit. Migration memberikan grant minimal hanya bila role `dompis_api` atau `dompis_worker` sudah ada; bila role worker belum ada ketika migration dijalankan, grant worker harus dimasukkan ke prosedur provisioning role tersendiri. Jangan menggunakan akun migrasi/import sebagai runtime.
+
+Sesudah rilis aplikasi yang memuat migration ini dipasang dan migrasinya diterapkan memakai prosedur migration produksi, login menggunakan superadmin aktif bercakupan global lalu buka `/admin/sync`. Pastikan proses worker belum diaktifkan sebelum seluruh gate rollout disetujui. Saat worker nanti disetujui dan aktif, halaman menampilkan heartbeat dan run terbaru, lalu superadmin dapat mengatur batas 1–50 request/menit atau melanjutkan polling. Resume meminta password saat ini dan hanya berhasil jika heartbeat worker berumur paling lama 45 detik. Pause mencegah admission request NOSSA berikutnya; request yang sudah berjalan boleh selesai.
+
+Halaman ini hanya mengendalikan polling di database. Ia tidak menyalakan/mematikan unit systemd, mengubah `SYNC_ENABLED`, ataupun membaca/mengubah API key. Jika worker offline, statusnya ditampilkan terputus dan resume ditolak. Rahasia tetap dikelola operator pada environment service worker.
+
+Ticket Management seharusnya membaca baseline historis yang telah dimuat setelah API memakai role dengan grant yang sesuai. Lihat [Execution Readiness](Execution-Readiness.md) dan [Migration Validation](Migration-Validation.md) untuk batasan kualitas data yang masih terbuka.
 
 ## 7. Pemeriksaan setelah preflight deployment
 

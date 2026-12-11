@@ -227,7 +227,7 @@ async function readTargetIdentity(target: SQL, address: PgTargetAddress, rolePur
 		fail('legacy_live_target_identity_or_role_rejected');
 	}
 	if (identity.canReadArchivePayload) fail('legacy_live_target_archive_access_too_broad');
-	if (rolePurpose === 'writer' && (!identity.canInsertTickets || !identity.canReadTicketIncident ||
+	if (rolePurpose === 'writer' && (!identity.canInsertTickets || !identity.canReadTicketId || !identity.canReadTicketIncident ||
 		!identity.canInsertArchive || !identity.canReadArchiveLegacyId || !identity.canReadArchiveRunId ||
 		!identity.canReadArchiveTicketId || !identity.canReadArchiveHash || !identity.canReadArchiveReason ||
 		!identity.canReadArchiveDisposition ||

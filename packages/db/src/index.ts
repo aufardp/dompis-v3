@@ -33,6 +33,15 @@ export { hasUserScopeGrant, loadAuthorizationContext, ticketAccessPredicate, typ
 export { writeNossaRejections, type NossaRejection, type NossaRejectionReason } from './nossa-rejection-writer';
 export { writeNossaTicketBatch, type NossaSyncStream, type NossaTicketWriteBatchInput, type NossaTicketWriteBatchResult, type NossaTicketWriteObservation } from './nossa-ticket-writer';
 export { appendAuditEvent, type AuditEventInput } from './audit';
+export {
+	readSyncControl,
+	updateSyncControlRow,
+	readSyncWorkerHeartbeat,
+	writeSyncWorkerHeartbeat,
+	type SyncControlPatch,
+	type SyncControlState,
+	type SyncWorkerHeartbeat
+} from './sync-control';
 export { createSession, findActiveLoginIdentity, revokeSession } from './authentication';
 export { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, buildTicketPredicates, type TicketListFilters, type TicketListPosition } from './tickets';
 export { getSemestaTrends, getWorkorderMatrix } from './reports';

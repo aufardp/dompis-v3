@@ -4,7 +4,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { SQL } from 'bun';
 
 const BOOTSTRAP_ROLE = 'superadmin';
-const APPROVED_PERMISSION_COUNT = 10;
+const APPROVED_PERMISSION_COUNT = 11;
 
 interface IdentityRow {
 	database_name: string;
@@ -201,7 +201,7 @@ async function main(): Promise<void> {
 					(SELECT count(*)::int FROM permissions) AS permission_count,
 					(SELECT count(*)::int FROM permissions WHERE code IN (
 						'tickets.read', 'reports.semesta.read', 'reports.workorder.read',
-						'reports.wo_hi.read', 'sync.monitor', 'organization.read',
+						'reports.wo_hi.read', 'sync.monitor', 'sync.manage', 'organization.read',
 						'organization.manage', 'users.read', 'users.manage', 'audit.read'
 					)) AS approved_permission_count,
 					(SELECT count(*)::int FROM role_permissions) AS grant_count,
@@ -210,7 +210,7 @@ async function main(): Promise<void> {
 						JOIN permissions p ON p.id = rp.permission_id
 						WHERE r.code = 'superadmin' AND p.code IN (
 							'tickets.read', 'reports.semesta.read', 'reports.workorder.read',
-							'reports.wo_hi.read', 'sync.monitor', 'organization.read',
+							'reports.wo_hi.read', 'sync.monitor', 'sync.manage', 'organization.read',
 							'organization.manage', 'users.read', 'users.manage', 'audit.read'
 						)) AS superadmin_grant_count,
 					(SELECT count(*)::int FROM role_permissions rp

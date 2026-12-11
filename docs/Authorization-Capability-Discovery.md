@@ -71,6 +71,8 @@ The source has additional guards on out-of-scope routes (technician, attendance,
 
 The approved superadmin permission catalog and role grants are seeded in local development by migration `0003_seed_superadmin_capabilities.sql`: ten permissions, ten grants to `superadmin`, zero grants to other roles. No user was provisioned and no user's global scope was changed. Other role grants remain denied. Static legacy evidence cannot resolve remaining decisions because legacy route checks conflict and some are explicitly unsafe.
 
+Migration `0017_superadmin_sync_control.sql` later adds `sync.manage` and its grant to the active `superadmin` role; the current catalog therefore contains eleven approved capabilities. This permission protects the superadmin worker-control page and API.
+
 ## Approval worksheet
 
 Use this section to record the owner decision. An empty cell means **deny**. Role name alone does not imply global scope. This worksheet is intentionally not pre-filled from legacy behavior.

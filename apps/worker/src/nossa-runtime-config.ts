@@ -52,6 +52,7 @@ export function readNossaRuntimeConfig(environment: RuntimeEnvironment): NossaRu
 	const apiKey = environment.QOSMIC_API_KEY ?? '';
 	const apiKeyHeader = 'Authorization' as const;
 	const apiKeyPrefix = 'Bearer ' as const;
+	// Keep validating the legacy env setting for compatibility; the admin DB control is the live rate source.
 	const rateText = environment.QOSMIC_RATE_PER_MIN?.trim() ?? '20';
 	if (!isValidDatabaseUrl(databaseUrl) || !isValidBaseUrl(baseUrl) || apiKey.length === 0 ||
 		!validHeader(`${apiKeyPrefix}${apiKey}`) ||

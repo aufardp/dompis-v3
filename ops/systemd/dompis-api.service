@@ -1,0 +1,23 @@
+[Unit]
+Description=DOMPIS V3 API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=www
+Group=www
+WorkingDirectory=/www/wwwroot/dompis-v3
+EnvironmentFile=/etc/dompis/dompis-api.env
+ExecStart=/usr/local/bin/bun /www/wwwroot/dompis-v3/apps/api/dist/index.js
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

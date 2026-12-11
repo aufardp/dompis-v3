@@ -8,6 +8,7 @@ import { runNossaSyncStream, type NossaSyncRunOrigin } from './nossa-sync-run';
 import type { NossaSyncCycleResult } from './nossa-sync-cycle';
 import type { NossaRuntimeConfigResult } from './nossa-runtime-config';
 import { createNossaRequestGate } from './nossa-request-gate';
+import { readNossaSyncControl } from './nossa-sync-control';
 
 const openPollIntervalMs = 2 * 60_000;
 const closedPollIntervalMs = 5 * 60_000;
@@ -149,11 +150,13 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	const now = options.now ?? Date.now;
 	const wait = options.wait ?? ((milliseconds) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
 	const requestGate = createNossaRequestGate(options.database, {
-		requestsPerMinute: options.config.requestsPerMinute,
+		requestsPerMinute: 50,
+		managedControl: true,
 		fetchImpl: options.fetchImpl ?? fetch,
 		wait
 	});
-	const fetchImpl = createRateLimitedFetch(options.config.requestsPerMinute, requestGate, wait, now, (event) => {
+	// The database gate owns the configurable rate; this local guard enforces only the provider maximum.
+	const fetchImpl = createRateLimitedFetch(50, requestGate, wait, now, (event) => {
 		if (event.type === 'opened') {
 			console.error({ event: 'nossa_sync_circuit_open', cooldown_seconds: event.cooldownMs / 1000 });
 		} else {
@@ -167,6 +170,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	let nextReviewAt = 0;
 	let reviewIncidentNext = true;
 	let authPauseLogged = false;
+	let controlFailureLogged = false;
 
 	const run = async (request: ReviewRequest, origin: NossaSyncRunOrigin = 'scheduled_poll') => {
 		const input: Omit<NossaPageFetchInput, 'offset'> = { ...request, baseUrl: options.config.baseUrl };
@@ -191,6 +195,20 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	};
 
 	while (!options.signal.aborted) {
+		let control: Awaited<ReturnType<typeof readNossaSyncControl>>;
+		try {
+			control = await readNossaSyncControl(options.database);
+			controlFailureLogged = false;
+		} catch {
+			if (!controlFailureLogged) console.error({ event: 'sync_worker_control_unavailable' });
+			controlFailureLogged = true;
+			await wait(1000);
+			continue;
+		}
+		if (!control.pollingEnabled) {
+			await wait(1000);
+			continue;
+		}
 		if (fetchImpl.isAuthPaused()) {
 			if (!authPauseLogged) {
 				console.error({ event: 'nossa_sync_paused', reason: 'unauthorized' });

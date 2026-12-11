@@ -11,6 +11,7 @@
 	import network from '@iconify-icons/lucide/network';
 	import arrowLeftRight from '@iconify-icons/lucide/arrow-left-right';
 	import scrollText from '@iconify-icons/lucide/scroll-text';
+import radio from '@iconify-icons/lucide/radio';
 	import logOut from '@iconify-icons/lucide/log-out';
 	import sun from '@iconify-icons/lucide/sun';
 	import moon from '@iconify-icons/lucide/moon';
@@ -66,6 +67,7 @@
 			links.push({ href: '/admin/organization/move', label: 'Pindah unit', icon: arrowLeftRight });
 		}
 		if (session.globalScope && permissions.has('audit.read')) links.push({ href: '/admin/audit', label: 'Audit log', icon: scrollText });
+		if (session.globalScope && permissions.has('sync.manage')) links.push({ href: '/admin/sync', label: 'Sinkronisasi', icon: radio });
 		return links;
 	}
 

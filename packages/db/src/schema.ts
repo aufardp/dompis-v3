@@ -381,6 +381,30 @@ export const syncCheckpoints = pgTable('sync_checkpoints', {
 	state: jsonb('state').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`)
 });
 
+/** Singleton operator-controlled polling state. Provider credentials remain in the worker environment. */
+export const syncControl = pgTable('sync_control', {
+	id: id(),
+	singleton: boolean('singleton').notNull().default(true).unique(),
+	pollingEnabled: boolean('polling_enabled').notNull().default(false),
+	requestsPerMinute: integer('requests_per_minute').notNull().default(20),
+	revision: bigint('revision', { mode: 'number' }).notNull().default(1),
+	updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+	updatedAt: timestamptz('updated_at').notNull().defaultNow()
+}, (table) => [
+	check('sync_control_singleton_check', sql`${table.singleton}`),
+	check('sync_control_rate_check', sql`${table.requestsPerMinute} BETWEEN 1 AND 50`),
+	check('sync_control_revision_check', sql`${table.revision} >= 1`)
+]);
+
+/** Latest observed worker process heartbeat; one scheduler process is supported. */
+export const syncWorkerHeartbeats = pgTable('sync_worker_heartbeats', {
+	id: id(),
+	singleton: boolean('singleton').notNull().default(true).unique(),
+	workerId: uuid('worker_id').notNull(),
+	heartbeatAt: timestamptz('heartbeat_at').notNull().defaultNow(),
+	appliedControlRevision: bigint('applied_control_revision', { mode: 'number' }).notNull()
+}, (table) => [check('sync_worker_heartbeat_singleton_check', sql`${table.singleton}`)]);
+
 export const syncQuarantine = pgTable('sync_quarantine', {
 	id: id(),
 	runId: uuid('run_id').notNull().references(() => syncRuns.id),

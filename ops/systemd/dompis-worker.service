@@ -1,0 +1,23 @@
+[Unit]
+Description=DOMPIS V3 NOSSA Sync Worker (disabled until production approval)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=www
+Group=www
+WorkingDirectory=/www/wwwroot/dompis-v3
+EnvironmentFile=/etc/dompis/dompis-worker.env
+ExecStart=/usr/local/bin/bun /www/wwwroot/dompis-v3/apps/worker/src/index.ts
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=60s
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

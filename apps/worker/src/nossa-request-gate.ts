@@ -6,6 +6,7 @@ type WaitFunction = (milliseconds: number) => Promise<void>;
 
 export interface NossaRequestGateOptions {
 	readonly requestsPerMinute: number;
+	readonly managedControl?: boolean;
 	readonly fetchImpl?: FetchFunction;
 	readonly wait?: WaitFunction;
 	readonly leaseMs?: number;
@@ -27,6 +28,7 @@ interface GateClaim {
 	readonly authPaused: boolean;
 	readonly circuitOpen: boolean;
 	readonly leaseExpired: boolean;
+	readonly pollingPaused: boolean;
 }
 
 interface GateRow {
@@ -79,8 +81,20 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 	let locallyPaused = false;
 	let locallyCircuitOpen = false;
 
-	async function claim(): Promise<GateClaim> {
+	async function claim(spacingMs: number): Promise<GateClaim> {
 		return database.begin(async (transaction) => {
+			if (options.managedControl) {
+				const [control] = await transaction<{ pollingEnabled: boolean; requestsPerMinute: number }[]>`
+					SELECT polling_enabled AS "pollingEnabled", requests_per_minute AS "requestsPerMinute"
+					FROM public.sync_control WHERE singleton=true FOR SHARE`;
+				if (!control || !Number.isSafeInteger(control.requestsPerMinute) || control.requestsPerMinute < 1 || control.requestsPerMinute > 50) {
+					throw new Error('sync_control_unavailable');
+				}
+				if (!control.pollingEnabled) {
+					return { token: null, waitMs: 0, authPaused: false, circuitOpen: false, leaseExpired: false, pollingPaused: true };
+				}
+				spacingMs = Math.ceil(60_000 / control.requestsPerMinute);
+			}
 			const [row] = await transaction<GateRow[]>`SELECT auth_paused AS "authPaused",
 				CASE WHEN next_allowed_at > clock_timestamp() THEN
 					CEIL(EXTRACT(EPOCH FROM (next_allowed_at - clock_timestamp())) * 1000)::bigint ELSE 0 END AS "spacingWaitMs",
@@ -90,18 +104,18 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 				lease_token IS NOT NULL AND lease_until <= clock_timestamp() AS "leaseExpired"
 				FROM public.sync_request_gate WHERE gate_key='nossa' FOR UPDATE`;
 			if (!row) throw new Error('nossa_request_gate_row_missing');
-			if (row.authPaused) return { token: null, waitMs: 0, authPaused: true, circuitOpen: false, leaseExpired: false };
+			if (row.authPaused) return { token: null, waitMs: 0, authPaused: true, circuitOpen: false, leaseExpired: false, pollingPaused: false };
 			if (row.circuitActive) {
-				return { token: null, waitMs: 0, authPaused: false, circuitOpen: true, leaseExpired: false };
+				return { token: null, waitMs: 0, authPaused: false, circuitOpen: true, leaseExpired: false, pollingPaused: false };
 			}
 			const delay = Math.max(Number(row.leaseWaitMs), Number(row.spacingWaitMs));
-			if (delay > 0) return { token: null, waitMs: Math.ceil(delay), authPaused: false, circuitOpen: false, leaseExpired: false };
+			if (delay > 0) return { token: null, waitMs: Math.ceil(delay), authPaused: false, circuitOpen: false, leaseExpired: false, pollingPaused: false };
 			const [reserved] = await transaction`UPDATE public.sync_request_gate SET
 				lease_token=gen_random_uuid(), lease_until=clock_timestamp() + (${leaseMs}::integer * interval '1 millisecond'),
 				next_allowed_at=clock_timestamp() + (${spacingMs}::integer * interval '1 millisecond'), updated_at=clock_timestamp()
 				WHERE gate_key='nossa' RETURNING lease_token AS token`;
 			if (!reserved?.token) throw new Error('nossa_request_gate_reservation_failed');
-			return { token: String(reserved.token), waitMs: 0, authPaused: false, circuitOpen: false, leaseExpired: row.leaseExpired };
+			return { token: String(reserved.token), waitMs: 0, authPaused: false, circuitOpen: false, leaseExpired: row.leaseExpired, pollingPaused: false };
 		});
 	}
 
@@ -132,12 +146,16 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 			if (init?.signal?.aborted) {
 				throw init.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
 			}
+			const spacingMs = Math.ceil(60_000 / options.requestsPerMinute);
 			let admission: GateClaim;
 			try {
-				admission = await claim();
+				admission = await claim(spacingMs);
 			} catch {
 				onGateError('admission');
 				return createNossaRequestGateFailureResponse();
+			}
+			if (admission.pollingPaused) {
+				return new Response(null, { status: 409, headers: { 'x-dompis-sync-control': 'paused' } });
 			}
 			if (admission.authPaused) {
 				if (!locallyPaused) emitGateEvent({ type: 'request_gate_auth_paused' });

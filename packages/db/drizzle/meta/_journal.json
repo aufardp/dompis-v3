@@ -120,6 +120,13 @@
       "when": 1796837553618,
       "tag": "0016_superb_black_widow",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796985117668,
+      "tag": "0017_superadmin_sync_control",
+      "breakpoints": true
     }
   ]
 }

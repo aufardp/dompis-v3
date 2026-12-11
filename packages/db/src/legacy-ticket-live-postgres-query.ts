@@ -4,6 +4,7 @@ export function buildLegacyLiveTargetIdentityQuery(): string {
 		role.rolsuper AS "isSuperuser", role.rolcreatedb AS "canCreateDatabase", role.rolcreaterole AS "canCreateRole",
 		role.rolreplication AS "canReplicate", role.rolbypassrls AS "bypassesRls",
 		has_table_privilege(current_user,'public.tickets','INSERT') AS "canInsertTickets",
+		has_column_privilege(current_user,'public.tickets','id','SELECT') AS "canReadTicketId",
 		has_column_privilege(current_user,'public.tickets','incident','SELECT') AS "canReadTicketIncident",
 		has_table_privilege(current_user,'public.ticket_legacy_archive','INSERT') AS "canInsertArchive",
 		has_column_privilege(current_user,'public.ticket_legacy_archive','legacy_ticket_id','SELECT') AS "canReadArchiveLegacyId",

@@ -1,4 +1,6 @@
-# Execution Readiness — 2026-12-03
+# Execution Readiness — 2026-12-03 (historical snapshot)
+
+> **Superseded for production history import:** on 2026-12-11 the owner verified the one-time import in production `dompis_v3`: 2,516,815 canonical tickets, 2,516,857 archive rows (2,516,815 imported and 42 quarantined), and a succeeded run/checkpoint. The detailed pre-import gates and counts below describe the state as of 2026-12-03 and must not be read as current production counts. This does not approve live NOSSA worker activation or settle report/classification parity. See [Deployment aaPanel/Proxmox](Deployment-aaPanel-Proxmox.md) and the latest [Handover](Handover.md).
 
 ## Status
 
