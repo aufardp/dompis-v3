@@ -6,6 +6,22 @@ export function getLegacyLiveMysqlSqlOptions(connectionTimeoutSeconds = 5) {
 	return { max: 1, connectionTimeout: connectionTimeoutSeconds, tls: 'require' as const };
 }
 
+export type LegacyLiveMysqlClientOptions = {
+	readonly adapter: 'mysql';
+	readonly hostname: string;
+	readonly port: number;
+	readonly database: string;
+	readonly username: string;
+	readonly password: string;
+	readonly max: 1;
+	readonly connectionTimeout: number;
+	readonly tls: 'require';
+};
+
+export type LegacyLiveMysqlClientOptionsResult =
+	| { readonly ok: true; readonly options: LegacyLiveMysqlClientOptions }
+	| { readonly ok: false; readonly error: 'legacy_mysql_url_invalid' };
+
 export interface LegacyLiveMysqlConnectionConfig {
 	readonly host: string;
 	readonly port: number;
@@ -38,6 +54,39 @@ export function getLegacyLiveMysqlConnectionConfig(
 			return { ok: false, error: 'legacy_mysql_url_invalid' };
 		}
 		return { ok: true, config: { host: url.hostname, port, database, username } };
+	} catch {
+		return { ok: false, error: 'legacy_mysql_url_invalid' };
+	}
+}
+
+/** Builds Bun.SQL options from an encoded DSN, decoding credentials before the driver receives them. */
+export function getLegacyLiveMysqlClientOptions(
+	environment: Readonly<Record<string, string | undefined>>,
+	connectionTimeoutSeconds = 5
+): LegacyLiveMysqlClientOptionsResult {
+	const connection = getLegacyLiveMysqlConnectionConfig(environment);
+	if (!connection.ok || !Number.isSafeInteger(connectionTimeoutSeconds) || connectionTimeoutSeconds < 1) {
+		return { ok: false, error: 'legacy_mysql_url_invalid' };
+	}
+	try {
+		const rawUrl = environment.LEGACY_MYSQL_READ_URL?.trim();
+		if (!rawUrl) return { ok: false, error: 'legacy_mysql_url_invalid' };
+		const url = new URL(rawUrl);
+		const password = decodeURIComponent(url.password);
+		if (!password) return { ok: false, error: 'legacy_mysql_url_invalid' };
+		return {
+			ok: true,
+			options: {
+				adapter: 'mysql',
+				hostname: connection.config.host,
+				port: connection.config.port,
+				database: connection.config.database,
+				username: connection.config.username,
+				password,
+				...getLegacyLiveMysqlSqlOptions(connectionTimeoutSeconds),
+				max: 1 as const
+			}
+		};
 	} catch {
 		return { ok: false, error: 'legacy_mysql_url_invalid' };
 	}

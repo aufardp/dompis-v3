@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import {
 	getLegacyLiveMysqlSqlOptions,
+	getLegacyLiveMysqlClientOptions,
 	buildLegacyLiveTicketPageQuery,
 	decodeLegacyLiveTicketPage,
 	getLegacyLiveMysqlConnectionConfig
@@ -18,6 +19,19 @@ test('requires a MySQL URL with explicit database and valid port without exposin
 
 test('requires TLS for MySQL 8 password authentication without enabling public key retrieval', () => {
 	expect(getLegacyLiveMysqlSqlOptions()).toEqual({ max: 1, connectionTimeout: 5, tls: 'require' });
+});
+
+test('decodes percent-encoded MySQL URL credentials before creating the client options', () => {
+	const result = getLegacyLiveMysqlClientOptions({
+		LEGACY_MYSQL_READ_URL: 'mysql://reader:p%40ss%2Fword%25%23@192.168.88.8:3306/dompis_db'
+	});
+	expect(result).toEqual({
+		ok: true,
+		options: {
+			adapter: 'mysql', hostname: '192.168.88.8', port: 3306, database: 'dompis_db',
+			username: 'reader', password: 'p@ss/word%#', max: 1, connectionTimeout: 5, tls: 'require'
+		}
+	});
 });
 
 test('builds bounded ordered keyset query with only allowlisted legacy fields', () => {
