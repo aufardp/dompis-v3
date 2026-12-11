@@ -146,10 +146,11 @@ async function readSourceDescriptor(source: SQL): Promise<SourceDescriptor> {
 		ORDER BY TABLE_NAME, ORDINAL_POSITION` as Readonly<Record<string, unknown>>[];
 	const ticketColumns = columns.filter((column) => column.tableName === 'ticket').map((column) => column.columnName);
 	const expectedTicketColumns = legacyTicketArchiveFields.map(([fieldName]) => fieldName);
+	const actualTicketColumnSet = new Set(ticketColumns);
 	const lookupColumns = new Set(columns.filter((column) => column.tableName === 'source_vlookup').map((column) => column.columnName));
 	const expectedLookupColumns = ['value_id', 'jenis_tiket', 'customer_type_key', 'jenis_tiket_2_val', 'realm_b2b', 'flag_1'];
 	if (ticketColumns.length !== expectedTicketColumns.length ||
-		expectedTicketColumns.some((column, index) => ticketColumns[index] !== column) ||
+		expectedTicketColumns.some((column) => !actualTicketColumnSet.has(column)) ||
 		expectedLookupColumns.some((column) => !lookupColumns.has(column))) {
 		fail('legacy_mysql_source_schema_mismatch');
 	}
