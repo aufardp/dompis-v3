@@ -72,6 +72,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function readLegacyMigrationCheckpointState(value: unknown): Record<string, unknown> | null {
+	if (isRecord(value)) return value;
+	if (typeof value !== 'string') return null;
+	try {
+		const parsed: unknown = JSON.parse(value);
+		return isRecord(parsed) ? parsed : null;
+	} catch {
+		return null;
+	}
+}
+
 function asSafeInteger(value: unknown): number | null {
 	const numericValue = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
 	return Number.isSafeInteger(numericValue) && numericValue >= 0 ? numericValue : null;
@@ -464,14 +475,24 @@ async function createOrResumeRun(
 		FROM public.sync_checkpoints c LEFT JOIN public.sync_runs r ON r.id=c.last_run_id
 		WHERE c.stream=${stream}`;
 	if (existing) {
-		if (!isRecord(existing.state) || existing.state.manifestFingerprint !== manifestFingerprint ||
+		const checkpointState = readLegacyMigrationCheckpointState(existing.state);
+		if (!checkpointState || checkpointState.format !== manifest.format ||
+			checkpointState.manifestFingerprint !== manifestFingerprint ||
+			checkpointState.highWaterLegacyTicketId !== manifest.source.highWaterLegacyTicketId ||
+			checkpointState.sourceRowCount !== manifest.source.rowCount ||
 			typeof existing.runId !== 'string' || !['running', 'partial', 'failed', 'succeeded'].includes(String(existing.status))) {
 			fail('legacy_live_checkpoint_manifest_mismatch');
 		}
-		const checkpointPosition = asSafeInteger(existing.state.lastCommittedLegacyTicketId);
+		const checkpointPosition = asSafeInteger(checkpointState.lastCommittedLegacyTicketId);
 		if (checkpointPosition === null || checkpointPosition > manifest.source.highWaterLegacyTicketId ||
 			(checkpointPosition !== 0 && !manifest.pages.some((page) => page.lastLegacyTicketId === checkpointPosition))) {
 			fail('legacy_live_checkpoint_position_invalid');
+		}
+		if (typeof existing.state === 'string') {
+			const normalized = await controlDb`UPDATE public.sync_checkpoints SET state=${checkpointState}
+				WHERE stream=${stream} AND last_run_id=${existing.runId}::uuid AND jsonb_typeof(state)='string'
+				AND state #>> '{}'=${existing.state} RETURNING id`;
+			if (normalized.length !== 1) fail('legacy_live_checkpoint_normalization_failed');
 		}
 		const alreadySucceeded = existing.status === 'succeeded';
 		if (!alreadySucceeded) {
@@ -492,7 +513,7 @@ async function createOrResumeRun(
 			sourceRowCount: manifest.source.rowCount
 		};
 		const inserted = await transaction`INSERT INTO public.sync_checkpoints(stream,last_run_id,state)
-			VALUES(${stream},${run.id}::uuid,${JSON.stringify(initialState)}::jsonb) RETURNING id`;
+			VALUES(${stream},${run.id}::uuid,${initialState}) RETURNING id`;
 		if (inserted.length !== 1) fail('legacy_live_checkpoint_registration_failed');
 		return { id: run.id, stream, checkpointPosition: 0, alreadySucceeded: false };
 	});
