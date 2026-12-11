@@ -46,7 +46,7 @@ export interface RunNossaSyncStreamInput {
 }
 
 /** Create a durable sync run, apply one provisional scan through the ticket writer, and finish it partial. */
-export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promise<NossaSyncCycleResult> {
+export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promise<NossaSyncCycleResult & { readonly runId: string }> {
 	const stream = input.resource === 'nossa' ? 'open' : 'closed';
 	if (input.request.resource !== input.resource) throw new Error('nossa_sync_stream_resource_mismatch');
 	const catalog = await loadNossaCatalogSnapshot(input.database);
@@ -68,7 +68,7 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 		const completion = getNossaSyncRunCompletion(result);
 		const updated = await input.database`UPDATE public.sync_runs SET pages=pages+${result.pagesFetched},status=${completion.status},finished_at=transaction_timestamp(),error_code=${completion.errorCode} WHERE id=${run.id}::uuid AND status='running' RETURNING id`;
 		if (updated.length !== 1) throw new Error('nossa_sync_run_finalize_failed');
-		return result;
+		return { ...result, runId: String(run.id) };
 	} catch {
 		await input.database`UPDATE public.sync_runs SET status='failed',finished_at=transaction_timestamp(),error_code='sync_cycle_failed' WHERE id=${run.id}::uuid AND status='running'`;
 		throw new Error('nossa_sync_cycle_failed');

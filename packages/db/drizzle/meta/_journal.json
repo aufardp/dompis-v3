@@ -127,6 +127,13 @@
       "when": 1796985117668,
       "tag": "0017_superadmin_sync_control",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797010538537,
+      "tag": "0018_superadmin_bulk_nossa_ingestion",
+      "breakpoints": true
     }
   ]
 }

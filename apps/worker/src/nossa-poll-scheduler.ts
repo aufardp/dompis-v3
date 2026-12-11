@@ -1,4 +1,5 @@
 import { reviewOldIncident, reviewWeek, type ReviewRequest } from './nossa-review';
+import { randomUUID } from 'node:crypto';
 import type { SQL } from 'bun';
 import type { NossaWindowResource } from '@dompis/contracts';
 import type { NossaPageFetchInput, NossaPageFetchOptions } from './nossa-client';
@@ -9,6 +10,7 @@ import type { NossaSyncCycleResult } from './nossa-sync-cycle';
 import type { NossaRuntimeConfigResult } from './nossa-runtime-config';
 import { createNossaRequestGate } from './nossa-request-gate';
 import { readNossaSyncControl } from './nossa-sync-control';
+import { maintainNossaIncidentBatchQueue, processOneNossaIncidentBatchItem } from './nossa-incident-batch-queue';
 
 const openPollIntervalMs = 2 * 60_000;
 const closedPollIntervalMs = 5 * 60_000;
@@ -25,6 +27,7 @@ type RateLimitedFetch = FetchFunction & {
 	readonly isAuthPaused: () => boolean;
 	readonly isCircuitOpen: () => boolean;
 };
+type ExactRunResult = NossaSyncCycleResult & { readonly runId: string };
 const circuitFailureThreshold = 3;
 const circuitCooldownMs = 30_000;
 
@@ -138,6 +141,7 @@ export function createRateLimitedFetch(
 
 export interface NossaPollSchedulerOptions {
 	readonly database: SQL;
+	readonly workerId?: string;
 	readonly config: EnabledNossaRuntimeConfig;
 	readonly signal: AbortSignal;
 	readonly fetchImpl?: FetchFunction;
@@ -148,6 +152,7 @@ export interface NossaPollSchedulerOptions {
 /** Run open and recent-closed scans serially, with one shared request-rate gate and no checkpoint writes. */
 export async function runNossaPollScheduler(options: NossaPollSchedulerOptions): Promise<void> {
 	const now = options.now ?? Date.now;
+	const queueWorkerId = options.workerId ?? randomUUID();
 	const wait = options.wait ?? ((milliseconds) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
 	const requestGate = createNossaRequestGate(options.database, {
 		requestsPerMinute: 50,
@@ -171,8 +176,10 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	let reviewIncidentNext = true;
 	let authPauseLogged = false;
 	let controlFailureLogged = false;
+	let nextManualQueueAt = 0;
+	let nextQueueMaintenanceAt = 0;
 
-	const run = async (request: ReviewRequest, origin: NossaSyncRunOrigin = 'scheduled_poll') => {
+	const run = async (request: ReviewRequest, origin: NossaSyncRunOrigin = 'scheduled_poll'): Promise<ExactRunResult | undefined> => {
 		const input: Omit<NossaPageFetchInput, 'offset'> = { ...request, baseUrl: options.config.baseUrl };
 		try {
 			const result = await runNossaSyncStream({
@@ -206,6 +213,11 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 			continue;
 		}
 		if (!control.pollingEnabled) {
+			if (now() >= nextQueueMaintenanceAt) {
+				try { await maintainNossaIncidentBatchQueue(options.database, now()); }
+				catch { console.error({ event: 'nossa_incident_batch_queue_maintenance_failed' }); }
+				nextQueueMaintenanceAt = now() + 60_000;
+			}
 			await wait(1000);
 			continue;
 		}
@@ -231,15 +243,29 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		}
 		if (options.signal.aborted || fetchImpl.isAuthPaused()) continue;
 		currentTime = now();
-		if (!options.signal.aborted && currentTime >= nextReviewAt && currentTime < Math.min(nextOpenAt, nextClosedAt)) {
-			const review = reviewIncidentNext ? reviewOldIncident : reviewWeek;
+		let manualItemProcessed = false;
+		if (currentTime >= nextManualQueueAt && currentTime < Math.min(nextOpenAt, nextClosedAt)) {
 			try {
-				await review(options.database, currentTime, run);
+				manualItemProcessed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
+					const bound = formatNossaWibSecond(Math.floor(now() / 1000));
+					return run({ resource, incident, limit: pageLimit, dateFrom: bound, dateTo: bound }, 'incident_review');
+				});
 			} catch {
-				console.error({ event: 'nossa_review_failed', task: reviewIncidentNext ? 'incident' : 'week' });
+				console.error({ event: 'nossa_incident_batch_queue_failed' });
 			}
-			reviewIncidentNext = !reviewIncidentNext;
-			nextReviewAt = now() + nossaReviewIntervalMs;
+			nextManualQueueAt = now() + 5_000;
+		}
+		if (!options.signal.aborted && currentTime >= nextReviewAt && currentTime < Math.min(nextOpenAt, nextClosedAt)) {
+			if (!manualItemProcessed) {
+				const review = reviewIncidentNext ? reviewOldIncident : reviewWeek;
+				try {
+					await review(options.database, currentTime, run);
+				} catch {
+					console.error({ event: 'nossa_review_failed', task: reviewIncidentNext ? 'incident' : 'week' });
+				}
+				reviewIncidentNext = !reviewIncidentNext;
+				nextReviewAt = now() + nossaReviewIntervalMs;
+			}
 		}
 		const nextRunAt = Math.min(nextOpenAt, nextClosedAt, nextReviewAt);
 		await wait(Math.max(1, Math.min(1000, nextRunAt - now())));

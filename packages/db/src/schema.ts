@@ -334,6 +334,65 @@ export const syncRuns = pgTable('sync_runs', {
 	index('sync_runs_stream_started').on(table.stream, table.startedAt.desc())
 ]);
 
+/** Durable, creator-scoped queue for exact NOSSA incident refreshes. */
+export const syncIngestionBatches = pgTable('sync_ingestion_batches', {
+	id: id(),
+	createdBy: uuid('created_by').notNull().references(() => users.id, { onDelete: 'cascade' }),
+	requestId: uuid('request_id').notNull(),
+	requestHash: bytea('request_hash').notNull(),
+	status: text('status').notNull().default('queued'),
+	totalItems: integer('total_items').notNull(),
+	completedItems: integer('completed_items').notNull().default(0),
+	succeededItems: integer('succeeded_items').notNull().default(0),
+	notFoundItems: integer('not_found_items').notNull().default(0),
+	failedItems: integer('failed_items').notNull().default(0),
+	expiredItems: integer('expired_items').notNull().default(0),
+	createdAt: timestamptz('created_at').notNull().defaultNow(),
+	startedAt: timestamptz('started_at'),
+	finishedAt: timestamptz('finished_at'),
+	expiresAt: timestamptz('expires_at').notNull(),
+	itemsPurgedAt: timestamptz('items_purged_at')
+}, (table) => [
+	unique('sync_ingestion_batches_creator_request_unique').on(table.createdBy, table.requestId),
+	check('sync_ingestion_batches_hash_length_check', sql`octet_length(${table.requestHash})=32`),
+	check('sync_ingestion_batches_status_check', sql`${table.status} IN ('queued','processing','succeeded','partial','failed','expired')`),
+	check('sync_ingestion_batches_total_check', sql`${table.totalItems} BETWEEN 1 AND 200`),
+	check('sync_ingestion_batches_counters_check', sql`${table.completedItems} BETWEEN 0 AND ${table.totalItems} AND ${table.succeededItems} >= 0 AND ${table.notFoundItems} >= 0 AND ${table.failedItems} >= 0 AND ${table.expiredItems} >= 0 AND ${table.completedItems}=${table.succeededItems}+${table.notFoundItems}+${table.failedItems}+${table.expiredItems}`),
+	check('sync_ingestion_batches_terminal_check', sql`(${table.status} IN ('queued','processing') AND ${table.finishedAt} IS NULL) OR (${table.status} IN ('succeeded','partial','failed','expired') AND ${table.finishedAt} IS NOT NULL)`),
+	index('sync_ingestion_batches_creator_created').on(table.createdBy, table.createdAt.desc()),
+	index('sync_ingestion_batches_expiry').on(table.expiresAt).where(sql`${table.itemsPurgedAt} IS NULL`)
+]);
+
+export const syncIngestionBatchItems = pgTable('sync_ingestion_batch_items', {
+	id: id(),
+	batchId: uuid('batch_id').notNull().references(() => syncIngestionBatches.id, { onDelete: 'cascade' }),
+	incident: varchar('incident', { length: 32 }).notNull(),
+	position: integer('position').notNull(),
+	status: text('status').notNull().default('queued'),
+	attempts: integer('attempts').notNull().default(0),
+	leaseWorkerId: uuid('lease_worker_id'),
+	leaseUntil: timestamptz('lease_until'),
+	sourceEndpoint: text('source_endpoint'),
+	runId: uuid('run_id').references(() => syncRuns.id),
+	outcome: text('outcome'),
+	errorCode: text('error_code'),
+	createdAt: timestamptz('created_at').notNull().defaultNow(),
+	startedAt: timestamptz('started_at'),
+	finishedAt: timestamptz('finished_at')
+}, (table) => [
+	unique('sync_ingestion_batch_items_batch_incident_unique').on(table.batchId, table.incident),
+	unique('sync_ingestion_batch_items_batch_position_unique').on(table.batchId, table.position),
+	check('sync_ingestion_batch_items_incident_check', sql`${table.incident} ~ '^[A-Z0-9_-]{1,32}$'`),
+	check('sync_ingestion_batch_items_status_check', sql`${table.status} IN ('queued','processing','succeeded','not_found','failed','expired')`),
+	check('sync_ingestion_batch_items_attempts_check', sql`${table.attempts} >= 0`),
+	check('sync_ingestion_batch_items_lease_check', sql`(${table.status}='processing' AND ${table.leaseWorkerId} IS NOT NULL AND ${table.leaseUntil} IS NOT NULL) OR (${table.status}<>'processing' AND ${table.leaseWorkerId} IS NULL AND ${table.leaseUntil} IS NULL)`),
+	check('sync_ingestion_batch_items_outcome_check', sql`${table.outcome} IS NULL OR ${table.outcome} IN ('inserted','updated','unchanged')`),
+	check('sync_ingestion_batch_items_endpoint_check', sql`${table.sourceEndpoint} IS NULL OR ${table.sourceEndpoint} IN ('nossa','nossa_closed')`),
+	index('sync_ingestion_batch_items_queue').on(table.createdAt, table.position).where(sql`${table.status}='queued'`),
+	index('sync_ingestion_batch_items_expired_lease').on(table.leaseUntil).where(sql`${table.status}='processing'`),
+	index('sync_ingestion_batch_items_batch_status').on(table.batchId, table.status)
+]);
+
 /** One durable admission state per shared NOSSA credential budget. */
 export const syncRequestGate = pgTable('sync_request_gate', {
 	/** The fixed provider key, currently only `nossa`. */

@@ -7,6 +7,13 @@ export type ReadinessState =
 
 export { normalizeIncident } from './incident';
 export type { IncidentNormalization, IncidentNormalizationError } from './incident';
+export {
+	maxNossaIncidentBatchInputLength,
+	maxNossaIncidentBatchSize,
+	maxNossaIncidentBatchTokens,
+	parseNossaIncidentBatchInput
+} from './nossa-incident-batch-input';
+export type { NossaIncidentBatchInputError, NossaIncidentBatchInputResult } from './nossa-incident-batch-input';
 export { classifyOperationalBucket, OPERATIONAL_BUCKET_RULE_VERSION, resolveOperationalBucket } from './operational-bucket';
 export type { OperationalBucket, OperationalBucketFacts } from './operational-bucket';
 export { createSourceVlookupResolver, DuplicateSourceVlookupKeyError } from './source-vlookup';

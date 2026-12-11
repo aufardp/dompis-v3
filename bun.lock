@@ -23,6 +23,9 @@
     "apps/web": {
       "name": "@dompis/web",
       "version": "0.1.0",
+      "dependencies": {
+        "@dompis/contracts": "workspace:*",
+      },
       "devDependencies": {
         "@iconify-icons/lucide": "2.0.41",
         "@iconify/svelte": "5.2.5",

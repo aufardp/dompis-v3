@@ -74,3 +74,6 @@ bun run db:migrate
 Read the latest [Handover](Handover.md), [Implementation Plan](Implementation-Plan.md), and [Execution Readiness](Execution-Readiness.md) before choosing a task. Phase 3B is complete for best-effort sync under ADR-089. Runs remain partial and do not advance coverage checkpoints. Phase 6 performance/security acceptance and Phase 7 cutover requirements still apply to production.
 
 The local `AGENTS.md`, agent prompts, and skills are excluded from Git by repository policy. They are optional local agent instructions; this guide and the tracked product documentation are the shared project reference. The legacy project remains read-only evidence at `/Users/pakbreng/Projects/dompis_v2`.
+
+## Superadmin exact-incident queue
+The `/admin/nossa-ingestion` page requires an active global superadmin with `sync.manage`. Apply the reviewed Drizzle migration `0018_superadmin_bulk_nossa_ingestion.sql` before deploying the API and worker revisions that use the queue. The existing worker must be deployed and enabled; manual requests remain queued while global polling is paused and scheduled open/closed polls keep priority. This feature performs exact incident refreshes, not CSV import or full-table backfill. Do not enable production use until migration grants, worker role privileges, pause/rate behavior and retention are reviewed for the target deployment.

@@ -1,0 +1,217 @@
+<script lang="ts">
+	import { onDestroy, onMount } from 'svelte';
+	import { parseNossaIncidentBatchInput, type NossaIncidentBatchInputResult } from '@dompis/contracts';
+
+	type BatchItem = { incident: string; status: 'queued' | 'processing' | 'succeeded' | 'not_found' | 'failed' | 'expired'; attempts: number; sourceEndpoint: string | null; outcome: string | null; errorCode: string | null; startedAt: string | null; finishedAt: string | null };
+	type Batch = { id: string; requestId: string; status: string; totalItems: number; completedItems: number; succeededItems: number; notFoundItems: number; failedItems: number; expiredItems: number; createdAt: string; startedAt: string | null; finishedAt: string | null; expiresAt: string; duplicateCount: number; items: BatchItem[] };
+	type ApiError = { error?: string; invalid?: string[]; invalidCount?: number };
+	type Session = { userId: string; globalScope: boolean; permissions: string[] };
+
+	let input = $state('');
+	let parsed = $derived<NossaIncidentBatchInputResult>(parseNossaIncidentBatchInput(input));
+	let batch = $state<Batch | null>(null);
+	let requestId = $state('');
+	let submitting = $state(false);
+	let loading = $state(true);
+	let allowed = $state(false);
+	let notice = $state('');
+	let noticeError = $state(false);
+	let refreshTimer: ReturnType<typeof setInterval> | undefined;
+	let storageKey = '';
+
+	onMount(() => { void initialize(); });
+	onDestroy(() => { if (refreshTimer) clearInterval(refreshTimer); });
+
+	async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+		const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init });
+		if (!response.ok) {
+			let code = `http_${response.status}`;
+			try { const body = await response.json() as ApiError; if (body.error) code = body.error; } catch { /* HTTP status remains useful. */ }
+			throw new Error(code);
+		}
+		return await response.json() as T;
+	}
+
+	async function initialize(): Promise<void> {
+		try {
+			const session = await requestJson<Session>('/auth/me');
+			allowed = session.globalScope && session.permissions.includes('sync.manage');
+			if (!allowed) return;
+			storageKey = `dompis-nossa-incident-batch:${session.userId}`;
+			try {
+				const saved = sessionStorage.getItem(storageKey);
+				if (saved) {
+					const state = JSON.parse(saved) as { requestId?: string; incidents?: string[] };
+					if (typeof state.requestId === 'string' && Array.isArray(state.incidents) && state.incidents.every((value) => typeof value === 'string')) {
+						requestId = state.requestId;
+						input = state.incidents.join('\n');
+					}
+				}
+			} catch { /* Recovery is optional when browser storage is unavailable. */ }
+			if (requestId) await loadBatch(false);
+			refreshTimer = setInterval(() => {
+				if (document.visibilityState === 'visible' && batch && !isTerminal(batch.status)) void loadBatch(false);
+			}, 5000);
+		} catch {
+			notice = 'Sesi tidak aktif atau halaman belum dapat dimuat.';
+			noticeError = true;
+		} finally { loading = false; }
+	}
+
+	function isTerminal(status: string): boolean { return ['succeeded', 'partial', 'failed', 'expired'].includes(status); }
+
+	async function csrfToken(): Promise<string> {
+		const response = await requestJson<{ csrfToken: string }>('/auth/csrf');
+		return response.csrfToken;
+	}
+
+	function rememberRequest(id: string, incidents: readonly string[]): void {
+		requestId = id;
+		try { sessionStorage.setItem(storageKey, JSON.stringify({ requestId: id, incidents })); } catch { /* Server-side idempotency remains available for this page session. */ }
+	}
+
+	async function submit(ids: readonly string[], id: string): Promise<void> {
+		submitting = true;
+		notice = '';
+		rememberRequest(id, ids);
+		try {
+			const token = await csrfToken();
+			const response = await requestJson<{ batch: Batch; replayed: boolean }>('/api/admin/nossa/incident-batches', {
+				method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+				body: JSON.stringify({ requestId: id, incidents: ids })
+			});
+			batch = response.batch;
+			notice = response.replayed ? 'Permintaan yang sama ditemukan; status batch dipulihkan.' : 'Permintaan masuk antrean.';
+			noticeError = false;
+		} catch (cause) {
+			notice = cause instanceof Error && cause.message === 'incident_batch_request_conflict'
+				? 'ID permintaan ini sudah dipakai untuk daftar berbeda. Buat daftar baru.'
+				: 'Permintaan belum mendapat konfirmasi. Gunakan “Lanjutkan pengiriman” untuk mengulang dengan ID yang sama.';
+			noticeError = true;
+		} finally { submitting = false; }
+	}
+
+	async function submitCurrent(): Promise<void> {
+		if (!parsed.ok) return;
+		await submit(parsed.incidents, crypto.randomUUID());
+	}
+
+	async function resumeRequest(): Promise<void> {
+		if (parsed.ok && requestId) await submit(parsed.incidents, requestId);
+	}
+
+	async function loadBatch(showNotice = true): Promise<void> {
+		if (!requestId) return;
+		try {
+			const response = await requestJson<{ batch: Batch }>(`/api/admin/nossa/incident-batches/${encodeURIComponent(requestId)}`);
+			batch = response.batch;
+			if (showNotice) { notice = 'Status batch diperbarui.'; noticeError = false; }
+		} catch (cause) {
+			if (showNotice) { notice = cause instanceof Error && cause.message === 'incident_batch_not_found' ? 'Batch belum ditemukan. Anda dapat melanjutkan pengiriman dengan ID permintaan yang sama.' : 'Status batch belum dapat dimuat.'; noticeError = true; }
+		}
+	}
+
+	async function retryFailed(): Promise<void> {
+		if (!batch) return;
+		const failed = batch.items.filter((item) => item.status === 'failed').map((item) => item.incident);
+		if (!failed.length) return;
+		input = failed.join('\n');
+		batch = null;
+		requestId = '';
+		await submit(failed, crypto.randomUUID());
+	}
+
+	function startNew(): void {
+		input = '';
+		batch = null;
+		requestId = '';
+		try { sessionStorage.removeItem(storageKey); } catch { /* Optional recovery storage. */ }
+		notice = '';
+	}
+
+	function statusLabel(status: string): string {
+		return ({ queued: 'Menunggu', processing: 'Diproses', succeeded: 'Berhasil', not_found: 'Tidak ditemukan', failed: 'Gagal', expired: 'Kedaluwarsa' } as Record<string, string>)[status] ?? status;
+	}
+
+	function formatTime(value: string | null): string {
+		if (!value) return '—';
+		return new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(new Date(value));
+	}
+</script>
+
+<svelte:head>
+	<title>Tarik incident NOSSA · DOMPIS</title>
+	<meta name="description" content="Tarik ulang daftar incident secara terbatas melalui worker DOMPIS." />
+</svelte:head>
+
+<main class="ingestion-page">
+	<header class="page-heading"><div><p class="eyebrow">ADMINISTRASI · NOSSA</p><h1>Tarik incident NOSSA</h1><p>Masukkan daftar incident untuk diperiksa ulang melalui antrean worker.</p></div>
+		<button type="button" class="secondary" onclick={() => void loadBatch()} disabled={!requestId || submitting}>Muat status</button>
+	</header>
+	{#if loading}<section class="panel" aria-live="polite">Memeriksa akses…</section>
+	{:else if !allowed}<section class="panel alert" role="alert"><strong>Akses tidak tersedia</strong><p>Halaman ini hanya tersedia untuk superadmin global dengan izin sinkronisasi.</p></section>
+	{:else}
+		{#if notice}<p class:alert-text={noticeError} class="notice" role={noticeError ? 'alert' : 'status'}>{notice}</p>{/if}
+		<section class="panel">
+			<h2>Daftar incident</h2>
+			<p class="hint">Maksimal 200 incident unik. Pisahkan dengan baris baru, spasi, koma, atau titik koma. ID mengikuti format NOSSA v3 (1–32 karakter A–Z, angka, garis bawah, atau strip).</p>
+			<label for="incident-list">Incident</label>
+			<textarea id="incident-list" bind:value={input} rows="8" maxlength="8000" placeholder="INC123456789\nINC987654321" disabled={submitting}></textarea>
+			<div class="validation" aria-live="polite">
+				{#if parsed.ok}<span class="valid">{parsed.incidents.length} incident siap · {parsed.duplicateCount} duplikat dihapus</span>
+				{:else if parsed.reason === 'empty_input'}<span>Belum ada incident.</span>
+				{:else}<span class="invalid">Daftar belum valid ({parsed.reason})</span>{#if parsed.invalid.length}<small>Contoh tidak valid: {parsed.invalid.join(', ')}{parsed.invalidCount > parsed.invalid.length ? ` dan ${parsed.invalidCount - parsed.invalid.length} lainnya` : ''}</small>{/if}{/if}
+			</div>
+			<div class="actions">
+				<button type="button" class="primary" onclick={() => void submitCurrent()} disabled={!parsed.ok || submitting}>{submitting ? 'Mengirim…' : 'Tarik incident'}</button>
+				{#if requestId}<button type="button" class="secondary" onclick={() => void resumeRequest()} disabled={!parsed.ok || submitting}>Lanjutkan pengiriman</button>{/if}
+				<button type="button" class="secondary" onclick={startNew} disabled={submitting}>Daftar baru</button>
+			</div>
+		</section>
+		{#if batch}
+			<section class="panel results">
+				<div class="result-heading"><div><h2>Hasil batch</h2><p>Dibuat {formatTime(batch.createdAt)} · kedaluwarsa {formatTime(batch.expiresAt)}</p></div><span class="state">{statusLabel(batch.status)}</span></div>
+				<div class="summary" aria-label="Ringkasan hasil">
+					<div><strong>{batch.completedItems}/{batch.totalItems}</strong><span>Selesai</span></div>
+					<div><strong>{batch.succeededItems}</strong><span>Berhasil</span></div>
+					<div><strong>{batch.notFoundItems}</strong><span>Tidak ditemukan</span></div>
+					<div><strong>{batch.failedItems}</strong><span>Gagal</span></div>
+					<div><strong>{batch.expiredItems}</strong><span>Kedaluwarsa</span></div>
+				</div>
+				<p class="hint">Polling open/closed didahulukan. Batch menunggu saat sinkronisasi dijeda. Hasil exact lookup tidak mengubah checkpoint coverage.</p>
+				{#if batch.failedItems > 0}<button type="button" class="secondary" onclick={() => void retryFailed()} disabled={submitting}>Coba ulang yang gagal ({batch.failedItems})</button>{/if}
+				<div class="table-wrap"><table><thead><tr><th>Incident</th><th>Status</th><th>Sumber</th><th>Hasil</th><th>Percobaan</th></tr></thead>
+					<tbody>{#each batch.items as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{item.outcome ?? item.errorCode ?? '—'}</td><td>{item.attempts}</td></tr>{/each}</tbody>
+				</table></div>
+			</section>
+		{/if}
+	{/if}
+</main>
+
+<style>
+	.ingestion-page { width: min(1180px, calc(100% - 48px)); margin: 0 auto; padding: 42px 0 64px; color: var(--text-primary, #17212a); }
+	.page-heading,.result-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+	.page-heading { margin-bottom: 25px; }
+	.eyebrow { margin: 0 0 7px; color: #9d1830; font-size: 11px; font-weight: 750; letter-spacing: .1em; }
+	h1 { margin: 0; font-size: clamp(27px, 4vw, 36px); letter-spacing: -.035em; }
+	.page-heading p:last-child,.result-heading p { margin: 8px 0 0; color: #61707b; }
+	.panel { margin: 0 0 18px; padding: 23px; border: 1px solid #dbe1e5; border-radius: 12px; background: #fff; box-shadow: 0 4px 18px #17212a08; }
+	h2 { margin: 0 0 9px; font-size: 18px; }
+	.hint { margin: 0 0 16px; color: #65727d; font-size: 13px; line-height: 1.55; }
+	label { display: block; margin-bottom: 7px; font-size: 13px; font-weight: 650; }
+	textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: 12px 13px; border: 1px solid #cbd4da; border-radius: 8px; color: inherit; background: #fbfcfd; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+	textarea:focus { outline: 3px solid #ad0e2722; border-color: #ad0e27; }
+	.validation { display: grid; gap: 4px; min-height: 39px; padding-top: 9px; color: #697680; font-size: 12px; }
+	.valid { color: #237245; }.invalid,.alert-text { color: #ad2636; }.validation small { overflow-wrap: anywhere; }
+	.actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 12px; }
+	button { min-height: 39px; padding: 0 14px; border-radius: 7px; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+	button:disabled { opacity: .5; cursor: not-allowed; }
+	.primary { border: 1px solid #9f1029; color: #fff; background: #ad0e27; }.secondary { border: 1px solid #cbd4da; color: #33424d; background: #fff; }
+	.notice { margin: 0 0 14px; color: #315d42; font-size: 13px; }.alert,.alert-text { color: #a91d32; }.alert p { margin-bottom: 0; }
+	.state { padding: 6px 10px; border-radius: 99px; color: #6b4d11; background: #fff4d7; font-size: 12px; font-weight: 700; }
+	.summary { display: grid; grid-template-columns: repeat(5, minmax(100px, 1fr)); gap: 9px; margin: 20px 0 16px; }
+	.summary div { display: grid; gap: 4px; padding: 12px; border-radius: 8px; background: #f4f6f7; }.summary strong { font-size: 18px; }.summary span { color: #687680; font-size: 11px; }
+	.table-wrap { max-height: 520px; margin-top: 16px; overflow: auto; border: 1px solid #e1e6e9; border-radius: 8px; }
+	table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }th,td { padding: 10px 12px; border-bottom: 1px solid #e8ecee; white-space: nowrap; }th { position: sticky; top: 0; color: #65727d; background: #f7f8f9; font-weight: 650; }tbody tr:last-child td { border-bottom: 0; }
+	@media (max-width: 650px) { .ingestion-page { width: min(100% - 28px, 1180px); padding-top: 26px; }.page-heading { align-items: flex-start; flex-direction: column; }.panel { padding: 17px; }.summary { grid-template-columns: repeat(2, 1fr); }.result-heading { align-items: flex-start; }.table-wrap { max-height: 60vh; } }
+</style>

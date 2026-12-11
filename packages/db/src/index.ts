@@ -43,6 +43,8 @@ export {
 	type SyncWorkerHeartbeat
 } from './sync-control';
 export { createSession, findActiveLoginIdentity, revokeSession } from './authentication';
+export { createOrResumeIncidentBatch, getIncidentBatchForCreator, IncidentBatchConflictError } from './sync-ingestion-batches';
+export type { IncidentBatchItemView, IncidentBatchView } from './sync-ingestion-batches';
 export { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, buildTicketPredicates, type TicketListFilters, type TicketListPosition } from './tickets';
 export { getSemestaTrends, getWorkorderMatrix } from './reports';
 export {

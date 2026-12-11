@@ -60,7 +60,7 @@ async function main(): Promise<void> {
 	process.on('SIGINT', stop);
 	process.on('SIGTERM', stop);
 	try {
-		await runNossaPollScheduler({ database, config, signal: abortController.signal });
+		await runNossaPollScheduler({ database, workerId, config, signal: abortController.signal });
 	} catch {
 		console.error({ event: 'sync_worker_stopped', error: 'worker_runtime_failed' });
 		process.exitCode = 1;

@@ -11,6 +11,7 @@ import { createAuditRoutes } from './audit';
 import { createOrganizationMoveRoutes } from './organization-move';
 import { createSyncControlRoutes } from './sync-control';
 import { createReportRoutes } from './reports';
+import { createNossaIncidentBatchRoutes } from './nossa-incident-batches';
 
 const MAX_REQUEST_BODY_BYTES = 16 * 1024;
 
@@ -103,6 +104,7 @@ export function createApp() {
 		.use(createAuditRoutes(database))
 		.use(createOrganizationMoveRoutes(database, appOrigin))
 		.use(createSyncControlRoutes(database, appOrigin))
+		.use(createNossaIncidentBatchRoutes(database, appOrigin))
 		.onStop(async () => {
 			await closeDatabase();
 		});

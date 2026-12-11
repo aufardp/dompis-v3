@@ -12,6 +12,7 @@
 	import arrowLeftRight from '@iconify-icons/lucide/arrow-left-right';
 	import scrollText from '@iconify-icons/lucide/scroll-text';
 import radio from '@iconify-icons/lucide/radio';
+import download from '@iconify-icons/lucide/download';
 	import logOut from '@iconify-icons/lucide/log-out';
 	import sun from '@iconify-icons/lucide/sun';
 	import moon from '@iconify-icons/lucide/moon';
@@ -68,6 +69,7 @@ import radio from '@iconify-icons/lucide/radio';
 		}
 		if (session.globalScope && permissions.has('audit.read')) links.push({ href: '/admin/audit', label: 'Audit log', icon: scrollText });
 		if (session.globalScope && permissions.has('sync.manage')) links.push({ href: '/admin/sync', label: 'Sinkronisasi', icon: radio });
+		if (session.globalScope && permissions.has('sync.manage')) links.push({ href: '/admin/nossa-ingestion', label: 'Tarik incident NOSSA', icon: download });
 		return links;
 	}
 
