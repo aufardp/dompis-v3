@@ -3,7 +3,8 @@ import {
 	areLegacyLivePostgresRolesSeparated,
 	isLegacyMysqlGrantSetReadOnly,
 	parseLegacyLiveImportArguments,
-	getLegacyLiveSafeFailureDetails
+	getLegacyLiveSafeFailureDetails,
+	getLegacyLivePostgresSqlOptions
 } from './legacy-ticket-live-import-config';
 
 test('defaults to dry-run and requires explicit manifest and target confirmation for apply', () => {
@@ -57,4 +58,8 @@ test('returns safe stage and database codes without exposing raw error messages'
 		databaseErrorCode: '42000', databaseErrorNumber: 1231, driverErrorCode: 'ERR_MYSQL_SERVER_ERROR'
 	});
 	expect(JSON.stringify(failure)).not.toContain('private');
+});
+
+test('requires TLS for the restricted PostgreSQL importer roles', () => {
+	expect(getLegacyLivePostgresSqlOptions()).toEqual({ max: 1, connectionTimeout: 5, tls: 'require' });
 });

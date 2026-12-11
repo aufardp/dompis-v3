@@ -21,7 +21,8 @@ import {
 	areLegacyLivePostgresRolesSeparated,
 	isLegacyMysqlGrantSetReadOnly,
 	parseLegacyLiveImportArguments,
-	getLegacyLiveSafeFailureDetails
+	getLegacyLiveSafeFailureDetails,
+	getLegacyLivePostgresSqlOptions
 } from '../packages/db/src/legacy-ticket-live-import-config';
 import { legacyTicketArchiveFields } from '../packages/db/src/legacy-ticket-archive-fields';
 import { transformLegacyTicketBatch } from '../packages/db/src/legacy-ticket-batch-transform';
@@ -659,8 +660,8 @@ async function run(): Promise<void> {
 	);
 	if (!sourceClientOptions.ok) fail(sourceClientOptions.error);
 	const sourceDb = new SQL(sourceClientOptions.options);
-	const writerDb = new SQL(writerUrl, { max: 1, connectionTimeout: postgresConnectionTimeoutSeconds });
-	const controlDb = new SQL(controlUrl, { max: 1, connectionTimeout: postgresConnectionTimeoutSeconds });
+	const writerDb = new SQL(writerUrl, getLegacyLivePostgresSqlOptions(postgresConnectionTimeoutSeconds));
+	const controlDb = new SQL(controlUrl, getLegacyLivePostgresSqlOptions(postgresConnectionTimeoutSeconds));
 	let activeRunId: string | null = null;
 	let currentStage = 'mysql_session_setup';
 	try {

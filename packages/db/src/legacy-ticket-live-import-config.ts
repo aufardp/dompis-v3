@@ -77,6 +77,10 @@ export function areLegacyLivePostgresRolesSeparated(writerRole: string, controlR
 	return writerRole.trim().length > 0 && controlRole.trim().length > 0 && writerRole !== controlRole;
 }
 
+export function getLegacyLivePostgresSqlOptions(connectionTimeoutSeconds = 5) {
+	return { max: 1, connectionTimeout: connectionTimeoutSeconds, tls: 'require' as const };
+}
+
 export interface LegacyLiveSafeFailureDetails {
 	readonly errorCode: string;
 	readonly stage: string;
