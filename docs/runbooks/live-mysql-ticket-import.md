@@ -13,7 +13,7 @@ Runbook ini menggunakan CLI streaming `migration:legacy:live`. CLI membaca tabel
 
 ## Koneksi jaringan
 
-Jalankan CLI dari host migrasi yang dapat menjangkau kedua database melalui jaringan privat. Batasi firewall agar host tersebut saja dapat mencapai port MySQL dan PostgreSQL. MySQL memakai akun SELECT-only khusus untuk `ticket` dan `source_vlookup`. PostgreSQL memakai dua role terpisah: writer terbatas untuk halaman tiket/arsip/checkpoint dan control untuk run, revision, serta koordinasi. Keduanya harus non-superuser dan tidak boleh membaca `legacy_payload`.
+Jalankan CLI dari host migrasi yang dapat menjangkau kedua database melalui jaringan privat. Batasi firewall agar host tersebut saja dapat mencapai port MySQL dan PostgreSQL. Koneksi Bun SQL ke MySQL mewajibkan TLS (`tls=require`); jangan mengaktifkan pengambilan RSA public key tanpa TLS. Mode ini mengenkripsi transport tetapi tidak memvalidasi identitas sertifikat server, jadi batasi koneksi pada jaringan privat tepercaya. MySQL memakai akun SELECT-only khusus untuk `ticket` dan `source_vlookup`. PostgreSQL memakai dua role terpisah: writer terbatas untuk halaman tiket/arsip/checkpoint dan control untuk run, revision, serta koordinasi. Keduanya harus non-superuser dan tidak boleh membaca `legacy_payload`.
 
 Informasi yang tersedia saat ini: PostgreSQL berada di `192.168.88.7:5432`; `:8080` adalah pgAdmin, bukan port database. Host dan port MySQL masih harus dipastikan dari administrator database lama.
 

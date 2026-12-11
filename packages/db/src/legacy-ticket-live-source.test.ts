@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import {
+	getLegacyLiveMysqlSqlOptions,
 	buildLegacyLiveTicketPageQuery,
 	decodeLegacyLiveTicketPage,
 	getLegacyLiveMysqlConnectionConfig
@@ -13,6 +14,10 @@ test('requires a MySQL URL with explicit database and valid port without exposin
 		.toEqual({ ok: true, config: { host: 'db', port: 3306, database: 'old_dompis', username: 'reader' } });
 	expect(JSON.stringify(getLegacyLiveMysqlConnectionConfig({ LEGACY_MYSQL_READ_URL: 'mysql://reader:secret@db/old_dompis' })))
 		.not.toContain('secret');
+});
+
+test('requires TLS for MySQL 8 password authentication without enabling public key retrieval', () => {
+	expect(getLegacyLiveMysqlSqlOptions()).toEqual({ max: 1, connectionTimeout: 5, tls: 'require' });
 });
 
 test('builds bounded ordered keyset query with only allowlisted legacy fields', () => {

@@ -2,6 +2,10 @@ import { legacyTicketArchiveFields } from './legacy-ticket-archive-fields';
 
 export const maximumLegacyLiveTicketPageSize = 500;
 
+export function getLegacyLiveMysqlSqlOptions(connectionTimeoutSeconds = 5) {
+	return { max: 1, connectionTimeout: connectionTimeoutSeconds, tls: 'require' as const };
+}
+
 export interface LegacyLiveMysqlConnectionConfig {
 	readonly host: string;
 	readonly port: number;

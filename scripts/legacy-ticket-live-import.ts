@@ -7,7 +7,8 @@ import { auditLegacyTicketTtrBatch } from '../packages/db/src/legacy-ticket-ttr-
 import {
 	buildLegacyLiveTicketPageQuery,
 	decodeLegacyLiveTicketPage,
-	getLegacyLiveMysqlConnectionConfig
+	getLegacyLiveMysqlConnectionConfig,
+	getLegacyLiveMysqlSqlOptions
 } from '../packages/db/src/legacy-ticket-live-source';
 import {
 	createLegacyLivePageSha256,
@@ -655,7 +656,7 @@ async function run(): Promise<void> {
 	assertSamePgTarget(writerAddress, controlAddress);
 	const sourceConfig = getLegacyLiveMysqlConnectionConfig({ LEGACY_MYSQL_READ_URL: sourceUrl });
 	if (!sourceConfig.ok) fail(sourceConfig.error);
-	const sourceDb = new SQL(sourceUrl, { max: 1, connectionTimeout: mysqlConnectionTimeoutSeconds });
+	const sourceDb = new SQL(sourceUrl, getLegacyLiveMysqlSqlOptions(mysqlConnectionTimeoutSeconds));
 	const writerDb = new SQL(writerUrl, { max: 1, connectionTimeout: postgresConnectionTimeoutSeconds });
 	const controlDb = new SQL(controlUrl, { max: 1, connectionTimeout: postgresConnectionTimeoutSeconds });
 	let activeRunId: string | null = null;
