@@ -17,7 +17,7 @@ async function main(): Promise<void> {
 	}
 	const databaseUrl = syncConfig.ok && syncConfig.enabled
 		? syncConfig.databaseUrl
-		: Bun.env.SEMESTA_EXPORT_DATABASE_URL ?? Bun.env.DATABASE_URL;
+		: Bun.env.SEMESTA_EXPORT_DATABASE_URL ?? Bun.env.SYNC_DATABASE_URL ?? Bun.env.DATABASE_URL;
 	if (!databaseUrl) { console.error({ event: 'worker_database_url_missing' }); process.exitCode = 1; return; }
 	const database = new SQL(databaseUrl, { max: 2, connectionTimeout: 5 });
 	const abortController = new AbortController();

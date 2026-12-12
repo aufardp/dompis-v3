@@ -73,6 +73,7 @@ WHERE stream IN ('nossa_incident_review','nossa_week_review') WITH LOCAL CHECK O
 GRANT SELECT, UPDATE (state) ON public.nossa_review_positions TO dompis_worker;
 
 GRANT SELECT ON source_vlookup, tickets, sync_runs, sync_revision TO dompis_worker;
+GRANT SELECT (source_payload) ON tickets TO dompis_worker;
 GRANT INSERT, UPDATE ON tickets, sync_runs, sync_revision TO dompis_worker;
 GRANT INSERT ON ticket_status_events, sync_quarantine TO dompis_worker;
 -- ON CONFLICT + RETURNING needs only these technical columns; incident and payload remain unreadable.
@@ -83,6 +84,16 @@ GRANT UPDATE (next_allowed_at, lease_token, lease_until, auth_paused, consecutiv
     circuit_until, updated_at) ON sync_request_gate TO dompis_worker;
 GRANT SELECT, INSERT, UPDATE, DELETE ON sync_ingestion_batches, sync_ingestion_batch_items TO dompis_worker;
 GRANT SELECT, UPDATE ON semesta_export_jobs TO dompis_worker;
+GRANT SELECT (id, role_id, global_scope, scope_version, active) ON users TO dompis_worker;
+GRANT SELECT (id, active) ON roles TO dompis_worker;
+GRANT SELECT (role_id, permission_id) ON role_permissions TO dompis_worker;
+GRANT SELECT (id, code) ON permissions TO dompis_worker;
+GRANT SELECT (user_id, area_id, region_id, branch_id, service_area_id, workzone_id) ON user_scopes TO dompis_worker;
+GRANT SELECT (id, service_area_id, active, code, name) ON workzones TO dompis_worker;
+GRANT SELECT (id, branch_id, active, name) ON service_areas TO dompis_worker;
+GRANT SELECT (id, region_id, active, name) ON branches TO dompis_worker;
+GRANT SELECT (id, area_id, active) ON regions TO dompis_worker;
+GRANT SELECT (id, active, is_scope_grantable) ON areas TO dompis_worker;
 
 GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessions,
     areas, regions, branches, service_areas, workzones, audit_events TO dompis_api;

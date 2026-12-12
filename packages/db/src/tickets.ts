@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, gt, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
-import { joinedTicketAccessPredicate, preselectedTicketAccessPredicate, selectAuthorizedWorkzoneIds, ticketAccessPredicate, type AuthorizationContext } from './authorization';
+import { joinedTicketAccessPredicate, preselectedTicketAccessPredicate, selectAuthorizedWorkzoneIds, ticketAccessPredicate, type AuthorizationContext, type TicketAuthorizationContext } from './authorization';
 import * as schema from './schema';
 
 type TicketReader = Pick<BunSQLDatabase<typeof schema>, 'select'>;
@@ -62,7 +62,7 @@ export function buildTicketPredicates(context: AuthorizationContext, filters: Ti
 }
 
 /** For readers that already inner join each level from ticket through Area. */
-export function buildJoinedTicketPredicates(context: AuthorizationContext, filters: TicketListFilters): SQL[] {
+export function buildJoinedTicketPredicates(context: TicketAuthorizationContext, filters: TicketListFilters): SQL[] {
 	return buildTicketPredicatesWithScope(filters, joinedTicketAccessPredicate(context, 'tickets.read'));
 }
 

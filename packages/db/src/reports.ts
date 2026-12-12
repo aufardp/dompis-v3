@@ -1,7 +1,7 @@
-import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { joinedTicketAccessPredicate, type AuthorizationContext } from './authorization';
+import { joinedTicketAccessPredicate, type AuthorizationContext, type TicketAuthorizationContext } from './authorization';
 import { buildJoinedTicketPredicates, buildPreselectedTicketPredicates, selectCurrentTicketCounts, type TicketListFilters } from './tickets';
 import * as schema from './schema';
 
@@ -9,7 +9,7 @@ type ReportReader = Pick<BunSQLDatabase<typeof schema>, 'select' | 'selectDistin
 
 export type SemestaOrganizationLevel = 'area' | 'region' | 'branch' | 'service_area' | 'workzone';
 
-export async function listSemestaExportRows(database: ReportReader, context: AuthorizationContext, filters: TicketListFilters,
+export async function listSemestaExportRows(database: ReportReader, context: TicketAuthorizationContext, filters: TicketListFilters,
 	position: { reportedAt: string | null; incident: string } | undefined, limit: number) {
 	const predicates = buildJoinedTicketPredicates(context, filters);
 	const after = position ? (position.reportedAt
@@ -20,13 +20,18 @@ export async function listSemestaExportRows(database: ReportReader, context: Aut
 		bucket: schema.tickets.operationalBucket, jenisTiket1: schema.tickets.jenisTiket1,
 		jenisTiket2: schema.tickets.jenisTiket2, reportedAt: schema.tickets.reportedAt,
 		bookingAt: schema.tickets.bookingAt, resolvedAt: schema.tickets.resolvedAt, closedAt: schema.tickets.closedAt,
+		sourcePayload: schema.tickets.sourcePayload, summary: schema.tickets.summary, ownerGroup: schema.tickets.ownerGroup,
+		customerSegment: schema.tickets.customerSegment, serviceType: schema.tickets.serviceType, sourceWitel: schema.tickets.sourceWitel,
+		sourceWorkzone: schema.tickets.sourceWorkzone, statusAt: schema.tickets.statusAt, gamasIncident: schema.tickets.gamasIncident,
+		sourceTicket: schema.tickets.sourceTicket, channel: schema.tickets.channel, customerType: schema.tickets.customerType,
+		serviceNo: schema.tickets.serviceNo, symptom: schema.tickets.symptom, actualSolution: schema.tickets.actualSolution,
+		classificationFlag: schema.tickets.classificationFlag, realm: schema.tickets.realm, pendingReason: schema.tickets.pendingReason,
+		guaranteeStatus: schema.tickets.guaranteeStatus, flaggingManja: schema.tickets.flaggingManja,
+		sqmUpdateReason: schema.tickets.sqmUpdateReason,
 		reportedAtCursor: sql<string | null>`CASE WHEN ${schema.tickets.reportedAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.reportedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
 		bookingAtTtr: sql<string | null>`CASE WHEN ${schema.tickets.bookingAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.bookingAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
 		resolvedAtTtr: sql<string | null>`CASE WHEN ${schema.tickets.resolvedAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.resolvedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
-		statusAt: schema.tickets.statusAt, customerSegment: schema.tickets.customerSegment,
-		customerType: schema.tickets.customerType, gamasIncident: schema.tickets.gamasIncident,
-		guaranteeStatus: schema.tickets.guaranteeStatus,
-		flaggingManja: schema.tickets.flaggingManja, workzoneCode: schema.workzones.code,
+		workzoneCode: schema.workzones.code,
 		workzoneName: schema.workzones.name, serviceAreaName: schema.serviceAreas.name,
 		branchName: schema.branches.name
 	}).from(schema.tickets)
@@ -37,6 +42,22 @@ export async function listSemestaExportRows(database: ReportReader, context: Aut
 		.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
 		.where(and(...predicates, after))
 		.orderBy(sql`${schema.tickets.reportedAt} ASC NULLS LAST`, asc(schema.tickets.incident)).limit(limit);
+}
+
+/** Complete accepted NOSSA data item; this is only used by the separately authorized source-payload export. */
+export async function listSemestaSourceExportRows(database: ReportReader, context: TicketAuthorizationContext, filters: TicketListFilters,
+	afterId: string | undefined, limit: number) {
+	const predicates = buildJoinedTicketPredicates(context, filters);
+	return database.select({ id: schema.tickets.id, incident: schema.tickets.incident, sourceEndpoint: schema.tickets.sourceEndpoint,
+		sourcePayload: schema.tickets.sourcePayload })
+		.from(schema.tickets)
+		.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
+		.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
+		.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
+		.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+		.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+		.where(and(...predicates, isNotNull(schema.tickets.sourcePayload), afterId ? gt(schema.tickets.id, afterId) : undefined))
+		.orderBy(asc(schema.tickets.id)).limit(limit);
 }
 
 export async function listScopedSemestaOrganizationOptions(

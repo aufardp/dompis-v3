@@ -1,10 +1,11 @@
 import { and, count, desc, eq, gt, inArray, lt, or, sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import type { SemestaExportFilters } from './schema';
+import { appendAuditEvent } from './audit';
 import * as schema from './schema';
 
 type Db = BunSQLDatabase<typeof schema>;
-export type SemestaExportFormat = 'csv_zip' | 'xlsx';
+export type SemestaExportFormat = 'csv_zip' | 'xlsx' | 'source_zip';
 export type SemestaExportStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'expired';
 const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 const LEASE_MS = 5 * 60 * 1000;
@@ -39,6 +40,7 @@ export async function createSemestaExportJob(db: Db, input: {
 	readonly scopeVersion: number;
 	readonly filters: SemestaExportFilters;
 	readonly format: SemestaExportFormat;
+	readonly auditRequestId: string;
 	now?: Date;
 }): Promise<SemestaExportJobView> {
 	const now = input.now ?? new Date();
@@ -50,10 +52,14 @@ export async function createSemestaExportJob(db: Db, input: {
 		));
 		if ((active?.total ?? 0) >= MAX_ACTIVE_PER_USER) throw new SemestaExportLimitError();
 		const [row] = await tx.insert(schema.semestaExportJobs).values({
-			createdBy: input.createdBy, scopeVersion: input.scopeVersion, filters: input.filters,
+			createdBy: input.createdBy, scopeVersion: input.scopeVersion,
+			filters: sql`${JSON.stringify(input.filters)}::jsonb`,
 			format: input.format, expiresAt: new Date(now.getTime() + JOB_TTL_MS)
 		}).returning();
 		if (!row) throw new Error('semesta_export_create_failed');
+		await appendAuditEvent(tx, { actorId: input.createdBy,
+			action: input.format === 'source_zip' ? 'semesta.export.source_payload_queued' : 'semesta.export.queued',
+			targetId: row.id, requestId: input.auditRequestId, metadata: { format: input.format } });
 		return toView(row);
 	});
 }
@@ -69,6 +75,12 @@ export function listSemestaExportJobsForCreator(db: Db, creatorId: string, limit
 	return db.select().from(schema.semestaExportJobs)
 		.where(eq(schema.semestaExportJobs.createdBy, creatorId))
 		.orderBy(desc(schema.semestaExportJobs.createdAt)).limit(limit);
+}
+
+export async function listUnexpiredSemestaExportArtifactKeys(db: Db, now = new Date()): Promise<string[]> {
+	const rows = await db.select({ artifactKey: schema.semestaExportJobs.artifactKey }).from(schema.semestaExportJobs)
+		.where(and(eq(schema.semestaExportJobs.status, 'succeeded'), gt(schema.semestaExportJobs.expiresAt, now)));
+	return rows.flatMap((row) => row.artifactKey ? [row.artifactKey] : []);
 }
 
 export async function claimSemestaExportJob(db: Db, workerId: string, now = new Date()) {

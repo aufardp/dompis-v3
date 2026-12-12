@@ -1,11 +1,11 @@
 # Semesta v3 — Rancangan
 
-**Status:** Disetujui pemilik; implementasi dan migration sudah diterapkan ke database lokal `dompis_v3`, belum ke produksi  
+**Status:** Disetujui pemilik; implementasi dan migrations 0020–0022 sudah diterapkan ke database lokal `dompis_v3`, belum ke produksi
 **Tanggal:** 12 Desember 2026
 
 ## Tujuan
 
-Semesta menjadi penjelajah data historis ticket di PostgreSQL: pengguna dapat membaca ringkasan, melihat tren, mencari dan memfilter seluruh ticket yang berada dalam scope aksesnya, lalu mengunduh hasil besar dalam format Excel atau CSV.
+Semesta menjadi penjelajah data historis ticket di PostgreSQL: pengguna dapat membaca ringkasan, melihat tren, mencari dan memfilter ticket dalam scope aksesnya, lalu mengunduh hasil besar sebagai Excel/CSV. Owner kemudian menyetujui format arsip sumber NOSSA terpisah untuk kebutuhan payload lengkap.
 
 Halaman tidak memuat seluruh ticket sekaligus. Periode awal 30 hari menjaga tampilan analitik tetap ringan; pilihan **Semua data** membuka akses ke seluruh rentang historis melalui query server dan cursor pagination.
 
@@ -30,6 +30,7 @@ Halaman tidak memuat seluruh ticket sekaligus. Periode awal 30 hari menjaga tamp
 
 - Tombol **Excel (.xlsx)** dan **CSV (.zip)** menjalankan export asinkron. ZIP berisi satu file `.csv` yang diekstrak pengguna; XLSX memakai kompresi bawaan formatnya.
 - Export mempertahankan filter, urutan, allowlist kolom, dan scope yang sama dengan tabel. CSV tetap melindungi nilai dari formula injection.
+- Atas ADR-104, akun global dengan `sync.manage` juga dapat mengantrekan **Payload NOSSA lengkap (ZIP JSONL)**. Arsip membawa setiap complete accepted `data[]` item yang tersimpan beserta endpoint sumber; payload nested/teks panjang dipertahankan tanpa dipaksa ke kolom Excel.
 - File ditulis bertahap oleh worker ke direktori private yang dapat diakses API dan worker pada CT web; isi file tidak disimpan di tabel ticket atau di Git.
 - Job menyimpan pemilik, filter, versi scope saat dibuat, status, jumlah baris, waktu mulai/selesai, dan masa kedaluwarsa. Hanya pemilik job yang masih aktif dan berizin `tickets.read` yang boleh melihat status/mengunduh. Scope diverifikasi ulang sebelum unduh; scope yang berubah membuat file ditolak atau dibuat ulang.
 - File sementara kedaluwarsa setelah **24 jam**; job lama dan file-nya dihapus otomatis. Batasi job aktif per pengguna dan concurrency worker agar export tidak mengganggu sinkronisasi ticket. Nilai batas concurrency dan ukuran file ditetapkan saat implementasi berdasarkan kapasitas CT.
@@ -39,9 +40,9 @@ Halaman tidak memuat seluruh ticket sekaligus. Periode awal 30 hari menjaga tamp
 ## Keamanan, scope, dan kualitas data
 
 - Semua hitungan, grafik, daftar, dan unduhan memakai predicate scope yang sama. Filter tidak dapat memperluas scope pengguna.
-- API membuat job hanya untuk pengguna aktif dengan `tickets.read`; setiap status dan unduhan job mengulang pemeriksaan pengguna, permission, dan scope.
+- API membuat job biasa hanya untuk pengguna aktif dengan `tickets.read`; source ZIP juga membutuhkan `sync.manage` dan global scope. Worker, status source job, dan unduhan memvalidasi ulang permission serta scope/version.
 - Log/audit hanya menyimpan actor, job ID, filter kategori yang aman, jumlah baris, ukuran file, dan hasil. Jangan mencatat daftar incident, service number, isi ticket, atau path yang mengandung informasi pengguna.
-- Export memakai allowlist field Semesta yang ditetapkan dan didokumentasikan; payload NOSSA, data archive, detail kontak, dan teks sensitif tetap dikecualikan.
+- CSV/XLSX tetap memakai allowlist field Semesta. Source ZIP adalah pengecualian terpisah yang diaudit pada antrean dan unduhan; metadata audit tidak memuat nilai payload, incident, filter atau path.
 - Pilihan **Semua data** tidak menaikkan batas maksimum tanggal karena tidak menerima rentang kalender; query tetap dibatasi scope dan worker. Tidak ada seluruh-row loading ke browser.
 
 ## Perubahan yang diperlukan
@@ -56,7 +57,7 @@ Halaman tidak memuat seluruh ticket sekaligus. Periode awal 30 hari menjaga tamp
 
 - Mengubah klasifikasi, definisi lifecycle, SLA/Max TTR, atau sumber kebenaran ticket.
 - Mengaktifkan GAUL/recurring analytics yang ditunda pada v3.
-- Mengekspor payload mentah, archive legacy, atau field customer/technician yang dibatasi.
+- Mengekspor archive legacy. Source ZIP hanya berisi accepted live NOSSA objects yang memang sudah tersimpan; tidak merekonstruksi response-level `meta`, rejected/quarantined rows, original HTTP whitespace/property order, atau payload history yang tidak disimpan.
 - Menambahkan object storage atau layanan eksternal baru.
 
 ## Pertanyaan yang masih terbuka
@@ -71,4 +72,4 @@ Halaman tidak memuat seluruh ticket sekaligus. Periode awal 30 hari menjaga tamp
 3. CSV ZIP dapat diekstrak menjadi CSV lengkap tanpa kehilangan baris; XLSX mencakup seluruh hasil dengan pemisahan sheet bulanan dan pemecahan bulan yang terlalu besar.
 4. Export besar berjalan asinkron, dapat dipantau, dibatasi concurrency, dan file sementara kedaluwarsa otomatis.
 5. Pengguna yang dinonaktifkan, kehilangan permission, atau mengalami perubahan scope tidak dapat mengunduh file lama.
-6. Tidak ada payload mentah, PII terlarang, raw service number, atau raw ticket values di audit/log.
+6. Audit/log tidak memuat payload, PII, raw service number, filter identifiers, atau raw ticket values; source payload hanya tersedia dalam ZIP kepada job owner dengan global scope + `sync.manage` dan masa simpan 24 jam.

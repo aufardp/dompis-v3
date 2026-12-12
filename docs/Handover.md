@@ -6334,3 +6334,59 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Atas permintaan owner, migration `0020_jazzy_imperial_guard.sql` dan `0021_lean_nico_minoru.sql` diterapkan ke PostgreSQL lokal `dompis_v3` menggunakan role lokal `pakbreng` melalui Unix socket `/tmp`. Target diverifikasi sebelum eksekusi; tidak menunjuk ke host produksi.
 - Verifikasi setelah migration: `public.semesta_export_jobs` tersedia dengan 17 kolom termasuk lease; antrean kosong (`0` job); riwayat Drizzle berisi migration 0021 dan 0020 sesudah 0019. Grant terverifikasi: `dompis_api` SELECT/INSERT dan `dompis_worker` SELECT/UPDATE.
 - Ticket data tidak diubah; tidak ada NOSSA endpoint atau server produksi yang diakses. Migration sukses; tes tidak dijalankan. Pesan commit disiapkan, commit belum dibuat.
+
+## 2026-12-12 WIB — Perbaiki 503 saat membuat ekspor Semesta lokal
+
+- Diagnosis: API membalas `export_storage_unavailable` karena `.env` lokal belum memiliki `SEMESTA_EXPORT_DIR`. Direktori `/tmp/dompis-semesta-exports` dibuat dengan mode `0700`, lalu variabel lokal ditambahkan tanpa menampilkan atau mengganti kredensial lain.
+- Worker export-only kini memakai `SEMESTA_EXPORT_DATABASE_URL`, lalu `SYNC_DATABASE_URL`, lalu `DATABASE_URL`. Role lokal `dompis_worker` sudah diverifikasi memiliki SELECT/UPDATE pada antrean dan SELECT tiket. UI menampilkan pesan konfigurasi yang lebih jelas untuk error 503/429.
+- Verifikasi: API/web/worker typecheck, web/API build, dan `git diff --check` lulus. Tes otomatis tidak dijalankan.
+- Agar perubahan env aktif, restart API lokal. Jalankan `bun run dev:worker` di terminal lain untuk memproses antrean; `SYNC_ENABLED=false` tetap aman dan tidak menjalankan polling NOSSA.
+
+## 2026-12-12 WIB — Perbaiki ekspor XLSX yang gagal sebelum baris pertama
+
+- Diagnosis dari DB lokal: role `dompis_worker` memiliki akses tiket dan antrean, tetapi belum memiliki SELECT minimum untuk memuat identitas/permission dan scope/hierarki, sehingga authorization preflight gagal. Dua job juga menyimpan filters sebagai JSONB scalar string akibat binding Bun-SQL.
+- Perbaikan: background authorization kini hanya membaca ID, role aktif, scope global/version, dan permission codes; migration `0022_semesta_worker_scope_reads.sql` memberi kolom SELECT minimum tanpa profil/password. Insert filter job memakai cast JSONB eksplisit dan worker dapat decode format string lama. XLSX juga tetap valid bila hasil filter kosong; log gagal kini menyimpan stage dan kode driver aman saja.
+- Migration 0022 diterapkan ke database lokal `dompis_v3`. SELECT kolom yang dibutuhkan worker diverifikasi semuanya aktif; data tiket tidak berubah. Job gagal lama tetap tersimpan sebagai riwayat; ulangi dengan tombol **Coba lagi** setelah restart worker.
+- Typecheck API/web/worker dan `bun run db:generate` lulus; tes otomatis tidak dijalankan. API/worker VPS tidak disentuh. Setelah source berubah, restart API dan worker lokal.
+
+## 2026-12-12 WIB — Perbaiki perpindahan tampilan Laporan
+
+- Gejala: URL `view` berubah saat memilih Semesta, Rekap Workorder, atau Detail WO HI, tetapi konten tetap di tampilan awal. Semua tampilan memakai route `/reports`; SvelteKit mempertahankan komponen pada navigasi query sehingga `onMount` hanya membaca view awal.
+- Route kini memantau `page.url.searchParams.view` secara reaktif dan memanggil loader saat pilihan berubah. Perubahan filter pada view yang sama tidak memicu pemuatan view lain, dan URL menu tetap menjadi sumber pilihan tab.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning); `git diff --check` lulus. Tes otomatis dan build tidak dijalankan. Tidak ada database atau deployment yang disentuh.
+
+## 2026-12-12 WIB — Lengkapi grant JOIN preflight ekspor Semesta
+
+- Event `semesta_export_job_failed` pada tahap `authorization_preflight` ditelusuri ke privilege worker lokal. Query permission memilih `permissions.code` tetapi juga JOIN dengan `permissions.id`; grant 0022 hanya mencakup `code`. Grant `users.role_id` sudah efektif tersedia.
+- Ditambahkan migration additive `0023_semesta_worker_permission_join.sql` untuk memberi `dompis_worker` SELECT hanya pada `permissions.id`; provisioning lokal diselaraskan. Migration diterapkan ke PostgreSQL lokal `dompis_v3`; privilege dan ledger 0023 terverifikasi. Tidak ada row tiket/job yang diubah.
+- Worker tidak perlu restart untuk perubahan grant. Job lama berstatus gagal; pilih **Coba lagi** untuk membuat job baru. Database produksi tidak disentuh.
+
+## 2026-12-12 WIB — Pemilihan lokasi unduhan ekspor Semesta
+
+- Tombol unduh job selesai kini memakai `showSaveFilePicker` bila browser mendukung, lalu mengalirkan response body langsung ke file tujuan. Browser tanpa API tersebut tetap mengunduh melalui mekanisme dan pengaturan browser. Pemilihan lokasi baru muncul saat pengguna menekan **Unduh** setelah job selesai karena dialog tidak dapat dibuka otomatis dari job antrean yang berjalan lama.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning); `git diff --check` lulus. Tes/build tidak dijalankan.
+- Perluasan kolom dari seluruh payload NOSSA belum dilakukan: `source_payload` memuat PII dan teks sensitif yang menurut `Security.md` dilarang masuk ekspor. Menunggu keputusan cakupan yang diminta pada sesi ini; ekspor Semesta saat ini tetap mengikuti allowlist yang ada.
+
+## 2026-12-12 WIB — Ekspor terpisah untuk payload lengkap NOSSA
+
+- Owner meminta perluasan untuk memasukkan data NOSSA lengkap. CSV ZIP/XLSX standar tetap memakai allowlist; ditambahkan `source_zip` yang berisi envelope JSONL per tiket, dengan objek `data[]` lengkap terakhir yang diterima dan endpoint sumber. JSONL menjaga struktur nested dan teks panjang tanpa batas sel Excel. Respons-level `meta`, rejected/quarantined rows, dan history payload yang tidak disimpan tidak direkonstruksi.
+- `source_zip` hanya dapat diantrekan, dilihat, diproses worker, dan diunduh oleh akun aktif `tickets.read` + `sync.manage` dengan global scope. Semua filter laporan dan predicate scope tetap berlaku. Queue audit atomik dengan job; unduhan sumber diaudit tanpa payload/incident dalam metadata. File private, TTL 24 jam. API tetap tidak dapat SELECT `tickets.source_payload`; hanya worker mendapat SELECT kolom itu.
+- Ditambahkan migration 0024 untuk format job dan grant worker, serta provisioning script/dokumen ADR/security/data contract. Migration 0024 diterapkan pada PostgreSQL lokal `dompis_v3`; privilege worker dan format constraint terverifikasi. Database produksi tidak disentuh.
+- Pemilih nama/lokasi browser dari perubahan sebelumnya tetap bekerja; Chromium/API save picker men-stream file ke tujuan, browser lain mengikuti mekanisme unduhan biasa.
+- Verifikasi: `bun run typecheck` lulus untuk web/API/worker; `bun run build` lulus untuk web/API; `git diff --check` lulus. Tes otomatis tidak dijalankan. Worker/API belum direstart dan belum dilakukan uji unduh browser. Restart proses lokal API dan worker agar fitur aktif.
+- Review read-only menemukan tiga risiko: ZIP final dapat orphan setelah rename, stream dapat macet pada write/query error atau lease hilang, dan retry bisa memakai filter form terbaru. Perbaikan: rekonsiliasi file final terhadap artifact aktif plus sweep orphan, teardown stream terkoordinasi, batalkan bila progress lease gagal, retry memakai filter job gagal yang divalidasi server, dan snapshot filter sebelum menunggu CSRF.
+- Sesudah fix review: `bun run typecheck` lulus (web/API/worker), `bun run build` lulus (web/API), `git diff --check` lulus. Tes otomatis tidak dijalankan. Risiko minor yang ditunda: stored filters lama yang bukan object/valid kini menolak retry; periksa/re-antrekan filter secara manual. Perubahan API/worker lokal masih perlu restart.
+
+## 2026-12-12 WIB — Perluas kolom unduhan Semesta mengikuti v2
+
+- Diagnosis: CSV ZIP/XLSX masih memakai header 15 kolom sementara ekspor `source_zip` berisi JSONL. User menginginkan header v2 (57 kolom); implementasi JSONL sebelumnya tidak mengubah spreadsheet yang biasa diunduh.
+- Perubahan: CSV ZIP dan XLSX kini memakai 57 header v2. Nilai dipilih dari canonical ticket v3 lalu payload NOSSA terbaru untuk nilai yang belum dipetakan. Umur tiket closed berhenti pada `resolved_at`; Technician dan Technician User ID kosong karena v3 tidak memiliki assignment teknisi. Ekspor spreadsheet kini memakai gate global scope + `sync.manage`, authorization worker/download, filter/scope laporan yang sama, dan audit download. Ekspor JSONL tetap tersedia untuk seluruh object sumber.
+- Batas data: tiket dari impor legacy yang tidak memiliki `source_payload` akan memiliki kolom kosong jika nilai tidak tersedia pada kolom canonical v3. Payload arsip legacy disimpan terenkripsi dan tidak dibuka lewat fitur ini.
+- Migration: tidak diperlukan; worker sudah memiliki grant terbatas untuk membaca `source_payload` dari migration 0024. Migration 0024 telah diterapkan pada DB lokal sebelumnya; produksi belum diubah.
+- Verifikasi: menunggu typecheck/build dan `git diff --check`. Tes otomatis tidak dijalankan. API/worker lokal belum direstart dan belum ada uji unduh browser.
+
+## 2026-12-12 WIB — Perbaiki refresh route Semesta
+
+- Diagnosis: Vite dev proxy memakai prefix `/reports`, sehingga navigasi penuh/refresh pada halaman frontend `/reports?view=semesta` diproxy ke API dan API membalas JSON `not_found`. Navigasi client-side tetap berhasil karena tidak meminta dokumen baru.
+- Perbaikan: sempitkan proxy API menjadi `/reports/`. Semua endpoint laporan API memakai subpath tersebut, sementara route dokumen frontend tepat `/reports` tidak lagi cocok dengan proxy.
+- Verifikasi: menunggu typecheck/build dan `git diff --check`; tidak mengubah database/API atau melakukan deployment.

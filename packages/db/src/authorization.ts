@@ -32,6 +32,9 @@ export interface AuthorizationContext {
 	readonly permissions: ReadonlySet<string>;
 }
 
+export type TicketAuthorizationContext = Pick<AuthorizationContext, 'userId' | 'globalScope' | 'permissions'>;
+export interface ActiveUserAuthorizationContext extends TicketAuthorizationContext { readonly scopeVersion: number; }
+
 /**
  * Loads authorization state only from an unrevoked, unexpired session token hash.
  * The raw browser token must never be passed here or stored in the database.
@@ -86,15 +89,12 @@ export async function loadAuthorizationContext(
 export async function loadActiveUserAuthorizationContext(
 	database: AuthorizationReader,
 	userId: string
-): Promise<AuthorizationContext | null> {
+): Promise<ActiveUserAuthorizationContext | null> {
 	const [identity] = await database
 		.select({
 			userId: schema.users.id,
-			username: schema.users.username,
-			displayName: schema.users.displayName,
 			roleId: schema.users.roleId,
 			globalScope: schema.users.globalScope,
-			mustChangePassword: schema.users.mustChangePassword,
 			scopeVersion: schema.users.scopeVersion
 		})
 		.from(schema.users)
@@ -106,11 +106,8 @@ export async function loadActiveUserAuthorizationContext(
 		.from(schema.rolePermissions)
 		.innerJoin(schema.permissions, eq(schema.rolePermissions.permissionId, schema.permissions.id))
 		.where(eq(schema.rolePermissions.roleId, identity.roleId));
-	return {
-		userId: identity.userId, username: identity.username, displayName: identity.displayName,
-		globalScope: identity.globalScope, mustChangePassword: identity.mustChangePassword,
-		scopeVersion: identity.scopeVersion, permissions: new Set(grants.map((grant) => grant.code))
-	};
+	return { userId: identity.userId, globalScope: identity.globalScope,
+		scopeVersion: identity.scopeVersion, permissions: new Set(grants.map((grant) => grant.code)) };
 }
 
 const ticketHierarchy = sql`
@@ -132,7 +129,7 @@ const ticketHierarchy = sql`
  * denies unmapped tickets or any ticket under an inactive hierarchy node.
  */
 export function ticketAccessPredicate(
-	context: AuthorizationContext,
+	context: TicketAuthorizationContext,
 	requiredPermission: string,
 	workzoneId: AnyPgColumn = schema.tickets.workzoneId,
 	hierarchyFilters: readonly SQL[] = []
@@ -149,7 +146,7 @@ export function ticketAccessPredicate(
 }
 
 /** Scope condition for a query that already inner joins the complete ticket hierarchy. */
-export function joinedTicketAccessPredicate(context: AuthorizationContext, requiredPermission: string): SQL<boolean> {
+export function joinedTicketAccessPredicate(context: TicketAuthorizationContext, requiredPermission: string): SQL<boolean> {
 	if (!context.permissions.has(requiredPermission)) return sql<boolean>`FALSE`;
 	return sql<boolean>`${schema.workzones.active} = TRUE
 	AND ${schema.serviceAreas.active} = TRUE
@@ -174,7 +171,7 @@ export function joinedTicketAccessPredicate(context: AuthorizationContext, requi
 }
 
 export function selectAuthorizedWorkzoneIds(
-	context: AuthorizationContext,
+	context: TicketAuthorizationContext,
 	requiredPermission: string,
 	hierarchyFilters: readonly SQL[] = []
 ): SQL {
@@ -186,7 +183,7 @@ export function selectAuthorizedWorkzoneIds(
 
 /** Materialize scope once per statement for reads that scan many tickets. */
 export function preselectedTicketAccessPredicate(
-	context: AuthorizationContext,
+	context: TicketAuthorizationContext,
 	requiredPermission: string,
 	hierarchyFilters: readonly SQL[] = []
 ): SQL<boolean> {

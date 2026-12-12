@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { page as routePage } from '$app/state';
 	import { ticketAgeMilliseconds } from '#lib/ticket-age.js';
 	type View = 'semesta' | 'rekap' | 'detail';
 	type ReportTicket = {
@@ -34,6 +35,8 @@
 	let jenisTiket1 = $state(''); let jenisTiket2 = $state(''); let incident = $state('');
 	let exports = $state<Array<{ id: string; format: string; status: string; rowsWritten: number; expiresAt: string; failureCode: string | null }>>([]);
 	let exportBusy = $state(false);
+	let downloadingExportId = $state<string | null>(null);
+	let canExportSourcePayload = $state(false);
 	let filtersHydrated = false;
 	let areas = $state<ScopeOption[]>([]); let regions = $state<ScopeOption[]>([]); let branches = $state<ScopeOption[]>([]);
 	let serviceAreas = $state<ScopeOption[]>([]); let workzones = $state<ScopeOption[]>([]);
@@ -48,6 +51,7 @@
 	let errorMessage = $state('');
 	let pageLoading = $state(false);
 	let theme = $state<'light' | 'dark'>('dark');
+	let loadedRouteView: View | null = null;
 
 	function applyTheme(nextTheme: 'light' | 'dark'): void {
 		theme = nextTheme;
@@ -84,6 +88,7 @@
 		return await response.json() as T;
 	}
 	async function loadView(next: View = view) {
+		loadedRouteView = next;
 		view = next;
 		selectedCell = null;
 		semesta = null;
@@ -166,16 +171,76 @@
 		const data = await request<{ jobs: typeof exports }>('/reports/semesta/exports');
 		exports = data.jobs;
 	}
-	async function queueExport(format: 'csv_zip' | 'xlsx'): Promise<void> {
+	async function downloadExport(job: (typeof exports)[number]): Promise<void> {
+		const extension = job.format === 'xlsx' ? 'xlsx' : job.format === 'source_zip' ? 'source.zip' : 'csv.zip';
+		const filename = `semesta-${job.id}.${extension}`;
+		const url = `/reports/semesta/exports/${job.id}/download`;
+		const pickerWindow = window as Window & {
+			showSaveFilePicker?: (options: {
+				suggestedName: string;
+				types: Array<{ description: string; accept: Record<string, string[]> }>;
+			}) => Promise<{ createWritable: () => Promise<WritableStream<Uint8Array>> }>;
+		};
+		if (!pickerWindow.showSaveFilePicker) {
+			window.location.assign(url);
+			return;
+		}
+		downloadingExportId = job.id;
+		errorMessage = '';
+		try {
+			const fileHandle = await pickerWindow.showSaveFilePicker({
+				suggestedName: filename,
+				types: [{ description: job.format === 'xlsx' ? 'Excel' : job.format === 'source_zip' ? 'ZIP JSONL' : 'ZIP CSV', accept: job.format === 'xlsx'
+					? { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] }
+					: { 'application/zip': ['.zip'] } }]
+			});
+			const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+			if (!response.ok || !response.body) throw new Error(`Unduhan gagal (${response.status}).`);
+			await response.body.pipeTo(await fileHandle.createWritable());
+		} catch (error: unknown) {
+			if (!(error instanceof DOMException && error.name === 'AbortError')) {
+				errorMessage = error instanceof Error ? error.message : 'Unduhan gagal disimpan.';
+			}
+		} finally {
+			downloadingExportId = null;
+		}
+	}
+	async function queueExport(format: 'csv_zip' | 'xlsx' | 'source_zip'): Promise<void> {
+		exportBusy = true; errorMessage = '';
+		try {
+			const payload = Object.fromEntries(new URLSearchParams(queryFilters()).entries());
+			const csrf = await csrfToken();
+			const response = await fetch('/reports/semesta/exports', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+				headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify({ ...payload, format }) });
+			if (!response.ok) {
+				const result = await response.json().catch(() => null) as { error?: string } | null;
+				const message = result?.error === 'export_storage_unavailable'
+					? 'Penyimpanan ekspor belum dikonfigurasi. Atur SEMESTA_EXPORT_DIR lalu restart API.'
+					: result?.error === 'ticket_data_unavailable'
+						? 'Koneksi database untuk laporan belum tersedia.'
+						: result?.error === 'active_export_limit'
+							? 'Masih ada dua ekspor aktif. Tunggu sampai salah satunya selesai.'
+							: `Ekspor gagal dibuat (${response.status}).`;
+				throw new Error(message);
+			}
+			await loadExports();
+		} catch (error: unknown) { errorMessage = error instanceof Error ? error.message : 'Ekspor gagal dibuat.'; }
+		finally { exportBusy = false; }
+	}
+	async function retryExport(job: (typeof exports)[number]): Promise<void> {
 		exportBusy = true; errorMessage = '';
 		try {
 			const csrf = await csrfToken();
-			const payload = Object.fromEntries(new URLSearchParams(queryFilters()).entries());
-			const response = await fetch('/reports/semesta/exports', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
-				headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify({ ...payload, format }) });
-			if (!response.ok) throw new Error(`Ekspor gagal dibuat (${response.status}).`);
+			const response = await fetch(`/reports/semesta/exports/${job.id}/retry`, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'x-csrf-token': csrf } });
+			if (!response.ok) {
+				const result = await response.json().catch(() => null) as { error?: string } | null;
+				const message = result?.error === 'scope_changed' ? 'Scope akses berubah sejak job dibuat. Atur ulang filter lalu antrekan ekspor baru.'
+					: result?.error === 'active_export_limit' ? 'Masih ada dua ekspor aktif. Tunggu sampai salah satunya selesai.'
+						: `Ekspor ulang gagal (${response.status}).`;
+				throw new Error(message);
+			}
 			await loadExports();
-		} catch (error: unknown) { errorMessage = error instanceof Error ? error.message : 'Ekspor gagal dibuat.'; }
+		} catch (error: unknown) { errorMessage = error instanceof Error ? error.message : 'Ekspor ulang gagal.'; }
 		finally { exportBusy = false; }
 	}
 	function exportUrl(): string {
@@ -206,8 +271,16 @@
 		try { storedTheme = window.localStorage.getItem('dompis-theme'); } catch { /* Storage may be disabled. */ }
 		const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
 		applyTheme(storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : prefersLight ? 'light' : 'dark');
-		const requestedView = new URLSearchParams(window.location.search).get('view');
-		void loadView(requestedView === 'rekap' || requestedView === 'detail' ? requestedView : 'semesta');
+		void request<{ globalScope: boolean; permissions: string[] }>('/auth/me')
+			.then((session) => { canExportSourcePayload = session.globalScope && session.permissions.includes('sync.manage'); })
+			.catch(() => { canExportSourcePayload = false; });
+	});
+	$effect(() => {
+		const requestedView = routePage.url.searchParams.get('view');
+		const next: View = requestedView === 'rekap' || requestedView === 'detail' ? requestedView : 'semesta';
+		if (loadedRouteView === next) return;
+		loadedRouteView = next;
+		untrack(() => { void loadView(next); });
 	});
 	$effect(() => {
 		if (!exports.some((job) => job.status === 'queued' || job.status === 'running')) return;
@@ -248,10 +321,11 @@
 			<label>Workzone<select bind:value={workzoneId}><option value="">Semua workzone</option>{#each workzones as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
 				<button class="primary" type="submit">Terapkan</button>
 				<button class="export" type="button" onclick={clearFilters}>Hapus filter</button>
-				<button class="export" type="button" disabled={exportBusy} onclick={() => queueExport('csv_zip')}>Antrekan CSV ZIP</button>
-				<button class="export" type="button" disabled={exportBusy} onclick={() => queueExport('xlsx')}>Antrekan Excel</button>
+				{#if canExportSourcePayload}<button class="export" type="button" disabled={exportBusy} onclick={() => queueExport('csv_zip')}>Antrekan CSV lengkap · kolom v2</button>
+				<button class="export" type="button" disabled={exportBusy} onclick={() => queueExport('xlsx')}>Antrekan Excel lengkap · kolom v2</button>
+				<button class="export" type="button" disabled={exportBusy} onclick={() => queueExport('source_zip')}>Antrekan payload NOSSA JSONL</button>{/if}
 			</form>
-			{#if exports.length}<section class="panel"><h2>Ekspor Semesta</h2><div class="compact-list">{#each exports as job}<div><span>{job.format === 'xlsx' ? 'Excel' : 'CSV ZIP'} · {job.status} · {job.rowsWritten.toLocaleString('id-ID')} baris{job.failureCode ? ` · ${job.failureCode}` : ''} · berlaku sampai {formatDate(job.expiresAt)}</span>{#if job.status === 'succeeded'}<a href={`/reports/semesta/exports/${job.id}/download`}>Unduh</a>{:else if job.status === 'failed'}<button class="cell-button" onclick={() => queueExport(job.format === 'xlsx' ? 'xlsx' : 'csv_zip')}>Coba lagi</button>{/if}</div>{/each}</div></section>{/if}
+			{#if exports.length}<section class="panel"><h2>Ekspor Semesta</h2><div class="compact-list">{#each exports as job}<div><span>{job.format === 'xlsx' ? 'Excel · kolom v2' : job.format === 'source_zip' ? 'Payload NOSSA · ZIP JSONL' : 'CSV ZIP · kolom v2'} · {job.status} · {job.rowsWritten.toLocaleString('id-ID')} baris{job.failureCode ? ` · ${job.failureCode}` : ''} · berlaku sampai {formatDate(job.expiresAt)}</span>{#if job.status === 'succeeded'}<button class="cell-button" onclick={() => downloadExport(job)} disabled={downloadingExportId !== null}>{downloadingExportId === job.id ? 'Menyimpan…' : 'Unduh'}</button>{:else if job.status === 'failed'}<button class="cell-button" onclick={() => retryExport(job)} disabled={exportBusy}>Coba lagi</button>{/if}</div>{/each}</div><p class="panel-note">Jika browser mendukung, pilih lokasi dan nama file. Browser lain memakai pengaturan unduhan.</p>{#if canExportSourcePayload}<p class="panel-note">Ekspor lengkap memuat data sumber sensitif; hanya tersedia bagi akun dengan scope global dan izin sinkronisasi.</p>{/if}</section>{/if}
 		{:else if view === 'detail'}
 			<div class="filters"><span>Populasi: aktif + ditutup hari ini</span><a class="export" href={exportUrl()}>Unduh CSV</a></div>
 		{:else}

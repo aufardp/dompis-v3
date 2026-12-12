@@ -973,3 +973,18 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Decision: require one reason code (`CABUT`, `ISOLIR`, `ALAMAT_TIDAK_DITEMUKAN`, `PELANGGAN_TIDAK_MAU_DIKUNJUNGI`, `LOKASI_KOSONG`, or `ONT_DIMATIKAN`) and a trimmed explanation of 10–255 characters. Store the canonical annotation as `[CODE] explanation`, matching v2; keep the combined value within 300 characters.
 - Validation: shared contract validates the code, explanation length and serialized length in the API; UI requires both inputs. Clear action sends null code and explanation.
 - Consequences: no schema or backfill needed; existing nonblank annotations remain sticky through NOSSA. The SQL column is text in v3.
+
+## ADR-104 — Superadmin export of complete retained NOSSA source items (2026-12-12 WIB)
+
+- Status: owner-approved by explicit request to expand Semesta download to complete NOSSA data.
+- Decision: retain normal scoped CSV ZIP/XLSX output as the report allowlist. Add a separate `source_zip` format containing JSONL envelopes with the complete latest accepted NOSSA `data[]` object and its source endpoint. JSONL is used because source fields are nested and may exceed spreadsheet cell limits.
+- Access: require `tickets.read`, `sync.manage`, and explicit global scope at enqueue, worker processing, status visibility, and download; preserve all validated report filters and active hierarchy scope. Audit queue and successful download with no ticket values, filters, or payload in metadata. Keep files private and expire after 24 hours.
+- Data limits: this exports only complete source objects already retained for accepted tickets. It does not recreate response-level `meta`, rejected/quarantined rows, original HTTP whitespace/property order, or source history not retained in `source_payload`.
+- Consequences: additive migration extends the export format constraint and grants the worker source-payload read; the API role remains unable to read `source_payload`. Treat downloaded files as sensitive operational data and do not share outside authorized work.
+
+## ADR-105 — Use the V2 column set for full Semesta spreadsheets (2026-12-12 WIB)
+
+- Status: owner-approved by correction that the Semesta download must include the V2 ticket columns.
+- Decision: CSV ZIP and XLSX use the 57 V2 headers and populate from canonical V3 values first, then the latest accepted NOSSA payload. Keep the raw `source_zip` JSONL option for nested/source-only fields. Values absent from both sources remain blank; technician and technician user ID remain blank because V3 has no technician assignment feature. Closed ticket age ends at `resolved_at`.
+- Access: full spreadsheet and raw source exports require active `tickets.read`, `sync.manage`, and global scope at enqueue, processing, visibility, retry, and download. Preserve the normal report scope/filter predicates and audit successful downloads without ticket values.
+- Consequences: all spreadsheet exports are sensitive and visible only to globally scoped sync managers. No schema migration is needed; API role still cannot read `source_payload`.

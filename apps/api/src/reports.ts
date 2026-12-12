@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
-import { appendAuditEvent, createSemestaExportJob, getSemestaExportJobForCreator, listSemestaExportJobsForCreator, SemestaExportLimitError, database, getSemestaFilterValues, getSemestaTrends, getTicketOverview, getWorkorderMatrix, listScopedSemestaOrganizationOptions, listTickets, schema, type SemestaOrganizationLevel, type TicketListFilters } from '@dompis/db';
+import { appendAuditEvent, createSemestaExportJob, getSemestaExportJobForCreator, listSemestaExportJobsForCreator, SemestaExportLimitError, database, getSemestaFilterValues, getSemestaTrends, getTicketOverview, getWorkorderMatrix, listScopedSemestaOrganizationOptions, listTickets, schema, type SemestaExportFilters, type SemestaOrganizationLevel, type TicketListFilters } from '@dompis/db';
 import { createPermissionGuard } from './permission-guard';
 import { validateMutationSecurity } from './auth';
 import { getJakartaDayBounds } from './ticket-time';
@@ -68,6 +68,59 @@ function exportJobView(job: Awaited<ReturnType<typeof getSemestaExportJobForCrea
 	return { id: job.id, format: job.format, status: job.status, rowsWritten: job.rowsWritten, fileSize: job.fileSize,
 		createdAt: job.createdAt, startedAt: job.startedAt, finishedAt: job.finishedAt, expiresAt: job.expiresAt,
 		failureCode: job.failureCode };
+}
+
+function decodeStoredExportFilters(value: unknown): SemestaExportFilters | null {
+	let parsed = value;
+	if (typeof parsed === 'string') {
+		try { parsed = JSON.parse(parsed) as unknown; }
+		catch { return null; }
+	}
+	if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+	const input = parsed as Record<string, unknown>;
+	const period = input.period;
+	if (period !== '30d' && period !== '90d' && period !== 'ytd' && period !== 'all' && period !== 'custom') return null;
+	const dateKeys = ['dateFrom', 'dateTo', 'statusDateFrom', 'statusDateTo'] as const;
+	const dates: Record<(typeof dateKeys)[number], string | null> = { dateFrom: null, dateTo: null, statusDateFrom: null, statusDateTo: null };
+	for (const key of dateKeys) {
+		const entry = input[key];
+		if (entry !== null && entry !== undefined && typeof entry !== 'string') return null;
+		if (typeof entry === 'string') dates[key] = entry;
+	}
+	if (Boolean(dates.dateFrom) !== Boolean(dates.dateTo) || Boolean(dates.statusDateFrom) !== Boolean(dates.statusDateTo) ||
+		(period === 'custom' && !dates.dateFrom)) return null;
+	const filters: SemestaExportFilters = { period, ...dates };
+	const optionalKeys = ['lifecycle', 'status', 'bucket', 'kpiSeg', 'jenisTiket1', 'jenisTiket2', 'classificationFlag', 'incident', 'areaId', 'regionId', 'branchId', 'serviceAreaId', 'workzoneId'] as const;
+	const optional: Record<string, string> = {};
+	for (const key of optionalKeys) {
+		const entry = input[key];
+		if (entry === undefined || entry === null) continue;
+		if (typeof entry !== 'string') return null;
+		optional[key] = entry;
+	}
+	if (optional.lifecycle && !['open', 'closed', 'unknown'].includes(optional.lifecycle)) return null;
+	if (optional.bucket && !['kpi_customer', 'kpi_proactive', 'non_kpi_unspec', 'non_technical', 'sqm_update', 'obsolete', 'unknown'].includes(optional.bucket)) return null;
+	if (optional.kpiSeg && !['b2c', 'b2b', 'netral', 'unknown'].includes(optional.kpiSeg)) return null;
+	if (optional.incident && !/^[A-Za-z0-9_-]{1,100}$/.test(optional.incident)) return null;
+	for (const key of ['areaId', 'regionId', 'branchId', 'serviceAreaId', 'workzoneId']) {
+		if (optional[key] && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(optional[key]!)) return null;
+	}
+	Object.assign(filters, optional);
+	try {
+		resolveSemestaFilters({
+			period: dates.dateFrom ? 'custom' : 'all', ...(dates.dateFrom && dates.dateTo ? { dateFrom: dates.dateFrom, dateTo: dates.dateTo } : {}),
+			...(dates.statusDateFrom && dates.statusDateTo ? { statusDateFrom: dates.statusDateFrom, statusDateTo: dates.statusDateTo } : {}),
+			...(optional.lifecycle ? { lifecycle: optional.lifecycle as NonNullable<SemestaQuery['lifecycle']> } : {}), ...(optional.status ? { status: optional.status } : {}),
+			...(optional.bucket ? { bucket: optional.bucket as TicketListFilters['bucket'] } : {}),
+			...(optional.kpiSeg ? { kpiSeg: optional.kpiSeg as NonNullable<SemestaQuery['kpiSeg']> } : {}),
+			...(optional.jenisTiket1 ? { jenisTiket1: optional.jenisTiket1 } : {}), ...(optional.jenisTiket2 ? { jenisTiket2: optional.jenisTiket2 } : {}),
+			...(optional.classificationFlag ? { classificationFlag: optional.classificationFlag } : {}), ...(optional.incident ? { incident: optional.incident } : {}),
+			...(optional.areaId ? { areaId: optional.areaId } : {}), ...(optional.regionId ? { regionId: optional.regionId } : {}),
+			...(optional.branchId ? { branchId: optional.branchId } : {}), ...(optional.serviceAreaId ? { serviceAreaId: optional.serviceAreaId } : {}),
+			...(optional.workzoneId ? { workzoneId: optional.workzoneId } : {})
+		});
+	} catch { return null; }
+	return filters;
 }
 
 export function createReportRoutes(database: ReportDatabase | undefined) {
@@ -189,6 +242,7 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 		.post('/reports/semesta/exports', async ({ authorization, body, cookie, request, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			if (!Bun.env.SEMESTA_EXPORT_DIR?.trim()) { set.status = 503; return { error: 'export_storage_unavailable' as const }; }
+			if (!authorization.globalScope || !authorization.permissions.has('sync.manage')) { set.status = 403; return { error: 'forbidden' as const }; }
 			const security = validateMutationSecurity(request, cookie[CSRF_COOKIE]?.value, Bun.env.APP_ORIGIN);
 			if (security !== 'allowed') { set.status = 403; return { error: security } as const; }
 			let resolved;
@@ -208,9 +262,7 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 			};
 			try {
 				const job = await createSemestaExportJob(database, { createdBy: authorization.userId, scopeVersion: authorization.scopeVersion,
-					filters: storedFilters, format: body.format });
-				await appendAuditEvent(database, { actorId: authorization.userId, action: 'semesta.export.queued', targetId: job.id,
-					requestId: randomUUID(), metadata: { format: body.format, period: storedFilters.period } });
+					filters: storedFilters, format: body.format, auditRequestId: randomUUID() });
 				set.status = 202;
 				return { job };
 			} catch (error) {
@@ -218,13 +270,39 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 				throw error;
 			}
 		}, {
-			cookie: t.Cookie({ [CSRF_COOKIE]: t.Optional(t.String()) }), body: t.Intersect([semestaQuery, t.Object({ format: t.Union([t.Literal('csv_zip'), t.Literal('xlsx')]) })]),
+			cookie: t.Cookie({ [CSRF_COOKIE]: t.Optional(t.String()) }), body: t.Intersect([semestaQuery, t.Object({ format: t.Union([t.Literal('csv_zip'), t.Literal('xlsx'), t.Literal('source_zip')]) })]),
 			requirePermission: 'tickets.read', response: { 202: t.Object({ job: t.Any() }), 400: t.Object({ error: t.String() }), 403: t.Object({ error: t.String() }), 429: t.Object({ error: t.Literal('active_export_limit') }), 503: t.Object({ error: t.Union([t.Literal('ticket_data_unavailable'), t.Literal('export_storage_unavailable')]) }) }
+		})
+		.post('/reports/semesta/exports/:id/retry', async ({ authorization, params, cookie, request, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
+			if (!Bun.env.SEMESTA_EXPORT_DIR?.trim()) { set.status = 503; return { error: 'export_storage_unavailable' as const }; }
+			const security = validateMutationSecurity(request, cookie[CSRF_COOKIE]?.value, Bun.env.APP_ORIGIN);
+			if (security !== 'allowed') { set.status = 403; return { error: security } as const; }
+			const previous = await getSemestaExportJobForCreator(database, params.id, authorization.userId);
+			if (!previous || previous.status !== 'failed') { set.status = 404; return { error: 'export_not_retryable' as const }; }
+			if (previous.scopeVersion !== authorization.scopeVersion) { set.status = 403; return { error: 'scope_changed' as const }; }
+			if (!authorization.globalScope || !authorization.permissions.has('sync.manage')) { set.status = 403; return { error: 'forbidden' as const }; }
+			const filters = decodeStoredExportFilters(previous.filters);
+			if (!filters) { set.status = 409; return { error: 'export_filters_invalid' as const }; }
+			try {
+				const job = await createSemestaExportJob(database, { createdBy: authorization.userId, scopeVersion: authorization.scopeVersion,
+					filters, format: previous.format as 'csv_zip' | 'xlsx' | 'source_zip', auditRequestId: randomUUID() });
+				set.status = 202;
+				return { job };
+			} catch (error) {
+				if (error instanceof SemestaExportLimitError) { set.status = 429; return { error: 'active_export_limit' as const }; }
+				throw error;
+			}
+		}, {
+			params: t.Object({ id: t.String({ format: 'uuid' }) }), cookie: t.Cookie({ [CSRF_COOKIE]: t.Optional(t.String()) }),
+			requirePermission: 'tickets.read', response: { 202: t.Object({ job: t.Any() }), 403: t.Object({ error: t.String() }), 409: t.Object({ error: t.Literal('export_filters_invalid') }), 429: t.Object({ error: t.Literal('active_export_limit') }), 503: t.Object({ error: t.Union([t.Literal('ticket_data_unavailable'), t.Literal('export_storage_unavailable')]) }) }
 		})
 		.get('/reports/semesta/exports', async ({ authorization, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const jobs = await listSemestaExportJobsForCreator(database, authorization.userId, 5);
+			if (!authorization.globalScope || !authorization.permissions.has('sync.manage')) return { jobs: [] };
 			return { jobs: jobs.filter((job) => job.scopeVersion === authorization.scopeVersion).map((job) => exportJobView(job)) };
 		}, { requirePermission: 'tickets.read' })
 		.get('/reports/semesta/exports/:id', async ({ authorization, params, set }) => {
@@ -232,6 +310,7 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const job = await getSemestaExportJobForCreator(database, params.id, authorization.userId);
 			if (!job) { set.status = 404; return { error: 'export_not_found' as const }; }
+			if (!authorization.globalScope || !authorization.permissions.has('sync.manage')) { set.status = 403; return { error: 'forbidden' as const }; }
 			const [user] = await database.select({ scopeVersion: schema.users.scopeVersion }).from(schema.users).where(eq(schema.users.id, authorization.userId)).limit(1);
 			if (!user || user.scopeVersion !== job.scopeVersion) { set.status = 403; return { error: 'scope_changed' as const }; }
 			return { job: exportJobView(job) };
@@ -240,15 +319,18 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 			set.headers['cache-control'] = 'private, no-store';
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const job = await getSemestaExportJobForCreator(database, params.id, authorization.userId);
-			if (!job || job.status !== 'succeeded' || !job.artifactKey || job.expiresAt <= new Date() || !/^[0-9a-f-]{36}\.[0-9a-f-]{36}\.(xlsx|csv\.zip)$/.test(job.artifactKey)) { set.status = 404; return { error: 'export_not_ready' as const }; }
+			if (!job || job.status !== 'succeeded' || !job.artifactKey || job.expiresAt <= new Date() || !/^[0-9a-f-]{36}\.[0-9a-f-]{36}\.(xlsx|csv\.zip|source\.zip)$/.test(job.artifactKey)) { set.status = 404; return { error: 'export_not_ready' as const }; }
+			if (!authorization.globalScope || !authorization.permissions.has('sync.manage')) { set.status = 403; return { error: 'forbidden' as const }; }
 			const [user] = await database.select({ scopeVersion: schema.users.scopeVersion, active: schema.users.active }).from(schema.users).where(eq(schema.users.id, authorization.userId)).limit(1);
 			if (!user?.active || user.scopeVersion !== job.scopeVersion) { set.status = 403; return { error: 'scope_changed' as const }; }
 			const root = Bun.env.SEMESTA_EXPORT_DIR;
 			if (!root) { set.status = 503; return { error: 'export_storage_unavailable' as const }; }
 			const file = Bun.file(`${root}/${job.artifactKey}`);
 			if (!(await file.exists())) { set.status = 404; return { error: 'export_not_ready' as const }; }
+			await appendAuditEvent(database, { actorId: authorization.userId,
+				action: 'semesta.export.full_data_downloaded', targetId: job.id, requestId: randomUUID(), metadata: { format: job.format } });
 			set.headers['content-type'] = job.format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/zip';
-			set.headers['content-disposition'] = `attachment; filename="semesta-${job.id}.${job.format === 'xlsx' ? 'xlsx' : 'csv.zip'}"`;
+			set.headers['content-disposition'] = `attachment; filename="semesta-${job.id}.${job.format === 'xlsx' ? 'xlsx' : job.format === 'source_zip' ? 'source.zip' : 'csv.zip'}"`;
 			return file;
 		}, { params: t.Object({ id: t.String({ format: 'uuid' }) }), requirePermission: 'tickets.read' })
 		.get('/reports/rekap-workorder', async ({ authorization, set }) => {

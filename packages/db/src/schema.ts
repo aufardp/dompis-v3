@@ -434,7 +434,7 @@ export const semestaExportJobs = pgTable('semesta_export_jobs', {
 	updatedAt: timestamptz('updated_at').notNull().defaultNow()
 }, (table) => [
 	check('semesta_export_jobs_scope_version_check', sql`${table.scopeVersion} >= 1`),
-	check('semesta_export_jobs_format_check', sql`${table.format} IN ('csv_zip','xlsx')`),
+	check('semesta_export_jobs_format_check', sql`${table.format} IN ('csv_zip','xlsx','source_zip')`),
 	check('semesta_export_jobs_status_check', sql`${table.status} IN ('queued','running','succeeded','failed','expired')`),
 	check('semesta_export_jobs_rows_check', sql`${table.rowsWritten} >= 0`),
 	check('semesta_export_jobs_file_size_check', sql`${table.fileSize} IS NULL OR ${table.fileSize} >= 0`),
