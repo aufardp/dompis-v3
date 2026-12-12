@@ -6309,3 +6309,11 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Pemeriksaan read-only `dompis_v2/app/admin/components/dashboard/SqmUpdateModal.tsx` dan writer-nya mengonfirmasi enam kode baku: `CABUT`, `ISOLIR`, `ALAMAT_TIDAK_DITEMUKAN`, `PELANGGAN_TIDAK_MAU_DIKUNJUNGI`, `LOKASI_KOSONG`, `ONT_DIMATIKAN`; ada penjabaran bebas wajib 10–255 karakter. Kolom v2 menyimpan `[KODE] penjabaran`, maksimum 300 karakter.
 - Modal v3 kini meminta pilihan kode dan penjabaran. Kontrak bersama memvalidasi dan menyerialisasi format v2; API menolak kode di luar allowlist dan pasangan kode/penjabaran yang tidak valid. Penghapusan SQM Update tetap mengirim null.
 - Verifikasi: API/web typecheck lulus, 3 tes kontrak baru lulus, `git diff --check` lulus. Tidak ada migration, perubahan data, atau deployment.
+
+## 2026-12-12 WIB — Perkaya rincian ticket dengan pola v2, sesuai kontrak v3
+
+- Membandingkan `TicketDetailDrawer.tsx`, `ticket-detail/TabUmum.tsx`, dan `TabSLA.tsx` di v2. v2 mengelompokkan detail menjadi tab umum, teknis, SLA, dan customer; sebagian kontennya tidak dipindahkan karena v3 tidak mengekspos PII, assignment/teknisi, dan teks diagnostik bebas.
+- Drawer v3 kini memiliki tampilan Umum, SLA & usia, dan Kronologi. Umum memisahkan klasifikasi, hierarki wilayah, dan worklog terakhir; SLA merangkum usia, Max TTR, countdown, dan status comply; Kronologi menyusun timestamp yang tersedia. Usia ticket closed tetap mengacu ke `resolvedAt`; `closedAt` tidak diperlakukan sebagai milestone lifecycle.
+- Tidak ada perubahan API/DTO, field baru, database, endpoint NOSSA, maupun deployment. `Field-Mapping.md` menyelaraskan catatan allowlist detail khusus `lastUpdatedWorkLog` dengan `Security.md` dan mendokumentasikan pengelompokan baru.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning); `bun run build:web` lulus; `git diff --check` lulus. Tes tidak dijalankan.
+- Rollback: pulihkan markup/style drawer serta catatan `Field-Mapping.md`; tidak ada migration.

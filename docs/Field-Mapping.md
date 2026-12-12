@@ -22,10 +22,13 @@ The owner approved this minimal list for ticket row/detail DTOs on 2026-12-02. I
 | TTR view | `displayedMaxTtrAt`, `displayedMaxTtrSource`, `priorityCountdownAt`, `priorityCountdownNearThresholdMilliseconds`, `ttrComplianceStatus`, `manjaTtrComplianceStatus` |
 | Data quality | `qualityFlags` |
 | Workzone path | `workzone.code`, `workzone.name`, `workzone.serviceArea`, `workzone.branch`, `workzone.region`, `workzone.area` |
+| Detail only | `lastUpdatedWorkLog` (scope-checked detail endpoint only, per Security policy) |
 
-The DTO excludes `summary`, service number, customer name/contact, work logs, diagnostic/free text, internal ticket UUID, `workzone.id`, row-level `kpiSeg`, source-only workzone fallback, countdown bucket/state/remaining-value duplicates, and backend `version`. The UI now keys rows by `incident`, displays mapped workzone code, and omits the version line. `customerType` remains because the priority marker depends on its category and the drawer displays it.
+The DTO excludes `summary`, service number, customer name/contact, diagnostic/free text, internal ticket UUID, `workzone.id`, row-level `kpiSeg`, source-only workzone fallback, countdown bucket/state/remaining-value duplicates, and backend `version`. `lastUpdatedWorkLog` is the sole free-text exception and remains detail-only under `Security.md`; it is excluded from list, report, export, and SSE. The UI keys rows by `incident`, displays mapped workzone code, and omits the version line. `customerType` remains because the priority marker depends on its category and the drawer displays it.
 
 The overview aggregate still returns its separately scoped `kpiSeg` counts. This approval concerns ticket-row and detail DTOs only. Synthetic regression assertions require exact keys for both DTOs and nested workzone.
+
+The detail drawer groups these approved fields into Umum, SLA & usia, and Kronologi views, following v2's information architecture while retaining v3's field allowlist and lifecycle rules. A closed ticket's age ends at `resolvedAt`; the legacy `closedAt` timestamp is not presented as its closure milestone. Customer PII, summary/diagnostic text, assignment, and technician details remain excluded.
 
 | Source key | Target | Handling | Non-null sample rows* |
 |---|---|---|---:|
