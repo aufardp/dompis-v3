@@ -30,13 +30,15 @@
 	let dateFrom = $state('');
 	let dateTo = $state('');
 	let period = $state<'30d' | '90d' | 'ytd' | 'all' | 'custom'>('30d');
+	let reportedDateFrom = $state('');
+	let reportedDateTo = $state('');
 	let statusDateFrom = $state(''); let statusDateTo = $state('');
 	let lifecycle = $state(''); let status = $state(''); let bucket = $state(''); let kpiSeg = $state('');
 	let jenisTiket1 = $state(''); let jenisTiket2 = $state(''); let incident = $state('');
 	let exports = $state<Array<{ id: string; format: string; status: string; rowsWritten: number; expiresAt: string; failureCode: string | null }>>([]);
 	let exportBusy = $state(false);
 	let downloadingExportId = $state<string | null>(null);
-	let canExportSourcePayload = $state(false);
+	let canCreateFullExport = $state(false);
 	let filtersHydrated = false;
 	let areas = $state<ScopeOption[]>([]); let regions = $state<ScopeOption[]>([]); let branches = $state<ScopeOption[]>([]);
 	let serviceAreas = $state<ScopeOption[]>([]); let workzones = $state<ScopeOption[]>([]);
@@ -59,6 +61,13 @@
 		const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
 		if (themeColor) themeColor.content = nextTheme === 'light' ? '#F3F5F7' : '#111820';
 	}
+	function currentMonthReportedRange(): { from: string; to: string } {
+		const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+		const value = (type: 'year' | 'month' | 'day') => parts.find((part) => part.type === type)?.value;
+		const year = value('year'); const month = value('month'); const day = value('day');
+		if (!year || !month || !day) throw new Error('Tanggal WIB tidak dapat ditentukan.');
+		return { from: `${year}-${month}-01`, to: `${year}-${month}-${day}` };
+	}
 
 	function queryFilters(): string {
 		const params = new URLSearchParams();
@@ -67,7 +76,9 @@
 			if (!dateFrom || !dateTo) throw new Error('Isi tanggal awal dan akhir untuk rentang khusus.');
 			params.set('dateFrom', dateFrom); params.set('dateTo', dateTo);
 		}
-		if (Boolean(statusDateFrom) !== Boolean(statusDateTo)) throw new Error('Isi kedua tanggal perubahan status.');
+		if (Boolean(reportedDateFrom) !== Boolean(reportedDateTo)) throw new Error('Isi tanggal awal dan akhir Reported Date.');
+		if (reportedDateFrom && reportedDateTo) { params.set('reportedDateFrom', reportedDateFrom); params.set('reportedDateTo', reportedDateTo); }
+		if (Boolean(statusDateFrom) !== Boolean(statusDateTo)) throw new Error('Isi tanggal awal dan akhir Status Date.');
 		if (statusDateFrom && statusDateTo) { params.set('statusDateFrom', statusDateFrom); params.set('statusDateTo', statusDateTo); }
 		for (const [key, value] of Object.entries({ lifecycle, status, bucket, kpiSeg, jenisTiket1, jenisTiket2, incident, classificationFlag, areaId, regionId, branchId, serviceAreaId, workzoneId })) if (value) params.set(key, value);
 		return params.toString();
@@ -99,12 +110,14 @@
 		errorMessage = '';
 		try {
 			if (next === 'semesta') {
-				const params = filtersHydrated ? new URLSearchParams() : new URLSearchParams(window.location.search);
+				const hydrateFromUrl = !filtersHydrated;
+				const params = hydrateFromUrl ? new URLSearchParams(window.location.search) : new URLSearchParams();
 				filtersHydrated = true;
-				for (const key of ['period','dateFrom','dateTo','statusDateFrom','statusDateTo','lifecycle','status','bucket','kpiSeg','jenisTiket1','jenisTiket2','incident','classificationFlag','areaId','regionId','branchId','serviceAreaId','workzoneId']) {
+				for (const key of ['period','dateFrom','dateTo','reportedDateFrom','reportedDateTo','statusDateFrom','statusDateTo','lifecycle','status','bucket','kpiSeg','jenisTiket1','jenisTiket2','incident','classificationFlag','areaId','regionId','branchId','serviceAreaId','workzoneId']) {
 					const value = params.get(key); if (value === null) continue;
 					if (key === 'period' && ['30d','90d','ytd','all','custom'].includes(value)) period = value as typeof period;
 					else if (key === 'dateFrom') dateFrom = value; else if (key === 'dateTo') dateTo = value;
+					else if (key === 'reportedDateFrom') reportedDateFrom = value; else if (key === 'reportedDateTo') reportedDateTo = value;
 					else if (key === 'statusDateFrom') statusDateFrom = value; else if (key === 'statusDateTo') statusDateTo = value;
 					else if (key === 'lifecycle') lifecycle = value; else if (key === 'status') status = value;
 					else if (key === 'bucket') bucket = value; else if (key === 'kpiSeg') kpiSeg = value;
@@ -115,6 +128,10 @@
 					else if (key === 'workzoneId') workzoneId = value;
 				}
 				if (!params.has('period') && dateFrom && dateTo) period = 'custom';
+				if (hydrateFromUrl && !params.has('reportedDateFrom') && !params.has('reportedDateTo')) {
+					const defaultRange = currentMonthReportedRange();
+					reportedDateFrom = defaultRange.from; reportedDateTo = defaultRange.to;
+				}
 				await loadFilterOptions();
 				if (areaId) regions = await loadScopeOptions('region', areaId);
 				if (regionId) branches = await loadScopeOptions('branch', regionId);
@@ -190,7 +207,7 @@
 		try {
 			const fileHandle = await pickerWindow.showSaveFilePicker({
 				suggestedName: filename,
-				types: [{ description: job.format === 'xlsx' ? 'Excel' : job.format === 'source_zip' ? 'ZIP JSONL' : 'ZIP CSV', accept: job.format === 'xlsx'
+				types: [{ description: job.format === 'xlsx' ? 'Excel' : job.format === 'source_zip' ? 'ZIP data sumber NOSSA' : 'ZIP CSV', accept: job.format === 'xlsx'
 					? { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] }
 					: { 'application/zip': ['.zip'] } }]
 			});
@@ -248,6 +265,7 @@
 	}
 	function clearFilters(): void {
 		dateFrom=''; dateTo=''; period='30d'; statusDateFrom=''; statusDateTo=''; lifecycle=''; status=''; bucket=''; kpiSeg='';
+		const defaultRange = currentMonthReportedRange(); reportedDateFrom=defaultRange.from; reportedDateTo=defaultRange.to;
 		jenisTiket1=''; jenisTiket2=''; incident=''; classificationFlag=''; areaId=''; regionId=''; branchId=''; serviceAreaId=''; workzoneId='';
 		regions=[]; branches=[]; serviceAreas=[]; workzones=[]; void loadView('semesta');
 	}
@@ -255,6 +273,24 @@
 		if (!value) return '—';
 		const parsed = new Date(value);
 		return Number.isNaN(parsed.getTime()) ? '—' : new Intl.DateTimeFormat('id-ID', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(parsed);
+	}
+	function exportFormatLabel(format: string): string {
+		return format === 'xlsx' ? 'Excel lengkap' : format === 'source_zip' ? 'Data sumber NOSSA' : 'CSV lengkap';
+	}
+	function exportStatusLabel(status: string): string {
+		return status === 'queued' ? 'Menunggu' : status === 'running' ? 'Sedang dibuat' : status === 'succeeded' ? 'Siap diunduh'
+			: status === 'failed' ? 'Gagal' : status === 'expired' ? 'Kedaluwarsa' : status;
+	}
+	function exportFailureLabel(code: string | null): string {
+		if (!code) return '';
+		if (code === 'authorization_changed') return 'Izin akses berubah. Buat ekspor baru.';
+		if (code === 'export_failed') return 'File gagal dibuat. Coba lagi.';
+		return 'File gagal dibuat. Coba lagi.';
+	}
+	function dateRangeLabel(from: string, to: string): string {
+		if (!from || !to) return 'belum dipilih';
+		const format = (value: string) => value.split('-').reverse().join('/');
+		return `${format(from)}–${format(to)}`;
 	}
 	function labelBucket(value: string): string { return value.replaceAll('_', ' '); }
 	function barWidth(value: number, maximum: number): string { return `${maximum > 0 ? Math.max(3, Math.round(value / maximum * 100)) : 0}%`; }
@@ -272,8 +308,8 @@
 		const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
 		applyTheme(storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : prefersLight ? 'light' : 'dark');
 		void request<{ globalScope: boolean; permissions: string[] }>('/auth/me')
-			.then((session) => { canExportSourcePayload = session.globalScope && session.permissions.includes('sync.manage'); })
-			.catch(() => { canExportSourcePayload = false; });
+			.then((session) => { canCreateFullExport = session.globalScope && session.permissions.includes('sync.manage'); })
+			.catch(() => { canCreateFullExport = false; });
 	});
 	$effect(() => {
 		const requestedView = routePage.url.searchParams.get('view');
@@ -304,28 +340,64 @@
 		</section>
 		{#if view === 'semesta'}
 			<form class="filters" onsubmit={(event) => { event.preventDefault(); void loadView('semesta'); }}>
-				<label>Periode<select bind:value={period}><option value="30d">30 hari</option><option value="90d">90 hari</option><option value="ytd">Tahun ini</option><option value="all">Semua data</option><option value="custom">Rentang khusus</option></select></label>
-				{#if period === 'custom'}<label>Dari tanggal<input type="date" bind:value={dateFrom} /></label><label>Sampai tanggal<input type="date" bind:value={dateTo} /></label>{/if}
-				<label>Status berubah dari<input type="date" bind:value={statusDateFrom} /></label><label>Status berubah sampai<input type="date" bind:value={statusDateTo} /></label>
-				<label>Lifecycle<select bind:value={lifecycle}><option value="">Semua</option><option value="open">Open</option><option value="closed">Closed</option><option value="unknown">Unknown</option></select></label>
-				<label>Status<input bind:value={status} maxlength="64" /></label>
-				<label>Bucket<select bind:value={bucket}><option value="">Semua</option><option value="kpi_customer">Customer</option><option value="kpi_proactive">Proactive</option><option value="non_kpi_unspec">Unspec</option><option value="non_technical">Non Technical</option><option value="sqm_update">SQM Update</option><option value="obsolete">Obsolete</option><option value="unknown">Unknown</option></select></label>
-				<label>Segmen KPI<select bind:value={kpiSeg}><option value="">Semua</option><option value="b2c">B2C</option><option value="b2b">B2B</option><option value="netral">Netral</option><option value="unknown">Unknown</option></select></label>
-			<label>Jenis tiket 1<input bind:value={jenisTiket1} maxlength="50" /></label><label>Jenis tiket 2<input bind:value={jenisTiket2} maxlength="50" /></label>
-			<label>Flag klasifikasi<select bind:value={classificationFlag}><option value="">Semua</option>{#each classifications as option}<option value={option}>{option}</option>{/each}</select></label>
-				<label>Incident<input bind:value={incident} maxlength="100" /></label>
-			<label>Area<select bind:value={areaId} onchange={async () => { regionId='';branchId='';serviceAreaId='';workzoneId='';regions=areaId?await loadScopeOptions('region',areaId):[];branches=[];serviceAreas=[];workzones=[]; }}><option value="">Semua area</option>{#each areas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
-			<label>Region<select bind:value={regionId} onchange={async () => { branchId='';serviceAreaId='';workzoneId='';branches=regionId?await loadScopeOptions('branch',regionId):[];serviceAreas=[];workzones=[]; }}><option value="">Semua region</option>{#each regions as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
-			<label>Branch<select bind:value={branchId} onchange={async () => { serviceAreaId='';workzoneId='';serviceAreas=branchId?await loadScopeOptions('service_area',branchId):[];workzones=[]; }}><option value="">Semua branch</option>{#each branches as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
-			<label>Service area<select bind:value={serviceAreaId} onchange={async () => { workzoneId='';workzones=serviceAreaId?await loadScopeOptions('workzone',serviceAreaId):[]; }}><option value="">Semua service area</option>{#each serviceAreas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
-			<label>Workzone<select bind:value={workzoneId}><option value="">Semua workzone</option>{#each workzones as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
-				<button class="primary" type="submit">Terapkan</button>
-				<button class="export" type="button" onclick={clearFilters}>Hapus filter</button>
-				{#if canExportSourcePayload}<button class="export" type="button" disabled={exportBusy} onclick={() => queueExport('csv_zip')}>Antrekan CSV lengkap · kolom v2</button>
-				<button class="export" type="button" disabled={exportBusy} onclick={() => queueExport('xlsx')}>Antrekan Excel lengkap · kolom v2</button>
-				<button class="export" type="button" disabled={exportBusy} onclick={() => queueExport('source_zip')}>Antrekan payload NOSSA JSONL</button>{/if}
+				<section class="filter-section">
+					<h2>Periode dan tanggal tiket</h2>
+					<p class="filter-hint">Periode mengatur ringkasan. Reported Date mengatur daftar tiket dan file ekspor.</p>
+					<div class="filter-grid">
+						<label>Periode ringkasan<select bind:value={period}><option value="30d">30 hari terakhir</option><option value="90d">90 hari terakhir</option><option value="ytd">Tahun ini</option><option value="all">Semua data</option><option value="custom">Pilih tanggal</option></select></label>
+						{#if period === 'custom'}<label>Periode dari<input type="date" bind:value={dateFrom} /></label><label>Periode sampai<input type="date" bind:value={dateTo} /></label>{/if}
+						<label>Reported Date dari<input type="date" bind:value={reportedDateFrom} /></label>
+						<label>Reported Date sampai<input type="date" bind:value={reportedDateTo} /></label>
+						<label>Status Date dari<input type="date" bind:value={statusDateFrom} /></label>
+						<label>Status Date sampai<input type="date" bind:value={statusDateTo} /></label>
+					</div>
+				</section>
+				<section class="filter-section">
+					<h2>Data tiket</h2>
+					<div class="filter-grid">
+						<label>Siklus tiket<select bind:value={lifecycle}><option value="">Semua siklus</option><option value="open">Open</option><option value="closed">Closed</option><option value="unknown">Belum diketahui</option></select></label>
+						<label>Status<input bind:value={status} maxlength="64" placeholder="Semua status" /></label>
+						<label>Bucket tiket<select bind:value={bucket}><option value="">Semua bucket</option><option value="kpi_customer">Customer</option><option value="kpi_proactive">Proactive</option><option value="non_kpi_unspec">Unspec</option><option value="non_technical">Non Technical</option><option value="sqm_update">SQM Update</option><option value="obsolete">Obsolete</option><option value="unknown">Belum diketahui</option></select></label>
+						<label>Segmen KPI<select bind:value={kpiSeg}><option value="">Semua segmen</option><option value="b2c">B2C</option><option value="b2b">B2B</option><option value="netral">Netral</option><option value="unknown">Belum diketahui</option></select></label>
+						<label>Jenis tiket 1<input bind:value={jenisTiket1} maxlength="50" placeholder="Semua jenis" /></label>
+						<label>Jenis tiket 2<input bind:value={jenisTiket2} maxlength="50" placeholder="Semua jenis" /></label>
+						<label>Flag klasifikasi<select bind:value={classificationFlag}><option value="">Semua flag</option>{#each classifications as option}<option value={option}>{option}</option>{/each}</select></label>
+						<label>Incident<input bind:value={incident} maxlength="100" placeholder="Cari nomor incident" /></label>
+					</div>
+				</section>
+				<section class="filter-section">
+					<h2>Wilayah</h2>
+					<div class="filter-grid">
+						<label>Area<select bind:value={areaId} onchange={async () => { regionId='';branchId='';serviceAreaId='';workzoneId='';regions=areaId?await loadScopeOptions('region',areaId):[];branches=[];serviceAreas=[];workzones=[]; }}><option value="">Semua area</option>{#each areas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
+						<label>Region<select bind:value={regionId} onchange={async () => { branchId='';serviceAreaId='';workzoneId='';branches=regionId?await loadScopeOptions('branch',regionId):[];serviceAreas=[];workzones=[]; }}><option value="">Semua region</option>{#each regions as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
+						<label>Branch<select bind:value={branchId} onchange={async () => { serviceAreaId='';workzoneId='';serviceAreas=branchId?await loadScopeOptions('service_area',branchId):[];workzones=[]; }}><option value="">Semua branch</option>{#each branches as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
+						<label>Service area<select bind:value={serviceAreaId} onchange={async () => { workzoneId='';workzones=serviceAreaId?await loadScopeOptions('workzone',serviceAreaId):[]; }}><option value="">Semua service area</option>{#each serviceAreas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
+						<label>Workzone<select bind:value={workzoneId}><option value="">Semua workzone</option>{#each workzones as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
+					</div>
+				</section>
+				<div class="filter-actions"><button class="primary" type="submit">Terapkan filter</button><button class="secondary" type="button" onclick={clearFilters}>Reset filter</button></div>
 			</form>
-			{#if exports.length}<section class="panel"><h2>Ekspor Semesta</h2><div class="compact-list">{#each exports as job}<div><span>{job.format === 'xlsx' ? 'Excel · kolom v2' : job.format === 'source_zip' ? 'Payload NOSSA · ZIP JSONL' : 'CSV ZIP · kolom v2'} · {job.status} · {job.rowsWritten.toLocaleString('id-ID')} baris{job.failureCode ? ` · ${job.failureCode}` : ''} · berlaku sampai {formatDate(job.expiresAt)}</span>{#if job.status === 'succeeded'}<button class="cell-button" onclick={() => downloadExport(job)} disabled={downloadingExportId !== null}>{downloadingExportId === job.id ? 'Menyimpan…' : 'Unduh'}</button>{:else if job.status === 'failed'}<button class="cell-button" onclick={() => retryExport(job)} disabled={exportBusy}>Coba lagi</button>{/if}</div>{/each}</div><p class="panel-note">Jika browser mendukung, pilih lokasi dan nama file. Browser lain memakai pengaturan unduhan.</p>{#if canExportSourcePayload}<p class="panel-note">Ekspor lengkap memuat data sumber sensitif; hanya tersedia bagi akun dengan scope global dan izin sinkronisasi.</p>{/if}</section>{/if}
+				{#if canCreateFullExport}
+				<section class="panel export-panel">
+					<div class="panel-heading"><div><h2>Buat file ekspor</h2><p class="panel-note">File akan berisi tiket sesuai filter di atas.</p></div></div>
+					<div class="export-actions">
+						<button class="export-action" type="button" disabled={exportBusy} onclick={() => queueExport('csv_zip')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file CSV'}</button>
+						<button class="export-action primary-action" type="button" disabled={exportBusy} onclick={() => queueExport('xlsx')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file Excel'}</button>
+						<button class="export-action" type="button" disabled={exportBusy} onclick={() => queueExport('source_zip')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file data sumber NOSSA'}</button>
+					</div>
+					<p class="panel-note export-note">Saat file siap, pilih <strong>Unduh file</strong>. Browser yang mendukung akan meminta lokasi penyimpanan.</p>
+					<h3>Antrean ekspor</h3>
+					{#if exports.length}
+						<div class="export-queue">{#each exports as job}<article class="export-job">
+							<div class="export-job-info"><div class="export-job-title"><strong>{exportFormatLabel(job.format)}</strong><span class:ready={job.status === 'succeeded'} class:failed={job.status === 'failed'} class="export-status">{exportStatusLabel(job.status)}</span></div>
+								<p>{job.rowsWritten.toLocaleString('id-ID')} tiket{job.status === 'succeeded' ? ` · tersedia sampai ${formatDate(job.expiresAt)}` : ''}</p>
+								{#if job.failureCode}<p class="export-error">{exportFailureLabel(job.failureCode)}</p>{/if}</div>
+							<div class="export-job-actions">{#if job.status === 'succeeded'}<button class="cell-button" onclick={() => downloadExport(job)} disabled={downloadingExportId !== null}>{downloadingExportId === job.id ? 'Menyiapkan file…' : 'Unduh file'}</button>{:else if job.status === 'failed'}<button class="cell-button" onclick={() => retryExport(job)} disabled={exportBusy}>Coba lagi</button>{/if}</div>
+						</article>{/each}</div>
+					{:else}<p class="empty-queue">Belum ada file. Pilih format di atas untuk membuat ekspor.</p>{/if}
+					<p class="panel-note sensitive-note">File ekspor lengkap memuat data pelanggan dan catatan tiket. Fitur ini tersedia untuk akun superadmin dengan akses global.</p>
+				</section>
+			{/if}
 		{:else if view === 'detail'}
 			<div class="filters"><span>Populasi: aktif + ditutup hari ini</span><a class="export" href={exportUrl()}>Unduh CSV</a></div>
 		{:else}
@@ -373,7 +445,7 @@
 			<section class="panel"><h2>Penutupan per jam (WIB)</h2><div class="hour-grid">{#each rekap.hourlyClosed as row}<div><span>{String(row.hour).padStart(2, '0')}:00</span><strong>{row.count}</strong></div>{/each}</div></section>
 		{/if}
 		{#if (view === 'detail' || (view === 'semesta' && semesta) || selectedCell) && !loading}
-			<section class="panel detail-panel"><div class="panel-heading"><div><h2>{selectedCell ? `Drilldown ${selectedCell.workzoneCode} · ${labelBucket(selectedCell.bucket)} · ${labelLifecycle(selectedCell.lifecycle)}` : view === 'semesta' ? 'Daftar tiket pada rentang' : 'Detail WO HI hari ini'}</h2><p class="panel-note">{page?.total !== undefined ? `${page.total.toLocaleString('id-ID')} tiket` : 'Data dan halaman berikutnya memakai scope yang sama.'}</p></div></div>
+			<section class="panel detail-panel"><div class="panel-heading"><div><h2>{selectedCell ? `Drilldown ${selectedCell.workzoneCode} · ${labelBucket(selectedCell.bucket)} · ${labelLifecycle(selectedCell.lifecycle)}` : view === 'semesta' ? 'Daftar tiket' : 'Detail WO HI hari ini'}</h2><p class="panel-note">{view === 'semesta' ? `Reported Date ${dateRangeLabel(reportedDateFrom, reportedDateTo)}. Data dan halaman berikutnya memakai scope yang sama.` : page?.total !== undefined ? `${page.total.toLocaleString('id-ID')} tiket` : 'Data dan halaman berikutnya memakai scope yang sama.'}</p></div></div>
 				<div class="table-scroll"><table><thead><tr><th>Incident</th><th>Status</th><th>Workzone</th><th>Jenis</th><th>Usia</th><th>Dilaporkan</th><th>Booking</th><th>Resolved</th><th>Closed</th><th>Max TTR</th></tr></thead><tbody>
 					{#each items as item}<tr><td><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td>{item.status}</td><td>{item.workzone.code} · {item.workzone.name}</td><td>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td>{formatAge(item)}</td><td>{formatDate(item.reportedAt)}</td><td>{formatDate(item.bookingAt)}</td><td>{formatDate(item.resolvedAt)}</td><td>{formatDate(item.closedAt)}</td><td>{formatDate(item.displayedMaxTtrAt)}</td></tr>{/each}
 					{#if items.length === 0}<tr><td colspan="10" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}
@@ -394,11 +466,20 @@
 	h1 { margin: 0; color: var(--text); font-size: 30px; letter-spacing: -.025em; }
 	.intro > p:last-child { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
 	.filters { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 14px 16px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--muted); font-size: 13px; }
+	form.filters { display: grid; align-items: stretch; gap: 18px; padding: 20px; }
+	.filter-section { display: grid; gap: 11px; }
+	.filter-section + .filter-section { padding-top: 16px; border-top: 1px solid var(--line); }
+	.filter-section h2 { margin: 0; color: var(--text); font-size: 14px; font-weight: 700; }
+	.filter-hint { margin: -5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+	.filter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 	.filters label { display: grid; gap: 5px; color: var(--text); font-size: 12px; }
-	.filters input,.filters select { min-height: 40px; min-width: 145px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; color: var(--text); background: var(--canvas); font: inherit; }
+	.filters input,.filters select { width: 100%; min-height: 40px; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; color: var(--text); background: var(--canvas); font: inherit; }
 	.primary,.export { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; border: 0; border-radius: 6px; padding: 0 13px; background: var(--primary); color: #fff; text-decoration: none; font: inherit; font-size: 13px; cursor: pointer; }
 	.primary:hover:not(:disabled) { background: var(--primary-deep); }
 	.primary:disabled { opacity: .55; cursor: wait; }
+	.filter-actions { display: flex; align-items: center; gap: 9px; padding-top: 2px; }
+	.secondary { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 6px; padding: 0 13px; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+	.secondary:hover { background: var(--raised); }
 	.export { margin-left: auto; border: 1px solid var(--line); background: transparent; color: var(--text); }
 	.summary-card,.panel { border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
 	.summary-card { display: grid; gap: 8px; padding: 16px 18px; }
@@ -409,7 +490,7 @@
 	.panel { padding: 17px 19px; margin-bottom: 12px; overflow: hidden; }
 	.panel h2 { margin: 0 0 14px; color: var(--text); font-size: 15px; letter-spacing: -.015em; }
 	.panel-note { margin: -7px 0 12px; }
-	.segment-list,.compact-list { display: grid; gap: 2px; }
+	.segment-list { display: grid; gap: 2px; }
 	.trend-list { display: grid; gap: 7px; max-height: 340px; overflow: auto; }
 	.trend-list > div { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(70px, 1.5fr) auto; align-items: center; gap: 9px; padding: 5px 2px; font-size: 12px; }
 	.trend-list > div > span { overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
@@ -417,9 +498,9 @@
 	.bar-track { height: 8px; overflow: hidden; border-radius: 8px; background: var(--raised); }
 	.bar-track i { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
 	.bar-track i.kpi-bar { background: #44a58c; }
-	.segment-list > div,.compact-list > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding: 10px 2px; font-size: 13px; }
-	.segment-list > div:last-child,.compact-list > div:last-child { border-bottom: 0; }
-	.segment-list span,.compact-list span { color: var(--muted); }
+	.segment-list > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding: 10px 2px; font-size: 13px; }
+	.segment-list > div:last-child { border-bottom: 0; }
+	.segment-list span { color: var(--muted); }
 	.segment-list strong { color: var(--text); font-variant-numeric: tabular-nums; }
 	.table-scroll { width: 100%; overflow-x: auto; }
 	table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; white-space: nowrap; }
@@ -435,8 +516,32 @@
 	.hour-grid strong { color: var(--text); font-size: 14px; }
 	.panel-heading,.table-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 	.panel-heading h2 { margin-bottom: 12px; }
+	.export-panel { padding: 20px; }
+	.export-panel .panel-heading h2 { margin-bottom: 5px; }
+	.export-panel .panel-note { margin: 0; line-height: 1.5; }
+	.export-panel h3 { margin: 20px 0 8px; color: var(--text); font-size: 13px; }
+	.export-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 15px; }
+	.export-action { min-height: 38px; border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; background: var(--canvas); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+	.export-action:hover:not(:disabled) { background: var(--raised); }
+	.export-action.primary-action { border-color: var(--primary); background: var(--primary); color: #fff; }
+	.export-action:disabled { opacity: .55; cursor: wait; }
+	.export-note { margin-top: 11px !important; }
+	.export-queue { display: grid; }
+	.export-job { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+	.export-job:last-child { border-bottom: 0; }
+	.export-job-info { min-width: 0; }
+	.export-job-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--text); font-size: 13px; }
+	.export-job-info > p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+	.export-job-info > .export-error { color: var(--danger-text); }
+	.export-status { display: inline-flex; align-items: center; min-height: 22px; border-radius: 99px; padding: 0 8px; background: var(--raised); color: var(--muted); font-size: 11px; font-weight: 650; }
+	.export-status.ready { background: color-mix(in srgb, #25836d 12%, var(--surface)); color: #25836d; }
+	.export-status.failed { background: color-mix(in srgb, #bd4356 12%, var(--surface)); color: var(--danger-text); }
+	.export-job-actions { flex: 0 0 auto; }
+	.empty-queue { margin: 0; padding: 12px 0; color: var(--muted); font-size: 12px; }
+	.sensitive-note { margin-top: 12px !important; }
 	.table-footer { border-top: 1px solid var(--line); padding-top: 13px; color: var(--muted); font-size: 12px; }
 	.state { padding: 18px; color: var(--muted); }
 	.state.error { border: 1px solid #d88e9a; border-radius: 8px; color: var(--danger-text); background: var(--surface); }
-	@media (max-width: 760px) { .summary-grid { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); }.section-grid { grid-template-columns: 1fr; }.filters { align-items: stretch; }.filters label { flex: 1 1 130px; }.filters .primary { align-self: end; } }
+	@media (max-width: 900px) { .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+	@media (max-width: 600px) { .summary-grid { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); }.section-grid { grid-template-columns: 1fr; }.filter-grid { grid-template-columns: 1fr; }.filter-actions { align-items: stretch; }.filter-actions > button { flex: 1; }.export-actions { display: grid; grid-template-columns: 1fr; }.export-job { align-items: flex-start; }.export-job-actions .cell-button { white-space: nowrap; } }
 </style>

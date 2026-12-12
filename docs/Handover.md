@@ -6390,3 +6390,17 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Diagnosis: Vite dev proxy memakai prefix `/reports`, sehingga navigasi penuh/refresh pada halaman frontend `/reports?view=semesta` diproxy ke API dan API membalas JSON `not_found`. Navigasi client-side tetap berhasil karena tidak meminta dokumen baru.
 - Perbaikan: sempitkan proxy API menjadi `/reports/`. Semua endpoint laporan API memakai subpath tersebut, sementara route dokumen frontend tepat `/reports` tidak lagi cocok dengan proxy.
 - Verifikasi: menunggu typecheck/build dan `git diff --check`; tidak mengubah database/API atau melakukan deployment.
+
+## 2026-12-12 WIB — Rapikan filter dan antrean ekspor Semesta
+
+- Permintaan: susun ulang filter supaya mudah dipindai dan gunakan istilah Bahasa Indonesia yang jelas untuk pembuatan, status, dan pengunduhan ekspor.
+- Perubahan: filter dikelompokkan menjadi Periode dan perubahan status, Data tiket, dan Wilayah dengan grid responsif; tombol diberi area tindakan tersendiri. Bagian ekspor kini memakai judul “Buat file ekspor” dan “Antrean ekspor”, label status “Menunggu/Sedang dibuat/Siap diunduh/Gagal/Kedaluwarsa”, jumlah tiket, masa unduh, tombol “Unduh file”, dan pesan gagal yang ramah. Istilah JSONL/succeeded serta nama kode error tidak ditampilkan ke pengguna.
+- Keamanan: teks menjelaskan file sensitif tersedia bagi superadmin dengan akses global tanpa menampilkan jargon permission.
+- Verifikasi: `bun run typecheck:web` lulus dengan 0 error dan 0 warning; `bun run build:web` dan `git diff --check` lulus. Tes otomatis dan QA browser tidak dilakukan. Tidak ada perubahan API, database, atau deployment.
+
+## 2026-12-12 WIB — Pisahkan Periode ringkasan dan Reported Date tiket
+
+- Permintaan: gunakan label `Status Date`, sediakan rentang tanggal bebas untuk `Reported Date`, dan tampilkan tiket bulan berjalan sampai hari ini secara default.
+- Perubahan: `Periode ringkasan` tetap memfilter ringkasan/tren. Rentang `Reported Date dari/sampai` yang terpisah memfilter daftar tiket, cursor pagination, dan ekspor; saat pertama membuka halaman nilainya otomatis tanggal 1 bulan berjalan sampai hari ini berdasarkan WIB. Rentang dapat lebih dari 31 hari. Filter tanggal status berlabel `Status Date` dan tetap memakai `tickets.status_at` dari NOSSA `Status_Date`. URL mempertahankan kedua rentang.
+- Dampak: angka ringkasan dapat berbeda dari jumlah tiket tabel bila `Periode ringkasan` berbeda dari rentang Reported Date; UI menjelaskan perbedaan itu. Tidak ada migration/database write; parser API dan worker ekspor memakai rentang tiket baru.
+- Verifikasi: `bun run typecheck` lulus (web/API/worker; web 0 error dan 0 warning); `bun run build` lulus untuk web/API; `git diff --check` lulus. Tes otomatis dan QA browser tidak dijalankan.

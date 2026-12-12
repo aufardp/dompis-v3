@@ -10,6 +10,7 @@ import type { SQL } from 'bun';
 import { drizzle } from 'drizzle-orm/bun-sql';
 import { loadActiveUserAuthorizationContext, getSemestaExportJobForCreator, listUnexpiredSemestaExportArtifactKeys, listSemestaExportRows, listSemestaSourceExportRows, claimSemestaExportJob, completeSemestaExportJob, expireSemestaExportJobs, failSemestaExportJob, reportSemestaExportProgress, schema, type SemestaExportFilters, type TicketListFilters } from '@dompis/db';
 import { resolveSemestaFilters } from '../../api/src/semesta-filters';
+import { resolveSemestaDateRange } from '../../api/src/report-time';
 
 const PAGE_SIZE = 1000;
 const SOURCE_PAGE_SIZE = 100;
@@ -214,9 +215,7 @@ async function writeSourcePayloadZip(db: Db, job: typeof schema.semestaExportJob
 }
 
 function filtersForJob(filters: SemestaExportFilters): TicketListFilters {
-	const period = filters.dateFrom && filters.dateTo ? 'custom' : 'all';
-	const resolved = resolveSemestaFilters({ period,
-		...(filters.dateFrom && filters.dateTo ? { dateFrom: filters.dateFrom, dateTo: filters.dateTo } : {}),
+	const resolved = resolveSemestaFilters({ period: 'all',
 		...(filters.statusDateFrom && filters.statusDateTo ? { statusDateFrom: filters.statusDateFrom, statusDateTo: filters.statusDateTo } : {}),
 		...(filters.lifecycle ? { lifecycle: filters.lifecycle } : {}), ...(filters.status ? { status: filters.status } : {}),
 		...(filters.bucket ? { bucket: filters.bucket as TicketListFilters['bucket'] } : {}), ...(filters.kpiSeg ? { kpiSeg: filters.kpiSeg } : {}),
@@ -225,7 +224,11 @@ function filtersForJob(filters: SemestaExportFilters): TicketListFilters {
 		...(filters.areaId ? { areaId: filters.areaId } : {}), ...(filters.regionId ? { regionId: filters.regionId } : {}),
 		...(filters.branchId ? { branchId: filters.branchId } : {}), ...(filters.serviceAreaId ? { serviceAreaId: filters.serviceAreaId } : {}),
 		...(filters.workzoneId ? { workzoneId: filters.workzoneId } : {}) });
-	return resolved.filters;
+	const reportDateFrom = filters.reportedDateFrom ?? filters.dateFrom;
+	const reportDateTo = filters.reportedDateTo ?? filters.dateTo;
+	if (!reportDateFrom || !reportDateTo) return resolved.filters;
+	const range = resolveSemestaDateRange(reportDateFrom, reportDateTo);
+	return { ...resolved.filters, reportedAtFrom: range.from, reportedAtBefore: range.before };
 }
 
 async function processJob(db: Db, job: typeof schema.semestaExportJobs.$inferSelect, workerId: string, directory: string): Promise<void> {

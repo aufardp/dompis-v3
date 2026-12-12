@@ -988,3 +988,9 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Decision: CSV ZIP and XLSX use the 57 V2 headers and populate from canonical V3 values first, then the latest accepted NOSSA payload. Keep the raw `source_zip` JSONL option for nested/source-only fields. Values absent from both sources remain blank; technician and technician user ID remain blank because V3 has no technician assignment feature. Closed ticket age ends at `resolved_at`.
 - Access: full spreadsheet and raw source exports require active `tickets.read`, `sync.manage`, and global scope at enqueue, processing, visibility, retry, and download. Preserve the normal report scope/filter predicates and audit successful downloads without ticket values.
 - Consequences: all spreadsheet exports are sensitive and visible only to globally scoped sync managers. No schema migration is needed; API role still cannot read `source_payload`.
+
+## ADR-106 — Separate Semesta summary period and ticket Reported Date range (2026-12-12 WIB)
+
+- Status: owner-approved by request to rename Status Date and add a free Reported Date range with a month-to-date default for ticket rows.
+- Decision: `Periode ringkasan` continues to filter Semesta totals/trends using `reported_at`. A separate `Reported Date` from/to range controls the ticket table, pagination, and queued exports; its default is the first day of the current Jakarta month through today and it can span any valid date range. `Status Date` from/to continues to filter on the latest stored NOSSA `Status_Date` (`status_at`). Other ticket filters and authorization/scope predicates remain in effect.
+- Consequences: no database migration. URLs preserve both the summary period and the independent ticket range. Summary totals and ticket table row counts may differ when their date ranges differ; the UI labels that distinction.

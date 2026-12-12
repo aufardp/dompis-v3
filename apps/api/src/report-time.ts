@@ -66,6 +66,14 @@ export function createSemestaWindow(
 	return { fromDate: start.label, toDate: end.label, from: start.from, before: end.before };
 }
 
+/** Resolves an inclusive Jakarta date range for ticket rows without the 31-day analytics-window cap. */
+export function resolveSemestaDateRange(dateFrom: string, dateTo: string): SemestaWindow {
+	const start = parseJakartaDate(dateFrom);
+	const end = parseJakartaDate(dateTo);
+	if (end.before <= start.from) throw new Error('report_date_range_invalid');
+	return { fromDate: start.label, toDate: end.label, from: start.from, before: end.before };
+}
+
 /** Resolves Semesta presets to half-open Jakarta dates; null bounds mean all historical rows. */
 export function resolveSemestaWindow(
 	periodInput: SemestaPeriod | undefined,

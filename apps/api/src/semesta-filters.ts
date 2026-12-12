@@ -11,6 +11,7 @@ const bucket = t.Union([
 export const semestaQuerySchema = t.Object({
 	period: t.Optional(t.Union([t.Literal('30d'), t.Literal('90d'), t.Literal('ytd'), t.Literal('all'), t.Literal('custom')])),
 	dateFrom: t.Optional(date), dateTo: t.Optional(date),
+	reportedDateFrom: t.Optional(date), reportedDateTo: t.Optional(date),
 	statusDateFrom: t.Optional(date), statusDateTo: t.Optional(date),
 	lifecycle: t.Optional(t.Union([t.Literal('open'), t.Literal('closed'), t.Literal('unknown')])),
 	status: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
@@ -29,7 +30,7 @@ export const semestaQuerySchema = t.Object({
 
 export type SemestaQuery = {
 	period?: '30d' | '90d' | 'ytd' | 'all' | 'custom';
-	dateFrom?: string; dateTo?: string; statusDateFrom?: string; statusDateTo?: string;
+	dateFrom?: string; dateTo?: string; reportedDateFrom?: string; reportedDateTo?: string; statusDateFrom?: string; statusDateTo?: string;
 	lifecycle?: 'open' | 'closed' | 'unknown'; status?: string;
 	bucket?: TicketListFilters['bucket']; kpiSeg?: 'b2c' | 'b2b' | 'netral' | 'unknown';
 	jenisTiket1?: string; jenisTiket2?: string; classificationFlag?: string; incident?: string;

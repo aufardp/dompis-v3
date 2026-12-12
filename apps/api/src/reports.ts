@@ -8,6 +8,7 @@ import { getJakartaDayBounds } from './ticket-time';
 import { createTicketCursorCodec } from './ticket-cursor';
 import { createTicketReportCsvResponse } from './report-csv';
 import { calculateTicketTtrView } from './ticket-ttr-view';
+import { resolveSemestaDateRange } from './report-time';
 import { resolveSemestaFilters, semestaFilterFingerprint, semestaQuerySchema, type SemestaQuery } from './semesta-filters';
 
 type ReportDatabase = NonNullable<typeof database>;
@@ -31,6 +32,13 @@ const drilldownQuery = t.Object({
 	lifecycle: t.Union([t.Literal('open'), t.Literal('closed')]),
 	...pageQuery.properties
 });
+
+function applyReportedDateRange(filters: TicketListFilters, query: SemestaQuery): { filters: TicketListFilters; fromDate: string | null; toDate: string | null } {
+	if (Boolean(query.reportedDateFrom) !== Boolean(query.reportedDateTo)) throw new Error('reported_date_range_incomplete');
+	if (!query.reportedDateFrom || !query.reportedDateTo) return { filters, fromDate: null, toDate: null };
+	const window = resolveSemestaDateRange(query.reportedDateFrom, query.reportedDateTo);
+	return { filters: { ...filters, reportedAtFrom: window.from, reportedAtBefore: window.before }, fromDate: window.fromDate, toDate: window.toDate };
+}
 
 
 function ticketReportItem(row: Awaited<ReturnType<typeof listTickets>>[number], asOf: Date) {
@@ -80,14 +88,14 @@ function decodeStoredExportFilters(value: unknown): SemestaExportFilters | null 
 	const input = parsed as Record<string, unknown>;
 	const period = input.period;
 	if (period !== '30d' && period !== '90d' && period !== 'ytd' && period !== 'all' && period !== 'custom') return null;
-	const dateKeys = ['dateFrom', 'dateTo', 'statusDateFrom', 'statusDateTo'] as const;
-	const dates: Record<(typeof dateKeys)[number], string | null> = { dateFrom: null, dateTo: null, statusDateFrom: null, statusDateTo: null };
+	const dateKeys = ['dateFrom', 'dateTo', 'reportedDateFrom', 'reportedDateTo', 'statusDateFrom', 'statusDateTo'] as const;
+	const dates: Record<(typeof dateKeys)[number], string | null> = { dateFrom: null, dateTo: null, reportedDateFrom: null, reportedDateTo: null, statusDateFrom: null, statusDateTo: null };
 	for (const key of dateKeys) {
 		const entry = input[key];
 		if (entry !== null && entry !== undefined && typeof entry !== 'string') return null;
 		if (typeof entry === 'string') dates[key] = entry;
 	}
-	if (Boolean(dates.dateFrom) !== Boolean(dates.dateTo) || Boolean(dates.statusDateFrom) !== Boolean(dates.statusDateTo) ||
+	if (Boolean(dates.dateFrom) !== Boolean(dates.dateTo) || Boolean(dates.reportedDateFrom) !== Boolean(dates.reportedDateTo) || Boolean(dates.statusDateFrom) !== Boolean(dates.statusDateTo) ||
 		(period === 'custom' && !dates.dateFrom)) return null;
 	const filters: SemestaExportFilters = { period, ...dates };
 	const optionalKeys = ['lifecycle', 'status', 'bucket', 'kpiSeg', 'jenisTiket1', 'jenisTiket2', 'classificationFlag', 'incident', 'areaId', 'regionId', 'branchId', 'serviceAreaId', 'workzoneId'] as const;
@@ -108,7 +116,7 @@ function decodeStoredExportFilters(value: unknown): SemestaExportFilters | null 
 	Object.assign(filters, optional);
 	try {
 		resolveSemestaFilters({
-			period: dates.dateFrom ? 'custom' : 'all', ...(dates.dateFrom && dates.dateTo ? { dateFrom: dates.dateFrom, dateTo: dates.dateTo } : {}),
+			period: period as NonNullable<SemestaQuery['period']>, ...(period === 'custom' && dates.dateFrom && dates.dateTo ? { dateFrom: dates.dateFrom, dateTo: dates.dateTo } : {}),
 			...(dates.statusDateFrom && dates.statusDateTo ? { statusDateFrom: dates.statusDateFrom, statusDateTo: dates.statusDateTo } : {}),
 			...(optional.lifecycle ? { lifecycle: optional.lifecycle as NonNullable<SemestaQuery['lifecycle']> } : {}), ...(optional.status ? { status: optional.status } : {}),
 			...(optional.bucket ? { bucket: optional.bucket as TicketListFilters['bucket'] } : {}),
@@ -119,6 +127,8 @@ function decodeStoredExportFilters(value: unknown): SemestaExportFilters | null 
 			...(optional.branchId ? { branchId: optional.branchId } : {}), ...(optional.serviceAreaId ? { serviceAreaId: optional.serviceAreaId } : {}),
 			...(optional.workzoneId ? { workzoneId: optional.workzoneId } : {})
 		});
+		if (dates.dateFrom && dates.dateTo) resolveSemestaDateRange(dates.dateFrom, dates.dateTo);
+		if (dates.reportedDateFrom && dates.reportedDateTo) resolveSemestaDateRange(dates.reportedDateFrom, dates.reportedDateTo);
 	} catch { return null; }
 	return filters;
 }
@@ -224,20 +234,24 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 			let resolved;
 			try { resolved = resolveSemestaFilters(query as SemestaQuery); }
 			catch { set.status = 400; return { error: 'invalid_date_range' as const }; }
-			const filters = resolved.filters;
+			let ticketRange;
+			try { ticketRange = applyReportedDateRange(resolved.filters, query as SemestaQuery); }
+			catch { set.status = 400; return { error: 'invalid_date_range' as const }; }
 			const limit = query.limit ?? 50;
-			const filterKey = `${semestaFilterFingerprint(resolved.window, filters)}:${limit}`;
+			const filterKey = `${semestaFilterFingerprint(resolved.window, ticketRange.filters)}:${limit}`;
 			const position = query.cursor ? cursorCodec.decode(query.cursor, authorization, filterKey) : undefined;
 			if (query.cursor && !position) { set.status = 400; return { error: 'invalid_cursor' as const }; }
 			const asOf = new Date();
-			const rows = await listTickets(database, authorization, filters, limit, position ?? undefined);
+			const rows = await listTickets(database, authorization, ticketRange.filters, limit, position ?? undefined);
 			const page = rows.slice(0, limit);
 			const last = page.at(-1);
 			const nextCursor = rows.length > limit && last ? cursorCodec.encode(authorization, filterKey, {
 				priority: last.priority, reportedAt: last.reportedAtCursor, id: last.id
 			}) : null;
 			set.headers['cache-control'] = 'private, no-store';
-			return { asOf: asOf.toISOString(), period: resolved.window.period, dateFrom: resolved.window.fromDate, dateTo: resolved.window.toDate, items: page.map((row) => ticketReportItem(row, asOf)), nextCursor };
+			return { asOf: asOf.toISOString(), period: resolved.window.period,
+				dateFrom: ticketRange.fromDate ?? resolved.window.fromDate, dateTo: ticketRange.toDate ?? resolved.window.toDate,
+				items: page.map((row) => ticketReportItem(row, asOf)), nextCursor };
 		}, { requirePermission: 'tickets.read', query: semestaPageQuery })
 		.post('/reports/semesta/exports', async ({ authorization, body, cookie, request, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
@@ -246,11 +260,15 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 			const security = validateMutationSecurity(request, cookie[CSRF_COOKIE]?.value, Bun.env.APP_ORIGIN);
 			if (security !== 'allowed') { set.status = 403; return { error: security } as const; }
 			let resolved;
-			try { resolved = resolveSemestaFilters(body as SemestaQuery); }
+			try {
+				resolved = resolveSemestaFilters(body as SemestaQuery);
+				applyReportedDateRange(resolved.filters, body as SemestaQuery);
+			}
 			catch { set.status = 400; return { error: 'invalid_date_range' as const }; }
 			const filters = resolved.filters;
 			const storedFilters = {
 				period: resolved.window.period, dateFrom: resolved.window.fromDate, dateTo: resolved.window.toDate,
+				reportedDateFrom: body.reportedDateFrom ?? null, reportedDateTo: body.reportedDateTo ?? null,
 				statusDateFrom: body.statusDateFrom ?? null, statusDateTo: body.statusDateTo ?? null,
 				...(body.lifecycle ? { lifecycle: body.lifecycle } : {}), ...(body.status ? { status: body.status.trim() } : {}),
 				...(body.bucket ? { bucket: body.bucket } : {}), ...(body.kpiSeg ? { kpiSeg: body.kpiSeg } : {}),

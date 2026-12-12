@@ -397,6 +397,8 @@ export interface SemestaExportFilters {
 	readonly period: '30d' | '90d' | 'ytd' | 'all' | 'custom';
 	readonly dateFrom: string | null;
 	readonly dateTo: string | null;
+	readonly reportedDateFrom?: string | null;
+	readonly reportedDateTo?: string | null;
 	readonly statusDateFrom: string | null;
 	readonly statusDateTo: string | null;
 	readonly lifecycle?: 'open' | 'closed' | 'unknown';
