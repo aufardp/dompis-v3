@@ -4,7 +4,8 @@
 	"private": true,
 	"type": "module",
 	"dependencies": {
-		"@dompis/contracts": "workspace:*"
+		"@dompis/contracts": "workspace:*",
+		"echarts": "6.1.0"
 	},
 	"imports": {
 		"#lib": "./src/lib/index.js",

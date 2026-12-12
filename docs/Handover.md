@@ -6404,3 +6404,10 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: `Periode ringkasan` tetap memfilter ringkasan/tren. Rentang `Reported Date dari/sampai` yang terpisah memfilter daftar tiket, cursor pagination, dan ekspor; saat pertama membuka halaman nilainya otomatis tanggal 1 bulan berjalan sampai hari ini berdasarkan WIB. Rentang dapat lebih dari 31 hari. Filter tanggal status berlabel `Status Date` dan tetap memakai `tickets.status_at` dari NOSSA `Status_Date`. URL mempertahankan kedua rentang.
 - Dampak: angka ringkasan dapat berbeda dari jumlah tiket tabel bila `Periode ringkasan` berbeda dari rentang Reported Date; UI menjelaskan perbedaan itu. Tidak ada migration/database write; parser API dan worker ekspor memakai rentang tiket baru.
 - Verifikasi: `bun run typecheck` lulus (web/API/worker; web 0 error dan 0 warning); `bun run build` lulus untuk web/API; `git diff --check` lulus. Tes otomatis dan QA browser tidak dijalankan.
+
+## 2026-12-12 WIB — Visualisasi tren Semesta
+
+- Permintaan: tampilkan tren Semesta sebagai grafik yang mudah dibaca tanpa membebani query.
+- Perubahan: tambahkan ECharts 6.1.0 dengan impor modular, lazy load, dan SVG renderer. Tren jenis tiket menjadi kolom bertumpuk (enam jenis teratas dan Lainnya), tren segmen KPI menjadi grafik garis, dan 12 workzone dengan tiket terbanyak menjadi grafik batang horizontal. Tabel lengkap workzone tetap tersedia; dua grafik tren menyediakan rincian angka dalam tabel yang dapat dibuka.
+- Data grafik memakai agregasi Semesta yang sudah dikirim API; tidak ada query atau migration tambahan. Grafik hanya diinisialisasi di browser dan menyesuaikan ukuran panel.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning), `bun run build:web` lulus, dan `git diff --check` lulus. Tes otomatis dan QA browser tidak dijalankan.

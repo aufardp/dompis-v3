@@ -2,6 +2,8 @@
 	import { onMount, untrack } from 'svelte';
 	import { page as routePage } from '$app/state';
 	import { ticketAgeMilliseconds } from '#lib/ticket-age.js';
+	import SemestaChart from '#lib/components/SemestaChart.svelte';
+	import type { EChartsOption } from 'echarts';
 	type View = 'semesta' | 'rekap' | 'detail';
 	type ReportTicket = {
 		incident: string; status: string; lifecycle: string; operationalBucket: string;
@@ -293,7 +295,54 @@
 		return `${format(from)}–${format(to)}`;
 	}
 	function labelBucket(value: string): string { return value.replaceAll('_', ' '); }
-	function barWidth(value: number, maximum: number): string { return `${maximum > 0 ? Math.max(3, Math.round(value / maximum * 100)) : 0}%`; }
+	const chartText = () => theme === 'light' ? '#526071' : '#aeb9c6';
+	let typeChartOption = $derived.by((): EChartsOption => {
+		const rows = semesta?.byType ?? [];
+		const totals = new Map<string, number>();
+		for (const row of rows) {
+			const name = row.type?.trim() || 'Tidak diketahui';
+			totals.set(name, (totals.get(name) ?? 0) + row.count);
+		}
+		const topTypes = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name]) => name);
+		const dates = [...new Set(rows.map((row) => row.date))].sort();
+		const seriesNames = [...topTypes, ...(totals.size > topTypes.length ? ['Lainnya'] : [])];
+		return {
+			color: ['#4776d0', '#38a58c', '#e19a3e', '#8a67c7', '#d56d76', '#50a7c2', '#8793a2'],
+			aria: { enabled: true },
+			tooltip: { trigger: 'axis' },
+			legend: { type: 'scroll', bottom: 0, textStyle: { color: chartText() } },
+			grid: { left: 48, right: 18, top: 20, bottom: 58, containLabel: true },
+			xAxis: { type: 'category', data: dates, axisLabel: { color: chartText(), hideOverlap: true } },
+			yAxis: { type: 'value', axisLabel: { color: chartText() }, splitLine: { lineStyle: { color: theme === 'light' ? '#e4e8ed' : '#303b48' } } },
+			series: seriesNames.map((name) => ({
+				name, type: 'bar', stack: 'total', barMaxWidth: 34,
+				data: dates.map((date) => rows.filter((row) => row.date === date && (name === 'Lainnya' ? !topTypes.includes(row.type?.trim() || 'Tidak diketahui') : (row.type?.trim() || 'Tidak diketahui') === name)).reduce((sum, row) => sum + row.count, 0))
+			}))
+		};
+	});
+	let kpiChartOption = $derived.by((): EChartsOption => {
+		const rows = semesta?.byKpiSegment ?? [];
+		const dates = [...new Set(rows.map((row) => row.date))].sort();
+		const segments = [...new Set(rows.map((row) => row.segment))].sort();
+		return {
+			color: ['#4776d0', '#38a58c', '#e19a3e', '#a0a9b5'], aria: { enabled: true }, tooltip: { trigger: 'axis' },
+			legend: { type: 'scroll', bottom: 0, textStyle: { color: chartText() } },
+			grid: { left: 48, right: 18, top: 20, bottom: 58, containLabel: true },
+			xAxis: { type: 'category', data: dates, axisLabel: { color: chartText(), hideOverlap: true } },
+			yAxis: { type: 'value', axisLabel: { color: chartText() }, splitLine: { lineStyle: { color: theme === 'light' ? '#e4e8ed' : '#303b48' } } },
+			series: segments.map((segment) => ({ name: segment, type: 'line', smooth: true, showSymbol: dates.length < 32, emphasis: { focus: 'series' }, data: dates.map((date) => rows.find((row) => row.date === date && row.segment === segment)?.count ?? 0) }))
+		};
+	});
+	let workzoneChartOption = $derived.by((): EChartsOption => {
+		const rows = [...(semesta?.byWorkzone ?? [])].sort((a, b) => b.count - a.count).slice(0, 12).reverse();
+		return {
+			aria: { enabled: true }, tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+			grid: { left: 115, right: 22, top: 12, bottom: 20, containLabel: true },
+			xAxis: { type: 'value', axisLabel: { color: chartText() }, splitLine: { lineStyle: { color: theme === 'light' ? '#e4e8ed' : '#303b48' } } },
+			yAxis: { type: 'category', data: rows.map((row) => row.workzoneCode || row.workzoneName), axisLabel: { color: chartText(), width: 100, overflow: 'truncate' } },
+			series: [{ type: 'bar', data: rows.map((row) => row.count), barMaxWidth: 22, itemStyle: { color: '#4776d0', borderRadius: [0, 4, 4, 0] }, label: { show: true, position: 'right', color: chartText(), formatter: (params: { value: unknown }) => Number(params.value).toLocaleString('id-ID') } }]
+		};
+	});
 	function labelLifecycle(value: string): string { return value === 'open' ? 'Aktif' : value === 'closed' ? 'Ditutup' : 'Belum dikenal'; }
 	function formatAge(item: ReportTicket): string {
 		const ageMilliseconds = ticketAgeMilliseconds(item.reportedAt, item.lifecycle, item.resolvedAt, Date.parse(page?.asOf ?? ''));
@@ -418,16 +467,25 @@
 						<div><span>{label}</span><strong>{Number(count).toLocaleString('id-ID')}</strong></div>
 					{/each}
 				</div></article>
-				<article class="panel"><h2>Tren jenis tiket</h2><div class="trend-list">
-					{#each semesta.byType as row}<div><span>{row.date} · {row.type ?? 'Tidak diketahui'}</span><div class="bar-track"><i style={`width:${barWidth(row.count, Math.max(...semesta.byType.map((item) => item.count), 1))}`}></i></div><strong>{row.count.toLocaleString('id-ID')}</strong></div>{/each}
-					{#if semesta.byType.length === 0}<p class="empty">Tidak ada data pada rentang ini.</p>{/if}
-				</div></article>
+				<article class="panel"><h2>Tren jenis tiket</h2>
+					{#if semesta.byType.length}<SemestaChart option={typeChartOption} label="Grafik tren jumlah tiket berdasarkan jenis tiket" />
+						<details class="chart-details"><summary>Lihat angka tren jenis tiket</summary><div class="table-scroll"><table><thead><tr><th>Tanggal</th><th>Jenis tiket</th><th>Jumlah tiket</th></tr></thead><tbody>
+							{#each semesta.byType as row}<tr><td>{row.date}</td><td>{row.type ?? 'Tidak diketahui'}</td><td>{row.count.toLocaleString('id-ID')}</td></tr>{/each}
+						</tbody></table></div></details>
+					{:else}<p class="empty">Tidak ada data pada rentang ini.</p>{/if}
+				</article>
 			</section>
-			<section class="panel"><h2>Tren segmen KPI</h2><div class="trend-list">
-				{#each semesta.byKpiSegment as row}<div><span>{row.date} · {row.segment}</span><div class="bar-track"><i class="kpi-bar" style={`width:${barWidth(row.count, Math.max(...semesta.byKpiSegment.map((item) => item.count), 1))}`}></i></div><strong>{row.count.toLocaleString('id-ID')}</strong></div>{/each}
-				{#if semesta.byKpiSegment.length === 0}<p class="empty">Tidak ada data pada rentang ini.</p>{/if}
-			</div></section>
-			<section class="panel"><h2>Tiket per workzone</h2><div class="table-scroll"><table><thead><tr><th>Kode</th><th>Workzone</th><th>Jumlah</th></tr></thead><tbody>
+			<section class="panel"><h2>Tren segmen KPI</h2>
+				{#if semesta.byKpiSegment.length}<SemestaChart option={kpiChartOption} label="Grafik tren jumlah tiket berdasarkan segmen KPI" />
+					<details class="chart-details"><summary>Lihat angka tren segmen KPI</summary><div class="table-scroll"><table><thead><tr><th>Tanggal</th><th>Segmen KPI</th><th>Jumlah tiket</th></tr></thead><tbody>
+						{#each semesta.byKpiSegment as row}<tr><td>{row.date}</td><td>{row.segment}</td><td>{row.count.toLocaleString('id-ID')}</td></tr>{/each}
+					</tbody></table></div></details>
+				{:else}<p class="empty">Tidak ada data pada rentang ini.</p>{/if}
+			</section>
+			<section class="panel"><h2>12 workzone dengan tiket terbanyak</h2>
+				{#if semesta.byWorkzone.length}<SemestaChart option={workzoneChartOption} height={Math.max(260, Math.min(440, Math.min(semesta.byWorkzone.length, 12) * 34 + 40))} label="Grafik peringkat 12 workzone dengan tiket terbanyak" />{:else}<p class="empty">Tidak ada data pada rentang ini.</p>{/if}
+			</section>
+			<section class="panel"><h2>Semua workzone</h2><div class="table-scroll"><table><thead><tr><th>Kode</th><th>Workzone</th><th>Jumlah</th></tr></thead><tbody>
 				{#each semesta.byWorkzone as row}<tr><td>{row.workzoneCode}</td><td>{row.workzoneName}</td><td>{row.count.toLocaleString('id-ID')}</td></tr>{/each}
 				{#if semesta.byWorkzone.length === 0}<tr><td colspan="3" class="empty">Tidak ada data pada rentang ini.</td></tr>{/if}
 			</tbody></table></div></section>
@@ -491,13 +549,9 @@
 	.panel h2 { margin: 0 0 14px; color: var(--text); font-size: 15px; letter-spacing: -.015em; }
 	.panel-note { margin: -7px 0 12px; }
 	.segment-list { display: grid; gap: 2px; }
-	.trend-list { display: grid; gap: 7px; max-height: 340px; overflow: auto; }
-	.trend-list > div { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(70px, 1.5fr) auto; align-items: center; gap: 9px; padding: 5px 2px; font-size: 12px; }
-	.trend-list > div > span { overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
-	.trend-list strong { color: var(--text); font-variant-numeric: tabular-nums; }
-	.bar-track { height: 8px; overflow: hidden; border-radius: 8px; background: var(--raised); }
-	.bar-track i { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
-	.bar-track i.kpi-bar { background: #44a58c; }
+	.chart-details { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 9px; }
+	.chart-details summary { color: var(--muted); font-size: 12px; cursor: pointer; }
+	.chart-details .table-scroll { max-height: 300px; margin-top: 8px; }
 	.segment-list > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding: 10px 2px; font-size: 13px; }
 	.segment-list > div:last-child { border-bottom: 0; }
 	.segment-list span { color: var(--muted); }
