@@ -9,7 +9,7 @@ export interface TicketListFilters {
 	readonly population?: 'current' | 'open' | 'closed_today' | 'unknown' | 'anomaly' | 'all';
 	readonly lifecycle?: 'open' | 'closed' | 'unknown';
 	readonly bucket?: 'kpi_customer' | 'kpi_proactive' | 'non_kpi_unspec' | 'non_technical' | 'sqm_update' | 'obsolete' | 'unknown';
-	readonly kpiSeg?: 'b2c' | 'b2b';
+	readonly kpiSeg?: 'b2c' | 'b2b' | 'netral' | 'unknown';
 	readonly needsValidation?: boolean;
 	readonly status?: string;
 	readonly jenisTiket1?: string;
@@ -30,6 +30,8 @@ export interface TicketListFilters {
 	readonly resolvedAtBefore?: Date;
 	readonly reportedAtFrom?: Date;
 	readonly reportedAtBefore?: Date;
+	readonly statusAtFrom?: Date;
+	readonly statusAtBefore?: Date;
 }
 
 export interface TicketListPosition {
@@ -106,6 +108,8 @@ function buildTicketPredicatesWithScope(
 	if (filters.sourceWorkzone) predicates.push(eq(schema.tickets.sourceWorkzone, filters.sourceWorkzone));
 	if (filters.reportedAtFrom) predicates.push(gte(schema.tickets.reportedAt, filters.reportedAtFrom));
 	if (filters.reportedAtBefore) predicates.push(lt(schema.tickets.reportedAt, filters.reportedAtBefore));
+	if (filters.statusAtFrom) predicates.push(gte(schema.tickets.statusAt, filters.statusAtFrom));
+	if (filters.statusAtBefore) predicates.push(lt(schema.tickets.statusAt, filters.statusAtBefore));
 	predicates.push(...hierarchy);
 	if (filters.incident && filters.serviceNo) predicates.push(or(
 		eq(schema.tickets.incident, filters.incident), eq(schema.tickets.serviceNo, filters.serviceNo)

@@ -16,6 +16,10 @@ export default defineConfig({
 				target: apiTarget,
 				changeOrigin: false
 			},
+			'/reports': {
+				target: apiTarget,
+				changeOrigin: false
+			},
 			'/api/tickets': {
 				target: apiTarget,
 				changeOrigin: false

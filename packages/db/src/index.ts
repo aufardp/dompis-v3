@@ -29,7 +29,7 @@ export function listenForTicketChanges(
 	return client.listen('tickets_changed', onPayload, onReconnect);
 }
 
-export { hasUserScopeGrant, loadAuthorizationContext, ticketAccessPredicate, type AuthorizationContext } from './authorization';
+export { hasUserScopeGrant, loadAuthorizationContext, loadActiveUserAuthorizationContext, ticketAccessPredicate, type AuthorizationContext } from './authorization';
 export { writeNossaRejections, type NossaRejection, type NossaRejectionReason } from './nossa-rejection-writer';
 export { writeNossaTicketBatch, type NossaSyncStream, type NossaTicketWriteBatchInput, type NossaTicketWriteBatchResult, type NossaTicketWriteObservation } from './nossa-ticket-writer';
 export { appendAuditEvent, type AuditEventInput } from './audit';
@@ -47,7 +47,8 @@ export { createSession, findActiveLoginIdentity, revokeSession } from './authent
 export { createOrResumeIncidentBatch, getIncidentBatchForCreator, IncidentBatchConflictError } from './sync-ingestion-batches';
 export type { IncidentBatchItemView, IncidentBatchView } from './sync-ingestion-batches';
 export { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, buildTicketPredicates, type TicketListFilters, type TicketListPosition } from './tickets';
-export { getSemestaTrends, getWorkorderMatrix } from './reports';
+export { getSemestaTrends, getWorkorderMatrix, getSemestaFilterValues, listScopedSemestaOrganizationOptions, listSemestaExportRows, type SemestaOrganizationLevel } from './reports';
+export { createSemestaExportJob, getSemestaExportJobForCreator, listSemestaExportJobsForCreator, claimSemestaExportJob, reportSemestaExportProgress, completeSemestaExportJob, failSemestaExportJob, expireSemestaExportJobs, SemestaExportLimitError, type SemestaExportFormat, type SemestaExportJobView, type SemestaExportStatus } from './semesta-export-jobs';
 export {
 	createLegacyWorkzoneIdByNormalizedName,
 	DuplicateLegacyWorkzoneNameError,
@@ -142,4 +143,4 @@ export {
 	type LegacyTicketTypeProjectionResult
 } from './legacy-ticket-type-projection';
 export { schema };
-export type { NewSourceVlookup, SourceVlookup } from './schema';
+export type { NewSourceVlookup, SourceVlookup, SemestaExportFilters } from './schema';

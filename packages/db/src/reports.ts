@@ -1,28 +1,146 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
-import type { AuthorizationContext } from './authorization';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { joinedTicketAccessPredicate, type AuthorizationContext } from './authorization';
 import { buildJoinedTicketPredicates, buildPreselectedTicketPredicates, selectCurrentTicketCounts, type TicketListFilters } from './tickets';
 import * as schema from './schema';
 
-type ReportReader = Pick<BunSQLDatabase<typeof schema>, 'select'>;
+type ReportReader = Pick<BunSQLDatabase<typeof schema>, 'select' | 'selectDistinct'>;
+
+export type SemestaOrganizationLevel = 'area' | 'region' | 'branch' | 'service_area' | 'workzone';
+
+export async function listSemestaExportRows(database: ReportReader, context: AuthorizationContext, filters: TicketListFilters,
+	position: { reportedAt: string | null; incident: string } | undefined, limit: number) {
+	const predicates = buildJoinedTicketPredicates(context, filters);
+	const after = position ? (position.reportedAt
+		? or(gt(schema.tickets.reportedAt, sql`${position.reportedAt}::timestamptz`), and(eq(schema.tickets.reportedAt, sql`${position.reportedAt}::timestamptz`), gt(schema.tickets.incident, position.incident)), isNull(schema.tickets.reportedAt))
+		: and(isNull(schema.tickets.reportedAt), gt(schema.tickets.incident, position.incident))) : undefined;
+	return database.select({
+		incident: schema.tickets.incident, status: schema.tickets.status, lifecycle: schema.tickets.lifecycle,
+		bucket: schema.tickets.operationalBucket, jenisTiket1: schema.tickets.jenisTiket1,
+		jenisTiket2: schema.tickets.jenisTiket2, reportedAt: schema.tickets.reportedAt,
+		bookingAt: schema.tickets.bookingAt, resolvedAt: schema.tickets.resolvedAt, closedAt: schema.tickets.closedAt,
+		reportedAtCursor: sql<string | null>`CASE WHEN ${schema.tickets.reportedAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.reportedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
+		bookingAtTtr: sql<string | null>`CASE WHEN ${schema.tickets.bookingAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.bookingAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
+		resolvedAtTtr: sql<string | null>`CASE WHEN ${schema.tickets.resolvedAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.resolvedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,
+		statusAt: schema.tickets.statusAt, customerSegment: schema.tickets.customerSegment,
+		customerType: schema.tickets.customerType, gamasIncident: schema.tickets.gamasIncident,
+		guaranteeStatus: schema.tickets.guaranteeStatus,
+		flaggingManja: schema.tickets.flaggingManja, workzoneCode: schema.workzones.code,
+		workzoneName: schema.workzones.name, serviceAreaName: schema.serviceAreas.name,
+		branchName: schema.branches.name
+	}).from(schema.tickets)
+		.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
+		.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
+		.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
+		.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+		.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+		.where(and(...predicates, after))
+		.orderBy(sql`${schema.tickets.reportedAt} ASC NULLS LAST`, asc(schema.tickets.incident)).limit(limit);
+}
+
+export async function listScopedSemestaOrganizationOptions(
+	database: ReportReader,
+	context: AuthorizationContext,
+	level: SemestaOrganizationLevel,
+	parentId: string | undefined,
+	after: string | undefined,
+	limit: number
+) {
+	const activePath = and(eq(schema.workzones.active, true), eq(schema.serviceAreas.active, true),
+		eq(schema.branches.active, true), eq(schema.regions.active, true), eq(schema.areas.active, true),
+		joinedTicketAccessPredicate(context, 'tickets.read'));
+	const take = limit + 1;
+	let rows: Array<{ id: string; code: string; name: string }>;
+	if (level === 'area') {
+		rows = await database.selectDistinct({ id: schema.areas.id, code: schema.areas.code, name: schema.areas.name }).from(schema.workzones)
+			.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
+			.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
+			.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+			.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+			.where(and(activePath, after ? gt(schema.areas.id, after) : undefined)).orderBy(asc(schema.areas.id)).limit(take);
+	} else if (level === 'region') {
+		rows = await database.selectDistinct({ id: schema.regions.id, code: schema.regions.code, name: schema.regions.name }).from(schema.workzones)
+			.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
+			.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
+			.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+			.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+			.where(and(activePath, parentId ? eq(schema.regions.areaId, parentId) : undefined, after ? gt(schema.regions.id, after) : undefined)).orderBy(asc(schema.regions.id)).limit(take);
+	} else if (level === 'branch') {
+		rows = await database.selectDistinct({ id: schema.branches.id, code: schema.branches.code, name: schema.branches.name }).from(schema.workzones)
+			.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
+			.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
+			.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+			.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+			.where(and(activePath, parentId ? eq(schema.branches.regionId, parentId) : undefined, after ? gt(schema.branches.id, after) : undefined)).orderBy(asc(schema.branches.id)).limit(take);
+	} else if (level === 'service_area') {
+		rows = await database.selectDistinct({ id: schema.serviceAreas.id, code: schema.serviceAreas.code, name: schema.serviceAreas.name }).from(schema.workzones)
+			.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
+			.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
+			.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+			.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+			.where(and(activePath, parentId ? eq(schema.serviceAreas.branchId, parentId) : undefined, after ? gt(schema.serviceAreas.id, after) : undefined)).orderBy(asc(schema.serviceAreas.id)).limit(take);
+	} else {
+		rows = await database.selectDistinct({ id: schema.workzones.id, code: schema.workzones.code, name: schema.workzones.name }).from(schema.workzones)
+			.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
+			.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
+			.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+			.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+			.where(and(activePath, parentId ? eq(schema.workzones.serviceAreaId, parentId) : undefined, after ? gt(schema.workzones.id, after) : undefined)).orderBy(asc(schema.workzones.id)).limit(take);
+	}
+	const hasMore = rows.length > limit;
+	const options = hasMore ? rows.slice(0, limit) : rows;
+	return { options, nextCursor: hasMore ? options.at(-1)?.id ?? null : null };
+}
+
+export async function getSemestaFilterValues(database: ReportReader, context: AuthorizationContext) {
+	const listValues = (column: AnyPgColumn) => database.selectDistinct({ value: sql<string | null>`${column}` })
+		.from(schema.tickets)
+		.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
+		.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
+		.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
+		.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+		.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+		.where(joinedTicketAccessPredicate(context, 'tickets.read'))
+		.orderBy(asc(column)).limit(100)
+		.then((rows) => rows.map((row) => row.value).filter((value): value is string => value !== null));
+	const [statuses, jenisTiket1, jenisTiket2, classificationFlags] = await Promise.all([
+		listValues(schema.tickets.status), listValues(schema.tickets.jenisTiket1),
+		listValues(schema.tickets.jenisTiket2), listValues(schema.tickets.classificationFlag)
+	]);
+	return { statuses, jenisTiket1, jenisTiket2, classificationFlags };
+}
 
 /** Semesta trend cells use the exact same scoped and reported-date predicates as its headline and list. */
 export async function getSemestaTrends(
 	database: ReportReader,
 	context: AuthorizationContext,
-	filters: TicketListFilters
+	filters: TicketListFilters,
+	granularity: 'day' | 'month' = 'day'
 ) {
 	const predicates = and(...buildPreselectedTicketPredicates(context, filters));
+	const reportedDay = sql`date_trunc(${granularity === 'month' ? sql.raw("'month'") : sql.raw("'day'")}, ${schema.tickets.reportedAt} AT TIME ZONE 'Asia/Jakarta')`;
 	const byType = await database.select({
-		date: sql<string>`to_char(date_trunc('day', ${schema.tickets.reportedAt} AT TIME ZONE 'Asia/Jakarta'), 'YYYY-MM-DD')`,
+		date: granularity === 'month'
+			? sql<string>`to_char(${reportedDay}, 'YYYY-MM')`
+			: sql<string>`to_char(${reportedDay}, 'YYYY-MM-DD')`,
 		type: schema.tickets.jenisTiket2,
 		count: sql<number>`count(*)::int`
 	}).from(schema.tickets)
 		.where(predicates)
-		.groupBy(sql`date_trunc('day', ${schema.tickets.reportedAt} AT TIME ZONE 'Asia/Jakarta')`, schema.tickets.jenisTiket2)
-		.orderBy(asc(sql`date_trunc('day', ${schema.tickets.reportedAt} AT TIME ZONE 'Asia/Jakarta')`), asc(schema.tickets.jenisTiket2));
+		.groupBy(reportedDay, schema.tickets.jenisTiket2)
+		.orderBy(asc(reportedDay), asc(schema.tickets.jenisTiket2));
+	const byKpiSegment = await database.select({
+		date: granularity === 'month'
+			? sql<string>`to_char(${reportedDay}, 'YYYY-MM')`
+			: sql<string>`to_char(${reportedDay}, 'YYYY-MM-DD')`,
+		segment: schema.tickets.kpiSeg,
+		count: sql<number>`count(*)::int`
+	}).from(schema.tickets)
+		.where(predicates)
+		.groupBy(reportedDay, schema.tickets.kpiSeg)
+		.orderBy(asc(reportedDay), asc(schema.tickets.kpiSeg));
 	const byWorkzone = await database.select({
-		date: sql<string>`to_char(date_trunc('day', ${schema.tickets.reportedAt} AT TIME ZONE 'Asia/Jakarta'), 'YYYY-MM-DD')`,
 		workzoneId: schema.workzones.id,
 		workzoneCode: schema.workzones.code,
 		workzoneName: schema.workzones.name,
@@ -30,9 +148,9 @@ export async function getSemestaTrends(
 	}).from(schema.tickets)
 		.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
 		.where(predicates)
-		.groupBy(sql`date_trunc('day', ${schema.tickets.reportedAt} AT TIME ZONE 'Asia/Jakarta')`, schema.workzones.id, schema.workzones.code, schema.workzones.name)
-		.orderBy(asc(sql`date_trunc('day', ${schema.tickets.reportedAt} AT TIME ZONE 'Asia/Jakarta')`), asc(schema.workzones.code));
-	return { byType, byWorkzone };
+		.groupBy(schema.workzones.id, schema.workzones.code, schema.workzones.name)
+		.orderBy(asc(schema.workzones.code));
+	return { byType, byKpiSegment, byWorkzone };
 }
 
 export async function getCurrentWorkorderMatrixRows(

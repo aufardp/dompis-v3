@@ -7,6 +7,17 @@ export interface SemestaWindow {
 	readonly before: Date;
 }
 
+export type SemestaPeriod = '30d' | '90d' | 'ytd' | 'all' | 'custom';
+
+export interface ResolvedSemestaWindow {
+	readonly period: SemestaPeriod;
+	readonly fromDate: string | null;
+	readonly toDate: string | null;
+	readonly from: Date | null;
+	readonly before: Date | null;
+	readonly granularity: 'day' | 'month';
+}
+
 const DAY_MILLISECONDS = 24 * 60 * 60 * 1000;
 
 function formatJakartaDate(instant: Date): string {
@@ -53,4 +64,41 @@ export function createSemestaWindow(
 	const days = (end.before.getTime() - start.from.getTime()) / DAY_MILLISECONDS;
 	if (days < 1 || days > 31) throw new Error('report_date_range_invalid');
 	return { fromDate: start.label, toDate: end.label, from: start.from, before: end.before };
+}
+
+/** Resolves Semesta presets to half-open Jakarta dates; null bounds mean all historical rows. */
+export function resolveSemestaWindow(
+	periodInput: SemestaPeriod | undefined,
+	dateFrom: string | undefined,
+	dateTo: string | undefined,
+	now: Date = new Date()
+): ResolvedSemestaWindow {
+	let period = periodInput ?? (dateFrom || dateTo ? 'custom' : '30d');
+	if (period === 'custom' || dateFrom !== undefined || dateTo !== undefined) {
+		if ((dateFrom === undefined) !== (dateTo === undefined) || !dateFrom || !dateTo) {
+			throw new Error('report_date_range_incomplete');
+		}
+		if (periodInput && periodInput !== 'custom') throw new Error('report_period_and_dates_conflict');
+		period = 'custom';
+		const start = parseJakartaDate(dateFrom);
+		const end = parseJakartaDate(dateTo);
+		if (end.before <= start.from) throw new Error('report_date_range_invalid');
+		const rangeDays = (end.before.getTime() - start.from.getTime()) / DAY_MILLISECONDS;
+		return { period, fromDate: start.label, toDate: end.label, from: start.from, before: end.before, granularity: rangeDays <= 31 ? 'day' : 'month' };
+	}
+	if (!Number.isFinite(now.getTime())) throw new Error('report_date_invalid');
+	if (period === 'all') return { period, fromDate: null, toDate: null, from: null, before: null, granularity: 'month' };
+	const today = getJakartaDayBounds(now);
+	const toDate = formatJakartaDate(now);
+	let fromDate: string;
+	if (period === 'ytd') {
+		fromDate = `${toDate.slice(0, 4)}-01-01`;
+	} else {
+		const days = period === '90d' ? 90 : 30;
+		fromDate = formatJakartaDate(new Date(today.from.getTime() - (days - 1) * DAY_MILLISECONDS));
+		period = days === 90 ? '90d' : '30d';
+	}
+	const start = parseJakartaDate(fromDate);
+	const end = parseJakartaDate(toDate);
+	return { period, fromDate, toDate, from: start.from, before: end.before, granularity: period === '30d' ? 'day' : 'month' };
 }

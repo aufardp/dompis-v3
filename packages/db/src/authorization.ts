@@ -82,6 +82,37 @@ export async function loadAuthorizationContext(
 	};
 }
 
+/** Loads a fresh active user's role/scope snapshot for background work; browser sessions are checked by the API routes. */
+export async function loadActiveUserAuthorizationContext(
+	database: AuthorizationReader,
+	userId: string
+): Promise<AuthorizationContext | null> {
+	const [identity] = await database
+		.select({
+			userId: schema.users.id,
+			username: schema.users.username,
+			displayName: schema.users.displayName,
+			roleId: schema.users.roleId,
+			globalScope: schema.users.globalScope,
+			mustChangePassword: schema.users.mustChangePassword,
+			scopeVersion: schema.users.scopeVersion
+		})
+		.from(schema.users)
+		.innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id))
+		.where(and(eq(schema.users.id, userId), eq(schema.users.active, true), eq(schema.roles.active, true)))
+		.limit(1);
+	if (!identity) return null;
+	const grants = await database.select({ code: schema.permissions.code })
+		.from(schema.rolePermissions)
+		.innerJoin(schema.permissions, eq(schema.rolePermissions.permissionId, schema.permissions.id))
+		.where(eq(schema.rolePermissions.roleId, identity.roleId));
+	return {
+		userId: identity.userId, username: identity.username, displayName: identity.displayName,
+		globalScope: identity.globalScope, mustChangePassword: identity.mustChangePassword,
+		scopeVersion: identity.scopeVersion, permissions: new Set(grants.map((grant) => grant.code))
+	};
+}
+
 const ticketHierarchy = sql`
 	FROM ${schema.workzones}
 	JOIN ${schema.serviceAreas}

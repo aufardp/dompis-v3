@@ -6317,3 +6317,20 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Tidak ada perubahan API/DTO, field baru, database, endpoint NOSSA, maupun deployment. `Field-Mapping.md` menyelaraskan catatan allowlist detail khusus `lastUpdatedWorkLog` dengan `Security.md` dan mendokumentasikan pengelompokan baru.
 - Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning); `bun run build:web` lulus; `git diff --check` lulus. Tes tidak dijalankan.
 - Rollback: pulihkan markup/style drawer serta catatan `Field-Mapping.md`; tidak ada migration.
+
+## 2026-12-12 00:57 UTC / 07:57 WIB — Implementasi Semesta sebagai bank data historis
+
+- Permintaan: implementasikan rancangan Semesta yang telah disetujui: filter periode/hierarki, analitik terfilter, cursor pagination, dan unduhan besar CSV ZIP/XLSX melalui antrean PostgreSQL.
+- Implementasi lokal: preset 30 hari (default), 90 hari, tahun ini, semua data, dan tanggal khusus; filter status/tanggal status, lifecycle, bucket, KPI, jenis tiket, flag klasifikasi, incident, dan hierarki area sampai workzone. Ringkasan/tren/tabel memakai predicates tiket dan scope yang sama. UI menyimpan filter di URL, hanya menyimpan satu halaman tabel, dan memuat opsi organisasi sesuai scope.
+- Ekspor: tabel `semesta_export_jobs`, lease dengan `SKIP LOCKED`, pembatas dua job aktif per pemilik, worker streaming CSV ZIP/XLSX, sheet per bulan dengan pemecahan batas baris Excel, file private 24 jam, cleanup worker, audit event, dan cek ulang akun/permission/scope saat proses serta saat unduh. Output tidak menambah `serviceNo`, payload, PII, atau teks ticket sensitif.
+- Perubahan schema: migration Drizzle `0020_jazzy_imperial_guard.sql` dan `0021_lean_nico_minoru.sql`, grants role API/worker, dan local role-provision script. Migration hanya dibuat; tidak diterapkan ke database lokal maupun produksi.
+- Konfigurasi: tambah `SEMESTA_EXPORT_DIR` pada API/worker dan `SEMESTA_EXPORT_DATABASE_URL` opsional untuk worker ekspor. Dokumentasi menetapkan direktori bersama mode 0700 dan proses API/worker dengan OS user yang sama. Worker tidak memerlukan kredensial NOSSA untuk memproses ekspor.
+- Routing: tambah proxy Vite untuk `/reports` dan perbarui contoh Nginx produksi supaya endpoint ringkasan, filter, antrean, dan unduhan tidak jatuh ke fallback static site.
+- Verifikasi: `bun run typecheck`, `bun run build:web`, `bun run build:api`, dan `git diff --check` lulus. Tes otomatis tidak dijalankan; tidak ada endpoint live, database, worker VPS, atau deployment yang disentuh.
+- Lanjutan sebelum produksi: review UI manual pada browser, ukur ruang disk dan ukuran file ekspor representatif di CT web, siapkan env/private directory, lalu terapkan migration melalui prosedur migrasi produksi yang disetujui. Risiko operasional: ekspor semua data dapat memakai ruang disk besar; worker hanya memproses satu job sekaligus dan cleanup berjalan saat worker aktif.
+
+## 2026-12-12 01:13 UTC / 08:13 WIB — Terapkan migration Semesta ke database lokal
+
+- Atas permintaan owner, migration `0020_jazzy_imperial_guard.sql` dan `0021_lean_nico_minoru.sql` diterapkan ke PostgreSQL lokal `dompis_v3` menggunakan role lokal `pakbreng` melalui Unix socket `/tmp`. Target diverifikasi sebelum eksekusi; tidak menunjuk ke host produksi.
+- Verifikasi setelah migration: `public.semesta_export_jobs` tersedia dengan 17 kolom termasuk lease; antrean kosong (`0` job); riwayat Drizzle berisi migration 0021 dan 0020 sesudah 0019. Grant terverifikasi: `dompis_api` SELECT/INSERT dan `dompis_worker` SELECT/UPDATE.
+- Ticket data tidak diubah; tidak ada NOSSA endpoint atau server produksi yang diakses. Migration sukses; tes tidak dijalankan. Pesan commit disiapkan, commit belum dibuat.

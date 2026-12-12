@@ -141,6 +141,20 @@
       "when": 1797096938537,
       "tag": "0019_ticket_sqm_update_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797096938538,
+      "tag": "0020_jazzy_imperial_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797096938539,
+      "tag": "0021_lean_nico_minoru",
+      "breakpoints": true
     }
   ]
 }

@@ -82,6 +82,7 @@ GRANT SELECT ON sync_request_gate TO dompis_worker;
 GRANT UPDATE (next_allowed_at, lease_token, lease_until, auth_paused, consecutive_failures,
     circuit_until, updated_at) ON sync_request_gate TO dompis_worker;
 GRANT SELECT, INSERT, UPDATE, DELETE ON sync_ingestion_batches, sync_ingestion_batch_items TO dompis_worker;
+GRANT SELECT, UPDATE ON semesta_export_jobs TO dompis_worker;
 
 GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessions,
     areas, regions, branches, service_areas, workzones, audit_events TO dompis_api;
@@ -111,6 +112,7 @@ GRANT INSERT, UPDATE ON users, sessions TO dompis_api;
 GRANT INSERT, DELETE ON user_scopes TO dompis_api;
 GRANT INSERT ON areas, regions, branches, service_areas, workzones, audit_events TO dompis_api;
 GRANT SELECT, INSERT ON sync_ingestion_batches, sync_ingestion_batch_items TO dompis_api;
+GRANT SELECT, INSERT ON semesta_export_jobs TO dompis_api;
 GRANT UPDATE (area_id, updated_at) ON regions TO dompis_api;
 GRANT UPDATE (region_id, updated_at) ON branches TO dompis_api;
 GRANT UPDATE (branch_id, updated_at) ON service_areas TO dompis_api;

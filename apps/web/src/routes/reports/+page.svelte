@@ -8,15 +8,17 @@
 		jenisTiket1: string | null; jenisTiket2: string | null; displayedMaxTtrAt: string | null;
 		workzone: { id: string; code: string; name: string; serviceArea: string; branch: string };
 	};
-	type PagedResponse = { asOf: string; items: ReportTicket[]; nextCursor: string | null; total?: number; dateFrom?: string; dateTo?: string; population?: string };
+	type PagedResponse = { asOf: string; items: ReportTicket[]; nextCursor: string | null; total?: number; dateFrom?: string | null; dateTo?: string | null; population?: string };
 	type SemestaResponse = {
-		dateFrom: string; dateTo: string; asOf: string; total: number;
+		period: string; dateFrom: string | null; dateTo: string | null; asOf: string; total: number;
 		lifecycle: { open: number; closed: number; unknown: number };
 		kpiSeg: { b2c: number; b2b: number; netral: number; unknown: number };
 		byType: Array<{ date: string; type: string | null; count: number }>;
-		byWorkzone: Array<{ date: string; workzoneId: string; workzoneCode: string; workzoneName: string; count: number }>;
+		byKpiSegment: Array<{ date: string; segment: string; count: number }>;
+		byWorkzone: Array<{ workzoneId: string; workzoneCode: string; workzoneName: string; count: number }>;
 	};
 	type MatrixRow = { workzoneId: string; workzoneCode: string; workzoneName: string; serviceArea: string; branch: string; bucket: string; lifecycle: string; count: number };
+	type ScopeOption = { id: string; code: string; name: string };
 	type RekapResponse = {
 		asOf: string; population: string;
 		summary: { total: number; lifecycle: { open: number; closed: number; unknown: number } };
@@ -26,6 +28,17 @@
 	let view = $state<View>('semesta');
 	let dateFrom = $state('');
 	let dateTo = $state('');
+	let period = $state<'30d' | '90d' | 'ytd' | 'all' | 'custom'>('30d');
+	let statusDateFrom = $state(''); let statusDateTo = $state('');
+	let lifecycle = $state(''); let status = $state(''); let bucket = $state(''); let kpiSeg = $state('');
+	let jenisTiket1 = $state(''); let jenisTiket2 = $state(''); let incident = $state('');
+	let exports = $state<Array<{ id: string; format: string; status: string; rowsWritten: number; expiresAt: string; failureCode: string | null }>>([]);
+	let exportBusy = $state(false);
+	let filtersHydrated = false;
+	let areas = $state<ScopeOption[]>([]); let regions = $state<ScopeOption[]>([]); let branches = $state<ScopeOption[]>([]);
+	let serviceAreas = $state<ScopeOption[]>([]); let workzones = $state<ScopeOption[]>([]);
+	let areaId = $state(''); let regionId = $state(''); let branchId = $state(''); let serviceAreaId = $state(''); let workzoneId = $state('');
+	let classifications = $state<string[]>([]); let classificationFlag = $state('');
 	let semesta = $state<SemestaResponse | null>(null);
 	let rekap = $state<RekapResponse | null>(null);
 	let page = $state<PagedResponse | null>(null);
@@ -43,11 +56,27 @@
 		if (themeColor) themeColor.content = nextTheme === 'light' ? '#F3F5F7' : '#111820';
 	}
 
-	function queryDateRange(): string {
+	function queryFilters(): string {
 		const params = new URLSearchParams();
-		if (Boolean(dateFrom) !== Boolean(dateTo)) throw new Error('Isi tanggal awal dan tanggal akhir, atau kosongkan keduanya.');
-		if (dateFrom && dateTo) { params.set('dateFrom', dateFrom); params.set('dateTo', dateTo); }
+		params.set('period', period);
+		if (period === 'custom') {
+			if (!dateFrom || !dateTo) throw new Error('Isi tanggal awal dan akhir untuk rentang khusus.');
+			params.set('dateFrom', dateFrom); params.set('dateTo', dateTo);
+		}
+		if (Boolean(statusDateFrom) !== Boolean(statusDateTo)) throw new Error('Isi kedua tanggal perubahan status.');
+		if (statusDateFrom && statusDateTo) { params.set('statusDateFrom', statusDateFrom); params.set('statusDateTo', statusDateTo); }
+		for (const [key, value] of Object.entries({ lifecycle, status, bucket, kpiSeg, jenisTiket1, jenisTiket2, incident, classificationFlag, areaId, regionId, branchId, serviceAreaId, workzoneId })) if (value) params.set(key, value);
 		return params.toString();
+	}
+	async function loadScopeOptions(level: string, parentId?: string): Promise<ScopeOption[]> {
+		const params = new URLSearchParams({ level }); if (parentId) params.set('parentId', parentId);
+		return (await request<{ options: ScopeOption[] }>(`/reports/semesta/filter-options?${params}`)).options;
+	}
+	async function loadFilterOptions(): Promise<void> {
+		const [areaOptions, values] = await Promise.all([
+			loadScopeOptions('area'), request<{ classificationFlags: string[] }>('/reports/semesta/filter-values')
+		]);
+		areas = areaOptions; classifications = values.classificationFlags;
 	}
 	async function request<T>(url: string): Promise<T> {
 		const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
@@ -65,10 +94,33 @@
 		errorMessage = '';
 		try {
 			if (next === 'semesta') {
-				const range = queryDateRange();
+				const params = filtersHydrated ? new URLSearchParams() : new URLSearchParams(window.location.search);
+				filtersHydrated = true;
+				for (const key of ['period','dateFrom','dateTo','statusDateFrom','statusDateTo','lifecycle','status','bucket','kpiSeg','jenisTiket1','jenisTiket2','incident','classificationFlag','areaId','regionId','branchId','serviceAreaId','workzoneId']) {
+					const value = params.get(key); if (value === null) continue;
+					if (key === 'period' && ['30d','90d','ytd','all','custom'].includes(value)) period = value as typeof period;
+					else if (key === 'dateFrom') dateFrom = value; else if (key === 'dateTo') dateTo = value;
+					else if (key === 'statusDateFrom') statusDateFrom = value; else if (key === 'statusDateTo') statusDateTo = value;
+					else if (key === 'lifecycle') lifecycle = value; else if (key === 'status') status = value;
+					else if (key === 'bucket') bucket = value; else if (key === 'kpiSeg') kpiSeg = value;
+					else if (key === 'jenisTiket1') jenisTiket1 = value; else if (key === 'jenisTiket2') jenisTiket2 = value;
+					else if (key === 'incident') incident = value; else if (key === 'classificationFlag') classificationFlag = value;
+					else if (key === 'areaId') areaId = value; else if (key === 'regionId') regionId = value;
+					else if (key === 'branchId') branchId = value; else if (key === 'serviceAreaId') serviceAreaId = value;
+					else if (key === 'workzoneId') workzoneId = value;
+				}
+				if (!params.has('period') && dateFrom && dateTo) period = 'custom';
+				await loadFilterOptions();
+				if (areaId) regions = await loadScopeOptions('region', areaId);
+				if (regionId) branches = await loadScopeOptions('branch', regionId);
+				if (branchId) serviceAreas = await loadScopeOptions('service_area', branchId);
+				if (serviceAreaId) workzones = await loadScopeOptions('workzone', serviceAreaId);
+				const range = queryFilters();
 				semesta = await request<SemestaResponse>(`/reports/semesta${range ? `?${range}` : ''}`);
 				const list = await request<PagedResponse>(`/reports/semesta/tickets${range ? `?${range}` : ''}`);
 				page = list; items = list.items;
+				await loadExports();
+				const url = new URL(window.location.href); url.search = range; url.searchParams.set('view', 'semesta'); history.replaceState(null, '', url);
 			} else if (next === 'rekap') {
 				rekap = await request<RekapResponse>('/reports/rekap-workorder');
 			} else {
@@ -85,10 +137,10 @@
 		errorMessage = '';
 		try {
 			const params = new URLSearchParams({ cursor: page.nextCursor });
-			if (view === 'semesta' && dateFrom && dateTo) { params.set('dateFrom', dateFrom); params.set('dateTo', dateTo); }
+			if (view === 'semesta') new URLSearchParams(queryFilters()).forEach((value, key) => params.set(key, value));
 			const url = view === 'semesta' ? `/reports/semesta/tickets?${params}` : `/reports/detail-wo-hi?${params}`;
 			const next = await request<PagedResponse>(url);
-			page = next; items = [...items, ...next.items];
+			page = next; items = next.items;
 		} catch (error: unknown) {
 			errorMessage = error instanceof Error ? error.message : 'Halaman berikutnya gagal dimuat.';
 		} finally { pageLoading = false; }
@@ -105,12 +157,34 @@
 			errorMessage = error instanceof Error ? error.message : 'Drilldown gagal dimuat.';
 		} finally { pageLoading = false; }
 	}
+	async function csrfToken(): Promise<string> {
+		const response = await fetch('/auth/csrf', { credentials: 'same-origin', cache: 'no-store' });
+		if (!response.ok) throw new Error('Token keamanan tidak dapat dimuat.');
+		return (await response.json() as { csrfToken: string }).csrfToken;
+	}
+	async function loadExports(): Promise<void> {
+		const data = await request<{ jobs: typeof exports }>('/reports/semesta/exports');
+		exports = data.jobs;
+	}
+	async function queueExport(format: 'csv_zip' | 'xlsx'): Promise<void> {
+		exportBusy = true; errorMessage = '';
+		try {
+			const csrf = await csrfToken();
+			const payload = Object.fromEntries(new URLSearchParams(queryFilters()).entries());
+			const response = await fetch('/reports/semesta/exports', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+				headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify({ ...payload, format }) });
+			if (!response.ok) throw new Error(`Ekspor gagal dibuat (${response.status}).`);
+			await loadExports();
+		} catch (error: unknown) { errorMessage = error instanceof Error ? error.message : 'Ekspor gagal dibuat.'; }
+		finally { exportBusy = false; }
+	}
 	function exportUrl(): string {
-		if (view === 'semesta') {
-			if (Boolean(dateFrom) !== Boolean(dateTo)) return '#';
-			const range = queryDateRange(); return `/reports/semesta.csv${range ? `?${range}` : ''}`;
-		}
 		return '/reports/detail-wo-hi.csv';
+	}
+	function clearFilters(): void {
+		dateFrom=''; dateTo=''; period='30d'; statusDateFrom=''; statusDateTo=''; lifecycle=''; status=''; bucket=''; kpiSeg='';
+		jenisTiket1=''; jenisTiket2=''; incident=''; classificationFlag=''; areaId=''; regionId=''; branchId=''; serviceAreaId=''; workzoneId='';
+		regions=[]; branches=[]; serviceAreas=[]; workzones=[]; void loadView('semesta');
 	}
 	function formatDate(value: string | null): string {
 		if (!value) return '—';
@@ -118,6 +192,7 @@
 		return Number.isNaN(parsed.getTime()) ? '—' : new Intl.DateTimeFormat('id-ID', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(parsed);
 	}
 	function labelBucket(value: string): string { return value.replaceAll('_', ' '); }
+	function barWidth(value: number, maximum: number): string { return `${maximum > 0 ? Math.max(3, Math.round(value / maximum * 100)) : 0}%`; }
 	function labelLifecycle(value: string): string { return value === 'open' ? 'Aktif' : value === 'closed' ? 'Ditutup' : 'Belum dikenal'; }
 	function formatAge(item: ReportTicket): string {
 		const ageMilliseconds = ticketAgeMilliseconds(item.reportedAt, item.lifecycle, item.resolvedAt, Date.parse(page?.asOf ?? ''));
@@ -133,6 +208,11 @@
 		applyTheme(storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : prefersLight ? 'light' : 'dark');
 		const requestedView = new URLSearchParams(window.location.search).get('view');
 		void loadView(requestedView === 'rekap' || requestedView === 'detail' ? requestedView : 'semesta');
+	});
+	$effect(() => {
+		if (!exports.some((job) => job.status === 'queued' || job.status === 'running')) return;
+		const timer = window.setInterval(() => { void loadExports().catch(() => undefined); }, 3000);
+		return () => window.clearInterval(timer);
 	});
 </script>
 
@@ -151,11 +231,27 @@
 		</section>
 		{#if view === 'semesta'}
 			<form class="filters" onsubmit={(event) => { event.preventDefault(); void loadView('semesta'); }}>
-				<label>Dari tanggal<input type="date" bind:value={dateFrom} /></label>
-				<label>Sampai tanggal<input type="date" bind:value={dateTo} /></label>
+				<label>Periode<select bind:value={period}><option value="30d">30 hari</option><option value="90d">90 hari</option><option value="ytd">Tahun ini</option><option value="all">Semua data</option><option value="custom">Rentang khusus</option></select></label>
+				{#if period === 'custom'}<label>Dari tanggal<input type="date" bind:value={dateFrom} /></label><label>Sampai tanggal<input type="date" bind:value={dateTo} /></label>{/if}
+				<label>Status berubah dari<input type="date" bind:value={statusDateFrom} /></label><label>Status berubah sampai<input type="date" bind:value={statusDateTo} /></label>
+				<label>Lifecycle<select bind:value={lifecycle}><option value="">Semua</option><option value="open">Open</option><option value="closed">Closed</option><option value="unknown">Unknown</option></select></label>
+				<label>Status<input bind:value={status} maxlength="64" /></label>
+				<label>Bucket<select bind:value={bucket}><option value="">Semua</option><option value="kpi_customer">Customer</option><option value="kpi_proactive">Proactive</option><option value="non_kpi_unspec">Unspec</option><option value="non_technical">Non Technical</option><option value="sqm_update">SQM Update</option><option value="obsolete">Obsolete</option><option value="unknown">Unknown</option></select></label>
+				<label>Segmen KPI<select bind:value={kpiSeg}><option value="">Semua</option><option value="b2c">B2C</option><option value="b2b">B2B</option><option value="netral">Netral</option><option value="unknown">Unknown</option></select></label>
+			<label>Jenis tiket 1<input bind:value={jenisTiket1} maxlength="50" /></label><label>Jenis tiket 2<input bind:value={jenisTiket2} maxlength="50" /></label>
+			<label>Flag klasifikasi<select bind:value={classificationFlag}><option value="">Semua</option>{#each classifications as option}<option value={option}>{option}</option>{/each}</select></label>
+				<label>Incident<input bind:value={incident} maxlength="100" /></label>
+			<label>Area<select bind:value={areaId} onchange={async () => { regionId='';branchId='';serviceAreaId='';workzoneId='';regions=areaId?await loadScopeOptions('region',areaId):[];branches=[];serviceAreas=[];workzones=[]; }}><option value="">Semua area</option>{#each areas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
+			<label>Region<select bind:value={regionId} onchange={async () => { branchId='';serviceAreaId='';workzoneId='';branches=regionId?await loadScopeOptions('branch',regionId):[];serviceAreas=[];workzones=[]; }}><option value="">Semua region</option>{#each regions as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
+			<label>Branch<select bind:value={branchId} onchange={async () => { serviceAreaId='';workzoneId='';serviceAreas=branchId?await loadScopeOptions('service_area',branchId):[];workzones=[]; }}><option value="">Semua branch</option>{#each branches as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
+			<label>Service area<select bind:value={serviceAreaId} onchange={async () => { workzoneId='';workzones=serviceAreaId?await loadScopeOptions('workzone',serviceAreaId):[]; }}><option value="">Semua service area</option>{#each serviceAreas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
+			<label>Workzone<select bind:value={workzoneId}><option value="">Semua workzone</option>{#each workzones as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>
 				<button class="primary" type="submit">Terapkan</button>
-				<a class="export" href={exportUrl()}>Unduh CSV</a>
+				<button class="export" type="button" onclick={clearFilters}>Hapus filter</button>
+				<button class="export" type="button" disabled={exportBusy} onclick={() => queueExport('csv_zip')}>Antrekan CSV ZIP</button>
+				<button class="export" type="button" disabled={exportBusy} onclick={() => queueExport('xlsx')}>Antrekan Excel</button>
 			</form>
+			{#if exports.length}<section class="panel"><h2>Ekspor Semesta</h2><div class="compact-list">{#each exports as job}<div><span>{job.format === 'xlsx' ? 'Excel' : 'CSV ZIP'} · {job.status} · {job.rowsWritten.toLocaleString('id-ID')} baris{job.failureCode ? ` · ${job.failureCode}` : ''} · berlaku sampai {formatDate(job.expiresAt)}</span>{#if job.status === 'succeeded'}<a href={`/reports/semesta/exports/${job.id}/download`}>Unduh</a>{:else if job.status === 'failed'}<button class="cell-button" onclick={() => queueExport(job.format === 'xlsx' ? 'xlsx' : 'csv_zip')}>Coba lagi</button>{/if}</div>{/each}</div></section>{/if}
 		{:else if view === 'detail'}
 			<div class="filters"><span>Populasi: aktif + ditutup hari ini</span><a class="export" href={exportUrl()}>Unduh CSV</a></div>
 		{:else}
@@ -165,7 +261,7 @@
 		{#if errorMessage}<div class="state error" role="alert">{errorMessage}</div>{/if}
 		{#if semesta && view === 'semesta'}
 			<section class="summary-grid my-4 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Ringkasan Semesta">
-				<article class="summary-card prominent"><span>Total tiket</span><strong>{semesta.total.toLocaleString('id-ID')}</strong><small>{semesta.dateFrom} sampai {semesta.dateTo}</small></article>
+				<article class="summary-card prominent"><span>Total tiket</span><strong>{semesta.total.toLocaleString('id-ID')}</strong><small>{semesta.dateFrom ?? 'Semua tanggal'}{semesta.dateTo ? ` sampai ${semesta.dateTo}` : ''}</small></article>
 				<article class="summary-card"><span>Aktif</span><strong>{semesta.lifecycle.open.toLocaleString('id-ID')}</strong></article>
 				<article class="summary-card"><span>Ditutup</span><strong>{semesta.lifecycle.closed.toLocaleString('id-ID')}</strong></article>
 				<article class="summary-card"><span>Status belum dikenal</span><strong>{semesta.lifecycle.unknown.toLocaleString('id-ID')}</strong></article>
@@ -176,14 +272,18 @@
 						<div><span>{label}</span><strong>{Number(count).toLocaleString('id-ID')}</strong></div>
 					{/each}
 				</div></article>
-				<article class="panel"><h2>Jenis tiket</h2><div class="compact-list">
-					{#each semesta.byType as row}<div><span>{row.date} · {row.type ?? 'Tidak diketahui'}</span><strong>{row.count.toLocaleString('id-ID')}</strong></div>{/each}
+				<article class="panel"><h2>Tren jenis tiket</h2><div class="trend-list">
+					{#each semesta.byType as row}<div><span>{row.date} · {row.type ?? 'Tidak diketahui'}</span><div class="bar-track"><i style={`width:${barWidth(row.count, Math.max(...semesta.byType.map((item) => item.count), 1))}`}></i></div><strong>{row.count.toLocaleString('id-ID')}</strong></div>{/each}
 					{#if semesta.byType.length === 0}<p class="empty">Tidak ada data pada rentang ini.</p>{/if}
 				</div></article>
 			</section>
-			<section class="panel"><h2>Workzone per hari</h2><div class="table-scroll"><table><thead><tr><th>Tanggal</th><th>Kode</th><th>Workzone</th><th>Jumlah</th></tr></thead><tbody>
-				{#each semesta.byWorkzone as row}<tr><td>{row.date}</td><td>{row.workzoneCode}</td><td>{row.workzoneName}</td><td>{row.count.toLocaleString('id-ID')}</td></tr>{/each}
-				{#if semesta.byWorkzone.length === 0}<tr><td colspan="4" class="empty">Tidak ada data pada rentang ini.</td></tr>{/if}
+			<section class="panel"><h2>Tren segmen KPI</h2><div class="trend-list">
+				{#each semesta.byKpiSegment as row}<div><span>{row.date} · {row.segment}</span><div class="bar-track"><i class="kpi-bar" style={`width:${barWidth(row.count, Math.max(...semesta.byKpiSegment.map((item) => item.count), 1))}`}></i></div><strong>{row.count.toLocaleString('id-ID')}</strong></div>{/each}
+				{#if semesta.byKpiSegment.length === 0}<p class="empty">Tidak ada data pada rentang ini.</p>{/if}
+			</div></section>
+			<section class="panel"><h2>Tiket per workzone</h2><div class="table-scroll"><table><thead><tr><th>Kode</th><th>Workzone</th><th>Jumlah</th></tr></thead><tbody>
+				{#each semesta.byWorkzone as row}<tr><td>{row.workzoneCode}</td><td>{row.workzoneName}</td><td>{row.count.toLocaleString('id-ID')}</td></tr>{/each}
+				{#if semesta.byWorkzone.length === 0}<tr><td colspan="3" class="empty">Tidak ada data pada rentang ini.</td></tr>{/if}
 			</tbody></table></div></section>
 		{/if}
 		{#if rekap && view === 'rekap'}
@@ -221,7 +321,7 @@
 	.intro > p:last-child { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
 	.filters { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; padding: 14px 16px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--muted); font-size: 13px; }
 	.filters label { display: grid; gap: 5px; color: var(--text); font-size: 12px; }
-	.filters input { min-height: 40px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; color: var(--text); background: var(--canvas); font: inherit; }
+	.filters input,.filters select { min-height: 40px; min-width: 145px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; color: var(--text); background: var(--canvas); font: inherit; }
 	.primary,.export { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; border: 0; border-radius: 6px; padding: 0 13px; background: var(--primary); color: #fff; text-decoration: none; font: inherit; font-size: 13px; cursor: pointer; }
 	.primary:hover:not(:disabled) { background: var(--primary-deep); }
 	.primary:disabled { opacity: .55; cursor: wait; }
@@ -236,10 +336,17 @@
 	.panel h2 { margin: 0 0 14px; color: var(--text); font-size: 15px; letter-spacing: -.015em; }
 	.panel-note { margin: -7px 0 12px; }
 	.segment-list,.compact-list { display: grid; gap: 2px; }
+	.trend-list { display: grid; gap: 7px; max-height: 340px; overflow: auto; }
+	.trend-list > div { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(70px, 1.5fr) auto; align-items: center; gap: 9px; padding: 5px 2px; font-size: 12px; }
+	.trend-list > div > span { overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
+	.trend-list strong { color: var(--text); font-variant-numeric: tabular-nums; }
+	.bar-track { height: 8px; overflow: hidden; border-radius: 8px; background: var(--raised); }
+	.bar-track i { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+	.bar-track i.kpi-bar { background: #44a58c; }
 	.segment-list > div,.compact-list > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding: 10px 2px; font-size: 13px; }
 	.segment-list > div:last-child,.compact-list > div:last-child { border-bottom: 0; }
 	.segment-list span,.compact-list span { color: var(--muted); }
-	.segment-list strong,.compact-list strong { color: var(--text); font-variant-numeric: tabular-nums; }
+	.segment-list strong { color: var(--text); font-variant-numeric: tabular-nums; }
 	.table-scroll { width: 100%; overflow-x: auto; }
 	table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; white-space: nowrap; }
 	th { padding: 10px 11px; color: var(--muted); background: var(--raised); font-weight: 600; }

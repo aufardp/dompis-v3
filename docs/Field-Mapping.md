@@ -10,6 +10,10 @@ Scope reconciliation with PRD: `service_no` is a typed exact-search key because 
 
 A typed storage candidate is not automatically API output approval. In particular, `summary`, `Symptom`, `Actual_Solution`, and solution/diagnostic text can contain incidental personal or infrastructure identifiers. Keep them out of list/export DTOs and logs until a field-level output allowlist and handling rule is reviewed; do not copy their raw values into `detail` as a workaround.
 
+## Semesta export allowlist
+
+Asynchronous CSV ZIP and XLSX use the report allowlist: `incident`, `status`, `lifecycle`, `operational_bucket`, `jenis_tiket_1`, `jenis_tiket_2`, `reported_at`, `booking_at`, `resolved_at`, `closed_at`, calculated `displayed_max_ttr_at`, workzone code/name, service area, and branch. `service_no`, raw payload, summary, contact details, and diagnostic/free-text fields are excluded. Dates are serialized as ISO-8601 UTC strings; CSV values are escaped and protected from spreadsheet formula evaluation.
+
 ## F01 output allowlist — owner approved 2026-12-02
 
 The owner approved this minimal list for ticket row/detail DTOs on 2026-12-02. It is implemented locally; this approval does not imply production release authorization.

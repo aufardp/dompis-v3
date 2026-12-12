@@ -5,10 +5,15 @@
   "type": "module",
   "dependencies": {
     "@dompis/contracts": "workspace:*",
-    "@dompis/db": "workspace:*"
+    "@dompis/db": "workspace:*",
+    "archiver": "7.0.1",
+    "exceljs": "4.4.0"
   },
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "typecheck": "tsc --project tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/archiver": "6.0.3"
   }
 }

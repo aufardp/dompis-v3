@@ -91,9 +91,12 @@ APP_ORIGIN=https://dops.telkomakses-area3.id
 API_HOST=127.0.0.1
 API_PORT=3000
 DATABASE_POOL_MAX=4
+SEMESTA_EXPORT_DIR=/var/lib/dompis/semesta-exports
 ```
 
 Gunakan password acak dari password manager/secret manager. Jangan menambahkan `MIGRATION_DATABASE_URL`, kredensial pgAdmin, atau `QOSMIC_API_KEY` ke service API. `DATABASE_POOL_MAX=4` mempertahankan default konservatif; kapasitas produksi perlu diukur pada VPS.
+
+Semesta menulis file sementara di direktori private bersama API dan worker. Sebelum memasang unit baru, buat direktori itu sebagai `www:www` dengan mode `700`; worker memakai `SEMESTA_EXPORT_DIR` yang sama. API hanya membaca file. Job dan file dibersihkan setelah 24 jam. Pantau ruang disk CT web; kebutuhan disk mengikuti jumlah unduhan yang sedang dibuat dan ukuran hasilnya.
 
 ### Service API systemd
 
@@ -139,7 +142,7 @@ location ^~ /api/ {
     proxy_read_timeout 3600s;
 }
 
-location ~ ^/(auth|tickets|health)(/|$) {
+location ~ ^/(auth|tickets|reports|health)(/|$) {
     proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
@@ -154,15 +157,17 @@ location / {
 }
 ```
 
-Urutan ini menjaga `/api/...` dan `/tickets` dari fallback frontend. Endpoint events memakai SSE, jadi proxy buffering harus mati. Setelah mengubah konfigurasi, gunakan tombol Test/Reload Nginx aaPanel dan pastikan syntax valid. Dokumentasi aaPanel mencakup pengelolaan website dan reverse proxy: [Website](https://www.aapanel.com/docs/SubaaPanel/Website.html), [Proxy Project](https://www.aapanel.com/docs/Function/proxy.html).
+Urutan ini menjaga `/api/...`, `/tickets`, dan `/reports` (termasuk unduhan Semesta) dari fallback frontend. Endpoint events memakai SSE, jadi proxy buffering harus mati. Setelah mengubah konfigurasi, gunakan tombol Test/Reload Nginx aaPanel dan pastikan syntax valid. Dokumentasi aaPanel mencakup pengelolaan website dan reverse proxy: [Website](https://www.aapanel.com/docs/SubaaPanel/Website.html), [Proxy Project](https://www.aapanel.com/docs/Function/proxy.html).
 
 ## 6. Role database, akun awal, dan worker
 
 - **Schema:** migrasi historis sudah selesai; jangan jalankan ulang importer. Untuk perubahan schema berikutnya, gunakan prosedur produksi yang menunjuk tepat ke `dompis_v3`, memakai akun migrator terpisah dan backup yang sudah diuji restore. Akun migrator tidak boleh tersedia pada service API/worker.
+- **Semesta export:** rilis ini menambah migration `0020_jazzy_imperial_guard.sql` dan `0021_lean_nico_minoru.sql`. Keduanya belum diterapkan ke database produksi. Jalankan hanya melalui prosedur migrasi produksi dengan role migrator setelah backup terbaru diverifikasi. Pastikan grant minimum API (SELECT/INSERT antrean) dan worker (SELECT/UPDATE antrean) tersedia.
+- **Direktori export:** API dan worker harus berjalan sebagai user/group `www` yang sama. Buat `/var/lib/dompis/semesta-exports` dimiliki `www:www`, mode `700`; atur `SEMESTA_EXPORT_DIR` di kedua environment. Worker memerlukan `SEMESTA_EXPORT_DATABASE_URL` dengan role `dompis_worker` dan grant baca tiket/hierarki serta grant antrean. Service worker punya izin tulis direktori; API hanya baca.
 - **Kontrol worker:** migration `0017_superadmin_sync_control.sql` membuat kontrol polling dengan default `polling_enabled=false` dan rate 20, serta permission `sync.manage`. Migration memberi grant kontrol minimum ke role `dompis_api`/`dompis_worker` bila role sudah ada saat migrasi, termasuk SELECT terbatas pada kolom ringkasan `sync_runs` untuk monitor API; verifikasi grant setelah migrasi. Jangan memakai role importer untuk salah satu service.
 - **Akun superadmin pertama:** `bun run auth:bootstrap` menolak `NODE_ENV=production`. Jangan menghapus guard, memasukkan hash password manual, atau memakai akun demo. Buat dan review prosedur bootstrap produksi yang diaudit sebelum login pertama.
 - **Ticket historis:** sudah dimuat satu kali. Runbook dan hasil verifikasi dicatat di handover; jangan mengulang `--apply` untuk manifest yang sudah sukses.
-- **Sinkronisasi berjalan:** unit [dompis-worker.service](../ops/systemd/dompis-worker.service) sudah disediakan, tetapi jangan dipasang/diaktifkan dulu. Belum ada bukti role produksi `dompis_worker` yang terpisah, `SYNC_DATABASE_URL`, URL/key QOSMIC yang valid, coverage lengkap, monitoring, atau persetujuan operasional. Jangan memakai kredensial importer (`dompis_legacy_writer`/`dompis_legacy_control`) sebagai role worker. Setelah rollout worker disetujui, superadmin dapat mengatur polling dari `/admin/sync`; key tetap di `/etc/dompis/dompis-worker.env`. Laman tidak dapat menjalankan systemd, dan resume ditolak bila heartbeat worker tidak fresh.
+- **Worker:** unit [dompis-worker.service](../ops/systemd/dompis-worker.service) memproses ekspor Semesta walau polling NOSSA tidak aktif, selama `SEMESTA_EXPORT_DIR` dan `SEMESTA_EXPORT_DATABASE_URL` tersedia. Jangan set `SYNC_ENABLED=true` kecuali rollout sync NOSSA telah disetujui; export tidak memakai API key atau rate gate NOSSA. Jangan memakai kredensial importer (`dompis_legacy_writer`/`dompis_legacy_control`) sebagai role worker.
 
 ### Panel kontrol sinkronisasi
 

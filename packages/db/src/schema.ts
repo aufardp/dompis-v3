@@ -393,6 +393,60 @@ export const syncIngestionBatchItems = pgTable('sync_ingestion_batch_items', {
 	index('sync_ingestion_batch_items_batch_status').on(table.batchId, table.status)
 ]);
 
+export interface SemestaExportFilters {
+	readonly period: '30d' | '90d' | 'ytd' | 'all' | 'custom';
+	readonly dateFrom: string | null;
+	readonly dateTo: string | null;
+	readonly statusDateFrom: string | null;
+	readonly statusDateTo: string | null;
+	readonly lifecycle?: 'open' | 'closed' | 'unknown';
+	readonly status?: string;
+	readonly bucket?: string;
+	readonly kpiSeg?: 'b2c' | 'b2b' | 'netral' | 'unknown';
+	readonly jenisTiket1?: string;
+	readonly jenisTiket2?: string;
+	readonly classificationFlag?: string;
+	readonly incident?: string;
+	readonly areaId?: string;
+	readonly regionId?: string;
+	readonly branchId?: string;
+	readonly serviceAreaId?: string;
+	readonly workzoneId?: string;
+}
+
+export const semestaExportJobs = pgTable('semesta_export_jobs', {
+	id: id(),
+	createdBy: uuid('created_by').notNull().references(() => users.id, { onDelete: 'cascade' }),
+	scopeVersion: integer('scope_version').notNull(),
+	filters: jsonb('filters').$type<SemestaExportFilters>().notNull(),
+	format: text('format').notNull(),
+	status: text('status').notNull().default('queued'),
+	rowsWritten: bigint('rows_written', { mode: 'number' }).notNull().default(0),
+	fileSize: bigint('file_size', { mode: 'number' }),
+	artifactKey: text('artifact_key'),
+	failureCode: text('failure_code'),
+	leaseWorkerId: uuid('lease_worker_id'),
+	leaseUntil: timestamptz('lease_until'),
+	createdAt: timestamptz('created_at').notNull().defaultNow(),
+	startedAt: timestamptz('started_at'),
+	finishedAt: timestamptz('finished_at'),
+	expiresAt: timestamptz('expires_at').notNull(),
+	updatedAt: timestamptz('updated_at').notNull().defaultNow()
+}, (table) => [
+	check('semesta_export_jobs_scope_version_check', sql`${table.scopeVersion} >= 1`),
+	check('semesta_export_jobs_format_check', sql`${table.format} IN ('csv_zip','xlsx')`),
+	check('semesta_export_jobs_status_check', sql`${table.status} IN ('queued','running','succeeded','failed','expired')`),
+	check('semesta_export_jobs_rows_check', sql`${table.rowsWritten} >= 0`),
+	check('semesta_export_jobs_file_size_check', sql`${table.fileSize} IS NULL OR ${table.fileSize} >= 0`),
+	check('semesta_export_jobs_terminal_check', sql`(${table.status} IN ('queued','running') AND ${table.finishedAt} IS NULL) OR (${table.status} IN ('succeeded','failed','expired') AND ${table.finishedAt} IS NOT NULL)`),
+	check('semesta_export_jobs_artifact_check', sql`(${table.status}='succeeded' AND ${table.artifactKey} IS NOT NULL AND ${table.fileSize} IS NOT NULL) OR (${table.status}<>'succeeded' AND ${table.artifactKey} IS NULL)`),
+	check('semesta_export_jobs_lease_check', sql`(${table.status}='running' AND ${table.leaseWorkerId} IS NOT NULL AND ${table.leaseUntil} IS NOT NULL) OR (${table.status}<>'running' AND ${table.leaseWorkerId} IS NULL AND ${table.leaseUntil} IS NULL)`),
+	index('semesta_export_jobs_queue').on(table.createdAt).where(sql`${table.status}='queued'`),
+	index('semesta_export_jobs_creator_created').on(table.createdBy, table.createdAt.desc()),
+	index('semesta_export_jobs_expiry').on(table.expiresAt).where(sql`${table.status} IN ('queued','running','succeeded','failed')`),
+	index('semesta_export_jobs_expired_lease').on(table.leaseUntil).where(sql`${table.status}='running'`)
+]);
+
 /** One durable admission state per shared NOSSA credential budget. */
 export const syncRequestGate = pgTable('sync_request_gate', {
 	/** The fixed provider key, currently only `nossa`. */
