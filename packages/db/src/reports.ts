@@ -183,20 +183,28 @@ export async function getCurrentWorkorderMatrixRows(
 	if (!counts) return undefined;
 	return database.select({
 		workzoneId: schema.workzones.id,
-		workzoneCode: schema.workzones.code,
 		workzoneName: schema.workzones.name,
-		serviceArea: schema.serviceAreas.name,
+		regionId: schema.regions.id,
+		region: schema.regions.name,
+		branchId: schema.branches.id,
 		branch: schema.branches.name,
+		serviceAreaId: schema.serviceAreas.id,
+		serviceArea: schema.serviceAreas.name,
 		bucket: counts.operationalBucket,
 		lifecycle: counts.lifecycle,
+		kpiSeg: counts.kpiSeg,
 		count: sql<number>`sum(${counts.weight})::int`
 	}).from(counts)
 		.innerJoin(schema.workzones, eq(schema.workzones.id, counts.workzoneId))
 		.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
 		.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
-		.groupBy(schema.workzones.id, schema.workzones.code, schema.workzones.name,
-			schema.serviceAreas.name, schema.branches.name, counts.operationalBucket, counts.lifecycle)
-		.orderBy(asc(schema.workzones.code), asc(counts.operationalBucket), asc(counts.lifecycle));
+		.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+		.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+		.groupBy(schema.workzones.id, schema.workzones.name,
+			schema.regions.id, schema.regions.name, schema.branches.id, schema.branches.name,
+			schema.serviceAreas.id, schema.serviceAreas.name, counts.operationalBucket, counts.lifecycle, counts.kpiSeg)
+		.orderBy(asc(schema.regions.name), asc(schema.branches.name), asc(schema.serviceAreas.name), asc(schema.workzones.name),
+			asc(counts.operationalBucket), asc(counts.lifecycle));
 }
 
 /** Current operational matrix. Unknown lifecycle remains a separate count; no ticket is inferred open from an unfamiliar status. */
@@ -205,18 +213,21 @@ export async function getWorkorderMatrix(
 	context: AuthorizationContext,
 	filters: TicketListFilters
 ) {
-	const predicates = and(...buildJoinedTicketPredicates(context, filters));
 	const rolledUp = Bun.env.TICKET_CURRENT_ROLLUPS === 'true'
 		? await getCurrentWorkorderMatrixRows(database, context, filters)
 		: undefined;
 	const rows = rolledUp ?? await database.select({
 		workzoneId: schema.workzones.id,
-		workzoneCode: schema.workzones.code,
 		workzoneName: schema.workzones.name,
-		serviceArea: schema.serviceAreas.name,
+		regionId: schema.regions.id,
+		region: schema.regions.name,
+		branchId: schema.branches.id,
 		branch: schema.branches.name,
+		serviceAreaId: schema.serviceAreas.id,
+		serviceArea: schema.serviceAreas.name,
 		bucket: schema.tickets.operationalBucket,
 		lifecycle: schema.tickets.lifecycle,
+		kpiSeg: schema.tickets.kpiSeg,
 		count: sql<number>`count(*)::int`
 	}).from(schema.tickets)
 		.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
@@ -224,11 +235,22 @@ export async function getWorkorderMatrix(
 		.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
 		.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
 		.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
-		.where(predicates)
-		.groupBy(schema.workzones.id, schema.workzones.code, schema.workzones.name,
-			schema.serviceAreas.name, schema.branches.name, schema.tickets.operationalBucket, schema.tickets.lifecycle)
-		.orderBy(asc(schema.workzones.code), asc(schema.tickets.operationalBucket), asc(schema.tickets.lifecycle));
-	const hourlyClosed = await database.select({
+		.where(and(...buildJoinedTicketPredicates(context, filters)))
+		.groupBy(schema.workzones.id, schema.workzones.name,
+			schema.regions.id, schema.regions.name, schema.branches.id, schema.branches.name,
+			schema.serviceAreas.id, schema.serviceAreas.name, schema.tickets.operationalBucket, schema.tickets.lifecycle, schema.tickets.kpiSeg)
+		.orderBy(asc(schema.regions.name), asc(schema.branches.name), asc(schema.serviceAreas.name), asc(schema.workzones.name),
+			asc(schema.tickets.operationalBucket), asc(schema.tickets.lifecycle));
+	return { rows };
+}
+
+/** Small daily close histogram, fetched independently so the matrix can render first. */
+export async function getWorkorderHourlyClose(
+	database: ReportReader,
+	context: AuthorizationContext,
+	filters: TicketListFilters
+) {
+	return database.select({
 		hour: sql<number>`extract(hour from ${schema.tickets.resolvedAt} AT TIME ZONE 'Asia/Jakarta')::int`,
 		count: sql<number>`count(*)::int`
 	}).from(schema.tickets)
@@ -240,5 +262,4 @@ export async function getWorkorderMatrix(
 		.where(and(...buildJoinedTicketPredicates(context, { ...filters, population: 'closed_today' })))
 		.groupBy(sql`extract(hour from ${schema.tickets.resolvedAt} AT TIME ZONE 'Asia/Jakarta')`)
 		.orderBy(asc(sql`extract(hour from ${schema.tickets.resolvedAt} AT TIME ZONE 'Asia/Jakarta')`));
-	return { rows, hourlyClosed };
 }

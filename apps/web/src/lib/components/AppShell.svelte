@@ -93,8 +93,27 @@ import download from '@iconify-icons/lucide/download';
 	async function loadSession(): Promise<void> {
 		try {
 			const response = await fetch('/auth/me', { credentials: 'same-origin', cache: 'no-store' });
-			if (response.ok) session = await response.json() as Session;
+			if (response.ok) {
+				session = await response.json() as Session;
+				return;
+			}
+			if (response.status === 401) await goto('/', { replaceState: true });
 		} catch { /* Route-level auth and API guards remain authoritative. */ }
+	}
+
+	async function checkSession(): Promise<void> {
+		try {
+			const response = await fetch('/auth/me', { credentials: 'same-origin', cache: 'no-store' });
+			if (response.status === 401) {
+				session = null;
+				await goto('/', { replaceState: true });
+			}
+			else if (response.ok) session = await response.json() as Session;
+		} catch { /* A temporary network/database outage must not log the user out. */ }
+	}
+
+	function onWindowFocus(): void {
+		void checkSession();
 	}
 
 	async function csrfToken(): Promise<string> {
@@ -127,6 +146,12 @@ import download from '@iconify-icons/lucide/download';
 		const systemPrefersLight = matchMedia('(prefers-color-scheme: light)').matches;
 		applyTheme(stored === 'light' || stored === 'dark' ? stored : systemPrefersLight ? 'light' : 'dark');
 		void loadSession();
+		const sessionTimer = window.setInterval(() => { void checkSession(); }, 30_000);
+		window.addEventListener('focus', onWindowFocus);
+		return () => {
+			window.clearInterval(sessionTimer);
+			window.removeEventListener('focus', onWindowFocus);
+		};
 	});
 
 	$effect(() => {
@@ -148,7 +173,7 @@ import download from '@iconify-icons/lucide/download';
 			<p class="nav-heading">Ruang kerja</p>
 			<nav aria-label="Menu utama">
 				{#each primaryLinks as link (link.href)}
-					<a href={link.href} class:active={linkIsActive(link)} aria-current={link.href === '/ticket-management' ? currentPath === link.href ? 'page' : undefined : linkIsActive(link) ? 'page' : undefined} onclick={() => drawerOpen = false}>
+					<a href={link.href} class:active={linkIsActive(link)} aria-current={link.href === '/ticket-management' ? currentPath === link.href ? 'page' : undefined : linkIsActive(link) ? 'page' : undefined} onclick={(event) => { event.preventDefault(); drawerOpen = false; void goto(link.href); }}>
 						<Icon icon={link.icon} width="19" height="19" aria-hidden="true" /><span>{link.label}</span>
 					</a>
 					{#if link.href === '/ticket-management'}

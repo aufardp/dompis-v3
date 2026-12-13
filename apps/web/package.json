@@ -5,6 +5,7 @@
 	"type": "module",
 	"dependencies": {
 		"@dompis/contracts": "workspace:*",
+		"@tanstack/table-core": "8.21.3",
 		"echarts": "6.1.0"
 	},
 	"imports": {

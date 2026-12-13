@@ -1,8 +1,12 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { page as routePage } from '$app/state';
 	import { ticketAgeMilliseconds } from '#lib/ticket-age.js';
 	import SemestaChart from '#lib/components/SemestaChart.svelte';
+	import RekapHourlyClose from '#lib/components/RekapHourlyClose.svelte';
+	import RekapWorkorderTable from '#lib/components/RekapWorkorderTable.svelte';
+	import type { RekapCellSelection } from '#lib/components/RekapWorkorderTable.svelte';
 	import type { EChartsOption } from 'echarts';
 	type View = 'semesta' | 'rekap' | 'detail';
 	type ReportTicket = {
@@ -20,12 +24,12 @@
 		byKpiSegment: Array<{ date: string; segment: string; count: number }>;
 		byWorkzone: Array<{ workzoneId: string; workzoneCode: string; workzoneName: string; count: number }>;
 	};
-	type MatrixRow = { workzoneId: string; workzoneCode: string; workzoneName: string; serviceArea: string; branch: string; bucket: string; lifecycle: string; count: number };
+	type MatrixRow = { workzoneId: string; workzoneName: string; regionId: string; region: string; branchId: string; branch: string; serviceAreaId: string; serviceArea: string; bucket: string; lifecycle: string; kpiSeg: string; count: number };
 	type ScopeOption = { id: string; code: string; name: string };
 	type RekapResponse = {
 		asOf: string; population: string;
 		summary: { total: number; lifecycle: { open: number; closed: number; unknown: number } };
-		rows: MatrixRow[]; hourlyClosed: Array<{ hour: number; count: number }>;
+		rows: MatrixRow[];
 	};
 	const viewTitles: Record<View, string> = { semesta: 'Semesta', rekap: 'Rekap Workorder', detail: 'Detail WO HI' };
 	let view = $state<View>('semesta');
@@ -50,12 +54,13 @@
 	let rekap = $state<RekapResponse | null>(null);
 	let page = $state<PagedResponse | null>(null);
 	let items = $state<ReportTicket[]>([]);
-	let selectedCell = $state<MatrixRow | null>(null);
+	let selectedCell = $state<RekapCellSelection | null>(null);
 	let loading = $state(false);
 	let errorMessage = $state('');
 	let pageLoading = $state(false);
 	let theme = $state<'light' | 'dark'>('dark');
 	let loadedRouteView: View | null = null;
+	let loadGeneration = 0;
 
 	function applyTheme(nextTheme: 'light' | 'dark'): void {
 		theme = nextTheme;
@@ -97,10 +102,18 @@
 	}
 	async function request<T>(url: string): Promise<T> {
 		const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
-		if (!response.ok) throw new Error(`Permintaan laporan gagal (${response.status}).`);
+		if (!response.ok) {
+			let requestId = response.headers.get('x-request-id');
+			try {
+				const body: unknown = await response.clone().json();
+				if (body && typeof body === 'object' && 'requestId' in body && typeof body.requestId === 'string') requestId = body.requestId;
+			} catch { /* The proxy may return a non-JSON error page. */ }
+			throw new Error(`Permintaan laporan gagal (${response.status})${requestId ? ` · ID ${requestId}` : ''}.`);
+		}
 		return await response.json() as T;
 	}
 	async function loadView(next: View = view) {
+		const generation = ++loadGeneration;
 		loadedRouteView = next;
 		view = next;
 		selectedCell = null;
@@ -135,25 +148,38 @@
 					reportedDateFrom = defaultRange.from; reportedDateTo = defaultRange.to;
 				}
 				await loadFilterOptions();
+				if (generation !== loadGeneration) return;
 				if (areaId) regions = await loadScopeOptions('region', areaId);
+				if (generation !== loadGeneration) return;
 				if (regionId) branches = await loadScopeOptions('branch', regionId);
+				if (generation !== loadGeneration) return;
 				if (branchId) serviceAreas = await loadScopeOptions('service_area', branchId);
+				if (generation !== loadGeneration) return;
 				if (serviceAreaId) workzones = await loadScopeOptions('workzone', serviceAreaId);
+				if (generation !== loadGeneration) return;
 				const range = queryFilters();
-				semesta = await request<SemestaResponse>(`/reports/semesta${range ? `?${range}` : ''}`);
+				const summary = await request<SemestaResponse>(`/reports/semesta${range ? `?${range}` : ''}`);
+				if (generation !== loadGeneration) return;
+				semesta = summary;
 				const list = await request<PagedResponse>(`/reports/semesta/tickets${range ? `?${range}` : ''}`);
+				if (generation !== loadGeneration) return;
 				page = list; items = list.items;
 				await loadExports();
-				const url = new URL(window.location.href); url.search = range; url.searchParams.set('view', 'semesta'); history.replaceState(null, '', url);
+				if (generation !== loadGeneration || (routePage.url.searchParams.get('view') ?? 'semesta') !== 'semesta') return;
+				const url = new URL(window.location.href); url.search = range; url.searchParams.set('view', 'semesta');
+				await goto(url, { replace: true, reset: false });
 			} else if (next === 'rekap') {
-				rekap = await request<RekapResponse>('/reports/rekap-workorder');
+				const result = await request<RekapResponse>('/reports/rekap-workorder');
+				if (generation !== loadGeneration) return;
+				rekap = result;
 			} else {
 				const result = await request<PagedResponse>('/reports/detail-wo-hi');
+				if (generation !== loadGeneration) return;
 				page = result; items = result.items;
 			}
 		} catch (error: unknown) {
-			errorMessage = error instanceof Error ? error.message : 'Laporan tidak dapat dimuat.';
-		} finally { loading = false; }
+			if (generation === loadGeneration) errorMessage = error instanceof Error ? error.message : 'Laporan tidak dapat dimuat.';
+		} finally { if (generation === loadGeneration) loading = false; }
 	}
 	async function loadMore() {
 		if (!page?.nextCursor || pageLoading) return;
@@ -169,12 +195,15 @@
 			errorMessage = error instanceof Error ? error.message : 'Halaman berikutnya gagal dimuat.';
 		} finally { pageLoading = false; }
 	}
-	async function openCell(row: MatrixRow) {
-		selectedCell = row;
+	async function openCell(selection: RekapCellSelection) {
+		selectedCell = selection;
 		pageLoading = true;
 		errorMessage = '';
 		try {
-			const params = new URLSearchParams({ workzoneId: row.workzoneId, bucket: row.bucket, lifecycle: row.lifecycle });
+			const params = new URLSearchParams({ workzoneId: selection.workzoneId });
+			if (selection.bucket) params.set('bucket', selection.bucket);
+			if (selection.lifecycle) params.set('lifecycle', selection.lifecycle);
+			if (selection.kpiSeg) params.set('kpiSeg', selection.kpiSeg);
 			page = await request<PagedResponse>(`/reports/rekap-workorder/drilldown?${params}`);
 			items = page.items;
 		} catch (error: unknown) {
@@ -294,7 +323,6 @@
 		const format = (value: string) => value.split('-').reverse().join('/');
 		return `${format(from)}–${format(to)}`;
 	}
-	function labelBucket(value: string): string { return value.replaceAll('_', ' '); }
 	const chartText = () => theme === 'light' ? '#526071' : '#aeb9c6';
 	let typeChartOption = $derived.by((): EChartsOption => {
 		const rows = semesta?.byType ?? [];
@@ -343,7 +371,6 @@
 			series: [{ type: 'bar', data: rows.map((row) => row.count), barMaxWidth: 22, itemStyle: { color: '#4776d0', borderRadius: [0, 4, 4, 0] }, label: { show: true, position: 'right', color: chartText(), formatter: (params: { value: unknown }) => Number(params.value).toLocaleString('id-ID') } }]
 		};
 	});
-	function labelLifecycle(value: string): string { return value === 'open' ? 'Aktif' : value === 'closed' ? 'Ditutup' : 'Belum dikenal'; }
 	function formatAge(item: ReportTicket): string {
 		const ageMilliseconds = ticketAgeMilliseconds(item.reportedAt, item.lifecycle, item.resolvedAt, Date.parse(page?.asOf ?? ''));
 		if (ageMilliseconds === null) return '—';
@@ -496,14 +523,13 @@
 				<article class="summary-card"><span>Aktif</span><strong>{rekap.summary.lifecycle.open.toLocaleString('id-ID')}</strong></article>
 				<article class="summary-card"><span>Ditutup</span><strong>{rekap.summary.lifecycle.closed.toLocaleString('id-ID')}</strong></article>
 			</section>
-			<section class="panel"><h2>Workorder per workzone</h2><p class="panel-note">Pilih jumlah untuk membuka tiket pada sel tersebut.</p><div class="table-scroll"><table><thead><tr><th>Workzone</th><th>Service area</th><th>Bucket</th><th>Status</th><th>Jumlah</th></tr></thead><tbody>
-				{#each rekap.rows as row}<tr><td>{row.workzoneCode} · {row.workzoneName}</td><td>{row.serviceArea}</td><td>{labelBucket(row.bucket)}</td><td>{labelLifecycle(row.lifecycle)}</td><td><button class="cell-button" onclick={() => openCell(row)}>{row.count.toLocaleString('id-ID')}</button></td></tr>{/each}
-				{#if rekap.rows.length === 0}<tr><td colspan="5" class="empty">Tidak ada tiket dalam populasi ini.</td></tr>{/if}
-			</tbody></table></div></section>
-			<section class="panel"><h2>Penutupan per jam (WIB)</h2><div class="hour-grid">{#each rekap.hourlyClosed as row}<div><span>{String(row.hour).padStart(2, '0')}:00</span><strong>{row.count}</strong></div>{/each}</div></section>
+			<section class="panel"><h2>Rekap per Bucket</h2><p class="panel-note">Ringkasan semua bucket tersedia di atas tabel. Pilih bucket untuk melihat rincian per Region, Branch, Service Area, dan Workzone. Pilih angka untuk membuka daftar tiket.</p>
+				<RekapWorkorderTable rows={rekap.rows} onCellClick={openCell} />
+			</section>
+			<RekapHourlyClose />
 		{/if}
 		{#if (view === 'detail' || (view === 'semesta' && semesta) || selectedCell) && !loading}
-			<section class="panel detail-panel"><div class="panel-heading"><div><h2>{selectedCell ? `Drilldown ${selectedCell.workzoneCode} · ${labelBucket(selectedCell.bucket)} · ${labelLifecycle(selectedCell.lifecycle)}` : view === 'semesta' ? 'Daftar tiket' : 'Detail WO HI hari ini'}</h2><p class="panel-note">{view === 'semesta' ? `Reported Date ${dateRangeLabel(reportedDateFrom, reportedDateTo)}. Data dan halaman berikutnya memakai scope yang sama.` : page?.total !== undefined ? `${page.total.toLocaleString('id-ID')} tiket` : 'Data dan halaman berikutnya memakai scope yang sama.'}</p></div></div>
+			<section class="panel detail-panel"><div class="panel-heading"><div><h2>{selectedCell ? `Drilldown ${selectedCell.workzoneName} · ${selectedCell.label}` : view === 'semesta' ? 'Daftar tiket' : 'Detail WO HI hari ini'}</h2><p class="panel-note">{view === 'semesta' ? `Reported Date ${dateRangeLabel(reportedDateFrom, reportedDateTo)}. Data dan halaman berikutnya memakai scope yang sama.` : page?.total !== undefined ? `${page.total.toLocaleString('id-ID')} tiket` : 'Data dan halaman berikutnya memakai scope yang sama.'}</p></div></div>
 				<div class="table-scroll"><table><thead><tr><th>Incident</th><th>Status</th><th>Workzone</th><th>Jenis</th><th>Usia</th><th>Dilaporkan</th><th>Booking</th><th>Resolved</th><th>Closed</th><th>Max TTR</th></tr></thead><tbody>
 					{#each items as item}<tr><td><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td>{item.status}</td><td>{item.workzone.code} · {item.workzone.name}</td><td>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td>{formatAge(item)}</td><td>{formatDate(item.reportedAt)}</td><td>{formatDate(item.bookingAt)}</td><td>{formatDate(item.resolvedAt)}</td><td>{formatDate(item.closedAt)}</td><td>{formatDate(item.displayedMaxTtrAt)}</td></tr>{/each}
 					{#if items.length === 0}<tr><td colspan="10" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}
@@ -564,10 +590,6 @@
 	td a { color: var(--primary); text-decoration: none; font-weight: 650; }
 	.cell-button { min-height: 32px; border: 0; border-radius: 5px; padding: 5px 8px; color: var(--primary); background: var(--surface-soft); font: inherit; font-weight: 700; cursor: pointer; }
 	.empty { padding: 22px 12px; color: var(--muted); text-align: center; }
-	.hour-grid { display: flex; gap: 7px; overflow-x: auto; }
-	.hour-grid div { min-width: 62px; display: grid; gap: 7px; padding: 10px 8px; border-radius: 6px; background: var(--raised); text-align: center; }
-	.hour-grid span { color: var(--muted); font-size: 11px; }
-	.hour-grid strong { color: var(--text); font-size: 14px; }
 	.panel-heading,.table-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 	.panel-heading h2 { margin-bottom: 12px; }
 	.export-panel { padding: 20px; }

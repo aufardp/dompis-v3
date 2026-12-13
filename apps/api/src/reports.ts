@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
-import { appendAuditEvent, createSemestaExportJob, getSemestaExportJobForCreator, listSemestaExportJobsForCreator, SemestaExportLimitError, database, getSemestaFilterValues, getSemestaTrends, getTicketOverview, getWorkorderMatrix, listScopedSemestaOrganizationOptions, listTickets, schema, type SemestaExportFilters, type SemestaOrganizationLevel, type TicketListFilters } from '@dompis/db';
+import { appendAuditEvent, createSemestaExportJob, getSemestaExportJobForCreator, listSemestaExportJobsForCreator, SemestaExportLimitError, database, getSemestaFilterValues, getSemestaTrends, getTicketOverview, getWorkorderHourlyClose, getWorkorderMatrix, listScopedSemestaOrganizationOptions, listTickets, schema, type SemestaExportFilters, type SemestaOrganizationLevel, type TicketListFilters } from '@dompis/db';
 import { createPermissionGuard } from './permission-guard';
 import { validateMutationSecurity } from './auth';
 import { getJakartaDayBounds } from './ticket-time';
@@ -28,8 +28,9 @@ const semestaScopeOptionsQuery = t.Object({
 });
 const drilldownQuery = t.Object({
 	workzoneId: t.String({ format: 'uuid' }),
-	bucket: t.Union([t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'), t.Literal('non_technical'), t.Literal('sqm_update'), t.Literal('obsolete'), t.Literal('unknown')]),
-	lifecycle: t.Union([t.Literal('open'), t.Literal('closed')]),
+	bucket: t.Optional(t.Union([t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'), t.Literal('non_technical'), t.Literal('sqm_update'), t.Literal('obsolete'), t.Literal('unknown')])),
+	lifecycle: t.Optional(t.Union([t.Literal('open'), t.Literal('closed'), t.Literal('unknown')])),
+	kpiSeg: t.Optional(t.Union([t.Literal('b2c'), t.Literal('b2b'), t.Literal('netral'), t.Literal('unknown')])),
 	...pageQuery.properties
 });
 
@@ -361,20 +362,33 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 			const filters: TicketListFilters = {
 				population: 'current', resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before
 			};
-			const [summary, matrix] = await Promise.all([
-				getTicketOverview(database, authorization, filters),
-				getWorkorderMatrix(database, authorization, filters)
-			]);
+			const matrix = await getWorkorderMatrix(database, authorization, filters);
+			const summary = { total: 0, lifecycle: { open: 0, closed: 0, unknown: 0 } };
+			for (const row of matrix.rows) {
+				summary.total += row.count;
+				if (row.lifecycle === 'open' || row.lifecycle === 'closed' || row.lifecycle === 'unknown') summary.lifecycle[row.lifecycle] += row.count;
+			}
 			set.headers['cache-control'] = 'private, no-store';
-			return { asOf: asOfDate.toISOString(), population: 'active_plus_closed_today', summary, rows: matrix.rows, hourlyClosed: matrix.hourlyClosed };
+			return { asOf: asOfDate.toISOString(), population: 'active_plus_closed_today', summary, rows: matrix.rows };
+		}, { requirePermission: 'tickets.read' })
+		.get('/reports/rekap-workorder/hourly-close', async ({ authorization, set }) => {
+			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
+			const bounds = getJakartaDayBounds(new Date());
+			const filters: TicketListFilters = { population: 'closed_today', resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before };
+			const hourlyClosed = await getWorkorderHourlyClose(database, authorization, filters);
+			set.headers['cache-control'] = 'private, no-store';
+			return { asOf: new Date().toISOString(), hourlyClosed };
 		}, { requirePermission: 'tickets.read' })
 		.get('/reports/rekap-workorder/drilldown', async ({ authorization, query, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const bounds = getJakartaDayBounds(new Date());
-			const population = query.lifecycle === 'closed' ? 'closed_today' as const : 'open' as const;
+			const population = query.lifecycle === 'closed' ? 'closed_today' as const
+				: query.lifecycle === 'open' ? 'open' as const
+					: query.lifecycle === 'unknown' ? 'unknown' as const : 'current' as const;
 			const filters: TicketListFilters = {
-				population, bucket: query.bucket, workzoneId: query.workzoneId,
-				...(population === 'closed_today' ? { resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before } : {})
+				population, workzoneId: query.workzoneId,
+				...(query.bucket ? { bucket: query.bucket } : {}), ...(query.kpiSeg ? { kpiSeg: query.kpiSeg } : {}),
+				...(population === 'closed_today' || population === 'current' ? { resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before } : {})
 			};
 			const filterKey = JSON.stringify({ ...filters, resolvedAtFrom: filters.resolvedAtFrom?.toISOString(), resolvedAtBefore: filters.resolvedAtBefore?.toISOString(), limit: query.limit ?? 50 });
 			const position = query.cursor ? cursorCodec.decode(query.cursor, authorization, filterKey) : undefined;

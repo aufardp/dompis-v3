@@ -6411,3 +6411,61 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: tambahkan ECharts 6.1.0 dengan impor modular, lazy load, dan SVG renderer. Tren jenis tiket menjadi kolom bertumpuk (enam jenis teratas dan Lainnya), tren segmen KPI menjadi grafik garis, dan 12 workzone dengan tiket terbanyak menjadi grafik batang horizontal. Tabel lengkap workzone tetap tersedia; dua grafik tren menyediakan rincian angka dalam tabel yang dapat dibuka.
 - Data grafik memakai agregasi Semesta yang sudah dikirim API; tidak ada query atau migration tambahan. Grafik hanya diinisialisasi di browser dan menyesuaikan ukuran panel.
 - Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning), `bun run build:web` lulus, dan `git diff --check` lulus. Tes otomatis dan QA browser tidak dijalankan.
+
+## 2026-12-12 WIB — Optimalkan pemuatan Rekap Workorder
+
+- Audit read-only v2: Rekap menggabungkan banyak query tambahan (baris tiket mentah untuk agregasi aplikasi, data teknisi/registrasi, overlay SQM/GAMAS), ditambah chart tren, hourly close, aging/attention, tabel desktop dan kartu mobile. Beberapa bagian ditunda saat render, tetapi agregasi dan payload backend tetap besar. Metrik teknisi/assignment dan overlay legacy tidak sesuai kontrak v3.
+- V3 sudah mengagregasi matrix langsung di PostgreSQL dan hanya mengirim hitungan per workzone/bucket/lifecycle. Namun endpoint awal masih menjalankan overview terpisah (termasuk count validasi yang tidak ditampilkan), matrix, dan histogram hourly secara langsung.
+- Perubahan: ringkasan total/lifecycle kini dihitung dari hasil agregat matrix yang sama; query overview ekstra dihapus. Histogram penutupan dipindah ke endpoint scoped tersendiri dan baru diminta saat bagian chart mendekati viewport. Grafik mengisi 24 slot WIB dan dapat dicoba ulang bila gagal. Predikat populasi/scope menggunakan fungsi domain yang sama; tidak ada cache lintas-scope, index, migration, atau perubahan data.
+- Cakupan tetap mengikuti F03 PRD: matrix workzone/service area/branch, bucket dan lifecycle, cell drilldown, serta penutupan per jam. Historical backlog/aging dan tren masuk tidak ditambahkan karena memerlukan semantik/snapshot historis tersendiri; tidak membuat metrik teknisi v2.
+- Verifikasi: `bun run typecheck` dan `bun run build:web && bun run build:api` lulus; `git diff --check` lulus. Tes otomatis dan QA browser tidak dijalankan; belum ada query-plan/benchmark baru, sehingga dampak latency belum diukur.
+
+## 2026-12-12 WIB — Samakan bentuk tabel Rekap Workorder dengan v2
+
+- Permintaan: susun tabel Rekap Workorder v3 mengikuti bentuk tabel v2 dan gunakan TanStack Table bila sesuai dengan Svelte.
+- Audit v2: tabel menggunakan header bertingkat, ringkasan per area/service area, baris workzone bertingkat, kolom Open/Close per bucket, dan angka yang dapat dibuka. Metrik teknisi/load v2 dikecualikan sesuai F03 v3.
+- Perubahan: gunakan `@tanstack/table-core` 8.21.3 sebagai headless engine dan markup Svelte native untuk header kelompok dan baris hierarki yang dapat dibuka/tutup. Adapter `@tanstack/svelte-table` v8 dicoba, tetapi build dengan Svelte 5 gagal karena adapter mengimpor `SvelteComponent` dari internal Svelte yang tidak tersedia; adapter dilepas. Rekap v3 kini menampilkan Area → Service Area → Workzone; segmen KPI B2B/B2C/Netral/Belum dipetakan; total Open/Close/Belum dikenal; dan bucket dengan lifecycle yang sama. Header tabel tetap di atas saat scroll, kolom hierarki tetap terlihat, dan tabel memakai scroll dalam panel. Klik angka pada baris workzone membuka drilldown; filter drilldown sekarang mendukung bucket, lifecycle termasuk unknown, dan segmen KPI.
+- Data tetap dihitung sebagai agregat scoped PostgreSQL; tidak mengirim daftar tiket tambahan, tidak menambahkan migration/index, dan tidak mengubah angka historis. Angka subtotal area/service area bersifat ringkasan; drilldown tersedia dari sel workzone.
+- Verifikasi: `bun run typecheck` lulus (0 error, 0 warning); `bun run build:web && bun run build:api` lulus; `git diff --check` lulus. Tes otomatis dan QA browser tidak dijalankan.
+
+## 2026-12-12 WIB — Cegah URL Rekap Workorder tertimpa pemuatan Semesta
+
+- Laporan pengguna: setelah memilih Rekap Workorder, alamat masih `...?view=semesta`.
+- Akar masalah URL: pemuatan Semesta yang dimulai sebelum navigasi masih dapat selesai belakangan. Kode akhirnya memanggil `history.replaceState` dan menulis kembali query Semesta setelah URL sudah berubah ke Rekap.
+- Perubahan: setiap pemuatan halaman kini memakai generation guard; hasil lama tidak boleh menimpa state/error/loading pemuatan baru. Penulisan URL Semesta hanya berjalan jika view masih Semesta dan memakai `goto` SvelteKit. Klik menu laporan memakai `goto` secara eksplisit. Pesan error laporan menampilkan request ID dari header/body agar 500 API dapat dicocokkan dengan `api_request_failed` tanpa menampilkan detail database.
+- Diagnosis 500 setelah log browser diterima: Console menunjukkan `TypeError: Cannot read properties of undefined (reading 'left')` di `RekapWorkorderTable.svelte:142`, saat TanStack Table menyusun header. Controlled state hanya memasok `expanded`, sedangkan Table Core juga membaca `columnPinning.left` ketika `getHeaderGroups()` dipanggil; exception terjadi saat render sebelum request API.
+- Perbaikan: sediakan state `columnPinning` dengan daftar kiri/kanan kosong. Dengan demikian error render teratasi dan pemuatan endpoint Rekap dapat berlanjut.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning); `bun run build:web` dan `git diff --check` lulus. Belum ada QA browser setelah perbaikan.
+
+## 2026-12-12 WIB — Sesuaikan format tabel Rekap Workorder dengan v2
+
+- Audit read-only ke `dompis_v2/app/components/dashboard/rekap/RekapWorkorderTable.tsx`: tabel v2 menampilkan baris Area yang bisa dibuka, hirarki Service Area/workzone, ringkasan KPI dan total di kiri, lalu kolom bucket berpasangan Open/Close. Tabel v3 sebelumnya menaruh semua segmen dalam grup terpisah per lifecycle, selalu membuka hirarki, dan tidak memiliki header/toolbar matrix v2.
+- Perubahan: susun ulang header menjadi grup Open (B2B/B2C/Netral/Belum dipetakan), grup Close, Total Open/Close/Belum dikenal/Total WO, lalu setiap bucket dengan lifecycle. Area sekarang tertutup saat pertama dibuka, dan Service Area/workzone ditampilkan setelah Area dibuka. Tambahkan toolbar Area matrix, badge hierarki/status/jumlah, border kolom, gaya angka Open merah dan Close hijau. Kolom teknisi, load, dan persentase close v2 tidak disalin karena tidak tersedia/berlaku pada kontrak v3; status dan bucket tidak dikenal tetap terhitung.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning), `bun run build:web` lulus, `git diff --check` lulus. Tes otomatis dan QA visual browser tidak dilakukan.
+
+## 2026-12-13 WIB — Tampilkan rincian Rekap Workorder per bucket
+
+- Permintaan: tampilkan ringkasan semua bucket dan tabel rincian per bucket tanpa mengulang query untuk tiap bucket.
+- Perubahan: komponen Rekap kini membuat kartu ringkasan Customer, Proactive, Unspec, Non Technical, SQM Update, Obsolete, dan Belum dikenal dari matrix agregat yang sama. Memilih kartu mengganti bucket tabel menjadi satu rincian hierarki Area → Service Area → Workzone, dengan kolom Open/Close per segmen KPI dan total lifecycle/WO. Area tetap tertutup awal; angka workzone membuka drilldown dengan bucket aktif.
+- Performa dan konsistensi: tidak ada request per bucket, query, migration, atau perubahan API. Filter bucket dilakukan pada hasil matrix agregat yang sudah diterima; ringkasan dan tabel bersumber dari snapshot respons Rekap yang sama. Total untuk lifecycle/bucket tidak dikenal tetap tampak.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning), `bun run build:web` lulus, `git diff --check` lulus. Tes otomatis dan QA visual browser tidak dijalankan.
+
+## 2026-12-13 WIB — Buka isi tabel dan sederhanakan gaya visual Rekap
+
+- Permintaan: tampilkan isi tabel langsung saat dibuka dan kurangi sudut membulat/gradiasi.
+- Perubahan: hirarki Area/Service Area/Workzone kini terbuka pada awal render. Komponen tabel memakai warna latar solid, sudut 3–5 px, tanpa gradiasi dan bayangan; garis tabel tetap menjadi pemisah utama.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning), `bun run build:web` lulus, `git diff --check` lulus. Belum dilakukan QA visual browser.
+
+## 2026-12-13 WIB — Ubah hierarki Rekap menjadi Region sampai Workzone
+
+- Permintaan: urutkan baris Region → Branch → Service Area → Workzone dan hilangkan kode workzone dari label.
+- Perubahan: query matrix mengembalikan region/branch/service area/workzone dan agregatnya, tanpa kolom kode workzone. Hierarki frontend dibangun berdasarkan ID tiap tingkat; klik angka tetap memakai workzone ID untuk drilldown, sedangkan judul rincian memakai nama workzone. Join Area tetap ada di query karena predicate scope aktif merujuk master Area.
+- Tidak ada perubahan aturan scope, jumlah query, migration, atau data. Filter bucket masih memakai satu matrix agregat.
+- Verifikasi: `bun run typecheck` lulus untuk web/API/worker; `bun run build:web` dan `bun run build:api` lulus; `git diff --check` lulus. Tes otomatis dan QA visual browser tidak dijalankan.
+
+## 2026-12-13 WIB — Arahkan ke login saat sesi habis
+
+- Audit: backend menolak sesi expired dengan 401. Ticket Management telah menangani sebagian 401, tetapi shell bersama tidak memeriksa 401 dan halaman lain bergantung pada request masing-masing; tab yang dibiarkan diam bisa tetap menampilkan halaman terlindungi.
+- Perubahan: `AppShell` kini mengarahkan ke `/` (login) saat `/auth/me` memberi 401 ketika halaman terlindungi dibuka, setiap 30 detik, dan saat jendela browser mendapat fokus. Respons jaringan/5xx tidak menghapus sesi atau memaksa logout. Pengecekan server tetap menjadi otoritas akses.
+- Dokumentasi: `Security.md` mencatat perilaku dan batas jeda maksimum 30 detik untuk tab idle.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning); `git diff --check` lulus. Build web dan browser QA tidak dijalankan. Tidak ada perubahan API, database, atau sesi server.
