@@ -1,7 +1,23 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import Icon from '@iconify/svelte';
+	import layoutDashboard from '@iconify-icons/lucide/layout-dashboard';
+	import chartNoAxesCombined from '@iconify-icons/lucide/chart-no-axes-combined';
+	import tableProperties from '@iconify-icons/lucide/table-properties';
+	import fileChartColumn from '@iconify-icons/lucide/file-chart-column';
+	import sun from '@iconify-icons/lucide/sun';
+	import moon from '@iconify-icons/lucide/moon';
+	import arrowRight from '@iconify-icons/lucide/arrow-right';
+	import circleHelp from '@iconify-icons/lucide/circle-help';
 	import { authenticatedDestination } from '../lib/components/admin/user-management';
+
+	const productAreas = [
+		{ label: 'Ticket Management', icon: layoutDashboard },
+		{ label: 'Semesta', icon: chartNoAxesCombined },
+		{ label: 'Rekap Workorder', icon: tableProperties },
+		{ label: 'Detail WO HI', icon: fileChartColumn }
+	];
 
 	type LoginResponse = {
 		user?: {
@@ -270,26 +286,25 @@
 	<section class="introduction" aria-labelledby="page-title">
 		<a class="wordmark" href="/" aria-label="DOMPIS, halaman masuk">
 			<span class="brand-mark" aria-hidden="true">D</span>
-			<span>DOMPIS</span>
+			<span>DOMPIS - OPS</span>
 		</a>
 
 		<div class="intro-copy">
-			<p class="eyebrow"><span></span> RUANG KERJA OPERASIONAL</p>
-			<h1 id="page-title">Pantau ticket dan work order dalam satu ruang kerja.</h1>
+			<p class="eyebrow"><span></span> OPERATIONAL WORKSPACE</p>
+			<h1 id="page-title">Ticket dan work order, satu ruang kerja.</h1>
 			<p class="intro-description">
-				Masuk dengan akun DOMPIS Anda. Informasi yang tersedia mengikuti permission dan cakupan wilayah akun.
+				Masuk dengan akun DOMPIS. Data mengikuti permission dan cakupan wilayah akun Anda.
 			</p>
 
 			<div class="product-map" aria-label="Menu utama DOMPIS">
 				<div class="map-heading">
-					<span class="map-index">01—04</span>
-					<span>MENU UTAMA</span>
+					<span>AREA KERJA</span>
+					<span>4 menu</span>
 				</div>
 				<ul>
-					<li><span>Ticket Management</span><span aria-hidden="true">01</span></li>
-					<li><span>Semesta</span><span aria-hidden="true">02</span></li>
-					<li><span>Rekap Workorder</span><span aria-hidden="true">03</span></li>
-					<li><span>Detail WO HI</span><span aria-hidden="true">04</span></li>
+					{#each productAreas as area (area.label)}
+						<li><Icon icon={area.icon} width="17" height="17" aria-hidden="true" /><span>{area.label}</span></li>
+					{/each}
 				</ul>
 			</div>
 		</div>
@@ -303,12 +318,11 @@
 	<section class="access-panel" id="login-panel" aria-labelledby="form-title">
 		<div class="access-card">
 			<div class="access-card-top">
-				<span class="access-label">AKSES AKUN</span>
+				<span class="access-label">AKSES INTERNAL</span>
 				<div class="access-actions">
 					<button class="theme-toggle" type="button" onclick={toggleTheme} aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}>
-						{#if theme === 'dark'}<span aria-hidden="true">☼</span> Terang{:else}<span aria-hidden="true">◐</span> Gelap{/if}
+						<Icon icon={theme === 'dark' ? sun : moon} width="16" height="16" aria-hidden="true" />
 					</button>
-					<span class="access-indicator"><span></span> INTERNAL</span>
 				</div>
 			</div>
 
@@ -343,51 +357,54 @@
 			{:else}
 				<div class="form-heading">
 					<p class="eyebrow">SELAMAT DATANG</p>
-					<h2 id="form-title">Masuk ke DOMPIS</h2>
+					<h2 id="form-title">Masuk ke DOPS</h2>
 					<p>Gunakan username dan password akun Anda.</p>
 				</div>
 
 				<form onsubmit={submitLogin} id="login-form">
-					<label for="username">Username</label>
-					<input
-						id="username"
-						name="username"
-						type="text"
-						bind:value={username}
-						autocomplete="username"
-						maxlength="160"
-						required
-						disabled={submitting || checkingSession}
-						placeholder="Masukkan username"
-					/>
-
-					<div class="password-label-row">
-						<label for="password">Password</label>
-						<span>Rahasia akun</span>
-					</div>
-					<div class="password-input-wrap">
+					<div class="field">
+						<label for="username">Username</label>
 						<input
-							id="password"
-							name="password"
-							type={showPassword ? 'text' : 'password'}
-							bind:value={password}
-							autocomplete="current-password"
-							maxlength="1024"
+							id="username"
+							name="username"
+							type="text"
+							bind:value={username}
+							autocomplete="username"
+							maxlength="160"
 							required
 							disabled={submitting || checkingSession}
-							placeholder="Masukkan password"
+							placeholder="Masukkan username"
 						/>
-						<button
-							class="password-toggle"
-							type="button"
-							aria-controls="password"
-							aria-pressed={showPassword}
-							aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
-							disabled={submitting || checkingSession}
-							onclick={() => showPassword = !showPassword}
-						>
-							{showPassword ? 'Sembunyi' : 'Lihat'}
-						</button>
+					</div>
+
+					<div class="field">
+						<div class="password-label-row">
+							<label for="password">Password</label>
+						</div>
+						<div class="password-input-wrap">
+							<input
+								id="password"
+								name="password"
+								type={showPassword ? 'text' : 'password'}
+								bind:value={password}
+								autocomplete="current-password"
+								maxlength="1024"
+								required
+								disabled={submitting || checkingSession}
+								placeholder="Masukkan password"
+							/>
+							<button
+								class="password-toggle"
+								type="button"
+								aria-controls="password"
+								aria-pressed={showPassword}
+								aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+								disabled={submitting || checkingSession}
+								onclick={() => showPassword = !showPassword}
+							>
+								{showPassword ? 'Sembunyi' : 'Lihat'}
+							</button>
+						</div>
 					</div>
 
 					{#if message}
@@ -396,14 +413,14 @@
 						</p>
 					{/if}
 
-				<button class="primary-button" type="submit" disabled={submitting || checkingSession || retryAfterSeconds > 0 || !username || !password}>
+					<button class="primary-button" type="submit" disabled={submitting || checkingSession || retryAfterSeconds > 0 || !username || !password}>
 						{#if checkingSession}Memeriksa sesi…{:else if submitting}Memverifikasi…{:else}Masuk ke ruang kerja{/if}
-						<span aria-hidden="true">↗</span>
+						<Icon icon={arrowRight} width="18" height="18" aria-hidden="true" />
 					</button>
 				</form>
 
 				<div class="support-note">
-					<span class="support-rule" aria-hidden="true"></span>
+					<Icon icon={circleHelp} width="17" height="17" aria-hidden="true" />
 					<p>Perlu bantuan akun? Hubungi administrator DOMPIS.</p>
 				</div>
 			{/if}
@@ -424,22 +441,23 @@
 		padding: 12px 16px;
 		border-radius: 6px;
 		background: var(--dompis-red-deep);
-		color: var(--dompis-text);
+		color: #fff;
 	}
 	.skip-link:focus { transform: translateY(0); }
 
 	.page-shell {
+		width: 100%;
 		min-height: 100svh;
-		max-width: 1440px;
+		max-width: 1600px;
 		margin: 0 auto;
 		display: grid;
 		grid-template-columns: minmax(0, 1.08fr) minmax(420px, 0.92fr);
 		background: var(--dompis-canvas);
-		box-shadow: 0 0 0 1px rgba(197, 202, 211, 0.06);
 	}
 	.introduction {
+		min-width: 0;
 		min-height: 100svh;
-		padding: 40px clamp(28px, 6.4vw, 92px) 28px;
+		padding: 36px clamp(32px, 6.4vw, 92px) 28px;
 		display: flex;
 		flex-direction: column;
 		background: var(--dompis-canvas);
@@ -462,7 +480,7 @@
 		place-items: center;
 		border-radius: 7px;
 		background: var(--dompis-red);
-		color: var(--dompis-text);
+		color: #fff;
 		font-size: 17px;
 		font-weight: 650;
 		letter-spacing: -0.06em;
@@ -470,8 +488,7 @@
 	.intro-copy {
 		width: min(100%, 620px);
 		margin: auto 0;
-		padding: 56px 0 64px;
-		animation: enter 500ms ease-out both;
+		padding: 36px 0;
 	}
 	.eyebrow {
 		margin: 0;
@@ -486,15 +503,15 @@
 		height: 7px;
 		border-radius: 50%;
 		background: var(--dompis-red);
-		box-shadow: 0 0 0 4px rgba(173, 14, 39, 0.28);
+		box-shadow: 0 0 0 4px color-mix(in srgb, var(--dompis-red) 22%, transparent);
 	}
 	h1 {
 		max-width: 590px;
 		margin: 25px 0 18px;
-		font-size: clamp(38px, 4.3vw, 58px);
+		font-size: 52px;
 		line-height: 1.07;
 		font-weight: 590;
-		letter-spacing: -0.055em;
+		letter-spacing: -0.04em;
 	}
 	.intro-description {
 		max-width: 480px;
@@ -505,35 +522,30 @@
 	}
 	.product-map {
 		max-width: 500px;
-		margin-top: 48px;
+		margin-top: 36px;
 		border-top: 1px solid var(--dompis-raised);
 	}
 	.map-heading {
-		padding: 15px 0 6px;
+		padding: 14px 0 8px;
 		display: flex;
 		justify-content: space-between;
 		color: var(--dompis-muted);
-		font-size: 10px;
+		font-size: 11px;
 		font-weight: 700;
-		letter-spacing: 0.12em;
+		letter-spacing: 0.08em;
 	}
-	.map-index { color: var(--dompis-red); font-variant-numeric: tabular-nums; }
-	.product-map ul { margin: 0; padding: 0; list-style: none; }
+	.product-map ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; margin: 0; padding: 0; list-style: none; }
 	.product-map li {
-		min-height: 43px;
-		padding: 0 2px;
+		min-height: 47px;
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
+		gap: 11px;
 		border-bottom: 1px solid var(--dompis-raised);
 		color: var(--dompis-text);
-		font-size: 13px;
+		font-size: 12px;
+		font-weight: 560;
 	}
-	.product-map li span:last-child {
-		color: var(--dompis-muted);
-		font-size: 10px;
-		font-variant-numeric: tabular-nums;
-	}
+	.product-map li :global(svg) { flex: 0 0 auto; color: var(--accent-text); }
 	.page-footer {
 		padding-top: 18px;
 		display: flex;
@@ -544,8 +556,10 @@
 	}
 
 	.access-panel {
+		width: 100%;
+		min-width: 0;
 		min-height: 100svh;
-		padding: 32px clamp(22px, 5.8vw, 80px);
+		padding: 36px clamp(28px, 5.8vw, 80px);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -553,50 +567,47 @@
 		background: var(--dompis-surface);
 	}
 	.access-card {
-		width: min(100%, 440px);
-		padding: clamp(26px, 3.2vw, 42px);
-		border: 1px solid rgba(197, 202, 211, 0.2);
-		border-radius: 10px;
-		background: var(--dompis-raised);
-		box-shadow: 0 18px 55px rgba(0, 0, 0, 0.3);
-		animation: enter 550ms 60ms ease-out both;
+		width: min(100%, 420px);
+		min-width: 0;
+		padding: 0;
 	}
 	.access-card-top {
-		margin-bottom: 54px;
+		margin-bottom: 42px;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 	}
-	.access-actions { display: flex; align-items: center; gap: 14px; }
+	.access-actions { display: flex; align-items: center; gap: 10px; }
 	.theme-toggle {
+		width: 44px;
 		min-height: 44px;
-		padding: 0 10px;
-		border: 1px solid var(--dompis-muted);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+		border: 1px solid var(--line);
 		border-radius: 6px;
-		background: var(--dompis-surface);
+		background: transparent;
 		color: var(--dompis-text);
 		font-size: 12px;
 		font-weight: 650;
 		cursor: pointer;
 	}
-	.theme-toggle span { margin-right: 4px; }
-	.theme-toggle:hover { border-color: var(--dompis-red); }
+	.theme-toggle:hover { border-color: var(--dompis-red); background: color-mix(in srgb, var(--dompis-red) 7%, transparent); }
 	.theme-toggle:focus-visible { outline: 2px solid var(--dompis-red); outline-offset: 2px; }
-	.access-label, .access-indicator {
+	.access-label {
 		color: var(--dompis-muted);
 		font-size: 10px;
 		font-weight: 700;
-		letter-spacing: 0.12em;
+		letter-spacing: 0.1em;
 	}
-	.access-indicator { display: inline-flex; align-items: center; gap: 7px; color: var(--dompis-muted); }
-	.access-indicator span { width: 6px; height: 6px; border-radius: 50%; background: var(--dompis-muted); }
 	.form-heading .eyebrow { color: var(--dompis-text); }
 	h2 {
 		margin: 10px 0 8px;
-		font-size: 28px;
+		font-size: 30px;
 		line-height: 1.15;
 		font-weight: 620;
-		letter-spacing: -0.04em;
+		letter-spacing: -0.03em;
 	}
 	.form-heading > p:last-child, .form-note {
 		margin: 0;
@@ -604,22 +615,23 @@
 		font-size: 14px;
 		line-height: 1.6;
 	}
-	form { margin-top: 34px; }
+	form { margin-top: 30px; }
+	.field + .field { margin-top: 20px; }
 	label {
 		display: block;
-		margin-bottom: 8px;
+		margin-bottom: 7px;
 		color: var(--dompis-text);
 		font-size: 13px;
 		font-weight: 650;
 	}
 	input {
 		width: 100%;
-		min-height: 48px;
+		min-height: 50px;
 		padding: 0 14px;
-		border: 1px solid rgba(197, 202, 211, 0.48);
+		border: 1px solid var(--line);
 		border-radius: 6px;
 		outline: none;
-		background: var(--dompis-surface);
+		background: var(--dompis-raised);
 		color: var(--dompis-text);
 		font-size: 14px;
 		transition: border-color 140ms ease, box-shadow 140ms ease;
@@ -646,14 +658,13 @@
 	.password-toggle:disabled { color: var(--dompis-muted); cursor: wait; }
 	input::placeholder { color: var(--dompis-muted); }
 	input:hover { border-color: var(--dompis-muted); }
-	input:focus { border-color: var(--dompis-red); box-shadow: 0 0 0 3px rgba(173, 14, 39, 0.32); }
+	input:focus { border-color: var(--dompis-red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dompis-red) 20%, transparent); }
 	input:disabled { background: var(--dompis-surface); color: var(--dompis-muted); }
-	.password-label-row { margin-top: 22px; display: flex; justify-content: space-between; align-items: baseline; }
-	.password-label-row span { color: var(--dompis-muted); font-size: 11px; }
+	.password-label-row { display: flex; justify-content: space-between; align-items: baseline; }
 	.primary-button {
 		width: 100%;
-		min-height: 48px;
-		margin-top: 25px;
+		min-height: 50px;
+		margin-top: 24px;
 		padding: 0 16px;
 		display: flex;
 		align-items: center;
@@ -661,26 +672,24 @@
 		border: 1px solid var(--dompis-red);
 		border-radius: 6px;
 		background: var(--dompis-red);
-		color: var(--dompis-text);
+		color: #fff;
 		font-size: 14px;
 		font-weight: 650;
 		cursor: pointer;
-		transition: background 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+		transition: background-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
 	}
 	.primary-button:hover:not(:disabled) { background: var(--dompis-red-deep); box-shadow: 0 5px 14px rgba(0, 0, 0, 0.24); }
 	.primary-button:active:not(:disabled) { transform: translateY(1px); }
 	.primary-button:focus-visible { outline: 3px solid var(--dompis-muted); outline-offset: 3px; }
-	.primary-button:disabled { opacity: 0.62; cursor: wait; }
-	.primary-button span { font-size: 17px; font-weight: 400; }
+	.primary-button:disabled { border-color: var(--line); background: var(--dompis-raised); color: var(--dompis-muted); opacity: 1; cursor: not-allowed; box-shadow: none; }
+	.primary-button :global(svg) { flex: 0 0 auto; }
 	.support-note {
-		margin-top: 28px;
-		padding-top: 17px;
-		display: grid;
-		grid-template-columns: 22px 1fr;
+		margin-top: 30px;
+		display: flex;
+		align-items: flex-start;
 		gap: 10px;
-		border-top: 1px solid rgba(197, 202, 211, 0.2);
 	}
-	.support-rule { width: 18px; height: 1px; margin-top: 9px; background: var(--dompis-red); }
+	.support-note :global(svg) { flex: 0 0 auto; margin-top: 2px; color: var(--accent-text); }
 	.support-note p { margin: 0; color: var(--dompis-muted); font-size: 12px; line-height: 1.6; }
 	.privacy-note { max-width: 440px; margin: 17px 0 0; color: var(--dompis-muted); font-size: 11px; line-height: 1.6; text-align: center; }
 	.notice {
@@ -693,9 +702,9 @@
 		font-size: 13px;
 		line-height: 1.5;
 	}
-	.notice-error { border-color: var(--dompis-red); background: var(--dompis-red-deep); color: var(--dompis-text); }
+	.notice-error { border-color: var(--dompis-red); background: var(--dompis-red-deep); color: #fff; }
 	.notice-success { border-color: var(--dompis-muted); background: var(--dompis-surface); color: var(--dompis-text); }
-	.signed-in { padding-bottom: 4px; animation: enter 450ms ease-out both; }
+	.signed-in { padding-bottom: 4px; }
 	.signed-icon {
 		width: 44px;
 		height: 44px;
@@ -710,10 +719,6 @@
 	.signed-icon svg { width: 22px; height: 22px; }
 	.user-name { margin: 0 0 10px; color: var(--dompis-text); font-size: 15px; font-weight: 650; }
 
-	@keyframes enter {
-		from { opacity: 0; transform: translateY(8px); }
-		to { opacity: 1; transform: translateY(0); }
-	}
 	@media (prefers-reduced-motion: reduce) {
 		*, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 	}
@@ -721,25 +726,38 @@
 		.page-shell { grid-template-columns: minmax(0, 1fr) minmax(360px, 0.9fr); }
 		.introduction { padding-right: 34px; padding-left: 34px; }
 		.access-panel { padding-right: 24px; padding-left: 24px; }
-		h1 { font-size: clamp(35px, 5vw, 48px); }
+		h1 { font-size: 44px; }
 	}
-	@media (max-width: 720px) {
-		.page-shell { min-height: 100svh; grid-template-columns: minmax(0, 1fr); }
-		.introduction { min-width: 0; min-height: auto; padding: 22px 22px 0; }
-		.intro-copy { min-width: 0; width: 100%; margin: 48px 0 0; padding: 0 0 25px; }
-		h1 { max-width: 530px; margin: 17px 0 12px; font-size: clamp(34px, 9vw, 46px); }
-		.intro-description { font-size: 14px; }
-		.product-map { margin-top: 24px; }
-		.product-map li { min-height: 38px; }
+	@media (max-width: 820px) {
+		.page-shell { width: 100%; max-width: 100%; min-height: 100svh; grid-template-columns: minmax(0, 1fr); overflow-x: clip; }
+		.introduction { width: 100%; min-width: 0; max-width: 100%; min-height: auto; padding: 24px 26px 0; }
+		.intro-copy { min-width: 0; width: 100%; margin: 36px 0 0; padding: 0 0 25px; }
+		h1 { width: 100%; max-width: 620px; margin: 17px 0 12px; font-size: 36px; overflow-wrap: anywhere; }
+		.intro-description { width: 100%; font-size: 14px; overflow-wrap: anywhere; }
+		.product-map { margin-top: 25px; }
+		.product-map ul { gap: 0 18px; }
+		.product-map li { min-height: 42px; }
 		.page-footer { display: none; }
-		.access-panel { min-width: 0; min-height: auto; padding: 20px 18px 28px; align-items: stretch; }
-		.access-card { min-width: 0; width: min(100%, 480px); margin: 0 auto; padding: 25px 22px; }
-		.access-card-top { margin-bottom: 38px; }
+		.access-panel { width: 100%; min-width: 0; max-width: 100%; min-height: auto; padding: 24px 26px 30px; align-items: stretch; }
+		.access-card { min-width: 0; width: min(100%, 480px); max-width: 100%; margin: 0 auto; }
+		.field, .password-input-wrap { width: 100%; min-width: 0; max-width: 100%; }
+		.access-card-top { margin-bottom: 34px; flex-wrap: wrap; }
+		.access-actions { min-width: 0; }
 		.privacy-note { margin-right: auto; margin-left: auto; }
+	}
+	@media (max-width: 600px) {
+		.introduction { padding-right: 20px; padding-left: 20px; }
+		.intro-copy { margin-top: 28px; padding-bottom: 18px; }
+		.product-map { display: none; }
+		.access-panel { padding-top: 20px; }
+		.access-card-top { margin-bottom: 26px; }
+		form { margin-top: 25px; }
+		.support-note { margin-top: 22px; }
+		.privacy-note { margin-top: 12px; }
 	}
 	@media (max-width: 360px) {
 		.introduction { padding-right: 16px; padding-left: 16px; }
 		.access-panel { padding-right: 12px; padding-left: 12px; }
-		.access-card { padding: 22px 18px; }
+		h1 { font-size: 32px; }
 	}
 </style>
