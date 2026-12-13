@@ -228,7 +228,7 @@ import download from '@iconify-icons/lucide/download';
 	.application-frame { min-height: 100vh; }
 	.application-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 40; display: flex; flex-direction: column; width: 256px; padding: 27px 18px 16px; overflow-y: auto; color: #e7edf2; background: #17212a; }
 	.brand { display: grid; grid-template-columns: 37px 1fr; grid-template-rows: 22px 18px; align-items: center; column-gap: 11px; margin: 0 7px 40px; color: inherit; text-decoration: none; }
-	.brand-mark { grid-row: 1 / 3; display: grid; width: 36px; height: 36px; place-items: center; border-radius: 10px; color: #fff; background: #ad0e27; font-size: 16px; font-weight: 800; }
+	.brand-mark { grid-row: 1 / 3; display: grid; width: 36px; height: 36px; place-items: center; border-radius: 10px; color: #fff; background: var(--primary); font-size: 16px; font-weight: 800; }
 	.brand-name { align-self: end; font-size: 14px; font-weight: 760; letter-spacing: .08em; }
 	.brand-edition { align-self: start; color: #aab6c0; font-size: 9px; font-weight: 600; letter-spacing: .12em; }
 	.nav-group { margin-bottom: 27px; }
@@ -238,10 +238,10 @@ import download from '@iconify-icons/lucide/download';
 	.bucket-links { display: grid; gap: 1px; margin: 2px 0 9px 20px; padding-left: 10px; border-left: 1px solid #35424e; }
 	.bucket-links a { min-height: 35px; display: flex; align-items: center; gap: 9px; padding: 0 9px; border-radius: 6px; color: #aab6c0; font-size: 12px; text-decoration: none; transition: background-color 120ms ease,color 120ms ease; }
 	.bucket-links a:hover,.bucket-links a.active { color: #fff; background: #26333e; }
-	.bucket-links a.active :global(svg) { color: #f08a9b; }
+	.bucket-links a.active :global(svg) { color: var(--sidebar-active-icon); }
 	nav a:hover,.utility-link:hover { color: #fff; background: #26333e; }
 	nav a.active { color: #fff; background: #29343e; font-weight: 620; }
-	nav a.active :global(svg) { color: #f08a9b; }
+	nav a.active :global(svg) { color: var(--sidebar-active-icon); }
 	.admin-group { padding-top: 19px; border-top: 1px solid #35424e; }
 	.sidebar-footer { display: grid; gap: 8px; margin-top: auto; }
 	.utility-link { width: 100%; cursor: pointer; }
@@ -252,7 +252,7 @@ import download from '@iconify-icons/lucide/download';
 	.account-label small { color: #aab6c0; font-size: 10px; }
 	.logout-button,.mobile-menu-button { display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 6px; color: #c5cfd7; background: transparent; cursor: pointer; }
 	.logout-button:hover { color: white; background: #35424e; }
-	.logout-error { margin: 0 4px; color: #f08a9b; font-size: 11px; }
+	.logout-error { margin: 0 4px; color: var(--danger-text); font-size: 11px; }
 	.application-content { min-width: 0; min-height: 100vh; margin-left: 256px; background: var(--canvas); }
 	.mobile-bar { display: none; }
 	.drawer-scrim { display: none; }

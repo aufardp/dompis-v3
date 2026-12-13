@@ -326,8 +326,8 @@
 	th { border-right: 1px solid color-mix(in srgb, var(--line) 65%, transparent); border-bottom: 1px solid var(--line); padding: 7px 4px; background: var(--raised); color: var(--muted); font-size: clamp(9px, .65vw, 10px); font-weight: 700; line-height: 1.2; letter-spacing: .04em; text-align: center; text-transform: uppercase; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
 	th.hierarchy-header { position: sticky; left: 0; z-index: 8; min-width: 245px; text-align: center; }
 	th.total-header { background: var(--surface-soft); color: var(--text); }
-	th.open-header { background: color-mix(in srgb, #c94a53 9%, var(--raised)); color: #c94a53; }
-	th.close-header { background: color-mix(in srgb, #25836d 9%, var(--raised)); color: #25836d; }
+	th.open-header { background: color-mix(in srgb, var(--lifecycle-open) 10%, var(--raised)); color: var(--lifecycle-open); }
+	th.close-header { background: color-mix(in srgb, var(--lifecycle-close) 10%, var(--raised)); color: var(--lifecycle-close); }
 	td { border-right: 1px solid color-mix(in srgb, var(--line) 45%, transparent); border-bottom: 1px solid var(--line); padding: 6px 5px; background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums; }
 	td.hierarchy-cell { position: sticky; left: 0; z-index: 2; min-width: 190px; max-width: 300px; text-align: left; border-right-color: var(--line); }
 	.hierarchy-cell { padding-left: calc(9px + var(--depth) * 22px); }
@@ -342,8 +342,8 @@
 	.expand { width: 23px; height: 23px; flex: 0 0 23px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
 	.hierarchy-cell { display: flex; align-items: center; gap: 8px; }
 	.leaf-mark { width: 23px; flex: 0 0 23px; text-align: center; color: var(--primary); }
-	.open-count { color: #c94a53; }
-	.close-count { color: #25836d; }
+	.open-count { color: var(--lifecycle-open); }
+	.close-count { color: var(--lifecycle-close); }
 	.unknown-count { color: var(--muted); }
 	.count-button { border: 0; border-radius: 4px; padding: 4px 6px; background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
 	.count-button:hover { background: var(--surface-soft); text-decoration: underline; }

@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-13T13:19:35.115Z",
+        "reason": "Established application typography: app.css and Ticket Management use the same Inter system stack; this color refinement does not change typography."
+      }
+    ]
+  }
+}

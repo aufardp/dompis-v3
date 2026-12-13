@@ -410,7 +410,7 @@
 </svelte:head>
 
 <div class="report-shell min-h-screen bg-canvas text-ink">
-	<main class="mx-auto w-full max-w-[1240px] px-4 pb-12 pt-7 md:px-7 md:pt-9">
+	<main class="reports-main mx-auto w-full pb-12 pt-7 md:pt-9">
 		<section class="intro mb-6">
 			<p class="eyebrow">Laporan tiket</p>
 			<h1>{viewTitles[view]}</h1>
@@ -544,6 +544,7 @@
 
 <style>
 	:global(body) { background: var(--canvas); color: var(--text); }
+	.reports-main { max-width: 1600px; padding-right: 34px; padding-left: 34px; }
 
 
 
@@ -621,5 +622,7 @@
 	.state { padding: 18px; color: var(--muted); }
 	.state.error { border: 1px solid #d88e9a; border-radius: 8px; color: var(--danger-text); background: var(--surface); }
 	@media (max-width: 900px) { .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+	@media (max-width: 1100px) { .reports-main { padding-right: 22px; padding-left: 22px; } }
+	@media (max-width: 760px) { .reports-main { padding-right: 14px; padding-left: 14px; } }
 	@media (max-width: 600px) { .summary-grid { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); }.section-grid { grid-template-columns: 1fr; }.filter-grid { grid-template-columns: 1fr; }.filter-actions { align-items: stretch; }.filter-actions > button { flex: 1; }.export-actions { display: grid; grid-template-columns: 1fr; }.export-job { align-items: flex-start; }.export-job-actions .cell-button { white-space: nowrap; } }
 </style>

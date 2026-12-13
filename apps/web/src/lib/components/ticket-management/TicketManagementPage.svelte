@@ -1090,8 +1090,8 @@
 	.priority-tag { display: block; width: fit-content; margin-top: 2px; color: #e96c7d; font-size: 9px; }
 	.status-pill { width: fit-content; display: inline-flex; align-items: center; gap: 6px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 10px; white-space: nowrap; }
 	.status-pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-	.status-open { color: var(--status-open); }
-	.status-closed { color: var(--muted); }
+	.status-open { color: var(--lifecycle-open); }
+	.status-closed { color: var(--lifecycle-close); }
 	.status-unknown { color: var(--status-unknown); }
 	.bucket-mark { display: inline-block; width: 6px; height: 6px; margin: 0 7px 1px 0; border-radius: 2px; background: #7381a5; }
 	.bucket-kpi_customer { background: #6fb88a; }.bucket-kpi_proactive { background: #71a7d4; }.bucket-non_kpi_unspec { background: #c79c55; }.bucket-non_technical { background: #a28acb; }.bucket-sqm_update { background: #d1768a; }.bucket-obsolete { background: #858b9d; }.bucket-unknown { background: #e5b55c; }

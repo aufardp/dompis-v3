@@ -6539,3 +6539,22 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Permintaan: ukuran font header menyesuaikan ruang kolom dan semua judul header berada di tengah.
 - Perubahan: seluruh sel header kini rata tengah horizontal dan vertikal; ukuran font responsif dalam rentang 9–10 px, line-height dan padding dibuat lebih ringkas, termasuk penyesuaian mobile. Header hierarki tidak lagi diratakan ke kiri.
 - Verifikasi: typecheck dan build web lulus; `git diff --check` lulus. QA visual browser belum dilakukan.
+
+## 2026-12-13 WIB — Samakan gutter halaman laporan dengan Ticket Management
+
+- Permintaan: margin kiri-kanan halaman Semesta, Rekap Workorder, dan Detail WO HI dibuat serapat Ticket Management.
+- Perubahan: ketiga tampilan laporan memakai wrapper bersama selebar maksimum 1600 px dengan gutter yang sama seperti Ticket Management: 34 px desktop, 22 px pada lebar <=1100 px, dan 14 px pada lebar <=760 px.
+- Verifikasi: typecheck dan build web lulus; `git diff --check` lulus. QA visual browser belum dilakukan.
+
+## 2026-12-13 WIB — Lembutkan aksen warna dan samakan warna lifecycle
+
+- Permintaan: terapkan palet yang lebih tenang dan konsisten pada aplikasi.
+- Perubahan: merah utama DOMPIS dilunakkan pada tema gelap/terang; ditambah token lifecycle Open (coral) dan Close (teal) per tema. Matriks Rekap serta badge status di Ticket Management memakai token lifecycle tersebut, dan logo serta ikon aktif sidebar mengambil warna dari token utama/aksen. Token hijau sukses sinkronisasi tetap terpisah dari warna lifecycle.
+- Verifikasi: typecheck dan build web lulus; `git diff --check` lulus. QA visual browser belum dilakukan.
+
+## 2026-12-13 WIB — Lembutkan ikon menu aktif pada tema terang
+
+- Laporan: ikon menu aktif tampak terlalu merah/kurang terbaca saat tema terang.
+- Akar masalah: sidebar tetap memakai permukaan gelap di semua tema, tetapi warna ikon aktif mengikuti `--accent-text` yang berubah menjadi merah gelap pada tema terang.
+- Perubahan: ikon aktif sidebar kini memakai token coral lembut yang tetap sama di kedua tema (`--sidebar-active-icon: #e5a0aa`), terpisah dari aksen teks halaman.
+- Verifikasi: typecheck dan build web lulus; `git diff --check` lulus. QA visual browser belum dilakukan.
