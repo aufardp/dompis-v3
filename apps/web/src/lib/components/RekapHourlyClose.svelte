@@ -31,7 +31,7 @@
 		return {
 			aria: { enabled: true },
 			tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-			grid: { left: 44, right: 18, top: 14, bottom: 32, containLabel: true },
+			grid: { left: 44, right: 18, top: 14, bottom: 32, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
 			xAxis: { type: 'category', data: hours.map((hour) => `${String(hour).padStart(2, '0')}:00`), axisLabel: { color: 'var(--muted)', interval: 2 } },
 			yAxis: { type: 'value', minInterval: 1, axisLabel: { color: 'var(--muted)' }, splitLine: { lineStyle: { color: 'var(--line)' } } },
 			series: [{ name: 'Tiket ditutup', type: 'bar', data: hours.map((hour) => counts.get(hour) ?? 0), barMaxWidth: 24,

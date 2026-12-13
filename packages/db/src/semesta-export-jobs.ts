@@ -73,7 +73,11 @@ export async function getSemestaExportJobForCreator(db: Db, id: string, creatorI
 
 export function listSemestaExportJobsForCreator(db: Db, creatorId: string, limit = 5) {
 	return db.select().from(schema.semestaExportJobs)
-		.where(eq(schema.semestaExportJobs.createdBy, creatorId))
+		.where(and(
+			eq(schema.semestaExportJobs.createdBy, creatorId),
+			gt(schema.semestaExportJobs.expiresAt, new Date()),
+			inArray(schema.semestaExportJobs.status, ['queued', 'running', 'succeeded', 'failed'])
+		))
 		.orderBy(desc(schema.semestaExportJobs.createdAt)).limit(limit);
 }
 

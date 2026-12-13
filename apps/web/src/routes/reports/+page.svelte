@@ -25,11 +25,12 @@
 		byWorkzone: Array<{ workzoneId: string; workzoneCode: string; workzoneName: string; count: number }>;
 	};
 	type MatrixRow = { workzoneId: string; workzoneName: string; regionId: string; region: string; branchId: string; branch: string; serviceAreaId: string; serviceArea: string; bucket: string; lifecycle: string; kpiSeg: string; count: number };
+	type MatrixDetailRow = { workzoneId: string; bucket: string; lifecycle: string; kpiSeg: string; detailType: string; count: number };
 	type ScopeOption = { id: string; code: string; name: string };
 	type RekapResponse = {
 		asOf: string; population: string;
 		summary: { total: number; lifecycle: { open: number; closed: number; unknown: number } };
-		rows: MatrixRow[];
+		rows: MatrixRow[]; details: MatrixDetailRow[];
 	};
 	const viewTitles: Record<View, string> = { semesta: 'Semesta', rekap: 'Rekap Workorder', detail: 'Detail WO HI' };
 	let view = $state<View>('semesta');
@@ -204,6 +205,7 @@
 			if (selection.bucket) params.set('bucket', selection.bucket);
 			if (selection.lifecycle) params.set('lifecycle', selection.lifecycle);
 			if (selection.kpiSeg) params.set('kpiSeg', selection.kpiSeg);
+			if (selection.detailType) params.set('detailType', selection.detailType);
 			page = await request<PagedResponse>(`/reports/rekap-workorder/drilldown?${params}`);
 			items = page.items;
 		} catch (error: unknown) {
@@ -339,7 +341,7 @@
 			aria: { enabled: true },
 			tooltip: { trigger: 'axis' },
 			legend: { type: 'scroll', bottom: 0, textStyle: { color: chartText() } },
-			grid: { left: 48, right: 18, top: 20, bottom: 58, containLabel: true },
+			grid: { left: 48, right: 18, top: 20, bottom: 58, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
 			xAxis: { type: 'category', data: dates, axisLabel: { color: chartText(), hideOverlap: true } },
 			yAxis: { type: 'value', axisLabel: { color: chartText() }, splitLine: { lineStyle: { color: theme === 'light' ? '#e4e8ed' : '#303b48' } } },
 			series: seriesNames.map((name) => ({
@@ -355,7 +357,7 @@
 		return {
 			color: ['#4776d0', '#38a58c', '#e19a3e', '#a0a9b5'], aria: { enabled: true }, tooltip: { trigger: 'axis' },
 			legend: { type: 'scroll', bottom: 0, textStyle: { color: chartText() } },
-			grid: { left: 48, right: 18, top: 20, bottom: 58, containLabel: true },
+				grid: { left: 48, right: 18, top: 20, bottom: 58, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
 			xAxis: { type: 'category', data: dates, axisLabel: { color: chartText(), hideOverlap: true } },
 			yAxis: { type: 'value', axisLabel: { color: chartText() }, splitLine: { lineStyle: { color: theme === 'light' ? '#e4e8ed' : '#303b48' } } },
 			series: segments.map((segment) => ({ name: segment, type: 'line', smooth: true, showSymbol: dates.length < 32, emphasis: { focus: 'series' }, data: dates.map((date) => rows.find((row) => row.date === date && row.segment === segment)?.count ?? 0) }))
@@ -365,7 +367,7 @@
 		const rows = [...(semesta?.byWorkzone ?? [])].sort((a, b) => b.count - a.count).slice(0, 12).reverse();
 		return {
 			aria: { enabled: true }, tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-			grid: { left: 115, right: 22, top: 12, bottom: 20, containLabel: true },
+				grid: { left: 115, right: 22, top: 12, bottom: 20, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
 			xAxis: { type: 'value', axisLabel: { color: chartText() }, splitLine: { lineStyle: { color: theme === 'light' ? '#e4e8ed' : '#303b48' } } },
 			yAxis: { type: 'category', data: rows.map((row) => row.workzoneCode || row.workzoneName), axisLabel: { color: chartText(), width: 100, overflow: 'truncate' } },
 			series: [{ type: 'bar', data: rows.map((row) => row.count), barMaxWidth: 22, itemStyle: { color: '#4776d0', borderRadius: [0, 4, 4, 0] }, label: { show: true, position: 'right', color: chartText(), formatter: (params: { value: unknown }) => Number(params.value).toLocaleString('id-ID') } }]
@@ -524,7 +526,7 @@
 				<article class="summary-card"><span>Ditutup</span><strong>{rekap.summary.lifecycle.closed.toLocaleString('id-ID')}</strong></article>
 			</section>
 			<section class="panel"><h2>Rekap per Bucket</h2><p class="panel-note">Ringkasan semua bucket tersedia di atas tabel. Pilih bucket untuk melihat rincian per Region, Branch, Service Area, dan Workzone. Pilih angka untuk membuka daftar tiket.</p>
-				<RekapWorkorderTable rows={rekap.rows} onCellClick={openCell} />
+				<RekapWorkorderTable rows={rekap.rows} details={rekap.details} onCellClick={openCell} />
 			</section>
 			<RekapHourlyClose />
 		{/if}

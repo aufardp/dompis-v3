@@ -6469,3 +6469,73 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: `AppShell` kini mengarahkan ke `/` (login) saat `/auth/me` memberi 401 ketika halaman terlindungi dibuka, setiap 30 detik, dan saat jendela browser mendapat fokus. Respons jaringan/5xx tidak menghapus sesi atau memaksa logout. Pengecekan server tetap menjadi otoritas akses.
 - Dokumentasi: `Security.md` mencatat perilaku dan batas jeda maksimum 30 detik untuk tab idle.
 - Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning); `git diff --check` lulus. Build web dan browser QA tidak dijalankan. Tidak ada perubahan API, database, atau sesi server.
+
+## 2026-12-13 WIB — Sembunyikan ekspor Semesta yang kedaluwarsa
+
+- Permintaan: job ekspor berstatus kedaluwarsa tidak menumpuk di Antrean ekspor; retensi file tetap satu hari.
+- Diagnosis: worker sudah mengubah job ke `expired` dan menghapus artifact setelah TTL 24 jam, tetapi query daftar UI tetap menyertakan lima job terbaru tanpa filter status/expiry.
+- Perubahan: query daftar hanya mengembalikan queued/running/succeeded/failed yang `expires_at`-nya masih di masa depan. Job kedaluwarsa hilang dari UI meski worker belum menjalankan pembaruan status. Baris DB dan audit dipertahankan; tidak ada migration atau penghapusan historis.
+- Verifikasi: `bun run typecheck` lulus untuk web/API/worker; `git diff --check` lulus. Build API dan tes otomatis tidak dijalankan.
+
+## 2026-12-13 WIB — Ubah matriks kolom Rekap Workorder
+
+- Permintaan: tampilkan Open dan Close terpisah menurut B2B/B2C, total Open/Close, serta breakdown jenis tiket dengan Open/Close di dalam masing-masing segmen.
+- Perubahan awal menampilkan seluruh bucket sekaligus. Arahan berikutnya menegaskan tabel tetap dipisahkan per bucket; pemilih bucket dipertahankan dan semua total, breakdown segmen, serta drilldown kini dibatasi pada bucket yang dipilih. Di tiap tabel bucket, kolom tetap memuat Open (B2B/B2C), Close (B2B/B2C), total seluruh segmen, serta rincian jenis bucket aktif per B2B/B2C dengan subkolom Open/Close.
+- Hierarki Region → Branch → Service Area → Workzone, angka subtotal, dan scope server tetap dipertahankan. Tidak ada perubahan API, query, atau schema.
+- Agregat tetap memakai respons matrix yang sama, tanpa query/API/schema baru. Drilldown sel membawa bucket, segmen, dan lifecycle sesuai angka yang dipilih.
+- Verifikasi: setelah penyesuaian agar setiap tabel tetap terikat pada bucket aktif, `bun run typecheck:web` lulus (0 error, 0 warning), `bun run build:web` lulus, dan `git diff --check` lulus. Tes otomatis dan QA browser tidak dijalankan.
+
+## 2026-12-13 WIB — Perbaiki render matriks Rekap dan opsi grid ECharts
+
+- Laporan: angka tabel melempar `toLocaleString` pada undefined dan TanStack Table membaca `pagination.pageIndex` yang tidak terdefinisi. Grafik juga memperingatkan `grid.containLabel` karena dukungan legacy tidak diregistrasikan di ECharts 6.
+- Akar masalah tabel: ID header `summary_close_*` memakai label `close`, sedangkan data memakai lifecycle `closed`. Selain itu, `onStateChange` mengendalikan seluruh state TanStack dengan objek parsial yang tidak berisi pagination dan default lain.
+- Perubahan: normalisasi nilai kolom `close` ke `closed`; inisialisasi full table state dari `table.initialState` sebelum menampilkannya, lalu perbarui full state saat callback dipanggil. Ganti `containLabel` di grafik Semesta dan hourly dengan `outerBoundsMode: 'same'` serta `outerBoundsContain: 'axisLabel'`, mengikuti opsi ECharts 6.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning), `bun run build:web` lulus, dan `git diff --check` lulus. Belum ada QA browser setelah fix.
+
+## 2026-12-13 WIB — Pulihkan judul header tabel Rekap
+
+- Laporan lanjutan: tabel sudah tidak melempar error, tetapi judul header dan subheader kosong.
+- Akar masalah: instance TanStack dibuat dengan `columns: []`; Svelte template memanggil `getHeaderGroups()` tetapi tidak memiliki dependensi reaktif pada perubahan opsi internal yang terjadi kemudian di `$effect`, sehingga render header tetap memakai daftar kolom kosong.
+- Perubahan: definisi kolom sekarang diberikan langsung saat instance tabel dibuat. Bucket breakdown tetap membaca data bucket aktif, sementara label subheader jenis tiket dibuat eksplisit “Jenis tiket”.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning), `bun run build:web` lulus, dan `git diff --check` lulus. Belum ada QA browser setelah fix.
+
+## 2026-12-13 WIB — Ikuti rincian kategori tabel Rekap pada contoh v2
+
+- Permintaan lanjutan: cek gambar `plan-image` dan samakan struktur tabel Rekap Workorder dengan contoh v2.
+- Perubahan: header menjadi bertingkat: Open B2B/B2C, Close B2B/B2C, Total Open/Close/WO, lalu rincian kategori per bucket aktif. Customer memakai kelompok customer type B2C dan type 1 B2B (termasuk kategori tetap v2 serta kategori lain yang ditemukan); Unspec memakai UNSPEC/UNSPEC B2B; Proactive, SQM Update, Non Technical, dan bucket lain merinci type 1; Obsolete menampilkan satu kelompok Open/Close. Nilai kategori berasal dari query agregat terpisah dan tidak mengubah atau menggandakan total matrix.
+- Drilldown kategori memakai ekspresi display yang sama, ditambah filter bucket, lifecycle, segmen, workzone, dan authorization predicate yang ada. Scope dan populasi active + closed hari ini tetap diterapkan server-side.
+- Batas: ini hanya grouping tampilan dari field v3 yang tersimpan, bukan perubahan classifier. Nilai customer/type yang tidak dikenali dipertahankan atau ditandai `BELUM DIPETAKAN`; tidak dipaksa ke Regular. Overlay SQM/GAMAS v2 serta teknisi/load/persentase tidak ditampilkan karena tidak termasuk kontrak F03 v3.
+- Dampak: matrix kini menjalankan satu agregasi detail tambahan di tabel tickets selain agregat matrix utama. Belum ada query-plan atau benchmark untuk mengukur tambahan latency.
+- Verifikasi: `bun run typecheck:web`, `bun run typecheck:api`, `bun run build:web`, `bun run build:api`, dan `git diff --check` lulus. Tes otomatis dan QA visual browser tidak dijalankan.
+
+## 2026-12-13 WIB — Hentikan loop reaktivitas tabel Rekap
+
+- Laporan: runtime Svelte melempar `effect_update_depth_exceeded` pada `$effect` di `RekapWorkorderTable.svelte`.
+- Akar masalah: `$effect` memperbarui opsi instance TanStack lalu menulis `tableOptionsVersion`; derivasi header/baris membaca versi tersebut kembali, sehingga runtime masuk ke siklus update.
+- Perubahan: hapus efek sinkronisasi opsi dan state pemicu. Instance TanStack kini diturunkan langsung dari data tree, kolom aktif, serta state tabel; header dan baris berasal dari instance turunan itu. Perubahan kolom per bucket dan toggle ekspansi tetap dikendalikan melalui state Svelte.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning), `bun run build:web` lulus, dan `git diff --check` lulus. Tidak ada QA browser atau tes otomatis.
+
+## 2026-12-13 WIB — Sejajarkan subheader matriks Rekap
+
+- Laporan: subheader B2B/B2C, Total, dan Jenis Tiket bergeser ke kanan, alih-alih berada tepat di bawah grup header induknya.
+- Akar masalah: selector CSS `th:first-child` menerapkan lebar 245 px dan alignment kiri ke sel pertama di setiap baris header, termasuk baris subheader. Sel pertama tersebut bukan selalu kolom hierarki.
+- Perubahan: lebar dan alignment khusus sekarang hanya berlaku untuk `th.hierarchy-header`; aturan mobile juga diarahkan ke sel hierarki tersebut. Subheader tetap mengikuti struktur grup Open, Close, Total, serta segmen/kategori.
+- Verifikasi: `bun run typecheck:web`, `bun run build:web`, dan `git diff --check` lulus. QA browser belum dilakukan.
+
+## 2026-12-13 WIB — Perbaiki struktur baris header matriks Rekap
+
+- Koreksi investigasi: perbaikan CSS sebelumnya tidak cukup. `rowSpan` yang dihasilkan header TanStack bernilai `0`; pada HTML tabel nilai ini merentangkan sel sampai akhir `<thead>`, sehingga header bertumpuk dan posisi subheader tampak tidak berubah/bergeser.
+- Perubahan: render header sekarang memakai baris eksplisit yang menghitung `colSpan` dari jumlah daun dan `rowSpan` sampai kedalaman maksimum. “Jenis Tiket” menjadi grup induk; B2B/B2C berada di bawah Open dan Close, Total Open/Close/WO berada di bawah Total, dan rincian jenis tiket bersarang di bawah grupnya. Header hierarki saja yang melewati semua baris.
+- Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning), `bun run build:web` lulus, dan `git diff --check` lulus. QA visual browser belum dilakukan.
+
+## 2026-12-13 WIB — Samakan lebar kolom tabel Rekap
+
+- Permintaan: lebar kolom pada matriks Rekap Workorder dibuat konsisten agar lebih rapi.
+- Perubahan: gunakan `colgroup` dan layout tabel fixed supaya semua kolom angka memakai lebar yang sama; kolom hierarki diberi lebar tersendiri. Lebar disesuaikan pada breakpoint mobile, dan teks header boleh membungkus agar tidak mendorong lebar kolom.
+- Verifikasi: typecheck dan build web lulus; `git diff --check` lulus. QA visual browser belum dilakukan.
+
+## 2026-12-13 WIB — Rapikan tipografi header Rekap
+
+- Permintaan: ukuran font header menyesuaikan ruang kolom dan semua judul header berada di tengah.
+- Perubahan: seluruh sel header kini rata tengah horizontal dan vertikal; ukuran font responsif dalam rentang 9–10 px, line-height dan padding dibuat lebih ringkas, termasuk penyesuaian mobile. Header hierarki tidak lagi diratakan ke kiri.
+- Verifikasi: typecheck dan build web lulus; `git diff --check` lulus. QA visual browser belum dilakukan.

@@ -10,16 +10,18 @@
 		regionId: string; region: string; branchId: string; branch: string;
 		serviceAreaId: string; serviceArea: string; bucket: string; lifecycle: string; kpiSeg: string; count: number;
 	};
+	type DetailRow = { workzoneId: string; bucket: string; lifecycle: string; kpiSeg: string; detailType: string; count: number };
 	export type RekapCellSelection = {
-		workzoneId: string; workzoneName: string; bucket?: Bucket; lifecycle?: Lifecycle; kpiSeg?: Segment; label: string;
+		workzoneId: string; workzoneName: string; bucket?: Bucket; lifecycle?: Lifecycle; kpiSeg?: Segment; detailType?: string; label: string;
 	};
 	type Pair = Record<Lifecycle, number>;
-	type BucketSummary = Record<Bucket, Pair & { total: number }>;
-	type Metrics = { total: Pair; segments: Record<Segment, Pair>; buckets: Record<Bucket, Pair> };
+	type HeaderCell = { id: string; label: string; colSpan: number; rowSpan: number };
+	type BucketSegments = Record<Bucket, Record<Segment, Pair>>;
+	type Metrics = { total: Pair; segments: Record<Segment, Pair>; buckets: Record<Bucket, Pair>; bucketSegments: BucketSegments; detailTypes: Record<string, Pair> };
 	type RowKind = 'region' | 'branch' | 'service_area' | 'workzone';
 	type TableRow = { id: string; kind: RowKind; label: string; metrics: Metrics; children: TableRow[]; workzoneId?: string; workzoneName?: string };
-	type Props = { rows: MatrixRow[]; onCellClick: (selection: RekapCellSelection) => void };
-	let { rows, onCellClick }: Props = $props();
+	type Props = { rows: MatrixRow[]; details: DetailRow[]; onCellClick: (selection: RekapCellSelection) => void };
+	let { rows, details, onCellClick }: Props = $props();
 
 	const lifecycleKeys: Lifecycle[] = ['open', 'closed', 'unknown'];
 	const segments: Array<{ key: Segment; label: string }> = [
@@ -36,14 +38,14 @@
 	function zeroPair(): Pair { return { open: 0, closed: 0, unknown: 0 }; }
 	function emptyMetrics(): Metrics {
 		return { total: zeroPair(), segments: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
-			buckets: { kpi_customer: zeroPair(), kpi_proactive: zeroPair(), non_kpi_unspec: zeroPair(), non_technical: zeroPair(), sqm_update: zeroPair(), obsolete: zeroPair(), unknown: zeroPair() } };
-	}
-	function emptyBucketSummary(): BucketSummary {
-		return {
-			kpi_customer: { ...zeroPair(), total: 0 }, kpi_proactive: { ...zeroPair(), total: 0 },
-			non_kpi_unspec: { ...zeroPair(), total: 0 }, non_technical: { ...zeroPair(), total: 0 },
-			sqm_update: { ...zeroPair(), total: 0 }, obsolete: { ...zeroPair(), total: 0 }, unknown: { ...zeroPair(), total: 0 }
-		};
+			buckets: { kpi_customer: zeroPair(), kpi_proactive: zeroPair(), non_kpi_unspec: zeroPair(), non_technical: zeroPair(), sqm_update: zeroPair(), obsolete: zeroPair(), unknown: zeroPair() },
+			bucketSegments: { kpi_customer: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
+				kpi_proactive: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
+				non_kpi_unspec: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
+				non_technical: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
+				sqm_update: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
+				obsolete: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
+				unknown: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() } }, detailTypes: {} };
 	}
 	function increment(metrics: Metrics, row: MatrixRow): void {
 		const lifecycle: Lifecycle = lifecycleKeys.includes(row.lifecycle as Lifecycle) ? row.lifecycle as Lifecycle : 'unknown';
@@ -52,6 +54,12 @@
 		metrics.total[lifecycle] += row.count;
 		metrics.segments[segment][lifecycle] += row.count;
 		metrics.buckets[bucket][lifecycle] += row.count;
+		metrics.bucketSegments[bucket][segment][lifecycle] += row.count;
+	}
+	function emptyBucketSummary(): Record<Bucket, Pair & { total: number }> {
+		return { kpi_customer: { ...zeroPair(), total: 0 }, kpi_proactive: { ...zeroPair(), total: 0 },
+			non_kpi_unspec: { ...zeroPair(), total: 0 }, non_technical: { ...zeroPair(), total: 0 },
+			sqm_update: { ...zeroPair(), total: 0 }, obsolete: { ...zeroPair(), total: 0 }, unknown: { ...zeroPair(), total: 0 } };
 	}
 	function makeNode(id: string, kind: RowKind, label: string): TableRow {
 		return { id, kind, label, metrics: emptyMetrics(), children: [] };
@@ -60,7 +68,7 @@
 	let bucketSummary = $derived.by(() => {
 		const summary = emptyBucketSummary();
 		for (const row of rows) {
-			const bucket = buckets.some((item) => item.key === row.bucket) ? row.bucket as Bucket : 'unknown';
+			const bucket: Bucket = buckets.some((item) => item.key === row.bucket) ? row.bucket as Bucket : 'unknown';
 			const lifecycle: Lifecycle = lifecycleKeys.includes(row.lifecycle as Lifecycle) ? row.lifecycle as Lifecycle : 'unknown';
 			summary[bucket][lifecycle] += row.count;
 			summary[bucket].total += row.count;
@@ -72,6 +80,7 @@
 		const branches = new Map<string, TableRow>();
 		const serviceAreas = new Map<string, TableRow>();
 		const workzones = new Map<string, TableRow>();
+		const ancestors = new Map<string, TableRow[]>();
 		for (const source of rows) {
 			const sourceBucket: Bucket = buckets.some((item) => item.key === source.bucket) ? source.bucket as Bucket : 'unknown';
 			if (sourceBucket !== activeBucket) continue;
@@ -90,78 +99,156 @@
 				workzone = makeNode(`workzone:${source.workzoneId}`, 'workzone', source.workzoneName);
 				workzone.workzoneId = source.workzoneId; workzone.workzoneName = source.workzoneName;
 				workzones.set(source.workzoneId, workzone); serviceArea.children.push(workzone);
+				ancestors.set(source.workzoneId, [region, branch, serviceArea, workzone]);
 			}
 			increment(region.metrics, source); increment(branch.metrics, source); increment(serviceArea.metrics, source); increment(workzone.metrics, source);
 		}
+		for (const detail of details) {
+			const lifecycle: Lifecycle = lifecycleKeys.includes(detail.lifecycle as Lifecycle) ? detail.lifecycle as Lifecycle : 'unknown';
+			const segment: Segment = segments.some((item) => item.key === detail.kpiSeg) ? detail.kpiSeg as Segment : 'unknown';
+			const bucket: Bucket = buckets.some((item) => item.key === detail.bucket) ? detail.bucket as Bucket : 'unknown';
+			const key = `${bucket}|${segment}|${detail.detailType}`;
+			for (const node of ancestors.get(detail.workzoneId) ?? []) {
+				const pair = node.metrics.detailTypes[key] ?? (node.metrics.detailTypes[key] = zeroPair());
+				pair[lifecycle] += detail.count;
+			}
+		}
 		return [...regions.values()].sort((a, b) => a.label.localeCompare(b.label, 'id'));
 	});
+	let overallTotal = $derived(bucketSummary[activeBucket].total);
 
-	const columns: ColumnDef<TableRow>[] = [
-		{ id: 'hierarchy', accessorFn: (row) => row.label, header: 'Region / Branch / Service Area / Workzone' },
-		{ id: 'open_summary', header: 'Open', columns: segments.map(({ key, label }) => ({
-			id: `summary_open_${key}`, header: label, accessorFn: (row: TableRow) => row.metrics.segments[key].open
-		})) },
-		{ id: 'close_summary', header: 'Close', columns: segments.map(({ key, label }) => ({
-			id: `summary_close_${key}`, header: label, accessorFn: (row: TableRow) => row.metrics.segments[key].closed
-		})) },
-		{ id: 'total', header: 'Total', columns: [
-			{ id: 'total_open', header: 'Open', accessorFn: (row: TableRow) => row.metrics.total.open },
-			{ id: 'total_closed', header: 'Close', accessorFn: (row: TableRow) => row.metrics.total.closed },
-			{ id: 'total_unknown', header: 'Belum dikenal', accessorFn: (row: TableRow) => row.metrics.total.unknown },
-			{ id: 'total_all', header: 'Total WO', accessorFn: (row: TableRow) => row.metrics.total.open + row.metrics.total.closed + row.metrics.total.unknown }
-		] }
-	];
-	let expanded = $state<ExpandedState>(true);
-	const table = createTable<TableRow>({
-		data: [], columns,
+	const customerB2cTypes = ['DIAMOND', 'PLATINUM', 'GOLD', 'REGULER'];
+	const customerB2bTypes = ['DATIN', 'NON DATIN', 'TSEL', 'TOP OLO'];
+	function typeKeys(segment: Segment): string[] {
+		const present = new Set(details.filter((item) => item.bucket === activeBucket && item.kpiSeg === segment).map((item) => item.detailType));
+		if (activeBucket === 'kpi_customer' && segment === 'b2c') return [...customerB2cTypes, ...[...present].filter((key) => !customerB2cTypes.includes(key)).sort()];
+		if (activeBucket === 'kpi_customer' && segment === 'b2b') return [...customerB2bTypes, ...[...present].filter((key) => !customerB2bTypes.includes(key)).sort()];
+		if (activeBucket === 'non_kpi_unspec' && segment === 'b2c') return ['UNSPEC'];
+		if (activeBucket === 'non_kpi_unspec' && segment === 'b2b') return ['UNSPEC B2B'];
+		if (activeBucket === 'obsolete') return ['OBSOLETE'];
+		return [...present].sort();
+	}
+	function detailColumn(segment: Segment, type: string, lifecycle: 'open' | 'closed'): ColumnDef<TableRow> {
+		const typeKey = encodeURIComponent(type);
+		return { id: `type:${segment}:${typeKey}:${lifecycle}`, header: lifecycle === 'open' ? 'Open' : 'Close',
+			accessorFn: (row) => row.metrics.detailTypes[`${activeBucket}|${segment}|${type}`]?.[lifecycle] ?? 0 };
+	}
+	function detailGroup(segment: Segment): ColumnDef<TableRow> {
+		return { id: `detail:${segment}`, header: segments.find((item) => item.key === segment)?.label ?? segment,
+			columns: typeKeys(segment).map((type) => ({ id: `type-group:${segment}:${encodeURIComponent(type)}`, header: type,
+				columns: (['open', 'closed'] as const).map((lifecycle) => detailColumn(segment, type, lifecycle)) })) };
+	}
+	function buildColumns(): ColumnDef<TableRow>[] {
+		const lifeTotal = (lifecycle: Lifecycle, label: string): ColumnDef<TableRow> => ({ id: `total_${lifecycle}`, header: label, accessorFn: (row) => row.metrics.total[lifecycle] });
+		const categoryGroups: ColumnDef<TableRow>[] = activeBucket === 'obsolete'
+			? [{ id: 'obsolete_detail', header: 'OBSOLETE', columns: (['open', 'closed'] as const).map((lifecycle) => ({
+				id: `type:unknown:OBSOLETE:${lifecycle}`, header: lifecycle === 'open' ? 'Open' : 'Close',
+				accessorFn: (row: TableRow) => row.metrics.detailTypes[`obsolete|unknown|OBSOLETE`]?.[lifecycle] ??
+					(['b2b', 'b2c', 'netral', 'unknown'] as Segment[]).reduce((sum, segment) => sum + (row.metrics.detailTypes[`obsolete|${segment}|OBSOLETE`]?.[lifecycle] ?? 0), 0)
+			})) }]
+			: (['b2c', 'b2b', 'netral', 'unknown'] as Segment[]).filter((segment) => segment === 'b2c' || segment === 'b2b' || typeKeys(segment).length > 0).map(detailGroup);
+		return [
+			{ id: 'hierarchy', accessorFn: (row) => row.label, header: 'Wilayah' },
+			{ id: 'open_summary', header: 'Open', columns: ['b2b', 'b2c'].map((key) => ({ id: `summary_open_${key}`, header: key.toUpperCase(), accessorFn: (row: TableRow) => row.metrics.segments[key as 'b2b' | 'b2c'].open })) },
+			{ id: 'close_summary', header: 'Close', columns: ['b2b', 'b2c'].map((key) => ({ id: `summary_close_${key}`, header: key.toUpperCase(), accessorFn: (row: TableRow) => row.metrics.segments[key as 'b2b' | 'b2c'].closed })) },
+			{ id: 'total', header: 'Total', columns: [lifeTotal('open', 'Total Open'), lifeTotal('closed', 'Total Close'), { id: 'total_all', header: 'Total WO', accessorFn: (row) => row.metrics.total.open + row.metrics.total.closed + row.metrics.total.unknown }] },
+			{ id: 'ticket_type_breakdown', header: 'Jenis Tiket', columns: categoryGroups }
+		];
+	}
+	function headerChildren(column: ColumnDef<TableRow>): ColumnDef<TableRow>[] {
+		return 'columns' in column && Array.isArray(column.columns) ? column.columns : [];
+	}
+	function headerLeafCount(column: ColumnDef<TableRow>): number {
+		const children = headerChildren(column);
+		return children.length ? children.reduce((total, child) => total + headerLeafCount(child), 0) : 1;
+	}
+	function headerDepth(column: ColumnDef<TableRow>): number {
+		const children = headerChildren(column);
+		return children.length ? 1 + Math.max(...children.map(headerDepth)) : 1;
+	}
+	function buildHeaderRows(): HeaderCell[][] {
+		const depth = Math.max(...columns.map(headerDepth));
+		const rows: HeaderCell[][] = Array.from({ length: depth }, () => []);
+		function add(column: ColumnDef<TableRow>, level: number): void {
+			const children = headerChildren(column);
+			const label = typeof column.header === 'string' ? column.header : column.id ?? '';
+			rows[level].push({ id: column.id ?? label, label, colSpan: headerLeafCount(column), rowSpan: children?.length ? 1 : depth - level });
+			for (const child of children ?? []) add(child, level + 1);
+		}
+		for (const column of columns) add(column, 0);
+		return rows;
+	}
+	let columns = $derived.by(buildColumns);
+	const tableDefaults = createTable<TableRow>({
+		data: [], columns: buildColumns(),
 		getCoreRowModel: getCoreRowModel(), getExpandedRowModel: getExpandedRowModel(),
 		getSubRows: (row) => row.children,
 		getRowId: (row) => row.id,
 		renderFallbackValue: null,
-		state: { expanded: true, columnPinning: { left: [], right: [] } },
+		initialState: { expanded: true, columnPinning: { left: [], right: [] } },
+		state: {} as TableState,
+		onStateChange: () => undefined
+	});
+	let tableState = $state<TableState>({ ...tableDefaults.initialState });
+	let table = $derived.by(() => createTable<TableRow>({
+		data: tree, columns,
+		getCoreRowModel: getCoreRowModel(), getExpandedRowModel: getExpandedRowModel(),
+		getSubRows: (row) => row.children,
+		getRowId: (row) => row.id,
+		renderFallbackValue: null,
+		initialState: tableDefaults.initialState,
+		state: tableState,
 		onStateChange: (updater: Updater<TableState>) => {
-			const next = functionalUpdate(updater, table.getState());
-			expanded = next.expanded;
+			tableState = functionalUpdate(updater, tableState);
 		}
-	});
-	$effect(() => {
-		const currentTree = tree;
-		const currentExpanded = expanded;
-		table.setOptions((previous) => ({ ...previous, data: currentTree, state: { ...previous.state, expanded: currentExpanded } }));
-	});
-	let visibleRows = $derived.by(() => {
-		void expanded;
-		void tree;
-		return table.getRowModel().rows;
-	});
+	}));
+	let headerRows = $derived.by(buildHeaderRows);
+	let visibleRows = $derived.by(() => table.getRowModel().rows);
 
 	function valueFor(row: TableRow, columnId: string): number {
+		if (columnId.startsWith('type:')) {
+			const [, segment, type, lifecycle] = columnId.split(':');
+			return row.metrics.detailTypes[`${activeBucket}|${segment}|${decodeURIComponent(type)}`]?.[lifecycle as 'open' | 'closed'] ?? 0;
+		}
 		const parts = columnId.split('_');
 		if (parts[0] === 'summary') return row.metrics.segments[parts[2] as Segment][parts[1] === 'open' ? 'open' : 'closed'];
-		if (columnId === 'total_all') return row.metrics.total.open + row.metrics.total.closed + row.metrics.total.unknown;
-		if (columnId === 'total_unknown') return row.metrics.total.unknown;
-		return row.metrics.total[parts.at(-1) === 'open' ? 'open' : 'closed'];
+		if (parts[0] === 'detail') return row.metrics.bucketSegments[activeBucket][parts[1] as Segment][parts[2] as Lifecycle];
+		return row.metrics.total[parts[1] as Lifecycle];
 	}
 	function selectionFor(row: TableRow, columnId: string): RekapCellSelection | null {
 		if (row.kind !== 'workzone' || !row.workzoneId || !row.workzoneName) return null;
+		if (columnId === 'total_all') return null;
+		if (columnId.startsWith('type:')) {
+			const [, segment, encodedType, lifecycle] = columnId.split(':');
+			const detailType = decodeURIComponent(encodedType);
+			const selectedLifecycle: Lifecycle = lifecycle === 'open' ? 'open' : 'closed';
+			const kpiSeg = activeBucket === 'obsolete' ? undefined : segment as Segment;
+			return { workzoneId: row.workzoneId, workzoneName: row.workzoneName, bucket: activeBucket, lifecycle: selectedLifecycle,
+				...(kpiSeg ? { kpiSeg } : {}), detailType,
+				label: `${bucketLabels.get(activeBucket)} · ${detailType} · ${lifeLabels[selectedLifecycle]}` };
+		}
 		const parts = columnId.split('_');
-		const rawLifecycle = parts[0] === 'summary' ? parts[1] : parts.at(-1);
-		const selectedLifecycle: Lifecycle | undefined = rawLifecycle === 'open' ? 'open' : rawLifecycle === 'close' || rawLifecycle === 'closed' ? 'closed' : rawLifecycle === 'unknown' || columnId === 'total_unknown' ? 'unknown' : undefined;
-		const bucket = activeBucket;
+		const rawLifecycle = parts[0] === 'summary' ? parts[1] : parts[0] === 'detail' ? parts[2] : parts[1];
+		const selectedLifecycle: Lifecycle = rawLifecycle === 'open' ? 'open' : rawLifecycle === 'unknown' ? 'unknown' : 'closed';
 		if (parts[0] === 'summary') {
 			const kpiSeg = parts[2] as Segment;
-			return { workzoneId: row.workzoneId, workzoneName: row.workzoneName, bucket, kpiSeg, lifecycle: selectedLifecycle, label: `${bucketLabels.get(bucket)} · ${segments.find((item) => item.key === kpiSeg)?.label} · ${selectedLifecycle ? lifeLabels[selectedLifecycle] : 'Semua status'}` };
+			return { workzoneId: row.workzoneId, workzoneName: row.workzoneName, bucket: activeBucket, kpiSeg, lifecycle: selectedLifecycle, label: `${bucketLabels.get(activeBucket)} · ${segments.find((item) => item.key === kpiSeg)?.label} · ${lifeLabels[selectedLifecycle]}` };
 		}
-		if (columnId === 'total_all') return { workzoneId: row.workzoneId, workzoneName: row.workzoneName, bucket, label: bucketLabels.get(bucket) ?? 'Semua tiket' };
-		return { workzoneId: row.workzoneId, workzoneName: row.workzoneName, bucket, lifecycle: selectedLifecycle, label: `${bucketLabels.get(bucket)} · ${selectedLifecycle ? lifeLabels[selectedLifecycle] : 'Semua tiket'}` };
+		if (parts[0] === 'detail') {
+			const kpiSeg = parts[1] as Segment;
+			return { workzoneId: row.workzoneId, workzoneName: row.workzoneName, bucket: activeBucket, kpiSeg, lifecycle: selectedLifecycle, label: `${bucketLabels.get(activeBucket)} · ${segments.find((item) => item.key === kpiSeg)?.label} · ${lifeLabels[selectedLifecycle]}` };
+		}
+		return { workzoneId: row.workzoneId, workzoneName: row.workzoneName, bucket: activeBucket, lifecycle: selectedLifecycle, label: `${bucketLabels.get(activeBucket)} · ${lifeLabels[selectedLifecycle]}` };
 	}
 	function number(value: number): string { return value.toLocaleString('id-ID'); }
 </script>
 
 <div class="table-card">
 	<div class="table-toolbar">
-		<div><p class="eyebrow">Tabel bucket</p><strong>{bucketLabels.get(activeBucket)}</strong></div>
-		<div class="table-badges"><span>Region → Branch → Service Area → Workzone</span><span>Open vs Close</span><span>{number(bucketSummary[activeBucket].total)} WO</span></div>
+		<div><p class="eyebrow">Matriks workorder</p><strong>Ringkasan tiket</strong></div>
+		<div class="table-badges">
+			<span>{bucketLabels.get(activeBucket)}</span>
+			<span>{number(overallTotal)} WO</span></div>
 	</div>
 	<div class="bucket-picker" role="group" aria-label="Pilih bucket tiket">
 		{#each buckets as item (item.key)}
@@ -175,12 +262,17 @@
 	</div>
 	<div class="table-scroll" aria-label="Rekap workorder per region, branch, service area, dan workzone">
 	<table>
+		<colgroup>
+			{#each table.getVisibleLeafColumns() as column (column.id)}
+				<col class:hierarchy-column={column.id === 'hierarchy'} />
+			{/each}
+		</colgroup>
 		<thead>
-			{#each table.getHeaderGroups() as group}
+			{#each headerRows as headers}
 				<tr>
-					{#each group.headers as header}
-						<th colspan={header.colSpan} rowspan={header.rowSpan} class:hierarchy-header={header.column.id === 'hierarchy'} class:total-header={header.column.id === 'total' || header.column.id === 'total_all'} class:open-header={header.column.id === 'open_summary'} class:close-header={header.column.id === 'close_summary'}>
-							{#if !header.isPlaceholder}{header.column.columnDef.header as string}{/if}
+					{#each headers as header (header.id)}
+						<th colspan={header.colSpan} rowspan={header.rowSpan} class:hierarchy-header={header.id === 'hierarchy'} class:total-header={header.id === 'total' || header.id.startsWith('total_')} class:open-header={header.id === 'open_summary'} class:close-header={header.id === 'close_summary'}>
+							{header.label}
 						</th>
 					{/each}
 				</tr>
@@ -196,16 +288,16 @@
 								<span class="row-label">{row.original.label}</span>
 							</td>
 						{:else}
-							{@const value = valueFor(row.original, cell.column.id)}
+							{@const value = cell.getValue<number>() ?? valueFor(row.original, cell.column.id)}
 							{@const selection = selectionFor(row.original, cell.column.id)}
-							<td class:open-count={cell.column.id.endsWith('_open') || cell.column.id.startsWith('summary_open_')} class:close-count={cell.column.id.includes('_close') || cell.column.id.startsWith('summary_close_')} class:unknown-count={cell.column.id.endsWith('_unknown')}>
+			<td class:open-count={cell.column.id.endsWith('_open') || cell.column.id.startsWith('summary_open_') || cell.column.id.endsWith(':open')} class:close-count={cell.column.id.includes('_close') || cell.column.id.startsWith('summary_close_') || cell.column.id.endsWith(':closed')} class:unknown-count={cell.column.id.endsWith('_unknown')}>
 								{#if selection && value > 0}<button class="count-button" aria-label={`Buka ${number(value)} tiket: ${selection.label} · ${row.original.label}`} onclick={() => onCellClick(selection)}>{number(value)}</button>{:else}{number(value)}{/if}
 							</td>
 						{/if}
 					{/each}
 				</tr>
 			{:else}
-				<tr><td class="empty" colspan={table.getVisibleLeafColumns().length}>Tidak ada tiket pada bucket {bucketLabels.get(activeBucket)}.</td></tr>
+				<tr><td class="empty" colspan={table.getVisibleLeafColumns().length}>Tidak ada workorder pada bucket {bucketLabels.get(activeBucket)}.</td></tr>
 			{/each}
 		</tbody>
 	</table>
@@ -227,15 +319,16 @@
 	.bucket-picker strong { color: var(--text); font-size: 17px; line-height: 1; }
 	.bucket-counts { display: flex; flex-wrap: wrap; gap: 7px; color: var(--muted); font-size: 9px; }
 	.table-scroll { width: 100%; max-height: min(70vh, 780px); overflow: auto; }
-	table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; text-align: center; font-size: 11px; white-space: nowrap; }
+	table { width: max-content; min-width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; text-align: center; font-size: 11px; white-space: nowrap; }
+	col { width: 84px; }
+	col.hierarchy-column { width: 260px; }
 	thead { position: sticky; top: 0; z-index: 5; }
-	th { border-right: 1px solid color-mix(in srgb, var(--line) 65%, transparent); border-bottom: 1px solid var(--line); padding: 8px 7px; background: var(--raised); color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-	th:first-child { min-width: 245px; text-align: left; }
-	th.hierarchy-header { position: sticky; left: 0; z-index: 8; }
+	th { border-right: 1px solid color-mix(in srgb, var(--line) 65%, transparent); border-bottom: 1px solid var(--line); padding: 7px 4px; background: var(--raised); color: var(--muted); font-size: clamp(9px, .65vw, 10px); font-weight: 700; line-height: 1.2; letter-spacing: .04em; text-align: center; text-transform: uppercase; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
+	th.hierarchy-header { position: sticky; left: 0; z-index: 8; min-width: 245px; text-align: center; }
 	th.total-header { background: var(--surface-soft); color: var(--text); }
 	th.open-header { background: color-mix(in srgb, #c94a53 9%, var(--raised)); color: #c94a53; }
 	th.close-header { background: color-mix(in srgb, #25836d 9%, var(--raised)); color: #25836d; }
-	td { border-right: 1px solid color-mix(in srgb, var(--line) 45%, transparent); border-bottom: 1px solid var(--line); padding: 6px 7px; background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums; }
+	td { border-right: 1px solid color-mix(in srgb, var(--line) 45%, transparent); border-bottom: 1px solid var(--line); padding: 6px 5px; background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums; }
 	td.hierarchy-cell { position: sticky; left: 0; z-index: 2; min-width: 190px; max-width: 300px; text-align: left; border-right-color: var(--line); }
 	.hierarchy-cell { padding-left: calc(9px + var(--depth) * 22px); }
 	.region-row td { background: color-mix(in srgb, var(--raised) 75%, var(--surface)); font-weight: 700; }
@@ -255,5 +348,5 @@
 	.count-button { border: 0; border-radius: 4px; padding: 4px 6px; background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
 	.count-button:hover { background: var(--surface-soft); text-decoration: underline; }
 	.empty { padding: 25px; color: var(--muted); text-align: center; }
-	@media (max-width: 640px) { .table-scroll { max-height: 65vh; } .table-toolbar { align-items: flex-start; flex-direction: column; } .table-badges { justify-content: flex-start; } .bucket-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); } th:first-child, td.hierarchy-cell { min-width: 175px; } }
+	@media (max-width: 640px) { .table-scroll { max-height: 65vh; } .table-toolbar { align-items: flex-start; flex-direction: column; } .table-badges { justify-content: flex-start; } .bucket-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); } col { width: 76px; } col.hierarchy-column { width: 190px; } th { padding: 6px 3px; font-size: 9px; letter-spacing: .02em; } th.hierarchy-header, td.hierarchy-cell { min-width: 175px; } }
 </style>

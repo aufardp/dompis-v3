@@ -10,6 +10,7 @@ export interface TicketListFilters {
 	readonly lifecycle?: 'open' | 'closed' | 'unknown';
 	readonly bucket?: 'kpi_customer' | 'kpi_proactive' | 'non_kpi_unspec' | 'non_technical' | 'sqm_update' | 'obsolete' | 'unknown';
 	readonly kpiSeg?: 'b2c' | 'b2b' | 'netral' | 'unknown';
+	readonly detailType?: string;
 	readonly needsValidation?: boolean;
 	readonly status?: string;
 	readonly jenisTiket1?: string;
@@ -97,6 +98,7 @@ function buildTicketPredicatesWithScope(
 	if (filters.lifecycle) predicates.push(eq(schema.tickets.lifecycle, filters.lifecycle));
 	if (filters.bucket) predicates.push(eq(schema.tickets.operationalBucket, filters.bucket));
 	if (filters.kpiSeg) predicates.push(eq(schema.tickets.kpiSeg, filters.kpiSeg));
+	if (filters.detailType) predicates.push(eq(workorderDetailTypeExpression(), filters.detailType));
 	if (filters.needsValidation !== undefined) predicates.push(eq(schema.tickets.needsValidation, filters.needsValidation));
 	if (filters.status) predicates.push(eq(schema.tickets.status, filters.status));
 	if (filters.jenisTiket1) predicates.push(eq(schema.tickets.jenisTiket1, filters.jenisTiket1));
@@ -117,6 +119,31 @@ function buildTicketPredicatesWithScope(
 	else if (filters.incident) predicates.push(eq(schema.tickets.incident, filters.incident));
 	else if (filters.serviceNo) predicates.push(eq(schema.tickets.serviceNo, filters.serviceNo));
 	return predicates;
+}
+
+/** Display grouping for the Rekap Workorder breakdown; this does not alter stored bucket or segment classification. */
+export function workorderDetailTypeExpression() {
+	const customerType = sql<string>`CASE
+		WHEN upper(${schema.tickets.customerType}) LIKE '%DIAMOND%' THEN 'DIAMOND'
+		WHEN upper(${schema.tickets.customerType}) LIKE '%PLATINUM%' THEN 'PLATINUM'
+		WHEN upper(${schema.tickets.customerType}) LIKE '%GOLD%' THEN 'GOLD'
+		WHEN upper(${schema.tickets.customerType}) LIKE '%REGULER%' OR upper(${schema.tickets.customerType}) LIKE '%REGULAR%' THEN 'REGULER'
+		ELSE COALESCE(NULLIF(upper(btrim(${schema.tickets.customerType})), ''), 'BELUM DIPETAKAN') END`;
+	const normalizedJenisTiket1 = sql<string>`regexp_replace(lower(btrim(${schema.tickets.jenisTiket1})), '[^a-z0-9]+', '', 'g')`;
+	return sql<string>`CASE
+		WHEN ${schema.tickets.operationalBucket} = 'obsolete' THEN 'OBSOLETE'
+		WHEN ${schema.tickets.operationalBucket} = 'non_kpi_unspec' AND ${schema.tickets.kpiSeg} = 'b2c' THEN 'UNSPEC'
+		WHEN ${schema.tickets.operationalBucket} = 'non_kpi_unspec' AND ${schema.tickets.kpiSeg} = 'b2b' THEN 'UNSPEC B2B'
+		WHEN ${schema.tickets.operationalBucket} = 'kpi_customer' AND ${schema.tickets.kpiSeg} = 'b2c' THEN ${customerType}
+		WHEN ${schema.tickets.operationalBucket} = 'kpi_customer' AND ${schema.tickets.kpiSeg} = 'b2b'
+			AND ${normalizedJenisTiket1} IN ('vpnip', 'datin') THEN 'DATIN'
+		WHEN ${schema.tickets.operationalBucket} = 'kpi_customer' AND ${schema.tickets.kpiSeg} = 'b2b'
+			AND ${normalizedJenisTiket1} = 'nondatin' THEN 'NON DATIN'
+		WHEN ${schema.tickets.operationalBucket} = 'kpi_customer' AND ${schema.tickets.kpiSeg} = 'b2b'
+			AND ${normalizedJenisTiket1} = 'tsel' THEN 'TSEL'
+		WHEN ${schema.tickets.operationalBucket} = 'kpi_customer' AND ${schema.tickets.kpiSeg} = 'b2b'
+			AND ${normalizedJenisTiket1} = 'topolo' THEN 'TOP OLO'
+		ELSE COALESCE(NULLIF(upper(btrim(${schema.tickets.jenisTiket1})), ''), 'BELUM DIPETAKAN') END`;
 }
 
 /** Exact incident lookup with permission and current hierarchy scope in SQL. */

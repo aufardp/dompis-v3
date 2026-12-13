@@ -31,6 +31,7 @@ const drilldownQuery = t.Object({
 	bucket: t.Optional(t.Union([t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'), t.Literal('non_technical'), t.Literal('sqm_update'), t.Literal('obsolete'), t.Literal('unknown')])),
 	lifecycle: t.Optional(t.Union([t.Literal('open'), t.Literal('closed'), t.Literal('unknown')])),
 	kpiSeg: t.Optional(t.Union([t.Literal('b2c'), t.Literal('b2b'), t.Literal('netral'), t.Literal('unknown')])),
+	detailType: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
 	...pageQuery.properties
 });
 
@@ -369,7 +370,7 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 				if (row.lifecycle === 'open' || row.lifecycle === 'closed' || row.lifecycle === 'unknown') summary.lifecycle[row.lifecycle] += row.count;
 			}
 			set.headers['cache-control'] = 'private, no-store';
-			return { asOf: asOfDate.toISOString(), population: 'active_plus_closed_today', summary, rows: matrix.rows };
+			return { asOf: asOfDate.toISOString(), population: 'active_plus_closed_today', summary, rows: matrix.rows, details: matrix.details };
 		}, { requirePermission: 'tickets.read' })
 		.get('/reports/rekap-workorder/hourly-close', async ({ authorization, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
@@ -388,6 +389,7 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 			const filters: TicketListFilters = {
 				population, workzoneId: query.workzoneId,
 				...(query.bucket ? { bucket: query.bucket } : {}), ...(query.kpiSeg ? { kpiSeg: query.kpiSeg } : {}),
+				...(query.detailType ? { detailType: query.detailType } : {}),
 				...(population === 'closed_today' || population === 'current' ? { resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before } : {})
 			};
 			const filterKey = JSON.stringify({ ...filters, resolvedAtFrom: filters.resolvedAtFrom?.toISOString(), resolvedAtBefore: filters.resolvedAtBefore?.toISOString(), limit: query.limit ?? 50 });

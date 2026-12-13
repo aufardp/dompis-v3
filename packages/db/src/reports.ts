@@ -2,7 +2,7 @@ import { and, asc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { joinedTicketAccessPredicate, type AuthorizationContext, type TicketAuthorizationContext } from './authorization';
-import { buildJoinedTicketPredicates, buildPreselectedTicketPredicates, selectCurrentTicketCounts, type TicketListFilters } from './tickets';
+import { buildJoinedTicketPredicates, buildPreselectedTicketPredicates, selectCurrentTicketCounts, workorderDetailTypeExpression, type TicketListFilters } from './tickets';
 import * as schema from './schema';
 
 type ReportReader = Pick<BunSQLDatabase<typeof schema>, 'select' | 'selectDistinct'>;
@@ -241,7 +241,25 @@ export async function getWorkorderMatrix(
 			schema.serviceAreas.id, schema.serviceAreas.name, schema.tickets.operationalBucket, schema.tickets.lifecycle, schema.tickets.kpiSeg)
 		.orderBy(asc(schema.regions.name), asc(schema.branches.name), asc(schema.serviceAreas.name), asc(schema.workzones.name),
 			asc(schema.tickets.operationalBucket), asc(schema.tickets.lifecycle));
-	return { rows };
+	const detailType = workorderDetailTypeExpression();
+	const details = await database.select({
+		workzoneId: schema.workzones.id,
+		bucket: schema.tickets.operationalBucket,
+		lifecycle: schema.tickets.lifecycle,
+		kpiSeg: schema.tickets.kpiSeg,
+		detailType,
+		count: sql<number>`count(*)::int`
+	}).from(schema.tickets)
+		.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
+		.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
+		.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))
+		.innerJoin(schema.regions, eq(schema.branches.regionId, schema.regions.id))
+		.innerJoin(schema.areas, eq(schema.regions.areaId, schema.areas.id))
+		.where(and(...buildJoinedTicketPredicates(context, filters)))
+		.groupBy(schema.workzones.id, schema.tickets.operationalBucket, schema.tickets.lifecycle,
+			schema.tickets.kpiSeg, detailType)
+		.orderBy(asc(schema.tickets.operationalBucket), asc(schema.tickets.kpiSeg), asc(detailType));
+	return { rows, details };
 }
 
 /** Small daily close histogram, fetched independently so the matrix can render first. */
