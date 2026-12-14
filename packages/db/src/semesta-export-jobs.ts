@@ -40,6 +40,7 @@ export async function createSemestaExportJob(db: Db, input: {
 	readonly scopeVersion: number;
 	readonly filters: SemestaExportFilters;
 	readonly format: SemestaExportFormat;
+	readonly report?: 'detail_wo_hi';
 	readonly auditRequestId: string;
 	now?: Date;
 }): Promise<SemestaExportJobView> {
@@ -58,8 +59,8 @@ export async function createSemestaExportJob(db: Db, input: {
 		}).returning();
 		if (!row) throw new Error('semesta_export_create_failed');
 		await appendAuditEvent(tx, { actorId: input.createdBy,
-			action: input.format === 'source_zip' ? 'semesta.export.source_payload_queued' : 'semesta.export.queued',
-			targetId: row.id, requestId: input.auditRequestId, metadata: { format: input.format } });
+			action: input.report === 'detail_wo_hi' ? 'detail_wo_hi.export.queued' : input.format === 'source_zip' ? 'semesta.export.source_payload_queued' : 'semesta.export.queued',
+			targetId: row.id, requestId: input.auditRequestId, metadata: { format: input.format, report: input.report ?? 'semesta' } });
 		return toView(row);
 	});
 }

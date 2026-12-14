@@ -86,7 +86,16 @@ function decodeJobFilters(value: unknown): SemestaExportFilters {
 		catch { throw new Error('export_filters_invalid'); }
 	}
 	if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('export_filters_invalid');
-	return parsed as SemestaExportFilters;
+	const filters = parsed as Partial<SemestaExportFilters>;
+	if (filters.report !== undefined && filters.report !== 'detail_wo_hi') throw new Error('export_filters_invalid');
+	if (filters.report === 'detail_wo_hi') {
+		if (typeof filters.resolvedAtFrom !== 'string' || typeof filters.resolvedAtBefore !== 'string' ||
+			!Number.isSafeInteger(filters.expectedRows) || (filters.expectedRows ?? -1) < 0 ||
+			!Number.isFinite(Date.parse(filters.resolvedAtFrom)) || !Number.isFinite(Date.parse(filters.resolvedAtBefore)) ||
+			Date.parse(filters.resolvedAtBefore) - Date.parse(filters.resolvedAtFrom) !== 86_400_000) throw new Error('export_filters_invalid');
+		return filters as SemestaExportFilters;
+	}
+	return filters as SemestaExportFilters;
 }
 function newMonthSheet(workbook: ExcelJS.stream.xlsx.WorkbookWriter, month: string, suffix: number): ExcelJS.Worksheet {
 	const name = suffix === 1 ? month : `${month} (${suffix})`;
@@ -135,7 +144,8 @@ async function abortZipEntry(zip: ReturnType<typeof createZipEntry>, error: unkn
 }
 
 async function writeCsvZip(db: Db, job: typeof schema.semestaExportJobs.$inferSelect, context: NonNullable<Awaited<ReturnType<typeof loadActiveUserAuthorizationContext>>>, filters: TicketListFilters, tempPath: string, workerId: string): Promise<number> {
-	const zip = createZipEntry(tempPath, 'semesta.csv');
+	const entryName = job.filters.report === 'detail_wo_hi' ? 'detail-wo-hi.csv' : 'semesta.csv';
+	const zip = createZipEntry(tempPath, entryName);
 	let position: { reportedAt: string | null; incident: string } | undefined;
 	let total = 0;
 	const asOf = new Date();
@@ -143,6 +153,8 @@ async function writeCsvZip(db: Db, job: typeof schema.semestaExportJobs.$inferSe
 		await writeZipChunk(zip, '\uFEFF' + csvRow(headers));
 		for (;;) {
 			const rows = await listSemestaExportRows(db, context, filters, position, PAGE_SIZE);
+			const expectedRows = job.filters.report === 'detail_wo_hi' ? job.filters.expectedRows : undefined;
+			if (expectedRows !== undefined && total + rows.length > expectedRows) throw new Error('detail_wo_hi_row_count_changed');
 			for (const row of rows) {
 				await writeZipChunk(zip, csvRow(asRow(row, asOf)));
 				total += 1;
@@ -215,6 +227,10 @@ async function writeSourcePayloadZip(db: Db, job: typeof schema.semestaExportJob
 }
 
 function filtersForJob(filters: SemestaExportFilters): TicketListFilters {
+	if (filters.report === 'detail_wo_hi') {
+		if (!filters.resolvedAtFrom || !filters.resolvedAtBefore) throw new Error('export_filters_invalid');
+		return { population: 'current', resolvedAtFrom: new Date(filters.resolvedAtFrom), resolvedAtBefore: new Date(filters.resolvedAtBefore) };
+	}
 	const resolved = resolveSemestaFilters({ period: 'all',
 		...(filters.statusDateFrom && filters.statusDateTo ? { statusDateFrom: filters.statusDateFrom, statusDateTo: filters.statusDateTo } : {}),
 		...(filters.lifecycle ? { lifecycle: filters.lifecycle } : {}), ...(filters.status ? { status: filters.status } : {}),
@@ -242,13 +258,16 @@ async function processJob(db: Db, job: typeof schema.semestaExportJobs.$inferSel
 		if (!authorization || !authorization.permissions.has(EXPORT_READER_PERMISSION) || authorization.scopeVersion !== job.scopeVersion ||
 			!authorization.globalScope || !authorization.permissions.has(SOURCE_EXPORT_PERMISSION)) throw new Error('authorization_changed');
 		stage = 'filter_validation';
-		const filters = filtersForJob(decodeJobFilters(job.filters));
+		const storedFilters = decodeJobFilters(job.filters);
+		if (storedFilters.report === 'detail_wo_hi' && job.format !== 'csv_zip') throw new Error('export_filters_invalid');
+		const filters = filtersForJob(storedFilters);
 		stage = 'file_generation';
 		const count = job.format === 'xlsx'
 			? await writeXlsx(db, job, authorization, filters, tempPath, workerId)
 			: job.format === 'source_zip'
 				? await writeSourcePayloadZip(db, job, authorization, filters, tempPath, workerId)
 				: await writeCsvZip(db, job, authorization, filters, tempPath, workerId);
+		if (storedFilters.report === 'detail_wo_hi' && count !== storedFilters.expectedRows) throw new Error('detail_wo_hi_row_count_changed');
 		stage = 'file_finalize';
 		const fileInfo = await stat(tempPath);
 		artifactPath = join(directory, artifactKey);
@@ -269,7 +288,9 @@ async function processJob(db: Db, job: typeof schema.semestaExportJobs.$inferSel
 			if (!persisted) await removeExportFile(artifactPath, job.id);
 		}
 		try {
-			await failSemestaExportJob(db, job.id, workerId, error instanceof Error && error.message === 'authorization_changed' ? 'authorization_changed' : 'export_failed');
+			const failureCode = error instanceof Error && error.message === 'authorization_changed' ? 'authorization_changed'
+				: error instanceof Error && error.message === 'detail_wo_hi_row_count_changed' ? 'row_count_changed' : 'export_failed';
+			await failSemestaExportJob(db, job.id, workerId, failureCode);
 		} catch (failureError: unknown) {
 			console.error({ event: 'semesta_export_job_failure_record_failed', jobId: job.id, ...(safeDriverCode(failureError) ? { driverErrorCode: safeDriverCode(failureError) } : {}) });
 		}

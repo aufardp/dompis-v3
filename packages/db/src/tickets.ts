@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, gt, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, gt, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import { joinedTicketAccessPredicate, preselectedTicketAccessPredicate, selectAuthorizedWorkzoneIds, ticketAccessPredicate, type AuthorizationContext, type TicketAuthorizationContext } from './authorization';
 import * as schema from './schema';
@@ -502,6 +502,18 @@ export async function getTicketOverview(
 	delete validationFilters.resolvedAtBefore;
 	const needsValidation = await countTicketsNeedingValidation(database, context, validationFilters);
 	return { ...overview, needsValidation };
+}
+
+/** Exact base-table count using the same authorization and population predicates as the ticket list/export. */
+export async function countTicketsForFilters(
+	database: TicketReader,
+	context: AuthorizationContext,
+	filters: TicketListFilters
+): Promise<number> {
+	const [row] = await database.select({ total: count() }).from(schema.tickets)
+		.where(and(...buildPreselectedTicketPredicates(context, filters)));
+	if (!row) throw new Error('ticket_count_query_returned_no_row');
+	return row.total;
 }
 
 /** Read only operational sync state; this projection never includes ticket identity or payload data. */

@@ -46,7 +46,7 @@ export {
 export { createSession, findActiveLoginIdentity, revokeSession } from './authentication';
 export { createOrResumeIncidentBatch, getIncidentBatchForCreator, IncidentBatchConflictError } from './sync-ingestion-batches';
 export type { IncidentBatchItemView, IncidentBatchView } from './sync-ingestion-batches';
-export { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, buildTicketPredicates, type TicketListFilters, type TicketListPosition } from './tickets';
+export { findTicketDetail, getTicketOverview, countTicketsForFilters, getTicketSyncHealth, listTickets, buildTicketPredicates, type TicketListFilters, type TicketListPosition } from './tickets';
 export { getSemestaTrends, getWorkorderMatrix, getWorkorderHourlyClose, getSemestaFilterValues, listScopedSemestaOrganizationOptions, listSemestaExportRows, listSemestaSourceExportRows, type SemestaOrganizationLevel } from './reports';
 export { createSemestaExportJob, getSemestaExportJobForCreator, listSemestaExportJobsForCreator, listUnexpiredSemestaExportArtifactKeys, claimSemestaExportJob, reportSemestaExportProgress, completeSemestaExportJob, failSemestaExportJob, expireSemestaExportJobs, SemestaExportLimitError, type SemestaExportFormat, type SemestaExportJobView, type SemestaExportStatus } from './semesta-export-jobs';
 export {

@@ -394,6 +394,7 @@ export const syncIngestionBatchItems = pgTable('sync_ingestion_batch_items', {
 ]);
 
 export interface SemestaExportFilters {
+	readonly report?: 'detail_wo_hi';
 	readonly period: '30d' | '90d' | 'ytd' | 'all' | 'custom';
 	readonly dateFrom: string | null;
 	readonly dateTo: string | null;
@@ -414,6 +415,9 @@ export interface SemestaExportFilters {
 	readonly branchId?: string;
 	readonly serviceAreaId?: string;
 	readonly workzoneId?: string;
+	readonly resolvedAtFrom?: string;
+	readonly resolvedAtBefore?: string;
+	readonly expectedRows?: number;
 }
 
 export const semestaExportJobs = pgTable('semesta_export_jobs', {

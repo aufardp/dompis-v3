@@ -15,7 +15,7 @@
 		jenisTiket1: string | null; jenisTiket2: string | null; displayedMaxTtrAt: string | null;
 		workzone: { id: string; code: string; name: string; serviceArea: string; branch: string };
 	};
-	type PagedResponse = { asOf: string; items: ReportTicket[]; nextCursor: string | null; total?: number; dateFrom?: string | null; dateTo?: string | null; population?: string };
+	type PagedResponse = { asOf: string; items: ReportTicket[]; nextCursor: string | null; total?: number; dateFrom?: string | null; dateTo?: string | null; population?: string; resolvedAtFrom?: string; resolvedAtBefore?: string };
 	type SemestaResponse = {
 		period: string; dateFrom: string | null; dateTo: string | null; asOf: string; total: number;
 		lifecycle: { open: number; closed: number; unknown: number };
@@ -42,7 +42,8 @@
 	let statusDateFrom = $state(''); let statusDateTo = $state('');
 	let lifecycle = $state(''); let status = $state(''); let bucket = $state(''); let kpiSeg = $state('');
 	let jenisTiket1 = $state(''); let jenisTiket2 = $state(''); let incident = $state('');
-	let exports = $state<Array<{ id: string; format: string; status: string; rowsWritten: number; expiresAt: string; failureCode: string | null }>>([]);
+	let exports = $state<Array<{ id: string; format: string; status: string; rowsWritten: number; expiresAt: string; failureCode: string | null; report: 'semesta' | 'detail_wo_hi'; expectedRows: number | null }>>([]);
+	let detailExports = $derived(exports.filter((job) => job.report === 'detail_wo_hi'));
 	let exportBusy = $state(false);
 	let downloadingExportId = $state<string | null>(null);
 	let canCreateFullExport = $state(false);
@@ -177,6 +178,7 @@
 				const result = await request<PagedResponse>('/reports/detail-wo-hi');
 				if (generation !== loadGeneration) return;
 				page = result; items = result.items;
+				await loadExports();
 			}
 		} catch (error: unknown) {
 			if (generation === loadGeneration) errorMessage = error instanceof Error ? error.message : 'Laporan tidak dapat dimuat.';
@@ -223,7 +225,7 @@
 	}
 	async function downloadExport(job: (typeof exports)[number]): Promise<void> {
 		const extension = job.format === 'xlsx' ? 'xlsx' : job.format === 'source_zip' ? 'source.zip' : 'csv.zip';
-		const filename = `semesta-${job.id}.${extension}`;
+		const filename = `${job.report === 'detail_wo_hi' ? 'detail-wo-hi' : 'semesta'}-${job.id}.${extension}`;
 		const url = `/reports/semesta/exports/${job.id}/download`;
 		const pickerWindow = window as Window & {
 			showSaveFilePicker?: (options: {
@@ -277,6 +279,28 @@
 		} catch (error: unknown) { errorMessage = error instanceof Error ? error.message : 'Ekspor gagal dibuat.'; }
 		finally { exportBusy = false; }
 	}
+	async function queueDetailExport(): Promise<void> {
+		if (!page?.resolvedAtFrom || !page.resolvedAtBefore || page.total === undefined) {
+			errorMessage = 'Muat ulang Detail WO HI sebelum membuat file.';
+			return;
+		}
+		exportBusy = true; errorMessage = '';
+		try {
+			const csrf = await csrfToken();
+			const response = await fetch('/reports/detail-wo-hi/exports', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+				headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+				body: JSON.stringify({ resolvedAtFrom: page.resolvedAtFrom, resolvedAtBefore: page.resolvedAtBefore, expectedRows: page.total }) });
+			if (!response.ok) {
+				const result = await response.json().catch(() => null) as { error?: string } | null;
+				const message = result?.error === 'active_export_limit' ? 'Masih ada dua ekspor aktif. Tunggu sampai salah satunya selesai.'
+					: result?.error === 'export_storage_unavailable' ? 'Penyimpanan ekspor belum dikonfigurasi.'
+						: `Ekspor Detail WO HI gagal dibuat (${response.status}).`;
+				throw new Error(message);
+			}
+			await loadExports();
+		} catch (error: unknown) { errorMessage = error instanceof Error ? error.message : 'Ekspor Detail WO HI gagal dibuat.'; }
+		finally { exportBusy = false; }
+	}
 	async function retryExport(job: (typeof exports)[number]): Promise<void> {
 		exportBusy = true; errorMessage = '';
 		try {
@@ -292,9 +316,6 @@
 			await loadExports();
 		} catch (error: unknown) { errorMessage = error instanceof Error ? error.message : 'Ekspor ulang gagal.'; }
 		finally { exportBusy = false; }
-	}
-	function exportUrl(): string {
-		return '/reports/detail-wo-hi.csv';
 	}
 	function clearFilters(): void {
 		dateFrom=''; dateTo=''; period='30d'; statusDateFrom=''; statusDateTo=''; lifecycle=''; status=''; bucket=''; kpiSeg='';
@@ -317,8 +338,23 @@
 	function exportFailureLabel(code: string | null): string {
 		if (!code) return '';
 		if (code === 'authorization_changed') return 'Izin akses berubah. Buat ekspor baru.';
+		if (code === 'row_count_changed') return 'Jumlah tiket berubah sejak tabel dimuat. Muat ulang Detail WO HI lalu buat file baru.';
 		if (code === 'export_failed') return 'File gagal dibuat. Coba lagi.';
 		return 'File gagal dibuat. Coba lagi.';
+	}
+	function detailExportPercent(job: (typeof exports)[number]): number {
+		if (job.status === 'succeeded') return 100;
+		if (job.expectedRows === null) return 0;
+		if (job.expectedRows === 0) return job.status === 'running' ? 99 : 0;
+		return Math.min(99, Math.floor(job.rowsWritten / job.expectedRows * 100));
+	}
+	function detailExportProgressLabel(job: (typeof exports)[number]): string {
+		if (job.status === 'queued') return 'Menunggu giliran diproses.';
+		if (job.rowsWritten > (job.expectedRows ?? 0)) return 'Jumlah baris melebihi total tabel; ekspor sedang dibatalkan.';
+		if (job.status === 'running' && job.expectedRows !== null && job.rowsWritten >= job.expectedRows) return 'Menyiapkan berkas untuk diunduh.';
+		const expected = job.expectedRows?.toLocaleString('id-ID') ?? '…';
+		if (job.status === 'succeeded') return `${expected} dari ${expected} tiket`;
+		return `${job.rowsWritten.toLocaleString('id-ID')} dari ${expected} tiket`;
 	}
 	function dateRangeLabel(from: string, to: string): string {
 		if (!from || !to) return 'belum dipilih';
@@ -467,8 +503,9 @@
 					<h3>Antrean ekspor</h3>
 					{#if exports.length}
 						<div class="export-queue">{#each exports as job}<article class="export-job">
-							<div class="export-job-info"><div class="export-job-title"><strong>{exportFormatLabel(job.format)}</strong><span class:ready={job.status === 'succeeded'} class:failed={job.status === 'failed'} class="export-status">{exportStatusLabel(job.status)}</span></div>
-								<p>{job.rowsWritten.toLocaleString('id-ID')} tiket{job.status === 'succeeded' ? ` · tersedia sampai ${formatDate(job.expiresAt)}` : ''}</p>
+							<div class="export-job-info"><div class="export-job-title"><strong>{job.report === 'detail_wo_hi' ? 'Detail WO HI · ' : ''}{exportFormatLabel(job.format)}</strong><span class:ready={job.status === 'succeeded'} class:failed={job.status === 'failed'} class="export-status">{exportStatusLabel(job.status)}</span></div>
+								<p>{detailExportProgressLabel(job)}{job.status === 'succeeded' ? ` · tersedia sampai ${formatDate(job.expiresAt)}` : ''}</p>
+								{#if job.status === 'queued' || job.status === 'running'}<div class="export-progress" role="progressbar" aria-label="Progres pembuatan CSV Detail WO HI" aria-valuemin="0" aria-valuemax="100" aria-valuenow={detailExportPercent(job)}><span style={`width: ${detailExportPercent(job)}%`}></span></div><small class="export-progress-percent">{detailExportPercent(job)}%</small>{/if}
 								{#if job.failureCode}<p class="export-error">{exportFailureLabel(job.failureCode)}</p>{/if}</div>
 							<div class="export-job-actions">{#if job.status === 'succeeded'}<button class="cell-button" onclick={() => downloadExport(job)} disabled={downloadingExportId !== null}>{downloadingExportId === job.id ? 'Menyiapkan file…' : 'Unduh file'}</button>{:else if job.status === 'failed'}<button class="cell-button" onclick={() => retryExport(job)} disabled={exportBusy}>Coba lagi</button>{/if}</div>
 						</article>{/each}</div>
@@ -477,9 +514,28 @@
 				</section>
 			{/if}
 		{:else if view === 'detail'}
-			<div class="filters"><span>Populasi: aktif + ditutup hari ini</span><a class="export" href={exportUrl()}>Unduh CSV</a></div>
+			<div class="filters"><span>Data mencakup tiket yang masih aktif dan tiket yang ditutup hari ini.</span></div>
+			{#if canCreateFullExport}
+				<section class="panel export-panel">
+					<div class="panel-heading"><div><h2>Unduh Detail WO HI</h2><p class="panel-note">CSV lengkap 54 kolom untuk {page?.total?.toLocaleString('id-ID') ?? '…'} tiket pada tabel di bawah.</p></div></div>
+					<div class="export-actions"><button class="export-action primary-action" type="button" disabled={exportBusy || !page} onclick={queueDetailExport}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat CSV lengkap'}</button></div>
+					<p class="panel-note export-note">File hanya memuat tiket yang tercakup di tabel ini. Jika jumlah tiket berubah sebelum file dibuat, ekspor akan gagal dan meminta Anda memuat ulang tabel.</p>
+					<h3>Antrean ekspor Detail WO HI</h3>
+					{#if detailExports.length}
+						<div class="export-queue">{#each detailExports as job}<article class="export-job">
+							<div class="export-job-info"><div class="export-job-title"><strong>CSV lengkap · Detail WO HI</strong><span class:ready={job.status === 'succeeded'} class:failed={job.status === 'failed'} class="export-status">{exportStatusLabel(job.status)}</span></div>
+								<p>{job.rowsWritten.toLocaleString('id-ID')} tiket{job.status === 'succeeded' ? ` · tersedia sampai ${formatDate(job.expiresAt)}` : ''}</p>
+								{#if job.failureCode}<p class="export-error">{exportFailureLabel(job.failureCode)}</p>{/if}</div>
+							<div class="export-job-actions">{#if job.status === 'succeeded'}<button class="cell-button" onclick={() => downloadExport(job)} disabled={downloadingExportId !== null}>{downloadingExportId === job.id ? 'Menyiapkan file…' : 'Unduh file'}</button>{:else if job.status === 'failed' && job.failureCode !== 'row_count_changed'}<button class="cell-button" onclick={() => retryExport(job)} disabled={exportBusy}>Coba lagi</button>{/if}</div>
+						</article>{/each}</div>
+					{:else}<p class="empty-queue">Belum ada file Detail WO HI.</p>{/if}
+					<p class="panel-note sensitive-note">File berisi data pelanggan dan hanya tersedia untuk superadmin dengan akses global.</p>
+				</section>
+			{:else}
+				<p class="filters">Ekspor lengkap 54 kolom tersedia untuk superadmin dengan akses global.</p>
+			{/if}
 		{:else}
-			<div class="filters"><span>Populasi: aktif + ditutup hari ini</span></div>
+			<div class="filters"><span>Data mencakup tiket yang masih aktif dan tiket yang ditutup hari ini.</span></div>
 		{/if}
 		{#if loading}<div class="state">Memuat laporan…</div>{/if}
 		{#if errorMessage}<div class="state error" role="alert">{errorMessage}</div>{/if}
@@ -561,13 +617,12 @@
 	.filter-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 	.filters label { display: grid; gap: 5px; color: var(--text); font-size: 12px; }
 	.filters input,.filters select { width: 100%; min-height: 40px; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; color: var(--text); background: var(--canvas); font: inherit; }
-	.primary,.export { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; border: 0; border-radius: 6px; padding: 0 13px; background: var(--primary); color: #fff; text-decoration: none; font: inherit; font-size: 13px; cursor: pointer; }
+	.primary { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; border: 0; border-radius: 6px; padding: 0 13px; background: var(--primary); color: #fff; text-decoration: none; font: inherit; font-size: 13px; cursor: pointer; }
 	.primary:hover:not(:disabled) { background: var(--primary-deep); }
 	.primary:disabled { opacity: .55; cursor: wait; }
 	.filter-actions { display: flex; align-items: center; gap: 9px; padding-top: 2px; }
 	.secondary { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 6px; padding: 0 13px; background: transparent; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 	.secondary:hover { background: var(--raised); }
-	.export { margin-left: auto; border: 1px solid var(--line); background: transparent; color: var(--text); }
 	.summary-card,.panel { border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
 	.summary-card { display: grid; gap: 8px; padding: 16px 18px; }
 	.summary-card span,.panel-note { color: var(--muted); font-size: 12px; }
@@ -612,6 +667,9 @@
 	.export-job-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--text); font-size: 13px; }
 	.export-job-info > p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 	.export-job-info > .export-error { color: var(--danger-text); }
+	.export-progress { height: 7px; margin-top: 9px; overflow: hidden; border-radius: 999px; background: var(--raised); }
+	.export-progress span { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width 650ms ease; }
+	.export-progress-percent { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 	.export-status { display: inline-flex; align-items: center; min-height: 22px; border-radius: 99px; padding: 0 8px; background: var(--raised); color: var(--muted); font-size: 11px; font-weight: 650; }
 	.export-status.ready { background: color-mix(in srgb, #25836d 12%, var(--surface)); color: #25836d; }
 	.export-status.failed { background: color-mix(in srgb, #bd4356 12%, var(--surface)); color: var(--danger-text); }

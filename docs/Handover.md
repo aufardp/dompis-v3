@@ -6585,3 +6585,33 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: halaman login kini memiliki hirarki produk dan form yang lebih jelas, pengenalan area kerja berbasis ikon, label akses internal, tombol ganti tema yang lebih mudah dikenali, kontrol input/password, umpan balik status, dan bantuan akun. Layout dioptimalkan untuk desktop dan mobile; pada layar kecil area daftar produk disederhanakan agar form serta bantuan tetap terlihat. Kontras tema terang diperbaiki pada logo, tombol masuk/nonaktif, tautan lewati, dan pesan error. Alur autentikasi, izin, serta perilaku sesi tetap sama.
 - QA visual: diperiksa melalui Chrome headless pada viewport mobile 390×844 dengan tema terang. Tidak ada overflow horizontal; ukuran dokumen 390×844. Screenshot lokal: `/private/tmp/dompis-login-light-final.png`.
 - Verifikasi: `bun run typecheck:web` lulus (0 error, 0 warning); `bun run build:web` lulus; `git diff --check` lulus. Tes aplikasi tidak dijalankan.
+
+## 2026-12-14 WIB — Perjelas deskripsi populasi Rekap Workorder
+
+- Permintaan: ganti frasa teknis “Populasi: aktif + ditutup hari ini” dengan bahasa Indonesia yang mudah dipahami.
+- Perubahan: label pada kedua tampilan Rekap Workorder kini berbunyi “Data mencakup tiket yang masih aktif dan tiket yang ditutup hari ini.” Logika dan cakupan data tidak berubah.
+- Verifikasi: pencarian memastikan frasa lama tidak tersisa di halaman; `git diff --check` lulus. Typecheck/build tidak dijalankan untuk perubahan teks saja.
+
+## 2026-12-14 WIB — Bandingkan ekspor Detail WO HI dengan Semesta
+
+- Pertanyaan: apakah hasil unduh Detail WO HI selengkap ekspor Semesta?
+- Temuan: belum setara. Detail WO HI hanya menyediakan unduhan CSV langsung, dibatasi maksimum 50.000 tiket per ekspor, dan berisi 15 kolom ringkas (`Incident`, status/lifecycle/bucket, jenis tiket, empat timestamp terkait, TTR, workzone, service area, branch). Ekspor lengkap Semesta menyediakan antrean CSV ZIP, Excel, dan data sumber NOSSA; spreadsheet lengkapnya memetakan 54 kolom termasuk ringkasan, pelanggan/kontak, solusi, worklog, klasifikasi, dan data SLA, sementara paket sumber menyertakan payload NOSSA tersimpan.
+- Cakupan Detail WO HI memakai populasi laporan “aktif + ditutup hari ini” dan akses tetap mengikuti scope akun. Ekspor Semesta lengkap tersedia untuk superadmin dengan akses global dan mengikuti filter Semesta. Jadi cakupan/filter serta formatnya memang berbeda.
+- Verifikasi: perbandingan statis UI, route API, generator CSV, query DB, dan worker Semesta. Tidak ada kode atau data aplikasi yang diubah; `git diff --check` lulus.
+
+## 2026-12-14 WIB — Samakan ekspor Detail WO HI dengan CSV lengkap Semesta
+
+- Permintaan: ekspor Detail WO HI memakai 54 kolom Semesta dan jumlah tiketnya harus sama dengan total tabel.
+- Perubahan: tautan CSV langsung yang dibatasi 50.000 baris diganti dengan job CSV ZIP pada antrean ekspor worker yang sama dengan Semesta. Job memakai pemetaan 54 kolom yang sama; nama file dan entri ZIP menyebut `detail-wo-hi.csv`. API Detail mengembalikan batas waktu WIB yang dipakai tabel; UI mengirim batas tersebut dan total tiket tabel saat membuat job. Worker menghasilkan semua baris dengan query yang scope/populasinya sama, lalu menandai job gagal bila jumlah hasil berbeda dari total tabel yang dikirim. Tidak ada batas 50.000 baris untuk job ini.
+- Keamanan: kolom tambahan memuat data pelanggan. Pembuatan, retry, worker, dan unduhan memakai gerbang superadmin global `tickets.read` + `sync.manage`, creator-only, audit unduh, dan retensi 24 jam yang sama dengan Semesta. Perubahan ini tidak menambah izin ekspor bagi akun berscope biasa. Aturan dicatat di `docs/Security.md`.
+- Data/schema: tidak ada migrasi. Filter job JSONB ditambah discriminator Detail WO HI, batas waktu resolusi, dan total baris yang diharapkan.
+- Verifikasi: `bun run typecheck` lulus (web tanpa warning; API dan worker lulus); `bun run build` lulus; `git diff --check` lulus. Tes aplikasi tidak dijalankan. Belum dilakukan uji integrasi job memakai DB disposable; validasi jumlah dilakukan oleh worker saat ekspor.
+- Risiko/batas: bila jumlah tiket berubah antara pemuatan tabel dan pemrosesan job, job sengaja gagal dan meminta tabel dimuat ulang. Tidak mengklaim file berhasil dibuat tanpa menjalankan job pada lingkungan aplikasi.
+
+## 2026-12-14 WIB — Hentikan ekspor Detail WO HI saat progres melewati total
+
+- Laporan: progres job Detail WO HI sempat menunjukkan 155.000 tiket sementara total tabel sekitar 110.181.
+- Temuan: `rowsWritten` adalah progres batch saat job masih berjalan; pemeriksaan total di worker sebelumnya baru dijalankan setelah semua batch selesai. Jadi progres dapat melewati total tabel, walaupun job tidak boleh berhasil diunduh dengan jumlah berbeda. Local `.env` tidak mengaktifkan `TICKET_CURRENT_ROLLUPS`; nilai produksi tidak diperiksa. Untuk menghindari sumber hitung berbeda, total Detail WO HI kini dihitung langsung dari tabel tiket memakai filter/scope yang sama dengan ekspor.
+- Perubahan: worker berhenti sebelum menulis batch yang akan melewati total yang diharapkan; pemeriksaan final tetap memastikan jumlah persis sama. Antrean Detail menampilkan jumlah aktual/target dan progress bar persentase, menahan 100% sampai file siap, serta memberi status jika progres melewati target.
+- Verifikasi: `bun run typecheck` lulus (web 0 error/0 warning; API/worker lulus), `bun run build` lulus, `git diff --check` lulus. Tes integrasi tidak dijalankan; tidak ada job nyata yang diproses pada lingkungan data aplikasi.
+- Risiko/batas: hitungan langsung dari tiket berpotensi lebih mahal dibanding rollup untuk populasi besar; belum ada query plan atau benchmark lingkungan target. File yang sedang dikerjakan worker lama hanya akan mendapat perilaku penghentian baru setelah worker menjalankan versi terbarukan.
