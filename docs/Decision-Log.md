@@ -994,3 +994,10 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Status: owner-approved by request to rename Status Date and add a free Reported Date range with a month-to-date default for ticket rows.
 - Decision: `Periode ringkasan` continues to filter Semesta totals/trends using `reported_at`. A separate `Reported Date` from/to range controls the ticket table, pagination, and queued exports; its default is the first day of the current Jakarta month through today and it can span any valid date range. `Status Date` from/to continues to filter on the latest stored NOSSA `Status_Date` (`status_at`). Other ticket filters and authorization/scope predicates remain in effect.
 - Consequences: no database migration. URLs preserve both the summary period and the independent ticket range. Summary totals and ticket table row counts may differ when their date ranges differ; the UI labels that distinction.
+
+## ADR-107 — Grant ticket and report read access to selected roles (2026-12-14 WIB)
+
+- Status: owner-approved by explicit request to allow `team_leader`, `helpdesk`, and `officer` to access Ticket Management, Semesta, Rekap Workorder, and Detail WO HI.
+- Decision: grant the existing `tickets.read` permission to those three roles; retain the existing `superadmin` grant. The operational navigation is displayed only for sessions with `tickets.read`.
+- Security: all data and report endpoints continue to enforce `tickets.read` and the user's effective server-side scope. `teknisi` and `senior_leader` receive no grant from this decision.
+- Consequences: additive data-only migration; no schema or ticket data changes. The migration must be applied through the reviewed deployment process before production role access changes.

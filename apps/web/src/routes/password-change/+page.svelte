@@ -64,7 +64,7 @@
 			<form onsubmit={changePassword}>
 				<label>Password baru<input bind:value={password} type="password" minlength="8" maxlength="1024" autocomplete="new-password" required /></label>
 				<label>Ulangi password baru<input bind:value={passwordConfirm} type="password" minlength="8" maxlength="1024" autocomplete="new-password" required /></label>
-				<p class="hint">Minimal 8 karakter dan tidak boleh sama dengan username.</p>
+				<p class="hint">Minimal 8 karakter, tidak boleh sama dengan username, dan isi kedua kolom dengan password yang sama. Tombol aktif setelah semua syarat terpenuhi.</p>
 				<button type="submit" disabled={submitting || password.length < 8 || password !== passwordConfirm || password === username}>{submitting ? 'Menyimpan…' : 'Simpan password baru'}</button>
 			</form>
 		{/if}

@@ -6615,3 +6615,18 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: worker berhenti sebelum menulis batch yang akan melewati total yang diharapkan; pemeriksaan final tetap memastikan jumlah persis sama. Antrean Detail menampilkan jumlah aktual/target dan progress bar persentase, menahan 100% sampai file siap, serta memberi status jika progres melewati target.
 - Verifikasi: `bun run typecheck` lulus (web 0 error/0 warning; API/worker lulus), `bun run build` lulus, `git diff --check` lulus. Tes integrasi tidak dijalankan; tidak ada job nyata yang diproses pada lingkungan data aplikasi.
 - Risiko/batas: hitungan langsung dari tiket berpotensi lebih mahal dibanding rollup untuk populasi besar; belum ada query plan atau benchmark lingkungan target. File yang sedang dikerjakan worker lama hanya akan mendapat perilaku penghentian baru setelah worker menjalankan versi terbarukan.
+
+## 2026-12-14 10:45 WIB — Jelaskan syarat tombol ganti password
+
+- Temuan: tombol simpan pada halaman forced password change memang dinonaktifkan sampai kedua kolom berisi nilai yang sama, password baru minimal 8 karakter, dan nilainya berbeda dari username. Petunjuk sebelumnya belum menyebut syarat kecocokan kedua kolom.
+- Perubahan: petunjuk form kini menyatakan seluruh syarat yang membuat tombol aktif.
+- Verifikasi: inspeksi kondisi tombol dan handler di `apps/web/src/routes/password-change/+page.svelte`; tes/build tidak dijalankan.
+- Risiko/batas: tidak mengubah validasi API atau aturan password.
+
+## 2026-12-14 10:50 WIB — Beri akses baca tiket dan laporan ke role terpilih
+
+- Keputusan owner: role `team_leader`, `helpdesk`, dan `officer` boleh mengakses Ticket Management, Semesta, Rekap Workorder, dan Detail WO HI. `superadmin` tetap memiliki akses; role `teknisi` dan `senior_leader` tidak mendapat grant dari keputusan ini.
+- Perubahan: migration data-only `0025_grant_ticket_read_operational_roles.sql` memberi `tickets.read` kepada tiga role tersebut. AppShell hanya menampilkan menu operasional untuk sesi dengan permission `tickets.read`. Security, PRD, dan ADR-107 diperbarui.
+- Keamanan: semua route API tetap memeriksa permission dan effective data scope server-side. Tidak ada perubahan pada user, scope, tiket, atau schema.
+- Verifikasi: inspeksi route report/ticket yang seluruhnya memakai `tickets.read`; `git diff --check` dijalankan. Tes/typecheck/build dan migration tidak dijalankan. Migration belum diterapkan ke database lokal maupun production.
+- Risiko/lanjutan: deploy migration sebelum mengharapkan akses role baru; akun yang grant scope-nya kosong tetap tidak memperoleh data karena scope deny-by-default.

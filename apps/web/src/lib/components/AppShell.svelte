@@ -169,25 +169,27 @@ import download from '@iconify-icons/lucide/download';
 			<span class="brand-mark">D</span><span class="brand-name">DOMPIS</span>
 			<span class="brand-edition">OPERATIONS</span>
 		</a>
-		<div class="nav-group">
-			<p class="nav-heading">Ruang kerja</p>
-			<nav aria-label="Menu utama">
-				{#each primaryLinks as link (link.href)}
-					<a href={link.href} class:active={linkIsActive(link)} aria-current={link.href === '/ticket-management' ? currentPath === link.href ? 'page' : undefined : linkIsActive(link) ? 'page' : undefined} onclick={(event) => { event.preventDefault(); drawerOpen = false; void goto(link.href); }}>
-						<Icon icon={link.icon} width="19" height="19" aria-hidden="true" /><span>{link.label}</span>
-					</a>
-					{#if link.href === '/ticket-management'}
-						<div class="bucket-links" aria-label="Bucket ticket">
-							{#each ticketManagementBuckets as bucket (bucket.value)}
-								<a href={bucket.href} class:active={currentPath === bucket.href} aria-current={currentPath === bucket.href ? 'page' : undefined} onclick={() => drawerOpen = false}>
-									<Icon icon={bucketIcons[bucket.value]} width="16" height="16" aria-hidden="true" /><span>{bucket.label}</span>
-								</a>
-							{/each}
-						</div>
-					{/if}
-				{/each}
-			</nav>
-		</div>
+		{#if session?.permissions.includes('tickets.read')}
+			<div class="nav-group">
+				<p class="nav-heading">Ruang kerja</p>
+				<nav aria-label="Menu utama">
+					{#each primaryLinks as link (link.href)}
+						<a href={link.href} class:active={linkIsActive(link)} aria-current={link.href === '/ticket-management' ? currentPath === link.href ? 'page' : undefined : linkIsActive(link) ? 'page' : undefined} onclick={(event) => { event.preventDefault(); drawerOpen = false; void goto(link.href); }}>
+							<Icon icon={link.icon} width="19" height="19" aria-hidden="true" /><span>{link.label}</span>
+						</a>
+						{#if link.href === '/ticket-management'}
+							<div class="bucket-links" aria-label="Bucket ticket">
+								{#each ticketManagementBuckets as bucket (bucket.value)}
+									<a href={bucket.href} class:active={currentPath === bucket.href} aria-current={currentPath === bucket.href ? 'page' : undefined} onclick={() => drawerOpen = false}>
+										<Icon icon={bucketIcons[bucket.value]} width="16" height="16" aria-hidden="true" /><span>{bucket.label}</span>
+									</a>
+								{/each}
+							</div>
+						{/if}
+					{/each}
+				</nav>
+			</div>
+		{/if}
 		{#if adminLinks().length}
 			<div class="nav-group admin-group">
 				<p class="nav-heading">Administrasi</p>
