@@ -17,7 +17,13 @@
 	};
 	type PagedResponse = { asOf: string; items: ReportTicket[]; nextCursor: string | null; total?: number; dateFrom?: string | null; dateTo?: string | null; population?: string; resolvedAtFrom?: string; resolvedAtBefore?: string };
 	class ReportRequestError extends Error {
-		constructor(message: string, readonly status: number, readonly code: string | null) { super(message); }
+		readonly status: number;
+		readonly code: string | null;
+		constructor(message: string, status: number, code: string | null) {
+			super(message);
+			this.status = status;
+			this.code = code;
+		}
 	}
 	type SemestaResponse = {
 		period: string; dateFrom: string | null; dateTo: string | null; asOf: string; total: number;

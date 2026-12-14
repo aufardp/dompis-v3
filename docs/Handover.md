@@ -6653,3 +6653,10 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Cursor user dan organisasi berbasis ID stabil dan tidak terpengaruh restart API. Filter opsi yang hanya menampilkan 50 pilihan memberi petunjuk untuk mempersempit pencarian; opsi workzone menyediakan pemuatan berikutnya.
 - Verifikasi: inspeksi source pagination dan `git diff --check` lulus. Tes, typecheck, build, dan browser QA tidak dijalankan.
 - Batas: pemulihan cursor laporan/Audit Log memuat ulang halaman pertama; halaman lama yang sedang dilihat tidak dipertahankan setelah restart API.
+
+## 2026-12-14 WIB — Perbaiki sintaks error pada build laporan
+
+- Laporan deploy: build Svelte gagal pada `ReportRequestError` karena Svelte compiler tidak menerima TypeScript parameter properties (`readonly` di parameter constructor) tanpa preprocessing script.
+- Perubahan: deklarasikan `status` dan `code` sebagai properti class dan tetapkan nilainya di constructor.
+- Verifikasi: `bun run build:web` dan `bun run build` lulus; build API juga selesai. Tidak ada tes aplikasi yang dijalankan.
+- Batas: perubahan sudah ada di workspace lokal, belum di-commit atau di-deploy.
