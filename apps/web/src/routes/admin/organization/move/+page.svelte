@@ -30,17 +30,17 @@
 		sourceNodes = sourceResult.nodes; parentNodes = parentResult.nodes; sourceMore = sourceResult.nextCursor !== null; parentMore = parentResult.nextCursor !== null;
 	}
 	async function selectMovableOrganizationLevel(value: MovableOrganizationLevel): Promise<void> { level = value; source = ''; destination = ''; preview = null; message = ''; try { await loadOrganizationNodeOptions(); } catch { message = 'Pilihan unit gagal dimuat.'; } }
-	async function loadOrganizationMoveImpactPage(after: string | null, pageNumber: number): Promise<void> { if (!source || !destination) { message = 'Pilih unit dan parent tujuan terlebih dahulu.'; return; }
-		const moving = sourceNodes.find((node) => node.id === source); if (moving?.parentId === destination) { message = 'Unit sudah berada di parent tujuan.'; return; }
+	async function loadOrganizationMoveImpactPage(after: string | null, pageNumber: number): Promise<boolean> { if (!source || !destination) { message = 'Pilih unit dan parent tujuan terlebih dahulu.'; return false; }
+		const moving = sourceNodes.find((node) => node.id === source); if (moving?.parentId === destination) { message = 'Unit sudah berada di parent tujuan.'; return false; }
 		busy = true; message = '';
 		try { const params = new URLSearchParams({ level, id: source, newParentId: destination }); if (after) params.set('after', after);
-			preview = await requestJson<OrganizationMoveImpactPreview>(`/api/admin/organization/move-impact?${params}`); page = pageNumber;
-		} catch (cause) { preview = null; message = cause instanceof Error && cause.message === 'http_404' ? 'Unit atau parent tidak aktif/tidak ditemukan.' : 'Pratinjau dampak gagal dimuat.'; }
+			preview = await requestJson<OrganizationMoveImpactPreview>(`/api/admin/organization/move-impact?${params}`); page = pageNumber; return true;
+		} catch (cause) { message = cause instanceof Error && cause.message === 'http_404' ? 'Unit atau parent tidak aktif/tidak ditemukan.' : 'Pratinjau dampak gagal dimuat.'; return false; }
 		finally { busy = false; }
 	}
 	async function previewOrganizationMoveImpact(): Promise<void> { cursors = [null]; await loadOrganizationMoveImpactPage(null, 0); }
-	async function loadNextOrganizationMoveImpactPage(): Promise<void> { if (!preview?.nextCursor) return; const value = [...cursors, preview.nextCursor]; cursors = value; await loadOrganizationMoveImpactPage(preview.nextCursor, page + 1); }
-	async function loadPreviousOrganizationMoveImpactPage(): Promise<void> { if (cursors.length < 2) return; const value = cursors.slice(0, -1); cursors = value; await loadOrganizationMoveImpactPage(value.at(-1) ?? null, Math.max(0, page - 1)); }
+	async function loadNextOrganizationMoveImpactPage(): Promise<void> { if (!preview?.nextCursor) return; const cursor = preview.nextCursor; if (await loadOrganizationMoveImpactPage(cursor, page + 1)) cursors = [...cursors, cursor]; }
+	async function loadPreviousOrganizationMoveImpactPage(): Promise<void> { if (cursors.length < 2) return; const value = cursors.slice(0, -1); if (await loadOrganizationMoveImpactPage(value.at(-1) ?? null, Math.max(0, page - 1))) cursors = value; }
 	async function submitOrganizationMove(event: SubmitEvent): Promise<void> { event.preventDefault(); if (!preview || saving) return; saving = true; message = ''; success = '';
 		try { const csrfResponse = await fetch('/auth/csrf', { credentials: 'same-origin', cache: 'no-store' }); if (!csrfResponse.ok) throw new Error('csrf');
 			const csrfResponsePayload = await csrfResponse.json() as { csrfToken?: unknown }; if (typeof csrfResponsePayload.csrfToken !== 'string') throw new Error('csrf');

@@ -16,6 +16,9 @@
 		workzone: { id: string; code: string; name: string; serviceArea: string; branch: string };
 	};
 	type PagedResponse = { asOf: string; items: ReportTicket[]; nextCursor: string | null; total?: number; dateFrom?: string | null; dateTo?: string | null; population?: string; resolvedAtFrom?: string; resolvedAtBefore?: string };
+	class ReportRequestError extends Error {
+		constructor(message: string, readonly status: number, readonly code: string | null) { super(message); }
+	}
 	type SemestaResponse = {
 		period: string; dateFrom: string | null; dateTo: string | null; asOf: string; total: number;
 		lifecycle: { open: number; closed: number; unknown: number };
@@ -106,13 +109,37 @@
 		const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
 		if (!response.ok) {
 			let requestId = response.headers.get('x-request-id');
+			let code: string | null = null;
 			try {
 				const body: unknown = await response.clone().json();
-				if (body && typeof body === 'object' && 'requestId' in body && typeof body.requestId === 'string') requestId = body.requestId;
+				if (body && typeof body === 'object') {
+					if ('requestId' in body && typeof body.requestId === 'string') requestId = body.requestId;
+					if ('error' in body && typeof body.error === 'string') code = body.error;
+				}
 			} catch { /* The proxy may return a non-JSON error page. */ }
-			throw new Error(`Permintaan laporan gagal (${response.status})${requestId ? ` · ID ${requestId}` : ''}.`);
+			throw new ReportRequestError(`Permintaan laporan gagal (${response.status})${requestId ? ` · ID ${requestId}` : ''}.`, response.status, code);
 		}
 		return await response.json() as T;
+	}
+	function reportPageUrl(cursor?: string): string {
+		if (selectedCell) {
+			const params = new URLSearchParams({ workzoneId: selectedCell.workzoneId });
+			if (selectedCell.bucket) params.set('bucket', selectedCell.bucket);
+			if (selectedCell.lifecycle) params.set('lifecycle', selectedCell.lifecycle);
+			if (selectedCell.kpiSeg) params.set('kpiSeg', selectedCell.kpiSeg);
+			if (selectedCell.detailType) params.set('detailType', selectedCell.detailType);
+			if (cursor) params.set('cursor', cursor);
+			return `/reports/rekap-workorder/drilldown?${params}`;
+		}
+		if (view === 'semesta') {
+			const params = new URLSearchParams(queryFilters());
+			if (cursor) params.set('cursor', cursor);
+			return `/reports/semesta/tickets?${params}`;
+		}
+		const params = new URLSearchParams();
+		if (cursor) params.set('cursor', cursor);
+		const query = params.toString();
+		return `/reports/detail-wo-hi${query ? `?${query}` : ''}`;
 	}
 	async function loadView(next: View = view) {
 		const generation = ++loadGeneration;
@@ -189,12 +216,16 @@
 		pageLoading = true;
 		errorMessage = '';
 		try {
-			const params = new URLSearchParams({ cursor: page.nextCursor });
-			if (view === 'semesta') new URLSearchParams(queryFilters()).forEach((value, key) => params.set(key, value));
-			const url = view === 'semesta' ? `/reports/semesta/tickets?${params}` : `/reports/detail-wo-hi?${params}`;
-			const next = await request<PagedResponse>(url);
+			const next = await request<PagedResponse>(reportPageUrl(page.nextCursor));
 			page = next; items = next.items;
 		} catch (error: unknown) {
+			if (error instanceof ReportRequestError && error.status === 400 && error.code === 'invalid_cursor') {
+				try {
+					const first = await request<PagedResponse>(reportPageUrl());
+					page = first; items = first.items;
+					return;
+				} catch { /* Show the original pagination error if the first page also fails. */ }
+			}
 			errorMessage = error instanceof Error ? error.message : 'Halaman berikutnya gagal dimuat.';
 		} finally { pageLoading = false; }
 	}
@@ -203,12 +234,7 @@
 		pageLoading = true;
 		errorMessage = '';
 		try {
-			const params = new URLSearchParams({ workzoneId: selection.workzoneId });
-			if (selection.bucket) params.set('bucket', selection.bucket);
-			if (selection.lifecycle) params.set('lifecycle', selection.lifecycle);
-			if (selection.kpiSeg) params.set('kpiSeg', selection.kpiSeg);
-			if (selection.detailType) params.set('detailType', selection.detailType);
-			page = await request<PagedResponse>(`/reports/rekap-workorder/drilldown?${params}`);
+			page = await request<PagedResponse>(reportPageUrl());
 			items = page.items;
 		} catch (error: unknown) {
 			errorMessage = error instanceof Error ? error.message : 'Drilldown gagal dimuat.';

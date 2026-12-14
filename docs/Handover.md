@@ -6616,6 +6616,13 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Verifikasi: `bun run typecheck` lulus (web 0 error/0 warning; API/worker lulus), `bun run build` lulus, `git diff --check` lulus. Tes integrasi tidak dijalankan; tidak ada job nyata yang diproses pada lingkungan data aplikasi.
 - Risiko/batas: hitungan langsung dari tiket berpotensi lebih mahal dibanding rollup untuk populasi besar; belum ada query plan atau benchmark lingkungan target. File yang sedang dikerjakan worker lama hanya akan mendapat perilaku penghentian baru setelah worker menjalankan versi terbarukan.
 
+## 2026-12-14 11:22 WIB — Sesuaikan tema gelap halaman Nossa Ingestion
+
+- Temuan: komponen halaman memakai banyak warna terang hard-coded untuk panel, textarea, tombol, ringkasan, dan header tabel, sehingga tidak mengikuti tema aplikasi.
+- Perubahan: warna komponen tersebut kini memakai token tema (`--surface`, `--canvas`, `--text`, `--muted`, `--line`, dan token status), yang berubah sesuai mode terang/gelap.
+- Verifikasi: pemeriksaan statis memastikan warna hard-coded terang sudah dihapus dari style; `git diff --check` lulus. Tes, typecheck, build, dan browser QA tidak dijalankan.
+- Risiko/batas: kontras visual aktual belum diperiksa di browser.
+
 ## 2026-12-14 10:45 WIB — Jelaskan syarat tombol ganti password
 
 - Temuan: tombol simpan pada halaman forced password change memang dinonaktifkan sampai kedua kolom berisi nilai yang sama, password baru minimal 8 karakter, dan nilainya berbeda dari username. Petunjuk sebelumnya belum menyebut syarat kecocokan kedua kolom.
@@ -6630,3 +6637,19 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Keamanan: semua route API tetap memeriksa permission dan effective data scope server-side. Tidak ada perubahan pada user, scope, tiket, atau schema.
 - Verifikasi: inspeksi route report/ticket yang seluruhnya memakai `tickets.read`; `git diff --check` dijalankan. Tes/typecheck/build dan migration tidak dijalankan. Migration belum diterapkan ke database lokal maupun production.
 - Risiko/lanjutan: deploy migration sebelum mengharapkan akses role baru; akun yang grant scope-nya kosong tetap tidak memperoleh data karena scope deny-by-default.
+
+## 2026-12-14 13:28 WIB — Pulihkan pagination dari cursor API kedaluwarsa
+
+- Laporan: perpindahan halaman Ticket Management menampilkan pesan daftar ticket gagal dimuat setelah API dikelola ulang.
+- Temuan: ticket cursor ditandatangani dengan secret acak saat API process dibuat. Cursor dari sebelum restart akan ditolak sebagai `invalid_request`; UI sebelumnya menampilkan error umum dan mengosongkan daftar.
+- Perubahan: jika request halaman lanjutan menerima 400 `invalid_request`, UI membuang cursor dan histori halaman, memperbarui URL tanpa cursor, lalu otomatis memuat ulang halaman pertama dengan filter yang sama.
+- Verifikasi: inspeksi alur cursor API/UI dan `git diff --check`; tes/typecheck/build tidak dijalankan.
+- Batas: kegagalan 400 pada cursor request juga memicu pemuatan halaman pertama; kesalahan lain seperti 500 tetap ditampilkan sebagai gagal muat.
+
+## 2026-12-14 13:36 WIB — Audit dan rapikan pagination halaman lain
+
+- Cakupan audit: Ticket Management, laporan (Semesta, Rekap Workorder drilldown, Detail WO HI), Audit Log, User Management, serta pratinjau dampak organisasi dan pemindahan unit. Tidak ditemukan halaman lain yang memakai cursor selain ini.
+- Temuan dan perubahan: Rekap Workorder memakai endpoint drilldown yang keliru saat meminta halaman selanjutnya; kini URL halaman memakai endpoint/parameter yang sama dengan drilldown awal. Cursor laporan dan Audit Log ditandatangani dengan secret acak per proses sehingga cursor lama setelah restart dipulihkan dengan memuat halaman pertama. Riwayat halaman pengguna, audit, dan pratinjau organisasi kini hanya berubah setelah halaman berhasil dimuat; kegagalan mempertahankan hasil sebelumnya.
+- Cursor user dan organisasi berbasis ID stabil dan tidak terpengaruh restart API. Filter opsi yang hanya menampilkan 50 pilihan memberi petunjuk untuk mempersempit pencarian; opsi workzone menyediakan pemuatan berikutnya.
+- Verifikasi: inspeksi source pagination dan `git diff --check` lulus. Tes, typecheck, build, dan browser QA tidak dijalankan.
+- Batas: pemulihan cursor laporan/Audit Log memuat ulang halaman pertama; halaman lama yang sedang dilihat tidak dipertahankan setelah restart API.

@@ -40,26 +40,35 @@
 		}
 		finally { isLoadingAuditEvents = false; }
 	}
-	async function loadAuditEventPage(cursorAfterAuditEventId: string | null, targetPageNumber: number): Promise<void> {
+	async function loadAuditEventPage(cursorAfterAuditEventId: string | null, targetPageNumber: number): Promise<boolean> {
 		isLoadingAuditPage = true; auditPageMessage = '';
 		try {
 			const auditSearchParameters = new URLSearchParams({ limit: '50' });
 			if (cursorAfterAuditEventId) auditSearchParameters.set('after', cursorAfterAuditEventId);
 			const auditEventPage = await requestJson<{ events: AuditEventRow[]; nextCursor: string | null }>(`/api/admin/audit-events?${auditSearchParameters}`);
 			auditEvents = auditEventPage.events; nextAuditEventCursor = auditEventPage.nextCursor; currentAuditPageNumber = targetPageNumber;
-		} catch (cause) { auditPageMessage = cause instanceof Error && cause.message === 'http_403'
-			? 'Akses ditolak. Hak akses akun mungkin telah berubah.' : 'Catatan audit gagal dimuat. Coba lagi.'; }
+			return true;
+		} catch (cause) {
+			if (cursorAfterAuditEventId && cause instanceof Error && cause.message === 'http_400') {
+				auditEventCursorHistory = [null]; nextAuditEventCursor = null; currentAuditPageNumber = 0;
+				const recovered = await loadAuditEventPage(null, 0);
+				if (recovered) return false;
+			}
+			auditPageMessage = cause instanceof Error && cause.message === 'http_403'
+				? 'Akses ditolak. Hak akses akun mungkin telah berubah.' : 'Catatan audit gagal dimuat. Coba lagi.';
+			return false;
+		}
 		finally { isLoadingAuditPage = false; }
 	}
 	async function loadNextAuditEventPage(): Promise<void> {
 		if (!nextAuditEventCursor) return;
-		auditEventCursorHistory = [...auditEventCursorHistory, nextAuditEventCursor];
-		await loadAuditEventPage(nextAuditEventCursor, currentAuditPageNumber + 1);
+		const cursor = nextAuditEventCursor;
+		if (await loadAuditEventPage(cursor, currentAuditPageNumber + 1)) auditEventCursorHistory = [...auditEventCursorHistory, cursor];
 	}
 	async function loadPreviousAuditEventPage(): Promise<void> {
 		if (auditEventCursorHistory.length <= 1) return;
-		auditEventCursorHistory = auditEventCursorHistory.slice(0, -1);
-		await loadAuditEventPage(auditEventCursorHistory.at(-1) ?? null, Math.max(currentAuditPageNumber - 1, 0));
+		const history = auditEventCursorHistory.slice(0, -1);
+		if (await loadAuditEventPage(history.at(-1) ?? null, Math.max(currentAuditPageNumber - 1, 0))) auditEventCursorHistory = history;
 	}
 	function formatAuditTimestampInJakarta(timestamp: string): string {
 		return new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Jakarta' }).format(new Date(timestamp));

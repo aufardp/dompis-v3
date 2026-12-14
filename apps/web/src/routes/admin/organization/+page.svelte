@@ -111,8 +111,8 @@
 		const parent = getParentOrganizationLevel(level);
 		return parent === null || Boolean(selected[parent]);
 	}
-	async function loadOrganizationChildImpactPage(after: string | null, page: number): Promise<void> {
-		if (!isOrganizationParentSelectionComplete()) { error = 'Pilih seluruh parent wilayah terlebih dahulu.'; return; }
+	async function loadOrganizationChildImpactPage(after: string | null, page: number): Promise<boolean> {
+		if (!isOrganizationParentSelectionComplete()) { error = 'Pilih seluruh parent wilayah terlebih dahulu.'; return false; }
 		busy = true; error = '';
 		try {
 			const params = new URLSearchParams({ level, limit: '50' });
@@ -121,23 +121,23 @@
 			if (after) params.set('after', after);
 			impact = await requestJson<OrganizationChildImpactPreview>(`/api/admin/organization/child-impact?${params}`);
 			nextCursor = impact.nextCursor; currentPage = page;
+			return true;
 		} catch (cause) {
-			impact = null;
 			error = cause instanceof Error && cause.message === 'http_403'
 				? 'Akses ditolak. Sesi atau hak akses mungkin telah berubah.'
 				: 'Pratinjau dampak gagal dimuat. Coba lagi.';
+			return false;
 		} finally { busy = false; }
 	}
 	async function previewOrganizationChildCreationImpact(): Promise<void> { cursorStack = [null]; await loadOrganizationChildImpactPage(null, 0); }
 	async function loadNextOrganizationImpactPage(): Promise<void> {
 		if (!nextCursor) return;
-		const cursors = [...cursorStack, nextCursor]; cursorStack = cursors;
-		await loadOrganizationChildImpactPage(nextCursor, currentPage + 1);
+		if (await loadOrganizationChildImpactPage(nextCursor, currentPage + 1)) cursorStack = [...cursorStack, nextCursor];
 	}
 	async function loadPreviousOrganizationImpactPage(): Promise<void> {
 		if (cursorStack.length <= 1) return;
-		const cursors = cursorStack.slice(0, -1); cursorStack = cursors;
-		await loadOrganizationChildImpactPage(cursors.at(-1) ?? null, Math.max(0, currentPage - 1));
+		const cursors = cursorStack.slice(0, -1);
+		if (await loadOrganizationChildImpactPage(cursors.at(-1) ?? null, Math.max(0, currentPage - 1))) cursorStack = cursors;
 	}
 	async function createOrganizationChild(event: SubmitEvent): Promise<void> {
 		event.preventDefault();

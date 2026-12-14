@@ -137,7 +137,7 @@
 		} finally { pageLoading = false; }
 	}
 
-	async function loadUsers(after: string | null, search = appliedUserSearch): Promise<void> {
+	async function loadUsers(after: string | null, search = appliedUserSearch): Promise<boolean> {
 		listLoading = true;
 		try {
 			const params = buildUserListSearchParams(search, after);
@@ -145,10 +145,24 @@
 			users = page.users;
 			nextCursor = page.nextCursor;
 			currentCursor = after;
+			return true;
 		} catch {
 			noticeKind = 'error';
 			notice = 'Daftar pengguna gagal dimuat. Periksa koneksi lalu coba lagi.';
+			return false;
 		} finally { listLoading = false; }
+	}
+
+	async function loadNextUsers(): Promise<void> {
+		if (!nextCursor || listLoading) return;
+		const cursor = nextCursor;
+		if (await loadUsers(cursor)) previousCursors = [...previousCursors, cursor];
+	}
+
+	async function loadPreviousUsers(): Promise<void> {
+		if (previousCursors.length <= 1 || listLoading) return;
+		const history = previousCursors.slice(0, -1);
+		if (await loadUsers(history.at(-1) ?? null)) previousCursors = history;
 	}
 
 	async function searchUsers(event: SubmitEvent): Promise<void> {
@@ -507,7 +521,7 @@
 								<span class="user-meta"><span class="role-pill">{roleName(user.roleCode)}</span><span class:status-inactive={!user.active} class="status-pill">{user.active ? 'Aktif' : 'Nonaktif'}</span></span>
 							</button></li>
 						{/each}</ul>
-						<div class="pagination"><button class="quiet-button" type="button" onclick={() => { if (previousCursors.length > 1) { previousCursors = previousCursors.slice(0, -1); void loadUsers(previousCursors.at(-1) ?? null); } }} disabled={previousCursors.length <= 1 || listLoading}>Sebelumnya</button><button class="quiet-button" type="button" onclick={() => { if (nextCursor) { previousCursors = [...previousCursors, nextCursor]; void loadUsers(nextCursor); } }} disabled={!nextCursor || listLoading}>Berikutnya</button></div>
+						<div class="pagination"><button class="quiet-button" type="button" onclick={loadPreviousUsers} disabled={previousCursors.length <= 1 || listLoading}>Sebelumnya</button><button class="quiet-button" type="button" onclick={loadNextUsers} disabled={!nextCursor || listLoading}>Berikutnya</button></div>
 					{/if}
 				</section>
 

@@ -456,6 +456,20 @@
 				credentials: 'same-origin', cache: 'no-store'
 			});
 			if (request !== ticketListRequest) return;
+			if (cursor && response.status === 400) {
+				const failure = await response.json().catch(() => null) as { error?: unknown } | null;
+				if (failure?.error === 'invalid_request') {
+					currentCursor = undefined;
+					previousCursors = [];
+					pageNumber = 1;
+					const firstPageParameters = new URLSearchParams(filterParameters);
+					firstPageParameters.delete('cursor');
+					await goto(`${pagePath}?${firstPageParameters.toString()}`, { replaceState: true });
+					if (request !== ticketListRequest) return;
+					await loadTickets(undefined, request, firstPageParameters);
+					return;
+				}
+			}
 			if (response.status === 401) {
 				await goto('/');
 				return;
