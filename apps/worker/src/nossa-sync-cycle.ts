@@ -29,6 +29,7 @@ export interface NossaSyncCycleInput {
 export interface NossaSyncCycleResult extends NossaWindowDriverResult {
 	readonly projected: number;
 	readonly rejected: number;
+	readonly databaseWriteMs?: number;
 }
 
 const writeBatchSize = 500;
@@ -63,6 +64,7 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 	const rejections: NossaRejection[] = scan.rejections.map(({ incident, reason, fingerprint }) => ({
 		...(incident === null ? {} : { incident }), reason, fingerprint
 	}));
+	let databaseWriteMs = 0;
 	for (const observation of scan.observations) {
 		const projected = projectNossaTicketSourceFields(observation.sourceRow);
 		if (!projected.ok) {
@@ -77,17 +79,28 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 		});
 	}
 	for (let offset = 0; offset < observations.length; offset += writeBatchSize) {
-		await input.writeBatch({
-			runId: input.runId,
-			stream: input.stream,
-			sourceEndpoint: input.sourceEndpoint,
-			observations: observations.slice(offset, offset + writeBatchSize),
-			countPage: false,
-			derive: input.derive
-		});
+		const writeStartedAt = performance.now();
+		try {
+			await input.writeBatch({
+				runId: input.runId,
+				stream: input.stream,
+				sourceEndpoint: input.sourceEndpoint,
+				observations: observations.slice(offset, offset + writeBatchSize),
+				countPage: false,
+				derive: input.derive
+			});
+		} finally {
+			databaseWriteMs += performance.now() - writeStartedAt;
+		}
 	}
 	for (let offset = 0; offset < rejections.length; offset += writeBatchSize) {
-		await input.onRejected({ rejections: rejections.slice(offset, offset + writeBatchSize) });
+		const writeStartedAt = performance.now();
+		try {
+			await input.onRejected({ rejections: rejections.slice(offset, offset + writeBatchSize) });
+		} finally {
+			databaseWriteMs += performance.now() - writeStartedAt;
+		}
 	}
-	return { ...scan, projected: observations.length, rejected: rejections.length };
+	return { ...scan, projected: observations.length, rejected: rejections.length,
+		databaseWriteMs: Math.max(0, Math.round(databaseWriteMs)) };
 }

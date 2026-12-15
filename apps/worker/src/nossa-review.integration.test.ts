@@ -20,7 +20,7 @@ test('resumes a dense weekly slice and retries failed incident lookup without ad
 		await db`INSERT INTO nossa_review_fixture(stream) VALUES ('nossa_week_review'),('nossa_incident_review')`;
 		await db`CREATE VIEW public.nossa_review_positions AS SELECT * FROM public.sync_checkpoints WHERE stream IN ('nossa_week_review','nossa_incident_review') WITH LOCAL CHECK OPTION`;
 		await db`INSERT INTO public.sync_checkpoints(stream) SELECT stream FROM nossa_review_fixture`;
-		await db`INSERT INTO tickets(incident,status,lifecycle,data_origin,migrated_at,operational_bucket,kpi_seg,rule_version) VALUES ('TEST-REVIEW','BACKEND','open','legacy',now(),'unknown','unknown','test')`;
+		await db`INSERT INTO tickets(incident,status,lifecycle,data_origin,migrated_at,operational_bucket,kpi_seg,rule_version) VALUES ('TEST-REVIEW','FINALCHECK','closed','legacy',now(),'unknown','unknown','test')`;
 		const now = Date.UTC(2026, 11, 2);
 		await reviewWeek(db, now, async (request) => { calls.push(request); return { ...empty, scanState: 'failed', failureReason: 'review_page_budget' }; });
 		await reviewWeek(db, now + 60000, run);
@@ -107,7 +107,7 @@ test('resumes a dense weekly slice and retries failed incident lookup without ad
 		expect(incidentRecovered.state.retry_count).toBeUndefined();
 		await reviewOldIncident(db, incidentRetryTwoAt, run);
 		expect(calls.length).toBe(beforeIncidentRecovery + 2);
-		expect((await db`SELECT lifecycle FROM tickets WHERE incident='TEST-REVIEW'`)[0].lifecycle).toBe('open');
+		expect((await db`SELECT lifecycle FROM tickets WHERE incident='TEST-REVIEW'`)[0].lifecycle).toBe('closed');
 	} finally {
 		await db`DELETE FROM tickets WHERE incident='TEST-REVIEW'`;
 		await db`DELETE FROM sync_checkpoints WHERE stream IN ('nossa_week_review','nossa_incident_review')`;

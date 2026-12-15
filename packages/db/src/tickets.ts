@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, gt, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, gt, inArray, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import { joinedTicketAccessPredicate, preselectedTicketAccessPredicate, selectAuthorizedWorkzoneIds, ticketAccessPredicate, type AuthorizationContext, type TicketAuthorizationContext } from './authorization';
 import * as schema from './schema';
@@ -518,25 +518,30 @@ export async function countTicketsForFilters(
 
 /** Read only operational sync state; this projection never includes ticket identity or payload data. */
 export async function getTicketSyncHealth(database: TicketReader, includeGlobalCounts: boolean) {
-	const latestRuns = await database.select({
+	const rankedRuns = database.select({
 		stream: schema.syncRuns.stream,
 		status: schema.syncRuns.status,
 		startedAt: schema.syncRuns.startedAt,
 		finishedAt: schema.syncRuns.finishedAt,
-		rejected: sql<number>`${schema.syncRuns.rejected}::int`,
-		lastSuccessfulAt: sql<Date | null>`(
-			SELECT MAX(success.finished_at) FROM public.sync_runs AS success
-			WHERE success.stream = ${schema.syncRuns.stream} AND success.status = 'succeeded'
-		)`
+		rejected: sql<number>`${schema.syncRuns.rejected}::int`.as('rejected'),
+		lastSuccessfulAt: sql<Date>`MAX(${schema.syncRuns.finishedAt}) FILTER (WHERE ${schema.syncRuns.status} = 'succeeded')
+			OVER (PARTITION BY ${schema.syncRuns.stream})`.as('last_successful_at'),
+		runRank: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${schema.syncRuns.stream}
+			ORDER BY ${schema.syncRuns.startedAt} DESC, ${schema.syncRuns.id} DESC)`.as('run_rank')
 	})
 		.from(schema.syncRuns)
-		.where(sql`${schema.syncRuns.id} = (
-			SELECT latest.id FROM public.sync_runs AS latest
-			WHERE latest.stream = ${schema.syncRuns.stream}
-				AND latest.stream IN ('open', 'closed')
-			ORDER BY latest.started_at DESC, latest.id DESC
-			LIMIT 1
-		)`);
+		.where(inArray(schema.syncRuns.stream, ['open', 'closed']))
+		.as('ranked_sync_runs');
+	const latestRuns = await database.select({
+		stream: rankedRuns.stream,
+		status: rankedRuns.status,
+		startedAt: rankedRuns.startedAt,
+		finishedAt: rankedRuns.finishedAt,
+		rejected: rankedRuns.rejected,
+		lastSuccessfulAt: rankedRuns.lastSuccessfulAt
+	})
+		.from(rankedRuns)
+		.where(eq(rankedRuns.runRank, 1));
 	let quarantinePending: number | null = null;
 	if (includeGlobalCounts) {
 		const [quarantine] = await database.select({
@@ -548,12 +553,13 @@ export async function getTicketSyncHealth(database: TicketReader, includeGlobalC
 	}
 	const resource = (stream: 'open' | 'closed') => {
 		const row = latestRuns.find((candidate) => candidate.stream === stream);
+		const lastSuccessfulAt = row?.lastSuccessfulAt as Date | null | undefined;
 		return row ? {
 			status: normalizeSyncRunStatus(row.status),
 			startedAt: row.startedAt.toISOString(),
 			finishedAt: row.finishedAt?.toISOString() ?? null,
 			rejected: includeGlobalCounts ? row.rejected : null,
-			lastSuccessfulAt: row.lastSuccessfulAt?.toISOString() ?? null
+			lastSuccessfulAt: lastSuccessfulAt?.toISOString() ?? null
 		} : { status: 'never' as const, startedAt: null, finishedAt: null, rejected: includeGlobalCounts ? 0 : null, lastSuccessfulAt: null };
 	};
 	return {

@@ -435,13 +435,18 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(syncHealthResponse.status).toBe(200);
-			expect(await syncHealthResponse.json()).toMatchObject({
+			const syncHealth = await syncHealthResponse.json() as {
+				resources: { nossa: { status: string; rejected: number | null }; nossa_closed: { status: string; rejected: number | null; lastSuccessfulAt: string | null } };
+				quarantinePending: number | null;
+			};
+			expect(syncHealth).toMatchObject({
 				resources: {
 					nossa: { status: 'partial', rejected: null },
 					nossa_closed: { status: 'succeeded', rejected: null }
 				},
 				quarantinePending: null
 			});
+			expect(syncHealth.resources.nossa_closed.lastSuccessfulAt).toBeString();
 			if (!pageOne.nextCursor) throw new Error('synthetic_ticket_cursor_missing');
 
 			const cursorUrl = (cursor: string, extra = '') =>

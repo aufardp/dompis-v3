@@ -17,6 +17,7 @@ export interface NossaRequestGateOptions {
 
 export type NossaRequestGateEvent =
 	| { readonly type: 'request_gate_admitted'; readonly wait_ms: number }
+	| { readonly type: 'request_http_finished'; readonly http_response_ms: number; readonly status: number | null }
 	| { readonly type: 'request_gate_lease_expired' }
 	| { readonly type: 'request_gate_auth_paused' }
 	| { readonly type: 'request_gate_circuit_open'; readonly retry_after_seconds: number }
@@ -182,9 +183,11 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 				throw init.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
 			}
 			let response: Response;
+			const requestStartedAt = performance.now();
 			try {
 				response = await rawFetch(input, init);
 			} catch (error) {
+				emitGateEvent({ type: 'request_http_finished', http_response_ms: Math.max(0, Math.round(performance.now() - requestStartedAt)), status: null });
 				try {
 				await complete(admission.token, init?.signal?.aborted ? new Response(null, { status: 499 }) : null);
 				} catch {
@@ -193,6 +196,7 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 				}
 				throw error;
 			}
+			emitGateEvent({ type: 'request_http_finished', http_response_ms: Math.max(0, Math.round(performance.now() - requestStartedAt)), status: response.status });
 			// Completion errors are fail-closed and must not be reclassified as transport errors.
 			try {
 				const retryDelay = retryAfterMs(response.headers.get('retry-after'), response.headers.get('date'));

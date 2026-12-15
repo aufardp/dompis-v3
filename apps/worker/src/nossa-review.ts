@@ -49,7 +49,7 @@ export async function reviewOldIncident(database: SQL, now: number, run: Run) {
 	const state = await position(database, key);
 	if (isReviewCoolingDown(state, now)) return;
 	const [ticket] = await database`SELECT incident FROM public.tickets
-		WHERE lifecycle='open' AND (status_at IS NULL OR status_at < ${new Date(now - week * 1000)})
+		WHERE lifecycle IN ('open','closed') AND (status_at IS NULL OR status_at < ${new Date(now - week * 1000)})
 		AND incident > ${typeof state.after === 'string' ? state.after : ''}
 		AND incident ~ '^[A-Z0-9_-]{1,32}$' ORDER BY incident LIMIT 1`;
 	if (ticket) {

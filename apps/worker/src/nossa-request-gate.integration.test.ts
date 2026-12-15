@@ -214,6 +214,7 @@ test('emits sanitized admission timing and Retry-After telemetry', async () => {
 		expect(response.status).toBe(429);
 		expect(events).toEqual([
 			expect.objectContaining({ type: 'request_gate_admitted', wait_ms: expect.any(Number) }),
+			expect.objectContaining({ type: 'request_http_finished', http_response_ms: expect.any(Number), status: 429 }),
 			{ type: 'request_gate_retry_after', retry_after_seconds: 1 }
 		]);
 		expect(JSON.stringify(events)).not.toMatch(/fixture\.invalid|incident|authorization|payload/i);

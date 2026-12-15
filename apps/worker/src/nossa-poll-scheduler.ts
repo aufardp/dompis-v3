@@ -58,6 +58,7 @@ export function buildNossaRunLogFields(resource: NossaWindowResource, result: No
 		pages_fetched: result.pagesFetched,
 		projected: result.projected,
 		rejected: result.rejected,
+		database_write_ms: result.databaseWriteMs ?? null,
 		coverage_proven: result.coverageProven
 	};
 }
@@ -181,6 +182,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 
 	const run = async (request: ReviewRequest, origin: NossaSyncRunOrigin = 'scheduled_poll'): Promise<ExactRunResult | undefined> => {
 		const input: Omit<NossaPageFetchInput, 'offset'> = { ...request, baseUrl: options.config.baseUrl };
+		const runStartedAt = performance.now();
 		try {
 			const result = await runNossaSyncStream({
 				database: options.database,
@@ -194,10 +196,12 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 					fetchImpl
 				})
 			});
-			console.info({ event: 'nossa_sync_run_finished', ...buildNossaRunLogFields(request.resource, result) });
+			console.info({ event: 'nossa_sync_run_finished', ...buildNossaRunLogFields(request.resource, result),
+				run_duration_ms: Math.max(0, Math.round(performance.now() - runStartedAt)) });
 			return result;
 		} catch {
-			console.error({ event: 'nossa_sync_run_failed', resource: request.resource, error: 'sync_run_failed' });
+			console.error({ event: 'nossa_sync_run_failed', resource: request.resource, error: 'sync_run_failed',
+				run_duration_ms: Math.max(0, Math.round(performance.now() - runStartedAt)) });
 		}
 	};
 

@@ -25,7 +25,7 @@ test('includes only the sanitized internal scan failure code in run log fields',
 	} as NossaSyncCycleResult;
 	expect(buildNossaRunLogFields('nossa_closed', result)).toEqual({
 		resource: 'nossa_closed', scan_state: 'failed', failure_reason: 'status_date_order_regression',
-		pages_fetched: 0, projected: 0, rejected: 0, coverage_proven: false
+		pages_fetched: 0, projected: 0, rejected: 0, database_write_ms: null, coverage_proven: false
 	});
 });
 

@@ -38,6 +38,7 @@ test('writes validated page observations in bounded batches and leaves coverage 
 	expect(result.scanState).toBe('observed_end');
 	expect(result.coverageProven).toBe(false);
 	expect(result.checkpointEligible).toBe(false);
+	expect(result.databaseWriteMs).toBeGreaterThanOrEqual(0);
 });
 
 test('quarantines invalid projections by digest without passing source values to the rejection sink', async () => {
