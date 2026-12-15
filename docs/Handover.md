@@ -6730,3 +6730,9 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: event `request_gate_admitted` menambahkan `gate_database_ms`, total durasi panggilan claim transaction selama loop admission. `wait_ms` tetap mencakup seluruh waktu tunggu termasuk poll/sleep untuk lease/spacing. Tidak ada query/event tambahan.
 - Validasi: integration assertion gate diperbarui untuk field baru; typecheck dan unit test dijalankan setelah perubahan. Integration gate belum dijalankan karena role `dompis_worker` belum disediakan pada disposable test DB.
 - Batas: ini hanya waktu di gate claim path, bukan keseluruhan biaya PostgreSQL atau lock/CPU attribution. Ambang adaptive throttling tetap memerlukan baseline production.
+
+## 2026-12-15 14:15 WIB — Uji telemetri gate tanpa database
+
+- Perubahan: menambahkan unit test dengan transaksi SQL tiruan untuk admission gate. Test memverifikasi `gate_database_ms` dan `wait_ms` dipisah dari `request_http_finished.http_response_ms` serta event tidak mengekspos URL/identifier/payload/token.
+- Verifikasi: `bun run typecheck:worker`; unit suite gate/stale-review/scheduler 12 pass/0 fail/41 assertions.
+- Batas: integration test gate dengan role `dompis_worker` tetap belum dijalankan; unit test menguji kontrak event, bukan transaksi PostgreSQL nyata.
