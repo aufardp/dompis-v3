@@ -43,6 +43,8 @@ Codebase dan database lokal dapat diperiksa. Production PostgreSQL, metrik host 
 
 Perubahan pertama menambah refresh incident lama berstatus `closed` ke pemilih yang sudah ada; tidak ada endpoint atau frekuensi polling baru. Ditambahkan instrumentasi agregat per run dan per HTTP response. Belum ada migration, deployment, atau perubahan checkpoint.
 
+Perubahan lanjutan memilih exact endpoint pertama dari lifecycle lokal (tetap fallback ke endpoint satunya), serta memakai counter dari statement finalisasi run. Queue tidak lagi membaca ulang `sync_runs` setelah exact lookup untuk menentukan hasil item.
+
 ## Referensi kode
 
 - `apps/worker/src/index.ts`, `nossa-poll-scheduler.ts`, `nossa-client.ts`, `nossa-request-gate.ts`, `nossa-window-driver.ts`, `nossa-sync-run.ts`, `nossa-review.ts`, `nossa-incident-batch-queue.ts`, `nossa-sync-cycle.ts`, `semesta-export-worker.ts`

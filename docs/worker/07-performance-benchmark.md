@@ -31,3 +31,9 @@ Data saat ini menunjukkan rate gate kadang memberi wait sekitar satu detik dan u
 Typecheck dan build lulus; targeted worker unit tests lulus. Dua integration test pada disposable PostgreSQL memverifikasi seleksi stale closed dan sync-health window semantics. Benchmark before/after dan `EXPLAIN ANALYZE` tidak dijalankan, sehingga belum ada klaim pengurangan CPU/latency atau percepatan refresh. Event log baru dapat menghasilkan baseline terpisah setelah artifact ini dipasang dan worker berjalan.
 
 Plain EXPLAIN pada selector stale di local DB menunjukkan `tickets_incident_unique` index scan dengan keyset `incident > cursor` dan `LIMIT 1`; planner memperkirakan 462,668 row cocok sebagai kandidat, bukan hasil yang dikembalikan. Ini menghindari sequential scan dan membatasi output; waktu index traversal tidak diukur.
+
+Run logs kini menyimpan RSS, heap-used, dan external-memory snapshot. Nilai ini baru dapat menjadi baseline setelah worker deployment; belum ada pengukuran operasional baru.
+
+Event admission gate sekarang menyertakan total durasi transaksi claim PostgreSQL (`gate_database_ms`) terpisah dari `wait_ms`, yang juga mencakup interval polling/sleep karena lease atau request spacing. Ini mengukur gate path, bukan seluruh DB query workload.
+
+Stale review juga mengeluarkan satu event ringkas per kandidat dengan umur `status_at`, jumlah endpoint yang dipanggil, outcome dan writer counters tanpa incident ID. `not_found` dipisahkan dari transport/parser failure. Ini memungkinkan mengukur drain/freshness dari log setelah rollout tanpa query monitoring tambahan.

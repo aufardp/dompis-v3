@@ -14,11 +14,15 @@ Worker diketahui berada di cgroup `btpanel.service`; `journalctl -u dompis-worke
 
 ## Membaca event
 
-- `request_gate_admitted.wait_ms`: waktu menunggu gate DB, bukan waktu respons endpoint.
+- `request_gate_admitted.wait_ms`: total waktu menunggu admission, termasuk polling/sleep untuk lease dan spacing; bukan waktu respons endpoint.
+- `request_gate_admitted.gate_database_ms`: akumulasi durasi panggilan claim transaction PostgreSQL selama admission loop; tidak mewakili seluruh aktivitas DB worker.
 - `request_http_finished.http_response_ms`: durasi `fetch` sampai response headers; tidak mencakup body read/JSON parsing. `status:null` berarti transport exception, bukan HTTP status.
 - `nossa_sync_run_finished`: `pages_fetched`, `projected`, `rejected`, `failure_reason`, `scan_state`; `coverage_proven:false` artinya scan tidak menyatakan coverage lengkap.
 - `database_write_ms`: total durasi panggilan writer ticket/quarantine dalam run; tidak mencakup catalog read, run creation/finalization, atau API.
 - `run_duration_ms`: total wall duration run dari awal wrapper hingga selesai, mencakup API waits, DB operations dan transformasi.
+- `inserted`, `updated`, `unchanged`: counter akhir dari row `sync_runs` saat finalisasi; bukan estimasi berdasarkan payload.
+- `worker_rss_mb`, `worker_heap_used_mb`, `worker_external_mb`: snapshot memori proses setelah run. Bandingkan dengan timestamp/run duration; satu titik tidak membuktikan memory leak atau peak usage.
+- `nossa_stale_review_finished`: progres refresh satu kandidat lama, tanpa incident identifier. `status_age_days` dihitung dari `status_at`; outcome membedakan `inserted`, `updated`, `unchanged`, `not_found`, dan `failed`. `not_found` adalah hasil dua endpoint terkonfirmasi kosong; failure bukan absence.
 - `nossa_sync_circuit_open` / `recovered`: pause sementara dan probe pemulihan; jangan membuat worker tambahan untuk melewati circuit.
 - `row_rejected`: record tidak diproyeksikan normal; cari fingerprint/reason via prosedur admin berizin, jangan menaruh payload ke log.
 - `transport_timeout`: endpoint tidak merespons sebelum batas; retry terbatas lalu circuit policy. Periksa pola pada interval, bukan satu kejadian.

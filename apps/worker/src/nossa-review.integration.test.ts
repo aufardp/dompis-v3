@@ -2,14 +2,15 @@ import { SQL } from 'bun';
 import { expect, test } from 'bun:test';
 import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
 import { reviewOldIncident, reviewWeek, type ReviewRequest } from './nossa-review';
-import type { NossaSyncCycleResult } from './nossa-sync-cycle';
+import type { NossaSyncRunResult } from './nossa-sync-run';
 
 test('resumes a dense weekly slice and retries failed incident lookup without advancing its cursor', async () => {
 	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME), { max: 1 });
 	const calls: ReviewRequest[] = [];
 	const origins: Array<'weekly_review' | 'incident_review'> = [];
-	const empty: NossaSyncCycleResult = { scanState: 'observed_end', pagesFetched: 1, projected: 0, rejected: 0,
-		observations: [], rejections: [], checkpointEligible: false, coverageProven: false };
+	const empty: NossaSyncRunResult = { scanState: 'observed_end', pagesFetched: 1, projected: 0, rejected: 0,
+		observations: [], rejections: [], checkpointEligible: false, coverageProven: false,
+		runId: '00000000-0000-4000-8000-000000000001', inserted: 0, updated: 0, unchanged: 0 };
 	const run = async (request: ReviewRequest, origin: 'weekly_review' | 'incident_review') => {
 		calls.push(request);
 		origins.push(origin);

@@ -213,7 +213,7 @@ test('emits sanitized admission timing and Retry-After telemetry', async () => {
 		const response = await gate('https://fixture.invalid');
 		expect(response.status).toBe(429);
 		expect(events).toEqual([
-			expect.objectContaining({ type: 'request_gate_admitted', wait_ms: expect.any(Number) }),
+			expect.objectContaining({ type: 'request_gate_admitted', wait_ms: expect.any(Number), gate_database_ms: expect.any(Number) }),
 			expect.objectContaining({ type: 'request_http_finished', http_response_ms: expect.any(Number), status: 429 }),
 			{ type: 'request_gate_retry_after', retry_after_seconds: 1 }
 		]);

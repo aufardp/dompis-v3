@@ -69,7 +69,7 @@ test('updates the same ticket to closed when /nossa reports CLOSED', async () =>
 
 		const result = await sync();
 		expect(result).toMatchObject({ scanState: 'observed_end', failureReason: 'row_rejected', pagesFetched: 1,
-			projected: 1, rejected: 1, checkpointEligible: false });
+			projected: 1, rejected: 1, inserted: 1, updated: 0, unchanged: 0, checkpointEligible: false });
 		const [run] = await database`SELECT id,status,origin,pages,fetched,inserted,updated,unchanged,rejected,error_code,
 			to_char(window_from AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS window_from,
 			to_char(window_to AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS window_to
@@ -89,7 +89,7 @@ test('updates the same ticket to closed when /nossa reports CLOSED', async () =>
 		const closedResult = await sync();
 		const [closedRun] = await database`SELECT id,updated FROM sync_runs WHERE stream='open' AND id<>${run.id}::uuid ORDER BY started_at DESC LIMIT 1`;
 		runIds.push(closedRun.id as string);
-		expect(closedResult).toMatchObject({ projected: 1, rejected: 0, checkpointEligible: false });
+		expect(closedResult).toMatchObject({ projected: 1, rejected: 0, inserted: 0, updated: 1, unchanged: 0, checkpointEligible: false });
 		expect(closedRun.updated).toBe('1');
 		const [closedTicket] = await database`SELECT id,status,lifecycle,source_endpoint FROM tickets WHERE incident=${incident}`;
 		expect(closedTicket).toEqual({ id: ticket.id, status: 'CLOSED', lifecycle: 'closed', source_endpoint: 'nossa' });

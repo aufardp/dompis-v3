@@ -37,6 +37,7 @@ Database lokal menunjukkan tabel `tickets` besar dan aktif, sedangkan `sync_runs
 - Batch 500; satu transaksi per batch, advisory xact lock global, tidak ada HTTP di dalam transaksi.
 - Per batch membaca ticket existing untuk incident-IDs dan payload sebelum upsert. Pembacaan/row lock terjadi juga pada replay yang akhirnya unchanged; ini biaya DB nyata walau tidak menghasilkan UPDATE bisnis.
 - Upsert multirow diurutkan deterministik; `IS DISTINCT FROM` menghindari update bisnis yang tidak berubah. Run counters tetap diperbarui per batch.
+- Statement finalisasi mengembalikan counter akhir yang sudah tersimpan. Exact batch queue menggunakannya untuk menentukan outcome item dan menghindari satu SELECT tambahan ke `sync_runs` per incident lookup.
 - `tickets.source_payload` menyimpan payload source; ukuran payload/TOAST lokal dan WAL worker tidak terukur secara terpisah.
 - Pool worker max 2; API default 4. Angka ini bukan jaminan total koneksi karena konfigurasi production dan proses lain tidak diperiksa.
 

@@ -1,8 +1,7 @@
 import type { SQL } from 'bun';
 import type { NossaWindowResource } from '@dompis/contracts';
 import { formatNossaWibSecond } from './nossa-adaptive-window';
-import type { NossaSyncCycleResult } from './nossa-sync-cycle';
-import type { NossaSyncRunOrigin } from './nossa-sync-run';
+import type { NossaSyncRunResult, NossaSyncRunOrigin } from './nossa-sync-run';
 
 const week = 7 * 86400;
 const reviewRetryBaseSeconds = 60;
@@ -17,7 +16,29 @@ export interface ReviewRequest {
 	onePage?: boolean;
 }
 type ReviewOrigin = Extract<NossaSyncRunOrigin, 'weekly_review' | 'incident_review'>;
-type Run = (request: ReviewRequest, origin: ReviewOrigin) => Promise<NossaSyncCycleResult | undefined>;
+type Run = (request: ReviewRequest, origin: ReviewOrigin) => Promise<NossaSyncRunResult | undefined>;
+
+export function buildNossaStaleReviewLogFields(input: {
+	readonly lifecycle: 'open' | 'closed';
+	readonly statusAgeDays: number | null;
+	readonly attemptedEndpoints: number;
+	readonly result: NossaSyncRunResult | null;
+	readonly failureCode?: string | null;
+}) {
+	const outcome = input.failureCode ? 'failed' : input.result
+		? input.result.inserted > 0 ? 'inserted' : input.result.updated > 0 ? 'updated' : 'unchanged'
+		: 'not_found';
+	return {
+		candidate_lifecycle: input.lifecycle,
+		status_age_days: input.statusAgeDays,
+		attempted_endpoints: input.attemptedEndpoints,
+		outcome,
+		inserted: input.result?.inserted ?? 0,
+		updated: input.result?.updated ?? 0,
+		unchanged: input.result?.unchanged ?? 0,
+		...(input.failureCode ? { error_code: input.failureCode } : {})
+	};
+}
 
 async function position(database: SQL, stream: Position) {
 	const [row] = await database`SELECT state FROM public.nossa_review_positions WHERE stream=${stream}`;
@@ -48,7 +69,7 @@ export async function reviewOldIncident(database: SQL, now: number, run: Run) {
 	const key = 'nossa_incident_review';
 	const state = await position(database, key);
 	if (isReviewCoolingDown(state, now)) return;
-	const [ticket] = await database`SELECT incident,lifecycle FROM public.tickets
+	const [ticket] = await database`SELECT incident,lifecycle,status_at FROM public.tickets
 		WHERE lifecycle IN ('open','closed') AND (status_at IS NULL OR status_at < ${new Date(now - week * 1000)})
 		AND incident > ${typeof state.after === 'string' ? state.after : ''}
 		AND incident ~ '^[A-Z0-9_-]{1,32}$' ORDER BY incident LIMIT 1`;
@@ -57,18 +78,35 @@ export async function reviewOldIncident(database: SQL, now: number, run: Run) {
 		const resources = ticket.lifecycle === 'closed' ? ['nossa_closed', 'nossa'] as const : ['nossa', 'nossa_closed'] as const;
 		const bound = formatNossaWibSecond(Math.floor(now / 1000));
 		let lookupComplete = true;
+		let attemptedEndpoints = 0;
+		let selected: NossaSyncRunResult | null = null;
+		let failureCode: string | null = null;
 		for (const resource of resources) {
+			attemptedEndpoints += 1;
 			const result = await run({ resource, incident, limit: 1000, dateFrom: bound, dateTo: bound }, 'incident_review');
 			if (result?.scanState !== 'observed_end' || result.rejected) {
 				lookupComplete = false;
+				failureCode = result?.failureReason ?? result?.scanState ?? 'sync_run_failed';
 				break;
 			}
-			if (result.observations.some(row => row.incident === incident)) break;
+			if (result.observations.some(row => row.incident === incident)) {
+				selected = result;
+				break;
+			}
 		}
+		const statusAt = ticket.status_at === null ? null : new Date(ticket.status_at as string | number).getTime();
+		const statusAgeDays = statusAt !== null && Number.isFinite(statusAt)
+			? Math.max(0, Math.floor((now - statusAt) / (24 * 60 * 60 * 1000))) : null;
 		if (!lookupComplete) {
 			await save(database, key, withReviewCooldown(state, now));
+			console.warn({ event: 'nossa_stale_review_finished', ...buildNossaStaleReviewLogFields({
+				lifecycle: ticket.lifecycle as 'open' | 'closed', statusAgeDays, attemptedEndpoints, result: null, failureCode
+			}) });
 			return;
 		}
+		console.info({ event: 'nossa_stale_review_finished', ...buildNossaStaleReviewLogFields({
+			lifecycle: ticket.lifecycle as 'open' | 'closed', statusAgeDays, attemptedEndpoints, result: selected
+		}) });
 	}
 	// Each attempt gets a turn, including misses or failures, on the next pass.
 	await save(database, key, { after: ticket?.incident ?? '' });

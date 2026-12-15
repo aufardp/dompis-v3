@@ -16,7 +16,7 @@ export interface NossaRequestGateOptions {
 }
 
 export type NossaRequestGateEvent =
-	| { readonly type: 'request_gate_admitted'; readonly wait_ms: number }
+	| { readonly type: 'request_gate_admitted'; readonly wait_ms: number; readonly gate_database_ms: number }
 	| { readonly type: 'request_http_finished'; readonly http_response_ms: number; readonly status: number | null }
 	| { readonly type: 'request_gate_lease_expired' }
 	| { readonly type: 'request_gate_auth_paused' }
@@ -143,18 +143,22 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 
 	const fetchImpl: FetchFunction = async (input, init) => {
 		const waitingStartedAt = Date.now();
+		let gateDatabaseMs = 0;
 		for (;;) {
 			if (init?.signal?.aborted) {
 				throw init.signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
 			}
 			const spacingMs = Math.ceil(60_000 / options.requestsPerMinute);
 			let admission: GateClaim;
+			const claimStartedAt = performance.now();
 			try {
 				admission = await claim(spacingMs);
 			} catch {
+				gateDatabaseMs += performance.now() - claimStartedAt;
 				onGateError('admission');
 				return createNossaRequestGateFailureResponse();
 			}
+			gateDatabaseMs += performance.now() - claimStartedAt;
 			if (admission.pollingPaused) {
 				return new Response(null, { status: 409, headers: { 'x-dompis-sync-control': 'paused' } });
 			}
@@ -176,7 +180,8 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 				await wait(Math.max(1, Math.min(500, admission.waitMs)));
 				continue;
 			}
-			emitGateEvent({ type: 'request_gate_admitted', wait_ms: Math.max(0, Date.now() - waitingStartedAt) });
+			emitGateEvent({ type: 'request_gate_admitted', wait_ms: Math.max(0, Date.now() - waitingStartedAt),
+				gate_database_ms: Math.max(0, Math.round(gateDatabaseMs)) });
 			if (admission.leaseExpired) emitGateEvent({ type: 'request_gate_lease_expired' });
 			if (init?.signal?.aborted) {
 				await complete(admission.token, new Response(null, { status: 499 }));

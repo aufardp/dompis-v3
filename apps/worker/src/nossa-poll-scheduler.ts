@@ -5,8 +5,7 @@ import type { NossaWindowResource } from '@dompis/contracts';
 import type { NossaPageFetchInput, NossaPageFetchOptions } from './nossa-client';
 import { createNossaCircuitOpenResponse, fetchNossaWindowPage } from './nossa-client';
 import { formatNossaWibSecond } from './nossa-adaptive-window';
-import { runNossaSyncStream, type NossaSyncRunOrigin } from './nossa-sync-run';
-import type { NossaSyncCycleResult } from './nossa-sync-cycle';
+import { runNossaSyncStream, type NossaSyncRunOrigin, type NossaSyncRunResult } from './nossa-sync-run';
 import type { NossaRuntimeConfigResult } from './nossa-runtime-config';
 import { createNossaRequestGate } from './nossa-request-gate';
 import { readNossaSyncControl } from './nossa-sync-control';
@@ -27,7 +26,7 @@ type RateLimitedFetch = FetchFunction & {
 	readonly isAuthPaused: () => boolean;
 	readonly isCircuitOpen: () => boolean;
 };
-type ExactRunResult = NossaSyncCycleResult & { readonly runId: string };
+type ExactRunResult = NossaSyncRunResult;
 const circuitFailureThreshold = 3;
 const circuitCooldownMs = 30_000;
 
@@ -50,7 +49,7 @@ export function buildNossaPollRequests(nowMilliseconds: number) {
 	};
 }
 
-export function buildNossaRunLogFields(resource: NossaWindowResource, result: NossaSyncCycleResult) {
+export function buildNossaRunLogFields(resource: NossaWindowResource, result: NossaSyncRunResult) {
 	return {
 		resource,
 		scan_state: result.scanState,
@@ -58,8 +57,21 @@ export function buildNossaRunLogFields(resource: NossaWindowResource, result: No
 		pages_fetched: result.pagesFetched,
 		projected: result.projected,
 		rejected: result.rejected,
+		inserted: result.inserted,
+		updated: result.updated,
+		unchanged: result.unchanged,
 		database_write_ms: result.databaseWriteMs ?? null,
 		coverage_proven: result.coverageProven
+	};
+}
+
+export function buildWorkerMemoryLogFields() {
+	const memory = process.memoryUsage();
+	const megabytes = (bytes: number) => Math.max(0, Math.round(bytes / (1024 * 1024)));
+	return {
+		worker_rss_mb: megabytes(memory.rss),
+		worker_heap_used_mb: megabytes(memory.heapUsed),
+		worker_external_mb: megabytes(memory.external)
 	};
 }
 
@@ -197,11 +209,11 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				})
 			});
 			console.info({ event: 'nossa_sync_run_finished', ...buildNossaRunLogFields(request.resource, result),
-				run_duration_ms: Math.max(0, Math.round(performance.now() - runStartedAt)) });
+				run_duration_ms: Math.max(0, Math.round(performance.now() - runStartedAt)), ...buildWorkerMemoryLogFields() });
 			return result;
 		} catch {
 			console.error({ event: 'nossa_sync_run_failed', resource: request.resource, error: 'sync_run_failed',
-				run_duration_ms: Math.max(0, Math.round(performance.now() - runStartedAt)) });
+			run_duration_ms: Math.max(0, Math.round(performance.now() - runStartedAt)), ...buildWorkerMemoryLogFields() });
 		}
 	};
 

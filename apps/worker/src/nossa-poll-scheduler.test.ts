@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import * as pollScheduler from './nossa-poll-scheduler';
-import { buildNossaPollRequests, buildNossaRunLogFields, nossaReviewIntervalMs } from './nossa-poll-scheduler';
-import type { NossaSyncCycleResult } from './nossa-sync-cycle';
+import { buildNossaPollRequests, buildNossaRunLogFields, buildWorkerMemoryLogFields, nossaReviewIntervalMs } from './nossa-poll-scheduler';
+import type { NossaSyncRunResult } from './nossa-sync-run';
 
 type PausableFetch = ((input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) & {
 	isAuthPaused(): boolean;
@@ -21,16 +21,26 @@ test('builds the overlapping open window and rolling 24-hour closed window in WI
 test('includes only the sanitized internal scan failure code in run log fields', () => {
 	const result = {
 		scanState: 'failed', observations: [], rejections: [], pagesFetched: 0, rejected: 0, projected: 0,
-		coverageProven: false, checkpointEligible: false, failureReason: 'status_date_order_regression'
-	} as NossaSyncCycleResult;
+		coverageProven: false, checkpointEligible: false, failureReason: 'status_date_order_regression',
+		runId: '00000000-0000-4000-8000-000000000001', inserted: 0, updated: 0, unchanged: 0
+	} as NossaSyncRunResult;
 	expect(buildNossaRunLogFields('nossa_closed', result)).toEqual({
 		resource: 'nossa_closed', scan_state: 'failed', failure_reason: 'status_date_order_regression',
-		pages_fetched: 0, projected: 0, rejected: 0, database_write_ms: null, coverage_proven: false
+		pages_fetched: 0, projected: 0, rejected: 0, inserted: 0, updated: 0, unchanged: 0,
+		database_write_ms: null, coverage_proven: false
 	});
 });
 
 test('schedules reconciliation turns at ten-second intervals under the shared request limiter', () => {
 	expect(nossaReviewIntervalMs).toBe(10_000);
+});
+
+test('reports bounded process memory fields without source identifiers', () => {
+	const memory = buildWorkerMemoryLogFields();
+	expect(memory.worker_rss_mb).toBeGreaterThanOrEqual(0);
+	expect(memory.worker_heap_used_mb).toBeGreaterThanOrEqual(0);
+	expect(memory.worker_external_mb).toBeGreaterThanOrEqual(0);
+	expect(JSON.stringify(memory)).not.toMatch(/incident|payload|token/i);
 });
 
 test('a 401 pauses the shared limiter and prevents subsequent network requests', async () => {

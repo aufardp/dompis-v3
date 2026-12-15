@@ -11,6 +11,13 @@ export interface NossaSyncRunCompletion {
 	readonly errorCode: string | null;
 }
 
+export interface NossaSyncRunResult extends NossaSyncCycleResult {
+	readonly runId: string;
+	readonly inserted: number;
+	readonly updated: number;
+	readonly unchanged: number;
+}
+
 export type NossaSyncRunOrigin = 'scheduled_poll' | 'weekly_review' | 'incident_review';
 
 /** A short scan is only an observed end. No current driver result proves full upstream coverage. */
@@ -46,7 +53,7 @@ export interface RunNossaSyncStreamInput {
 }
 
 /** Create a durable sync run, apply one provisional scan through the ticket writer, and finish it partial. */
-export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promise<NossaSyncCycleResult & { readonly runId: string }> {
+export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promise<NossaSyncRunResult> {
 	const stream = input.resource === 'nossa' ? 'open' : 'closed';
 	if (input.request.resource !== input.resource) throw new Error('nossa_sync_stream_resource_mismatch');
 	const catalog = await loadNossaCatalogSnapshot(input.database);
@@ -66,9 +73,15 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 			derive: catalog.derive
 		});
 		const completion = getNossaSyncRunCompletion(result);
-		const updated = await input.database`UPDATE public.sync_runs SET pages=pages+${result.pagesFetched},status=${completion.status},finished_at=transaction_timestamp(),error_code=${completion.errorCode} WHERE id=${run.id}::uuid AND status='running' RETURNING id`;
-		if (updated.length !== 1) throw new Error('nossa_sync_run_finalize_failed');
-		return { ...result, runId: String(run.id) };
+		const finalized = await input.database`UPDATE public.sync_runs SET pages=pages+${result.pagesFetched},status=${completion.status},finished_at=transaction_timestamp(),error_code=${completion.errorCode} WHERE id=${run.id}::uuid AND status='running' RETURNING id,inserted,updated,unchanged`;
+		if (finalized.length !== 1) throw new Error('nossa_sync_run_finalize_failed');
+		return {
+			...result,
+			runId: String(run.id),
+			inserted: Number(finalized[0]!.inserted),
+			updated: Number(finalized[0]!.updated),
+			unchanged: Number(finalized[0]!.unchanged)
+		};
 	} catch {
 		await input.database`UPDATE public.sync_runs SET status='failed',finished_at=transaction_timestamp(),error_code='sync_cycle_failed' WHERE id=${run.id}::uuid AND status='running'`;
 		throw new Error('nossa_sync_cycle_failed');

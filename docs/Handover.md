@@ -6698,3 +6698,35 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Tes: `nossa-review.integration.test.ts` diperbarui untuk memastikan closed-first dan fallback; dijalankan bersama `ticket-sync-health.test.ts` di disposable `dompis_v3_test_worker_opt_20261215`, 2 pass/0 fail/31 assertions. Test DB dibuat/migrasi sementara lalu dihapus.
 - Dokumentasi: API capability, architecture proposal, implementation plan, DB performance audit dan benchmark report diperbarui.
 - Batas: request reduction belum diukur pada production; bergantung pada ketepatan lifecycle lokal. Tidak ada endpoint live call, test/deploy production, atau perubahan database persisten.
+
+## 2026-12-15 14:01 WIB — Gunakan counter run tanpa query ulang
+
+- Tindakan lanjutan: kurangi round trip PostgreSQL pada setiap exact lookup dan tingkatkan observabilitas hasil sinkronisasi.
+- Temuan: setelah queue exact incident menjalankan sync, queue melakukan SELECT tambahan ke `sync_runs` hanya untuk membedakan inserted/updated/unchanged. Finalisasi sync run sudah memperbarui counter di row yang sama.
+- Perubahan: `runNossaSyncStream` kini mengembalikan counter dari statement finalisasi (`RETURNING`); worker log mencatat inserted/updated/unchanged; batch queue menentukan outcome item dari return value dan menghapus SELECT tambahan tersebut.
+- Validasi: `bun run typecheck:worker`; tiga integration tests sync-run/review/sync-health pada disposable DB (3 pass/0 fail/40 assertions). Database test dibuat/migrasi sementara lalu dihapus. Tidak mengubah persistent local DB/production.
+- Dampak: menghilangkan satu SELECT `sync_runs` untuk setiap item manual exact lookup yang berhasil; tidak ada data/business logic write tambahan. Counter diverifikasi sesuai hasil writer: insert `(1,0,0)`, update `(0,1,0)`.
+- Dokumentasi: update audit DB, arsitektur, implementation plan, testing report, runbook dan handover.
+- Risiko/batas: integration test queue item end-to-end belum tersedia; worker return/count path yang menjadi sumber outcome teruji lewat sync-run integration. API event integration tetap memerlukan role worker test.
+
+## 2026-12-15 14:02 WIB — Tambahkan snapshot memori worker per run
+
+- Tindakan: melanjutkan instrumentasi untuk mengukur risiko memori dari scan multi-halaman yang menyimpan observations hingga scan berakhir.
+- Perubahan: event `nossa_sync_run_finished` dan `nossa_sync_run_failed` kini mencatat RSS, heap-used, dan external memory yang dibulatkan ke MiB, sekali per run. Tidak ada query DB, payload, ID incident atau secret di event ini.
+- Validasi: unit test baru memastikan nilai non-negatif dan sanitasi field; typecheck worker serta unit suite dijalankan setelah perubahan.
+- Batas: metrik belum tersedia sampai worker ini digunakan di environment operasi. Snapshot per-run tidak menangkap peak usage; belum ada threshold pressure yang ditetapkan.
+
+## 2026-12-15 14:06 WIB — Log outcome refresh stale tanpa identifier tiket
+
+- Tindakan: membuat progress refresh tiket lama dapat diukur dari log tanpa query tambahan atau data identitas.
+- Perubahan: review mengeluarkan satu event per kandidat dengan lifecycle lokal, umur `status_at`, jumlah endpoint, inserted/updated/unchanged dan outcome `not_found` versus `failed`. Error code hanya kategori internal statis. Tidak mencatat incident, payload atau secret.
+- Verifikasi: unit test baru menutup outcome updated/not_found/failed dan sanitasi; bersama scheduler unit tests, 11 pass/0 fail/37 assertions. Worker typecheck lulus.
+- Integration verifikasi ulang setelah perubahan logging: stale review, sync run dan sync-health pada disposable DB, 3 pass/0 fail/40 assertions; log membedakan transport failure dari `not_found` dan tidak memuat incident.
+- Batas: `status_age_days` bukan waktu sejak terakhir sinkron; histori `last checked` persisten belum ada. Hasil event baru terlihat setelah worker deployment. Tidak ada live API, DB write atau deployment.
+
+## 2026-12-15 14:13 WIB — Pisahkan waktu claim PostgreSQL dari gate wait
+
+- Tindakan: lanjutkan pemisahan metrik gate, upstream, write DB, durasi run dan memori proses.
+- Perubahan: event `request_gate_admitted` menambahkan `gate_database_ms`, total durasi panggilan claim transaction selama loop admission. `wait_ms` tetap mencakup seluruh waktu tunggu termasuk poll/sleep untuk lease/spacing. Tidak ada query/event tambahan.
+- Validasi: integration assertion gate diperbarui untuk field baru; typecheck dan unit test dijalankan setelah perubahan. Integration gate belum dijalankan karena role `dompis_worker` belum disediakan pada disposable test DB.
+- Batas: ini hanya waktu di gate claim path, bukan keseluruhan biaya PostgreSQL atau lock/CPU attribution. Ambang adaptive throttling tetap memerlukan baseline production.

@@ -54,6 +54,10 @@ No-go jika API semantics unknown untuk keputusan yang diperlukan, rejected rows 
 - Endpoint exact dicoba sesuai lifecycle lokal terlebih dahulu (closed→`nossa_closed`, open→`nossa`), dengan fallback endpoint kedua. Ini menghindari request yang tidak perlu bila lifecycle lokal benar, tanpa menganggapnya selalu benar.
 - Candidate selector tetap keyset berdasarkan `incident`, memakai index unik dan mengeluarkan maksimal satu incident per review turn; EXPLAIN lokal tidak menunjukkan sequential scan.
 - Sync-health memakai window query untuk mengambil satu latest row per stream dan maximum successful finish time.
-- Log `request_gate_admitted.wait_ms` tetap; ditambah `request_http_finished.http_response_ms` dan status (null pada transport failure), `database_write_ms` agregat per sync run, serta `run_duration_ms`.
+- Log `request_gate_admitted.wait_ms` kini ditemani akumulasi `gate_database_ms`; ditambah `request_http_finished.http_response_ms` dan status (null pada transport failure), `database_write_ms` agregat per sync run, serta `run_duration_ms`.
+- Log run memuat `inserted`, `updated`, dan `unchanged` dari statement finalisasi yang sama. Queue exact lookup menggunakan counter itu tanpa SELECT sesudah sync.
+- Run log juga mencatat snapshot `worker_rss_mb`, `worker_heap_used_mb`, dan `worker_external_mb` sekali per run. Ini observasi, belum menjadi backpressure threshold.
+- `nossa_stale_review_finished` mencatat lifecycle cohort, umur `status_at`, jumlah endpoint, outcome dan counter hasil tanpa incident ID. `status_age_days` bukan umur sejak terakhir berhasil sync.
 - Belum menyelesaikan instrumentasi queue age/oldest source age, adaptive DB pressure threshold, atau durasi body parse. Ini perlu production baseline dan review budget sebelum tahap berikut.
 - Validasi: worker/API typecheck, build, unit test worker, dan dua integration test target di disposable DB. Satu suite API lebih luas berhenti pada assertion Rekap Workorder yang gagal sebelum sync-health; lihat `08-testing-report.md`.
+- Validasi lanjutan: sync-run integration (termasuk counters), review closed-first, dan sync-health integration lulus bersama (3 pass, 40 assertions) pada disposable DB.

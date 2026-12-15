@@ -1,9 +1,9 @@
 import type { SQL } from 'bun';
-import type { NossaSyncCycleResult } from './nossa-sync-cycle';
+import type { NossaSyncRunResult } from './nossa-sync-run';
 
 const leaseMilliseconds = 5 * 60_000;
 const terminalRetentionMilliseconds = 24 * 60 * 60_000;
-type ExactRun = NossaSyncCycleResult & { readonly runId: string };
+type ExactRun = NossaSyncRunResult;
 type ExactLookup = (input: { readonly resource: 'nossa' | 'nossa_closed'; readonly incident: string }) => Promise<ExactRun | undefined>;
 
 interface ClaimedItem {
@@ -58,8 +58,7 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 	}
 
 	if (selected) {
-		const [run] = await database`SELECT inserted,updated,unchanged FROM public.sync_runs WHERE id=${selected.result.runId}::uuid`;
-		const outcome = Number(run?.inserted ?? 0) > 0 ? 'inserted' : Number(run?.updated ?? 0) > 0 ? 'updated' : 'unchanged';
+		const outcome = selected.result.inserted > 0 ? 'inserted' : selected.result.updated > 0 ? 'updated' : 'unchanged';
 		await finishItem(database, workerId, item, { status: 'succeeded', endpoint: selected.endpoint, runId: selected.result.runId, outcome, errorCode: null });
 	} else if (!(await isPollingEnabled(database)) && !bothEndpointsConfirmedMiss) {
 		await requeueAfterGlobalPause(database, workerId, item.id);
