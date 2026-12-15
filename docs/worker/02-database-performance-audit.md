@@ -30,6 +30,8 @@ Database lokal menunjukkan tabel `tickets` besar dan aktif, sedangkan `sync_runs
 
 **Plan comparison lokal, plain EXPLAIN (tanpa ANALYZE):** dijalankan dalam transaksi `READ ONLY`, statement timeout 5 detik. Query lama memperlihatkan outer Seq Scan dan dua correlated subplan (keduanya Seq Scan, satu juga Sort), planner cost `0..1,574,381.16`. Query baru memperlihatkan satu Seq Scan atas `sync_runs`, Sort, dua WindowAgg dan filter `run_rank=1`, planner cost `707.30..973.27` untuk estimasi 6,383 baris. Ini pengurangan *estimated planner cost*, bukan runtime/CPU yang terukur; belum diuji `EXPLAIN ANALYZE`, pool contention atau workload aplikasi. Tidak ada data row yang dibaca/ditampilkan selain output plan.
 
+**Selector refresh stale:** plain EXPLAIN read-only pada query kandidat di local `dompis_v3` memakai `Index Scan using tickets_incident_unique` dengan `Index Cond: incident > cursor`, urutan dari index dan `LIMIT 1`; lifecycle, status age dan validasi incident menjadi filter. Estimasi planner 462,668 kandidat, tetapi query mengembalikan paling banyak satu row. Tidak ada sequential scan. Jika banyak record setelah cursor gagal filter, index scan dapat melangkahi banyak key; tidak ada durasi aktual diukur. Closed-first endpoint selection mengurangi kemungkinan request silang berdasarkan lifecycle lokal tanpa menambah kerja database.
+
 ## Penilaian jalur write worker
 
 - Batch 500; satu transaksi per batch, advisory xact lock global, tidak ada HTTP di dalam transaksi.

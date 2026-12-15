@@ -6689,3 +6689,12 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - File source/test/docs diubah: `apps/worker/src/nossa-review.ts`, `nossa-review.integration.test.ts`, `nossa-request-gate.ts`, `nossa-request-gate.integration.test.ts`, `nossa-sync-cycle.ts`, `nossa-sync-cycle.test.ts`, `nossa-poll-scheduler.ts`, `nossa-poll-scheduler.test.ts`, `apps/api/src/auth.test.ts`, `packages/db/src/tickets.ts`, `packages/db/src/ticket-sync-health.test.ts`, `docs/worker/01–10`, Handover.
 - Deployment: tidak dilakukan. Catatan status user-provided menyebut runtime worker ada di `btpanel.service`; artifact ini perlu deploy terencana dan restart worker terkelola agar event/refresh baru aktif.
 - Risiko/lanjutan: jumlah old closed yang eligible dapat memperbesar backlog exact review, namun rate gate dan satu-at-a-time tetap membatasi laju. Ukur queue/freshness, API RTT, DB write ms dan p95 setelah deploy/canary. Tentukan threshold DB backpressure dari metrik production sebelum implementasi berikutnya.
+
+## 2026-12-15 13:47 WIB — Prioritaskan endpoint exact sesuai lifecycle stale
+
+- Tindakan lanjutan setelah owner meminta progress diteruskan: ukur query plan stale selector dan kurangi request silang pada refresh closed lama.
+- Temuan: candidate selector pada database lokal berjalan sebagai `Index Scan using tickets_incident_unique`, memakai keyset `incident > cursor`, `ORDER BY incident LIMIT 1`; filter lifecycle/status-age tetap di index scan, tidak ada sequential scan. Planner estimate 462,668 eligible rows, output dibatasi satu row. Ini plain EXPLAIN, tidak mengukur lama traversal.
+- Perubahan: stale ticket lokal closed sekarang lookup `/nossa_closed` lebih dahulu lalu `/nossa`; open tetap `/nossa` lalu `/nossa_closed`. Jika ticket berubah lifecycle sejak penyimpanan, fallback endpoint kedua tetap dijalankan sebelum lookup dianggap not-found. Tidak menambah request rate, scheduler job, query per item, schema, atau worker.
+- Tes: `nossa-review.integration.test.ts` diperbarui untuk memastikan closed-first dan fallback; dijalankan bersama `ticket-sync-health.test.ts` di disposable `dompis_v3_test_worker_opt_20261215`, 2 pass/0 fail/31 assertions. Test DB dibuat/migrasi sementara lalu dihapus.
+- Dokumentasi: API capability, architecture proposal, implementation plan, DB performance audit dan benchmark report diperbarui.
+- Batas: request reduction belum diukur pada production; bergantung pada ketepatan lifecycle lokal. Tidak ada endpoint live call, test/deploy production, atau perubahan database persisten.

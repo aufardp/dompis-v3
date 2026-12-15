@@ -29,3 +29,5 @@ Data saat ini menunjukkan rate gate kadang memberi wait sekitar satu detik dan u
 ## Validasi implementasi tahap pertama
 
 Typecheck dan build lulus; targeted worker unit tests lulus. Dua integration test pada disposable PostgreSQL memverifikasi seleksi stale closed dan sync-health window semantics. Benchmark before/after dan `EXPLAIN ANALYZE` tidak dijalankan, sehingga belum ada klaim pengurangan CPU/latency atau percepatan refresh. Event log baru dapat menghasilkan baseline terpisah setelah artifact ini dipasang dan worker berjalan.
+
+Plain EXPLAIN pada selector stale di local DB menunjukkan `tickets_incident_unique` index scan dengan keyset `incident > cursor` dan `LIMIT 1`; planner memperkirakan 462,668 row cocok sebagai kandidat, bukan hasil yang dikembalikan. Ini menghindari sequential scan dan membatasi output; waktu index traversal tidak diukur.

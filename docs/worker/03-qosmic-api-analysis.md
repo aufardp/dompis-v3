@@ -37,6 +37,7 @@ Repo mencatat probe terbatas: latency sampel dari 265–5225 ms (median 654 ms p
 - Open/recent closed polling memberi freshness terbaik untuk tiket yang masuk/berubah dalam jendela waktu yang dipindai.
 - Perubahan atribut tanpa pergeseran `Status_Date` berisiko tidak muncul di window scan berikutnya.
 - Exact incident lookup dapat memperbarui tiket lama **yang sudah diketahui DOMPIS**, satu per request; ini dasar mekanisme stale refresh yang realistis.
+- Untuk tiket stale lokal berstatus closed, worker sekarang mencoba `/nossa-closed` lebih dulu, lalu fallback `/nossa`; untuk open urutannya sebaliknya. Lifecycle lokal hanya petunjuk endpoint, bukan jaminan state sumber; fallback tetap menjaga kemungkinan tiket berubah status.
 - Kapasitas theoretical jika seluruh kuota dipakai exact lookup: untuk 1.218m tiket lokal, minimum ~42 hari pada 20/min (1 request/ticket), ~85 hari jika 2 request/ticket; pada 50/min ~17/~34 hari. Ini ilustrasi batas aritmetika, bukan jumlah production atau SLA; polling/retry lain memakai kuota, dan count lokal adalah estimasi.
 - Tak ada cara yang didukung bukti untuk mengklaim refresh seluruh histori segera atau coverage akurat sempurna tanpa API snapshot/change feed yang belum tersedia.
 

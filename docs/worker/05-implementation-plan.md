@@ -51,6 +51,8 @@ No-go jika API semantics unknown untuk keputusan yang diperlukan, rejected rows 
 ## Perubahan tahap pertama yang selesai
 
 - Old incident review mencakup ticket lifecycle `open` dan `closed` dengan status age >7 hari atau `status_at IS NULL`; tetap satu kandidat per giliran dan lewat global request gate. Tidak membuat queue/migration baru.
+- Endpoint exact dicoba sesuai lifecycle lokal terlebih dahulu (closed→`nossa_closed`, open→`nossa`), dengan fallback endpoint kedua. Ini menghindari request yang tidak perlu bila lifecycle lokal benar, tanpa menganggapnya selalu benar.
+- Candidate selector tetap keyset berdasarkan `incident`, memakai index unik dan mengeluarkan maksimal satu incident per review turn; EXPLAIN lokal tidak menunjukkan sequential scan.
 - Sync-health memakai window query untuk mengambil satu latest row per stream dan maximum successful finish time.
 - Log `request_gate_admitted.wait_ms` tetap; ditambah `request_http_finished.http_response_ms` dan status (null pada transport failure), `database_write_ms` agregat per sync run, serta `run_duration_ms`.
 - Belum menyelesaikan instrumentasi queue age/oldest source age, adaptive DB pressure threshold, atau durasi body parse. Ini perlu production baseline dan review budget sebelum tahap berikut.

@@ -48,15 +48,16 @@ export async function reviewOldIncident(database: SQL, now: number, run: Run) {
 	const key = 'nossa_incident_review';
 	const state = await position(database, key);
 	if (isReviewCoolingDown(state, now)) return;
-	const [ticket] = await database`SELECT incident FROM public.tickets
+	const [ticket] = await database`SELECT incident,lifecycle FROM public.tickets
 		WHERE lifecycle IN ('open','closed') AND (status_at IS NULL OR status_at < ${new Date(now - week * 1000)})
 		AND incident > ${typeof state.after === 'string' ? state.after : ''}
 		AND incident ~ '^[A-Z0-9_-]{1,32}$' ORDER BY incident LIMIT 1`;
 	if (ticket) {
 		const incident = String(ticket.incident);
+		const resources = ticket.lifecycle === 'closed' ? ['nossa_closed', 'nossa'] as const : ['nossa', 'nossa_closed'] as const;
 		const bound = formatNossaWibSecond(Math.floor(now / 1000));
 		let lookupComplete = true;
-		for (const resource of ['nossa', 'nossa_closed'] as const) {
+		for (const resource of resources) {
 			const result = await run({ resource, incident, limit: 1000, dateFrom: bound, dateTo: bound }, 'incident_review');
 			if (result?.scanState !== 'observed_end' || result.rejected) {
 				lookupComplete = false;

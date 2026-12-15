@@ -41,4 +41,4 @@ Freshness target p95 per kelompok (open/current, closed baru, stale closed); pri
 
 ## Status implementasi awal
 
-Dengan persetujuan owner, tahap pertama sudah diterapkan di worker existing: review stale mencakup `lifecycle IN ('open','closed')`, masih memproses satu incident setiap giliran dan memakai dua exact endpoint yang sama; query sync-health diubah menjadi window query; logging memisahkan gate wait, waktu respons sampai headers, batch write DB dan durasi run. Tidak dibuat migration maupun index. Refresh tiket lama tetap best-effort dan kapasitas/sweep time belum terukur.
+Dengan persetujuan owner, tahap pertama sudah diterapkan di worker existing: review stale mencakup `lifecycle IN ('open','closed')`, masih memproses satu incident setiap giliran, memilih endpoint exact sesuai lifecycle sebagai percobaan pertama lalu fallback ke endpoint kedua; query sync-health diubah menjadi window query; logging memisahkan gate wait, waktu respons sampai headers, batch write DB dan durasi run. Tidak dibuat migration maupun index. Refresh tiket lama tetap best-effort dan kapasitas/sweep time belum terukur.

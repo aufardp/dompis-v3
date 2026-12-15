@@ -100,7 +100,7 @@ test('resumes a dense weekly slice and retries failed incident lookup without ad
 		expect(calls.length).toBe(beforeIncidentRecovery);
 		await reviewOldIncident(db, incidentRetryTwoAt, run);
 		expect(calls.slice(-2).map(r => [r.resource,r.incident])).toEqual([
-			['nossa','TEST-REVIEW'],['nossa_closed','TEST-REVIEW']
+			['nossa_closed','TEST-REVIEW'],['nossa','TEST-REVIEW']
 		]);
 		expect(origins.slice(-2)).toEqual(['incident_review','incident_review']);
 		const [incidentRecovered] = await db`SELECT state FROM nossa_review_positions WHERE stream='nossa_incident_review'`;
