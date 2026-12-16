@@ -6766,3 +6766,14 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Risiko/batas: rejection yang berulang tetap menjadi gap sampai sumber diperbaiki, tetapi tidak lagi memblokir window dan resource lain. Weekly review masih mencakup rolling tujuh hari; coverage penuh di luar horizon tersebut belum terbukti dan memerlukan batas histori aktif yang dikonfirmasi dari provider/business. Coverage checkpoint tidak dimajukan.
 - File: `apps/worker/src/nossa-review.ts`, `docs/Sync-Engine.md`, Handover ini.
 - Langkah berikutnya: setelah deploy terkoordinasi yang disetujui, pantau event `nossa_weekly_review_window_rejected` dan progres `weekly_review` pada kedua resource; bandingkan inserted/updated/rejected serta freshness. Jangan klaim tiket production telah diperbaiki sebelum worker memuat perubahan dan run baru membuktikan progres.
+
+## 2026-12-16 11:18 WIB — Perbesar slice awal weekly review secara adaptif
+
+- Permintaan: lanjutkan optimasi sinkronisasi v3 untuk mempercepat tiket open kemarin tanpa menambah tabel atau membebani jalur polling utama.
+- Temuan: weekly review memulai interval tujuh hari dengan slice satu jam. Karena hanya satu request review dijalankan per turn, perjalanan dari batas tujuh hari menuju kemarin dapat menghabiskan banyak turn meskipun halaman tiap jam jarang.
+- Perubahan: slice awal menjadi satu hari. Halaman padat tetap dipecah dua per satu sampai hasil muat pada satu halaman; slice sparse yang sukses tumbuh kembali bertahap hingga satu hari. Cursor state lama versi sebelumnya di-upgrade sekali tanpa mengulang posisi tanggal. Polling latest open/closed, rate gate bersama, serialitas, rejection handling, dan batas coverage tidak berubah.
+- Database: posisi tersimpan pada JSON checkpoint yang sudah ada; tidak ada tabel, kolom, index, payload staging, atau query tiket tambahan.
+- Verifikasi: tes/typecheck/build tidak dijalankan sesuai batasan turn; perubahan ditinjau manual dan `git diff --check` dijalankan. Tidak ada live API, database production, atau deployment.
+- Risiko/batas: tanggal padat dapat tetap memerlukan slice kecil dan banyak request. Review tetap rolling tujuh hari; bootstrap backlog aktif di luar horizon belum ditambahkan karena earliest accessible Status_Date belum terverifikasi. Coverage provider tetap tidak terbukti.
+- File: `apps/worker/src/nossa-review.ts`, `docs/Sync-Engine.md`, Handover ini.
+- Langkah berikutnya: setelah release yang disetujui, amati durasi dan jumlah page `weekly_review` per resource serta progres posisi; bandingkan berapa cepat cursor mencapai hari kemarin. Jangan klaim peningkatan runtime sampai log worker versi baru tersedia.

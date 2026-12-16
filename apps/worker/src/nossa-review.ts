@@ -4,6 +4,9 @@ import { formatNossaWibSecond } from './nossa-adaptive-window';
 import type { NossaSyncRunResult, NossaSyncRunOrigin } from './nossa-sync-run';
 
 const week = 7 * 86400;
+const reviewSliceSeconds = 24 * 60 * 60;
+const reviewStateVersion = 2;
+const sparseWindowRowThreshold = 800;
 const reviewRetryBaseSeconds = 60;
 const reviewRetryMaximumSeconds = 900;
 type Position = 'nossa_week_review' | 'nossa_incident_review';
@@ -118,18 +121,24 @@ export async function reviewWeek(database: SQL, now: number, run: Run) {
 	if (isReviewCoolingDown(state, now)) return;
 	const end = typeof state.end === 'number' ? state.end : Math.floor(now / 1000);
 	const start = typeof state.start === 'number' ? state.start : end - week;
-	const width = typeof state.width === 'number' ? state.width : 3600;
+	const storedWidth = typeof state.width === 'number' && Number.isSafeInteger(state.width) && state.width > 0
+		? state.width : reviewSliceSeconds;
+	// The previous cursor used one-hour slices. Upgrade that persisted cursor
+	// once; later reductions remain in effect for dense ranges and grow on sparse ones.
+	const width = state.review_state_version === reviewStateVersion
+		? Math.min(storedWidth, reviewSliceSeconds) : reviewSliceSeconds;
 	const stop = Math.min(end, start + width);
 	const resource = state.resource === 'nossa_closed' ? 'nossa_closed' : 'nossa';
-	await save(database, key, { ...state, start, end, resource, width });
+	const activeState = { ...state, review_state_version: reviewStateVersion, start, end, resource, width };
+	await save(database, key, activeState);
 	const result = await run({ resource, dateFrom: formatNossaWibSecond(start),
 		dateTo: formatNossaWibSecond(stop - 1), limit: 1000, onePage: width > 1 }, 'weekly_review');
 	if (result?.failureReason === 'review_page_budget') {
-		await save(database, key, { start, end, resource, width: Math.max(1, Math.floor(width / 2)) });
+		await save(database, key, { ...activeState, width: Math.max(1, Math.floor(width / 2)) });
 		return;
 	}
 	if (result?.scanState !== 'observed_end') {
-		await save(database, key, withReviewCooldown(state, now));
+		await save(database, key, withReviewCooldown(activeState, now));
 		return;
 	}
 	if (result.rejected > 0) {
@@ -141,7 +150,14 @@ export async function reviewWeek(database: SQL, now: number, run: Run) {
 			date_from: formatNossaWibSecond(start), date_to: formatNossaWibSecond(stop - 1),
 			rejected: result.rejected, retry_on_next_review_cycle: true });
 	}
-	const next = resource === 'nossa' ? { start, end, width, resource: 'nossa_closed' } :
-		stop < end ? { start: stop, end, resource: 'nossa' } : {};
+	const observedRows = result.projected + result.rejected;
+	const nextWidth = resource === 'nossa_closed' && result.pagesFetched === 1 && observedRows < sparseWindowRowThreshold
+		? Math.min(reviewSliceSeconds, width * 2) : width;
+	const next = resource === 'nossa'
+		? { ...activeState, start, end, width, resource: 'nossa_closed' }
+		: stop < end
+			? { ...activeState, start: stop, end, width: nextWidth, resource: 'nossa' }
+			: { review_state_version: reviewStateVersion, start: Math.floor(now / 1000) - week,
+				end: Math.floor(now / 1000), width: reviewSliceSeconds, resource: 'nossa' };
 	await save(database, key, next);
 }
