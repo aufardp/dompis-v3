@@ -6777,3 +6777,22 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Risiko/batas: tanggal padat dapat tetap memerlukan slice kecil dan banyak request. Review tetap rolling tujuh hari; bootstrap backlog aktif di luar horizon belum ditambahkan karena earliest accessible Status_Date belum terverifikasi. Coverage provider tetap tidak terbukti.
 - File: `apps/worker/src/nossa-review.ts`, `docs/Sync-Engine.md`, Handover ini.
 - Langkah berikutnya: setelah release yang disetujui, amati durasi dan jumlah page `weekly_review` per resource serta progres posisi; bandingkan berapa cepat cursor mencapai hari kemarin. Jangan klaim peningkatan runtime sampai log worker versi baru tersedia.
+
+## 2026-12-16 — Tambahkan inventory open bergulir 90 hari
+
+- Permintaan/keputusan: pemilik memilih membatasi inventory tiket open ke tiga bulan ke belakang karena dokumentasi NOSSA tidak menyatakan batas historis `/nossa`. Implementasi memakai lookback operasional 90 hari (perkiraan tiga bulan), bukan menyatakan itu batas provider.
+- Perubahan: tambahkan `reviewOpenInventory` yang memindai `/nossa` berurutan dalam rentang satu sampai tujuh hari. Rentang padat menyusut melalui mekanisme page budget; rentang sparse dapat membesar. Setelah mencapai akhir snapshot, siklus baru dimulai dari 90 hari sebelum waktu terbaru. Rejection dicatat dan tidak menghentikan cursor; kegagalan scan menahan posisi dengan cooldown.
+- Penjadwalan: satu giliran inventory disisipkan setelah satu giliran refresh exact incident dan satu giliran review rolling mingguan. Poll cepat open/closed tetap prioritas. State inventory disimpan sebagai properti nested pada checkpoint JSON `nossa_week_review`; tidak ada tabel, kolom, index, request paralel, atau staging payload baru.
+- Coverage: hasil tetap provisional/partial. Filter provider memakai `Status_Date`; perubahan yang tidak mengubah `Status_Date`, page drift, offset ceiling, atau data lebih tua dari 90 hari dapat tetap tidak tertangkap. Siklus berulang meningkatkan peluang rekonsiliasi, tetapi tidak membuktikan snapshot lengkap.
+- Verifikasi: unit tests review/scheduler lulus (11 tests, 37 assertions); `bun run typecheck:worker` lulus; `nossa-review.integration.test.ts` lulus di database disposable (1 test, 29 assertions); `git diff --check` lulus. `nossa-poll-scheduler.integration.test.ts` timeout pada 30 detik; percobaan ulang menemukan view fixture tertinggal dan tidak mencapai assertion scheduler. Tidak ada endpoint live atau deployment.
+- Koreksi selama verifikasi: integration review mengungkap retry counter mingguan tidak dibersihkan setelah scan sukses. State sekarang mempertahankan retry count saat kegagalan beruntun untuk exponential backoff, lalu menghapusnya setelah sukses. Tes review integration lulus setelah koreksi.
+- File: `apps/worker/src/nossa-review.ts`, `apps/worker/src/nossa-poll-scheduler.ts`, `docs/Sync-Engine.md`, Handover ini.
+- Langkah berikutnya: amati progres cursor, jumlah request/page, rejected rows, inserted/updated dan durasi satu putaran setelah worker dirilis; jangan menandai inventory lengkap sebagai bukti seluruh tiket open telah ditemukan.
+
+## 2026-12-16 — Verifikasi giliran inventory pada scheduler
+
+- Root cause test timeout sebelumnya: integration fixture tidak mengaktifkan `sync_control.polling_enabled`, yang default-nya `false`; scheduler dengan benar menunggu tanpa mengirim request. Tidak ada masalah pada scheduler runtime.
+- Perubahan test: fixture kini mengaktifkan polling dan rate 50/menit secara eksplisit, menunggu enam request untuk melewati open/closed poll, exact refresh, weekly review dan satu giliran open inventory, lalu memeriksa checkpoint inventory tersimpan. Cleanup mengembalikan control ke default paused/rate 20.
+- Hasil: scheduler integration lulus (1 test, 22 assertions, 24.7 detik); review integration lulus (1 test, 29 assertions); unit tests review/scheduler lulus (11 tests, 37 assertions); worker typecheck dan `git diff --check` lulus.
+- Target integration adalah database disposable `dompis_v3_test_dase_review_backoff2`; tidak ada endpoint live atau database bisnis yang digunakan. Deployment tidak dilakukan.
+- File: `apps/worker/src/nossa-poll-scheduler.integration.test.ts`, Handover ini.

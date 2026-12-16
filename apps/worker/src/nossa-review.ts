@@ -4,7 +4,9 @@ import { formatNossaWibSecond } from './nossa-adaptive-window';
 import type { NossaSyncRunResult, NossaSyncRunOrigin } from './nossa-sync-run';
 
 const week = 7 * 86400;
+const openInventoryLookbackSeconds = 90 * 86400;
 const reviewSliceSeconds = 24 * 60 * 60;
+const openInventoryMaximumSliceSeconds = 7 * reviewSliceSeconds;
 const reviewStateVersion = 2;
 const sparseWindowRowThreshold = 800;
 const reviewRetryBaseSeconds = 60;
@@ -66,6 +68,11 @@ function withReviewCooldown(state: Record<string, unknown>, now: number): Record
 		reviewRetryBaseSeconds * 2 ** Math.min(retryCount - 1, 10));
 	const jitteredDelay = Math.min(reviewRetryMaximumSeconds, Math.round(exponentialDelay * (0.8 + Math.random() * 0.4)));
 	return { ...state, retry_count: retryCount, retry_after: Math.floor(now / 1000) + jitteredDelay };
+}
+
+function withoutReviewCooldown(state: Record<string, unknown>): Record<string, unknown> {
+	const { retry_count: _retryCount, retry_after: _retryAfter, ...readyState } = state;
+	return readyState;
 }
 
 export async function reviewOldIncident(database: SQL, now: number, run: Run) {
@@ -153,11 +160,56 @@ export async function reviewWeek(database: SQL, now: number, run: Run) {
 	const observedRows = result.projected + result.rejected;
 	const nextWidth = resource === 'nossa_closed' && result.pagesFetched === 1 && observedRows < sparseWindowRowThreshold
 		? Math.min(reviewSliceSeconds, width * 2) : width;
+	const readyState = withoutReviewCooldown(activeState);
 	const next = resource === 'nossa'
-		? { ...activeState, start, end, width, resource: 'nossa_closed' }
+		? { ...readyState, start, end, width, resource: 'nossa_closed' }
 		: stop < end
-			? { ...activeState, start: stop, end, width: nextWidth, resource: 'nossa' }
+			? { ...readyState, start: stop, end, width: nextWidth, resource: 'nossa' }
 			: { review_state_version: reviewStateVersion, start: Math.floor(now / 1000) - week,
-				end: Math.floor(now / 1000), width: reviewSliceSeconds, resource: 'nossa' };
+				end: Math.floor(now / 1000), width: reviewSliceSeconds, resource: 'nossa',
+				...(state.open_inventory !== undefined ? { open_inventory: state.open_inventory } : {}) };
 	await save(database, key, next);
+}
+
+/** Reconcile the operator-selected 90-day open history in bounded, resumable slices. */
+export async function reviewOpenInventory(database: SQL, now: number, run: Run) {
+	const key = 'nossa_week_review';
+	const state = await position(database, key);
+	const inventory = typeof state.open_inventory === 'object' && state.open_inventory !== null
+		? state.open_inventory as Record<string, unknown> : {};
+	if (isReviewCoolingDown(inventory, now)) return;
+	const nowSeconds = Math.floor(now / 1000);
+	const start = typeof inventory.start === 'number' ? inventory.start : nowSeconds - openInventoryLookbackSeconds;
+	const end = typeof inventory.end === 'number' ? inventory.end : nowSeconds;
+	const storedWidth = typeof inventory.width === 'number' && Number.isSafeInteger(inventory.width) && inventory.width > 0
+		? inventory.width : reviewSliceSeconds;
+	const width = Math.min(storedWidth, openInventoryMaximumSliceSeconds);
+	const stop = Math.min(end, start + width);
+	const activeInventory = { ...inventory, start, end, width };
+	await save(database, key, { ...state, open_inventory: activeInventory });
+	const result = await run({ resource: 'nossa', dateFrom: formatNossaWibSecond(start),
+		dateTo: formatNossaWibSecond(stop - 1), limit: 1000, onePage: width > 1 }, 'weekly_review');
+	if (result?.failureReason === 'review_page_budget') {
+		await save(database, key, { ...state, open_inventory: { ...activeInventory,
+			width: Math.max(1, Math.floor(width / 2)) } });
+		return;
+	}
+	if (result?.scanState !== 'observed_end') {
+		await save(database, key, { ...state, open_inventory: withReviewCooldown(activeInventory, now) });
+		return;
+	}
+	if (result.rejected > 0) {
+		console.warn({ event: 'nossa_open_inventory_window_rejected',
+			date_from: formatNossaWibSecond(start), date_to: formatNossaWibSecond(stop - 1),
+			rejected: result.rejected, retry_on_next_inventory_cycle: true });
+	}
+	const observedRows = result.projected + result.rejected;
+	const nextWidth = result.pagesFetched === 1 && observedRows < sparseWindowRowThreshold
+		? Math.min(openInventoryMaximumSliceSeconds, width * 2) : width;
+	const readyInventory = withoutReviewCooldown(activeInventory);
+	const nextInventory = stop < end
+		? { ...readyInventory, start: stop, width: nextWidth }
+		: { start: nowSeconds - openInventoryLookbackSeconds, end: nowSeconds,
+			width: reviewSliceSeconds, cycle_started_at: nowSeconds };
+	await save(database, key, { ...state, open_inventory: nextInventory });
 }

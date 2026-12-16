@@ -5,7 +5,7 @@ import { runNossaPollScheduler } from './nossa-poll-scheduler';
 
 const databaseUrl = getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
 
-test('routes scheduled open, closed, incident-review, and weekly-review lanes through the durable gate', async () => {
+test('routes scheduled open, closed, incident-review, weekly-review, and open inventory through the durable gate', async () => {
 	const database = new SQL(databaseUrl, { max: 1 });
 	const controller = new AbortController();
 	const catalogValueId = 2_000_000_000;
@@ -13,6 +13,7 @@ test('routes scheduled open, closed, incident-review, and weekly-review lanes th
 	let physicalRequests = 0;
 	let runIds: string[] = [];
 	try {
+		await database`UPDATE public.sync_control SET polling_enabled=true,requests_per_minute=50 WHERE singleton=true`;
 		await database`UPDATE public.sync_request_gate SET next_allowed_at='-infinity'::timestamptz,
 			lease_token=NULL, lease_until=NULL, auth_paused=false, consecutive_failures=0,
 			circuit_until=NULL, updated_at=clock_timestamp() WHERE gate_key='nossa'`;
@@ -37,13 +38,13 @@ test('routes scheduled open, closed, incident-review, and weekly-review lanes th
 				expect(url.pathname.endsWith(resource === 'nossa' ? '/nossa' : '/nossa-closed')).toBe(true);
 				const requestedIncident = url.searchParams.get('incident');
 				if (requestedIncident !== null) expect(requestedIncident).toBe(incident);
-				if (physicalRequests === 5) controller.abort();
+				if (physicalRequests === 6) controller.abort();
 				return Response.json({ ok: true, resource,
 					filters: requestedIncident === null ? [] : { incident: requestedIncident }, generated_at: 'synthetic',
 					meta: { count: 0, limit: Number(url.searchParams.get('limit')), offset: Number(url.searchParams.get('offset')) }, data: [] });
 			}
 		});
-		const runs = await database`SELECT id, stream, status, origin, error_code FROM public.sync_runs ORDER BY started_at DESC LIMIT 5` as Array<{
+		const runs = await database`SELECT id, stream, status, origin, error_code FROM public.sync_runs ORDER BY started_at DESC LIMIT 6` as Array<{
 			readonly id: string;
 			readonly stream: string;
 			readonly status: string;
@@ -51,22 +52,27 @@ test('routes scheduled open, closed, incident-review, and weekly-review lanes th
 			readonly error_code: string | null;
 		}>;
 		runIds = runs.map((run) => run.id);
-		expect(runs).toHaveLength(5);
-		expect(runs.map(({ stream }) => stream).sort()).toEqual(['closed', 'closed', 'open', 'open', 'open']);
-		expect(runs.map(({ origin }) => origin).sort()).toEqual(['incident_review', 'incident_review', 'scheduled_poll', 'scheduled_poll', 'weekly_review']);
+		expect(runs).toHaveLength(6);
+		expect(runs.map(({ stream }) => stream).sort()).toEqual(['closed', 'closed', 'open', 'open', 'open', 'open']);
+		expect(runs.map(({ origin }) => origin).sort()).toEqual([
+			'incident_review', 'incident_review', 'scheduled_poll', 'scheduled_poll', 'weekly_review', 'weekly_review'
+		]);
 		for (const run of runs) {
 			expect(run).toMatchObject({ status: 'partial', error_code: 'coverage_unproven' });
 		}
 		const [gate] = await database`SELECT lease_token IS NULL AS lease_clear,
 			next_allowed_at > clock_timestamp() AS spacing_reserved FROM public.sync_request_gate WHERE gate_key='nossa'`;
 		expect(gate).toEqual({ lease_clear: true, spacing_reserved: true });
-		expect(physicalRequests).toBe(5);
+		expect(physicalRequests).toBe(6);
 		const [reviewPosition] = await database`SELECT state->>'after' AS after FROM public.nossa_review_positions
 			WHERE stream='nossa_incident_review'`;
 		expect(reviewPosition.after).toBe(incident);
 		const [weeklyPosition] = await database`SELECT state->>'resource' AS resource FROM public.nossa_review_positions
 			WHERE stream='nossa_week_review'`;
 		expect(weeklyPosition.resource).toBe('nossa_closed');
+		const [openInventory] = await database`SELECT state->'open_inventory' AS inventory FROM public.nossa_review_positions
+			WHERE stream='nossa_week_review'`;
+		expect(openInventory.inventory.start).toBeGreaterThan(0);
 	} finally {
 		for (const runId of runIds) await database`DELETE FROM public.sync_runs WHERE id=${runId}::uuid`;
 		await database`DELETE FROM public.tickets WHERE incident=${incident}`;
@@ -76,6 +82,7 @@ test('routes scheduled open, closed, incident-review, and weekly-review lanes th
 		await database`UPDATE public.sync_request_gate SET next_allowed_at='-infinity'::timestamptz,
 			lease_token=NULL, lease_until=NULL, auth_paused=false, consecutive_failures=0,
 			circuit_until=NULL, updated_at=clock_timestamp() WHERE gate_key='nossa'`;
+		await database`UPDATE public.sync_control SET polling_enabled=false,requests_per_minute=20 WHERE singleton=true`;
 		await database.close();
 	}
 }, 30_000);

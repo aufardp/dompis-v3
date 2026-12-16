@@ -1,4 +1,4 @@
-import { reviewOldIncident, reviewWeek, type ReviewRequest } from './nossa-review';
+import { reviewOldIncident, reviewOpenInventory, reviewWeek, type ReviewRequest } from './nossa-review';
 import { randomUUID } from 'node:crypto';
 import type { SQL } from 'bun';
 import type { NossaWindowResource } from '@dompis/contracts';
@@ -186,7 +186,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	let nextOpenAt = 0;
 	let nextClosedAt = 0;
 	let nextReviewAt = 0;
-	let reviewIncidentNext = true;
+	let reviewTurn = 0;
 	let authPauseLogged = false;
 	let controlFailureLogged = false;
 	let nextManualQueueAt = 0;
@@ -273,13 +273,15 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		}
 		if (!options.signal.aborted && currentTime >= nextReviewAt && currentTime < Math.min(nextOpenAt, nextClosedAt)) {
 			if (!manualItemProcessed) {
-				const review = reviewIncidentNext ? reviewOldIncident : reviewWeek;
+				const reviewTask = reviewTurn === 0 ? 'incident' : reviewTurn === 1 ? 'week' : 'open_inventory';
+				const review = reviewTask === 'incident' ? reviewOldIncident
+					: reviewTask === 'week' ? reviewWeek : reviewOpenInventory;
 				try {
 					await review(options.database, currentTime, run);
 				} catch {
-					console.error({ event: 'nossa_review_failed', task: reviewIncidentNext ? 'incident' : 'week' });
+					console.error({ event: 'nossa_review_failed', task: reviewTask });
 				}
-				reviewIncidentNext = !reviewIncidentNext;
+				reviewTurn = (reviewTurn + 1) % 3;
 				nextReviewAt = now() + nossaReviewIntervalMs;
 			}
 		}
