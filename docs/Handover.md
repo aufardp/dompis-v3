@@ -6862,3 +6862,11 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Scheduler integration memakai provider tiruan dan database disposable. Event synthetic memperlihatkan semua request melewati durable gate dan inventory tersimpan pada checkpoint; waktu tersebut tidak mengukur NOSSA atau host produksi.
 - Tidak ditemukan perubahan kode optimasi tambahan yang aman dan berbasis bukti untuk dibuat tanpa mengubah policy retensi atau mengaktifkan worker. Branch lokal sudah memuat commit optimasi inventory/review sampai `b9adde4`; deployment aktual belum dilakukan.
 - Status: optimasi kode yang dikerjakan selesai dan terverifikasi lokal. Retensi `sync_runs` dan pengukuran runtime produksi tetap terbuka sesuai entry audit di atas; menutupnya memerlukan keputusan arsip serta rollout worker yang memenuhi checklist produksi.
+
+## 2026-12-16 — Hindari arsip/purge `sync_runs` tanpa bukti kebutuhan
+
+- Keputusan kerja: untuk menjaga provenance dan menghindari operasi penghapusan/schema yang berisiko, metadata ringkas `sync_runs` disimpan di database tanpa expiry otomatis. Tidak ada tabel arsip atau job purge baru.
+- Alasan: foreign key dari quarantine, migrasi historis, checkpoint dan item ingestion memerlukan run ID; catatan pengukuran lokal terdahulu menunjukkan sekitar 1,7 MB untuk 6,4 ribu run. Belum ada bukti pertumbuhan production yang membuat arsip layak.
+- Perubahan: `docs/Database.md` kini mengganti kandidat “90 hari lalu archive per policy” dengan kebijakan sementara retain-in-place; kaji ulang hanya setelah ukuran/pertumbuhan production terukur dan ada rencana menjaga referensi.
+- Verifikasi: dokumentasi ditinjau; `git diff --check` dijalankan. Unit/integration/typecheck sebelumnya pada turn ini lulus; tidak ada perubahan kode/schema, database write atau deployment pada perubahan ini.
+- Sisa terbuka: dampak runtime produksi belum dapat diukur karena deployment/aktivasi worker NOSSA tetap tertahan checklist role khusus, monitoring, reliability dan backup/restore di [Deployment-aaPanel-Proxmox](Deployment-aaPanel-Proxmox.md). Test runtime synthetic bukan pengganti produksi.
