@@ -6809,3 +6809,10 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Keputusan pemilik: perhitungan tetap 90 hari dapat digunakan; tidak perlu mengikuti batas tiga bulan kalender.
 - Perubahan: batas inventory kembali menjadi selisih tetap 90 × 24 jam dari waktu pemindaian. Tes diperbarui; dokumentasi kembali menyebut 90 hari. Hasil ini tidak menyatakan batas historis provider.
 - Verifikasi: unit review/scheduler lulus (12 tests, 40 assertions); worker typecheck dan `git diff --check` lulus. Tidak ada DB atau endpoint live.
+
+## 2026-12-16 — Ukur progres dan biaya setiap jendela inventory
+
+- Perubahan: setiap jendela open inventory kini mencatat rentang tanggal, lebar jendela dalam hari, durasi, halaman, projected/rejected, scan state dan failure reason. Event tidak memuat incident, payload, atau service data dan tidak menambah query/request.
+- Tujuan: memperoleh angka runtime untuk menentukan apakah perlu mengubah interval/cadence atau ukuran jendela; belum ada tuning berbasis angka produksi.
+- Verifikasi: unit review/scheduler lulus (13 tests, 42 assertions); worker typecheck dan `git diff --check` lulus. Tidak ada endpoint live atau DB.
+- File: `apps/worker/src/nossa-review.ts`, `apps/worker/src/nossa-review.test.ts`, `docs/Sync-Engine.md`, Handover ini.

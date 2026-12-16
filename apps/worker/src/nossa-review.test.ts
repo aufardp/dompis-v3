@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildNossaStaleReviewLogFields, getNossaOpenInventoryStartSeconds } from './nossa-review';
+import { buildNossaOpenInventoryLogFields, buildNossaStaleReviewLogFields, getNossaOpenInventoryStartSeconds } from './nossa-review';
 import type { NossaSyncRunResult } from './nossa-sync-run';
 
 const run = (counts: Pick<NossaSyncRunResult, 'inserted' | 'updated' | 'unchanged'>) => ({
@@ -33,4 +33,19 @@ test('calculates the open inventory boundary as exactly 90 days', () => {
 	expect(getNossaOpenInventoryStartSeconds(Date.parse('2026-05-31T12:34:56.000Z')))
 		.toBe(Math.floor(Date.parse('2026-05-31T12:34:56.000Z') / 1000) - 90 * 86400);
 	expect(() => getNossaOpenInventoryStartSeconds(Number.NaN)).toThrow('invalid_nossa_inventory_clock');
+});
+
+test('reports sanitized open inventory progress and per-window scan cost', () => {
+	const fields = buildNossaOpenInventoryLogFields({
+		start: Date.parse('2026-12-01T00:00:00+07:00') / 1000,
+		stop: Date.parse('2026-12-02T00:00:00+07:00') / 1000,
+		width: 86400, elapsedMs: 123.6,
+		result: { ...run({ inserted: 2, updated: 3, unchanged: 4 }), pagesFetched: 1, projected: 9, rejected: 1 }
+	});
+	expect(fields).toEqual({
+		date_from: '2026-12-01 00:00:00', date_to: '2026-12-01 23:59:59',
+		requested_window_days: 1, elapsed_ms: 124, scan_state: 'observed_end', failure_reason: null,
+		pages_fetched: 1, projected: 9, rejected: 1
+	});
+	expect(JSON.stringify(fields)).not.toMatch(/incident|payload|token|service/i);
 });

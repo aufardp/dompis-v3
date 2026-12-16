@@ -28,6 +28,26 @@ export function getNossaOpenInventoryStartSeconds(nowMilliseconds: number): numb
 	return Math.floor(nowMilliseconds / 1000) - openInventoryLookbackSeconds;
 }
 
+export function buildNossaOpenInventoryLogFields(input: {
+	readonly start: number;
+	readonly stop: number;
+	readonly width: number;
+	readonly elapsedMs: number;
+	readonly result: NossaSyncRunResult | null;
+}) {
+	return {
+		date_from: formatNossaWibSecond(input.start),
+		date_to: formatNossaWibSecond(input.stop - 1),
+		requested_window_days: Number((input.width / 86400).toFixed(2)),
+		elapsed_ms: Math.max(0, Math.round(input.elapsedMs)),
+		scan_state: input.result?.scanState ?? 'sync_run_failed',
+		failure_reason: input.result?.failureReason ?? null,
+		pages_fetched: input.result?.pagesFetched ?? 0,
+		projected: input.result?.projected ?? 0,
+		rejected: input.result?.rejected ?? 0
+	};
+}
+
 export function buildNossaStaleReviewLogFields(input: {
 	readonly lifecycle: 'open' | 'closed';
 	readonly statusAgeDays: number | null;
@@ -192,8 +212,12 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 	const stop = Math.min(end, start + width);
 	const activeInventory = { ...inventory, start, end, width };
 	await save(database, key, { ...state, open_inventory: activeInventory });
+	const runStartedAt = performance.now();
 	const result = await run({ resource: 'nossa', dateFrom: formatNossaWibSecond(start),
 		dateTo: formatNossaWibSecond(stop - 1), limit: 1000, onePage: width > 1 }, 'weekly_review');
+	console.info({ event: 'nossa_open_inventory_window_finished', ...buildNossaOpenInventoryLogFields({
+		start, stop, width, elapsedMs: performance.now() - runStartedAt, result: result ?? null
+	}) });
 	if (result?.failureReason === 'review_page_budget') {
 		await save(database, key, { ...state, open_inventory: { ...activeInventory,
 			width: Math.max(1, Math.floor(width / 2)) } });
