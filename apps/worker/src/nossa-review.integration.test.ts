@@ -159,6 +159,21 @@ test('resumes a dense weekly slice and retries failed incident lookup without ad
 			WHERE stream='nossa_week_review'`;
 		expect(inventoryEdge.inventory).toMatchObject({ start: inventoryEdgeSeconds + 1, width: 86400,
 			windows_completed: 6, unresolved_page_budget_windows: 1 });
+		const adaptiveInventoryStart = inventoryEdgeSeconds + 100;
+		await db`UPDATE sync_checkpoints SET state=${JSON.stringify({ open_inventory: {
+			start: adaptiveInventoryStart, end: adaptiveInventoryStart + 86400, width: 86400,
+			cycle_started_at: inventoryEdgeSeconds, windows_completed: 0
+		} })}::text::jsonb WHERE stream='nossa_week_review'`;
+		await reviewOpenInventory(db, inventoryEdgeNow + 10_000, pageBudget);
+		const [adaptiveInventorySplit] = await db`SELECT state->'open_inventory' AS inventory FROM nossa_review_positions
+			WHERE stream='nossa_week_review'`;
+		expect(adaptiveInventorySplit.inventory).toMatchObject({ start: adaptiveInventoryStart, width: 43200 });
+		const inventoryCallsBeforeResume = inventoryCalls;
+		await reviewOpenInventory(db, inventoryEdgeNow + 11_000, inventoryRun);
+		expect(inventoryCalls).toBe(inventoryCallsBeforeResume + 1);
+		const [adaptiveInventoryResume] = await db`SELECT state->'open_inventory' AS inventory FROM nossa_review_positions
+			WHERE stream='nossa_week_review'`;
+		expect(adaptiveInventoryResume.inventory).toMatchObject({ start: adaptiveInventoryStart + 43200, width: 86400 });
 	} finally {
 		await db`DELETE FROM tickets WHERE incident='TEST-REVIEW'`;
 		await db`DELETE FROM sync_checkpoints WHERE stream IN ('nossa_week_review','nossa_incident_review')`;

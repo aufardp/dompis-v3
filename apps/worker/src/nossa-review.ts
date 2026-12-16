@@ -246,7 +246,7 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 		windows_completed: startingCycle ? 0 : Number.isSafeInteger(inventory.windows_completed) && Number(inventory.windows_completed) >= 0
 			? Number(inventory.windows_completed) : 0,
 		unresolved_page_budget_windows: startingCycle ? 0 : nonnegativeStateCount(inventory, 'unresolved_page_budget_windows') };
-	await save(database, key, { ...state, open_inventory: activeInventory });
+	if (startingCycle) await save(database, key, { ...state, open_inventory: activeInventory });
 	const runStartedAt = performance.now();
 	const result = await run({ resource: 'nossa', dateFrom: formatNossaWibSecond(start),
 		dateTo: formatNossaWibSecond(stop - 1), limit: 1000, onePage: width > 1 }, 'weekly_review');

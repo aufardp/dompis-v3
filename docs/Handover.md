@@ -6836,5 +6836,12 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 
 - Temuan: `review_page_budget` selalu membagi lebar menjadi setengah dengan minimum satu detik. Jika batas halaman tetap terlampaui pada satu detik, weekly review maupun inventory mengulang posisi yang sama setiap giliran tanpa batas.
 - Perubahan: untuk jendela lebih lebar dari satu detik, tetap perkecil rentang. Jika satu detik pun tetap melampaui budget, tulis warning tersanitasi, tandai penghitung gap di checkpoint, proses resource pasangan untuk weekly review, lalu maju ke detik berikutnya dan kembali ke slice satu hari. Putaran berikutnya mencoba ulang dalam rolling horizon. Status run tetap partial.
-- Verifikasi: integration review lulus (1 test, 41 assertions) dan mencakup jendela satu detik penuh untuk weekly open/closed dan open inventory; memastikan cursor maju dan gap tercatat. Unit review/scheduler lulus (13 tests, 42 assertions); worker typecheck dan `git diff --check` lulus.
+- Verifikasi: integration review lulus (1 test, 44 assertions) dan mencakup jendela satu detik penuh untuk weekly open/closed dan open inventory; memastikan cursor maju dan gap tercatat. Unit review/scheduler lulus (13 tests, 42 assertions); worker typecheck dan `git diff --check` lulus.
 - Batas: data di detik yang tak bisa dipaginasi tetap berpotensi terlewat pada putaran itu; perbaikan ini mencegah starvation dan tidak menyatakan completeness.
+
+## 2026-12-16 — Hindari penulisan checkpoint duplikat per slice inventory
+
+- Perubahan: hanya persist bounds di awal putaran baru. Slice lanjutan memakai posisi yang telah disimpan setelah outcome slice sebelumnya; hasil split, sukses, atau kegagalan tetap menyimpan state barunya. Jika proses berhenti setelah ticket write, slice terakhir dapat diputar ulang secara idempotent.
+- Dampak: menghapus satu UPDATE checkpoint sebelum setiap request inventory lanjutan tanpa mengubah frekuensi request atau posisi yang akan dicoba ulang.
+- Verifikasi: review integration lulus (1 test, 44 assertions), mencakup shrink dari satu hari ke setengah hari akibat page budget dan resume dari checkpoint; unit review/scheduler lulus (13 tests, 42 assertions); worker typecheck dan `git diff --check` lulus.
+- Batas: belum ada benchmark runtime production; penghematan di sini adalah satu checkpoint write per slice lanjutan.
