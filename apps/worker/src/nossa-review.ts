@@ -23,6 +23,11 @@ export interface ReviewRequest {
 type ReviewOrigin = Extract<NossaSyncRunOrigin, 'weekly_review' | 'incident_review'>;
 type Run = (request: ReviewRequest, origin: ReviewOrigin) => Promise<NossaSyncRunResult | undefined>;
 
+export function getNossaOpenInventoryStartSeconds(nowMilliseconds: number): number {
+	if (!Number.isFinite(nowMilliseconds)) throw new Error('invalid_nossa_inventory_clock');
+	return Math.floor(nowMilliseconds / 1000) - openInventoryLookbackSeconds;
+}
+
 export function buildNossaStaleReviewLogFields(input: {
 	readonly lifecycle: 'open' | 'closed';
 	readonly statusAgeDays: number | null;
@@ -179,7 +184,7 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 		? state.open_inventory as Record<string, unknown> : {};
 	if (isReviewCoolingDown(inventory, now)) return;
 	const nowSeconds = Math.floor(now / 1000);
-	const start = typeof inventory.start === 'number' ? inventory.start : nowSeconds - openInventoryLookbackSeconds;
+	const start = typeof inventory.start === 'number' ? inventory.start : getNossaOpenInventoryStartSeconds(now);
 	const end = typeof inventory.end === 'number' ? inventory.end : nowSeconds;
 	const storedWidth = typeof inventory.width === 'number' && Number.isSafeInteger(inventory.width) && inventory.width > 0
 		? inventory.width : reviewSliceSeconds;
@@ -209,7 +214,7 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 	const readyInventory = withoutReviewCooldown(activeInventory);
 	const nextInventory = stop < end
 		? { ...readyInventory, start: stop, width: nextWidth }
-		: { start: nowSeconds - openInventoryLookbackSeconds, end: nowSeconds,
+		: { start: getNossaOpenInventoryStartSeconds(now), end: nowSeconds,
 			width: reviewSliceSeconds, cycle_started_at: nowSeconds };
 	await save(database, key, { ...state, open_inventory: nextInventory });
 }

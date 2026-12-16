@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildNossaStaleReviewLogFields } from './nossa-review';
+import { buildNossaStaleReviewLogFields, getNossaOpenInventoryStartSeconds } from './nossa-review';
 import type { NossaSyncRunResult } from './nossa-sync-run';
 
 const run = (counts: Pick<NossaSyncRunResult, 'inserted' | 'updated' | 'unchanged'>) => ({
@@ -25,4 +25,12 @@ test('reports confirmed absence separately from a failed lookup', () => {
 		result: null, failureCode: 'transport_timeout' });
 	expect(missing).toMatchObject({ outcome: 'not_found', attempted_endpoints: 2 });
 	expect(failed).toMatchObject({ outcome: 'failed', attempted_endpoints: 1, error_code: 'transport_timeout' });
+});
+
+test('calculates the open inventory boundary as exactly 90 days', () => {
+	const now = Date.parse('2026-12-31T12:34:56.000Z');
+	expect(getNossaOpenInventoryStartSeconds(now)).toBe(Math.floor(now / 1000) - 90 * 86400);
+	expect(getNossaOpenInventoryStartSeconds(Date.parse('2026-05-31T12:34:56.000Z')))
+		.toBe(Math.floor(Date.parse('2026-05-31T12:34:56.000Z') / 1000) - 90 * 86400);
+	expect(() => getNossaOpenInventoryStartSeconds(Number.NaN)).toThrow('invalid_nossa_inventory_clock');
 });

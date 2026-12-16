@@ -6796,3 +6796,16 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Hasil: scheduler integration lulus (1 test, 22 assertions, 24.7 detik); review integration lulus (1 test, 29 assertions); unit tests review/scheduler lulus (11 tests, 37 assertions); worker typecheck dan `git diff --check` lulus.
 - Target integration adalah database disposable `dompis_v3_test_dase_review_backoff2`; tidak ada endpoint live atau database bisnis yang digunakan. Deployment tidak dilakukan.
 - File: `apps/worker/src/nossa-poll-scheduler.integration.test.ts`, Handover ini.
+
+## 2026-12-16 — Hitung lookback inventory sebagai bulan kalender WIB
+
+- Perubahan: batas inventory open kini mundur tiga bulan kalender WIB, bukan tetap 90 hari. Tanggal yang tidak ada di bulan tujuan dijepit ke hari terakhir bulan tersebut (contoh 31 Desember menjadi 30 September).
+- Alasan: mengikuti pilihan pemilik “tiga bulan ke belakang” secara tepat dan membuat jendela stabil di akhir bulan serta tahun kabisat.
+- Verifikasi: unit review/scheduler lulus (12 tests, 40 assertions); worker typecheck dan `git diff --check` lulus. Tes batas mencakup akhir bulan, Februari tahun non-kabisat, dan clock invalid. Tidak ada DB atau endpoint live.
+- File: `apps/worker/src/nossa-review.ts`, `apps/worker/src/nossa-review.test.ts`, `docs/Sync-Engine.md`, Handover ini.
+
+## 2026-12-16 — Tetapkan lookback inventory 90 hari
+
+- Keputusan pemilik: perhitungan tetap 90 hari dapat digunakan; tidak perlu mengikuti batas tiga bulan kalender.
+- Perubahan: batas inventory kembali menjadi selisih tetap 90 × 24 jam dari waktu pemindaian. Tes diperbarui; dokumentasi kembali menyebut 90 hari. Hasil ini tidak menyatakan batas historis provider.
+- Verifikasi: unit review/scheduler lulus (12 tests, 40 assertions); worker typecheck dan `git diff --check` lulus. Tidak ada DB atau endpoint live.
