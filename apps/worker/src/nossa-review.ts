@@ -39,7 +39,8 @@ export function buildNossaOpenInventoryLogFields(input: {
 	return {
 		date_from: formatNossaWibSecond(input.start),
 		date_to: formatNossaWibSecond(input.stop - 1),
-		requested_window_days: Number((input.width / 86400).toFixed(2)),
+		requested_window_seconds: input.width,
+		requested_window_days: Number((input.width / 86400).toFixed(5)),
 		elapsed_ms: Math.max(0, Math.round(input.elapsedMs)),
 		scan_state: input.result?.scanState ?? 'sync_run_failed',
 		failure_reason: input.result?.failureReason ?? null,
@@ -99,6 +100,11 @@ function withReviewCooldown(state: Record<string, unknown>, now: number): Record
 function withoutReviewCooldown(state: Record<string, unknown>): Record<string, unknown> {
 	const { retry_count: _retryCount, retry_after: _retryAfter, ...readyState } = state;
 	return readyState;
+}
+
+function nonnegativeStateCount(state: Record<string, unknown>, key: string): number {
+	const value = state[key];
+	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
 export async function reviewOldIncident(database: SQL, now: number, run: Run) {
@@ -167,7 +173,24 @@ export async function reviewWeek(database: SQL, now: number, run: Run) {
 	const result = await run({ resource, dateFrom: formatNossaWibSecond(start),
 		dateTo: formatNossaWibSecond(stop - 1), limit: 1000, onePage: width > 1 }, 'weekly_review');
 	if (result?.failureReason === 'review_page_budget') {
-		await save(database, key, { ...activeState, width: Math.max(1, Math.floor(width / 2)) });
+		if (width > 1) {
+			await save(database, key, { ...activeState, width: Math.max(1, Math.floor(width / 2)) });
+			return;
+		}
+		const unresolvedWindows = nonnegativeStateCount(activeState, 'unresolved_page_budget_windows') + 1;
+		console.warn({ event: 'nossa_weekly_review_unsplittable_window', resource,
+			date_from: formatNossaWibSecond(start), date_to: formatNossaWibSecond(stop - 1), unresolved_windows: unresolvedWindows });
+		if (resource === 'nossa') {
+			await save(database, key, { ...activeState, resource: 'nossa_closed', unresolved_page_budget_windows: unresolvedWindows });
+		} else if (stop < end) {
+			await save(database, key, { ...activeState, start: stop, width: reviewSliceSeconds,
+				resource: 'nossa', unresolved_page_budget_windows: unresolvedWindows });
+		} else {
+			await save(database, key, { review_state_version: reviewStateVersion, start: Math.floor(now / 1000) - week,
+				end: Math.floor(now / 1000), width: reviewSliceSeconds, resource: 'nossa',
+				last_cycle_unresolved_page_budget_windows: unresolvedWindows,
+				...(state.open_inventory !== undefined ? { open_inventory: state.open_inventory } : {}) });
+		}
 		return;
 	}
 	if (result?.scanState !== 'observed_end') {
@@ -221,7 +244,8 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 	const activeInventory = { ...cycleState, start, end, width,
 		cycle_started_at: startingCycle ? nowSeconds : inventory.cycle_started_at,
 		windows_completed: startingCycle ? 0 : Number.isSafeInteger(inventory.windows_completed) && Number(inventory.windows_completed) >= 0
-			? Number(inventory.windows_completed) : 0 };
+			? Number(inventory.windows_completed) : 0,
+		unresolved_page_budget_windows: startingCycle ? 0 : nonnegativeStateCount(inventory, 'unresolved_page_budget_windows') };
 	await save(database, key, { ...state, open_inventory: activeInventory });
 	const runStartedAt = performance.now();
 	const result = await run({ resource: 'nossa', dateFrom: formatNossaWibSecond(start),
@@ -230,9 +254,33 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 		start, stop, width, elapsedMs: performance.now() - runStartedAt, result: result ?? null
 	}) });
 	if (result?.failureReason === 'review_page_budget') {
-		await save(database, key, { ...state, open_inventory: { ...activeInventory,
-			width: Math.max(1, Math.floor(width / 2)) } });
-		return null;
+		if (width > 1) {
+			await save(database, key, { ...state, open_inventory: { ...activeInventory,
+				width: Math.max(1, Math.floor(width / 2)) } });
+			return null;
+		}
+		const unresolvedWindows = nonnegativeStateCount(activeInventory, 'unresolved_page_budget_windows') + 1;
+		console.warn({ event: 'nossa_open_inventory_unsplittable_window',
+			date_from: formatNossaWibSecond(start), date_to: formatNossaWibSecond(stop - 1),
+			unresolved_windows: unresolvedWindows });
+		const previousWindows = nonnegativeStateCount(activeInventory, 'windows_completed');
+		if (stop < end) {
+			await save(database, key, { ...state, open_inventory: { ...activeInventory, start: stop,
+				width: reviewSliceSeconds, windows_completed: previousWindows + 1,
+				unresolved_page_budget_windows: unresolvedWindows } });
+			return null;
+		}
+		const nextCycleAtSeconds = nowSeconds + openInventoryRescanIntervalSeconds;
+		await save(database, key, { ...state, open_inventory: { start: getNossaOpenInventoryStartSeconds(now),
+			end: nowSeconds, width: reviewSliceSeconds, cycle_started_at: nowSeconds, windows_completed: 0,
+			unresolved_page_budget_windows: 0, last_cycle_unresolved_page_budget_windows: unresolvedWindows,
+			next_cycle_at: nextCycleAtSeconds } });
+		console.info({ event: 'nossa_open_inventory_cycle_finished',
+			windows_completed: previousWindows + 1,
+			cycle_elapsed_seconds: Math.max(0, nowSeconds - Number(activeInventory.cycle_started_at ?? nowSeconds)),
+			unresolved_page_budget_windows: unresolvedWindows,
+			next_cycle_after_seconds: openInventoryRescanIntervalSeconds });
+		return nextCycleAtSeconds * 1000;
 	}
 	if (result?.scanState !== 'observed_end') {
 		const coolingInventory = withReviewCooldown(activeInventory, now);
@@ -255,10 +303,13 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 		? { ...readyInventory, start: stop, width: nextWidth, windows_completed: windowsCompleted }
 		: { start: getNossaOpenInventoryStartSeconds(now), end: nowSeconds,
 			width: reviewSliceSeconds, cycle_started_at: nowSeconds, windows_completed: 0,
+			unresolved_page_budget_windows: 0,
+			last_cycle_unresolved_page_budget_windows: nonnegativeStateCount(readyInventory, 'unresolved_page_budget_windows'),
 			next_cycle_at: nowSeconds + openInventoryRescanIntervalSeconds };
 	if (stop >= end) {
 		console.info({ event: 'nossa_open_inventory_cycle_finished', windows_completed: windowsCompleted,
 			cycle_elapsed_seconds: Math.max(0, nowSeconds - Number(readyInventory.cycle_started_at ?? nowSeconds)),
+			unresolved_page_budget_windows: nonnegativeStateCount(readyInventory, 'unresolved_page_budget_windows'),
 			next_cycle_after_seconds: openInventoryRescanIntervalSeconds });
 	}
 	await save(database, key, { ...state, open_inventory: nextInventory });

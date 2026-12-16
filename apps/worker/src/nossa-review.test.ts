@@ -44,7 +44,8 @@ test('reports sanitized open inventory progress and per-window scan cost', () =>
 	});
 	expect(fields).toEqual({
 		date_from: '2026-12-01 00:00:00', date_to: '2026-12-01 23:59:59',
-		requested_window_days: 1, elapsed_ms: 124, scan_state: 'observed_end', failure_reason: null,
+		requested_window_seconds: 86400, requested_window_days: 1, elapsed_ms: 124,
+		scan_state: 'observed_end', failure_reason: null,
 		pages_fetched: 1, projected: 9, rejected: 1
 	});
 	expect(JSON.stringify(fields)).not.toMatch(/incident|payload|token|service/i);

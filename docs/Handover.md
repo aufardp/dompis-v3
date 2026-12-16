@@ -6831,3 +6831,10 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Dampak yang diharapkan: selama jeda 24 jam tidak ada SELECT inventory pada setiap slot 30 detik; poll cepat dan review incident/mingguan tidak berubah.
 - Verifikasi: review integration lulus (1 test, 38 assertions), menguji timestamp due, no-op sebelum due, dan lanjut setelah due; scheduler integration lulus (1 test, 22 assertions); unit review/scheduler lulus (13 tests, 42 assertions); worker typecheck dan `git diff --check` lulus. Tidak ada endpoint live.
 - File: `apps/worker/src/nossa-review.ts`, `apps/worker/src/nossa-poll-scheduler.ts`, `apps/worker/src/nossa-review.integration.test.ts`, docs ini.
+
+## 2026-12-16 — Cegah review berhenti pada jendela padat satu detik
+
+- Temuan: `review_page_budget` selalu membagi lebar menjadi setengah dengan minimum satu detik. Jika batas halaman tetap terlampaui pada satu detik, weekly review maupun inventory mengulang posisi yang sama setiap giliran tanpa batas.
+- Perubahan: untuk jendela lebih lebar dari satu detik, tetap perkecil rentang. Jika satu detik pun tetap melampaui budget, tulis warning tersanitasi, tandai penghitung gap di checkpoint, proses resource pasangan untuk weekly review, lalu maju ke detik berikutnya dan kembali ke slice satu hari. Putaran berikutnya mencoba ulang dalam rolling horizon. Status run tetap partial.
+- Verifikasi: integration review lulus (1 test, 41 assertions) dan mencakup jendela satu detik penuh untuk weekly open/closed dan open inventory; memastikan cursor maju dan gap tercatat. Unit review/scheduler lulus (13 tests, 42 assertions); worker typecheck dan `git diff --check` lulus.
+- Batas: data di detik yang tak bisa dipaginasi tetap berpotensi terlewat pada putaran itu; perbaikan ini mencegah starvation dan tidak menyatakan completeness.
