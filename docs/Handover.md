@@ -2,6 +2,25 @@
 
 Purpose: record the end of every AI agent change, including docs-only, migration, bug fix, failed attempt, or verification. Append entry, never erase prior decisions. Do not log credentials, full customer payload or personal data. Use UTC timestamp plus WIB where useful; record exact branch/commit when available. Latest verified status is not necessarily newest planned task.
 
+## 2026-12-16 08:25 WIB — Audit pagination Ticket Management semua bucket
+
+- Permintaan: periksa gejala navigasi halaman berikutnya lalu kembali ke halaman pertama pada semua bucket; validasi cursor, jumlah overview, dan seluruh item pada setiap bucket.
+- Temuan kode: API memakai keyset cursor HMAC yang terikat user, otorisasi, filter dan limit. Predicate lanjutan mengikuti prioritas, `reported_at` hingga mikrodetik, lalu UUID; tombol Previous menyimpan cursor awal setiap halaman. Tidak ditemukan cacat pada alur cursor API/DB dari inspeksi dan reproduksi integrasi. Navigasi browser sebenarnya belum dites karena CLI `agent-browser` tidak tersedia di lingkungan.
+- Perubahan: menambahkan `apps/api/src/ticket-pagination.integration.test.ts`. Test membuat 7 tiket sintetis per masing-masing 7 bucket, mengambil semua halaman ukuran 2, membandingkan total hasil dengan `/tickets/overview`, memeriksa tidak ada incident duplikat, menguji `reported_at` null dan prioritas booking, lalu replay halaman 3→2→1 dengan cursor stack yang dipakai UI. Semua fixture dibuat dalam transaksi yang di-rollback.
+- Verifikasi: test khusus lulus 1 test / 168 assertions pada database disposable `dompis_v3_test_user_admin_20261210`; `bun run typecheck:api` lulus; `bun run build` lulus. Build dijalankan sebelum perbaikan tipe fixture, tetapi source production tidak berubah dan typecheck API setelahnya lulus. `bun run typecheck` sempat gagal pada compile test, temuan tersebut diperbaiki dan typecheck API ulang lulus.
+- Batas: test fixture membuktikan kesesuaian kontrak list/count dan replay cursor untuk semua bucket, bukan rekonsiliasi seluruh data produksi/local. `apps/api/src/auth.test.ts` gagal lebih awal pada assertion Rekap Workorder yang sudah ada (baris `workzoneCode`), jadi suite tersebut tidak dapat menjadi bukti regresi pagination. Tidak ada perubahan schema, data permanen, atau deployment.
+- File: test integrasi pagination baru dan Handover. Tidak ada perubahan runtime API/UI/database.
+- Langkah berikutnya: jika gejala masih terlihat pada UI, rekam request `/tickets` untuk page 1→2→3→Previous→Previous beserta `population`, `bucket`, `limit`, status HTTP dan jumlah `items` (hapus nilai cursor sebelum dibagikan). Bandingkan URL/cursor dengan angka count bucket pada halaman.
+
+## 2026-12-16 WIB — Rekonsiliasi jumlah bucket dengan tabel lokal
+
+- Permintaan: cocokkan total yang dipakai Ticket Management untuk seluruh bucket dengan jumlah data tabel.
+- Target/metode: `dompis_v3` lokal, role `pakbreng`; hanya agregat `SELECT` dalam transaksi `READ ONLY` dengan `statement_timeout` 10 detik. Fungsi `getTicketOverview` dipanggil read-only untuk scope global sintetis; hasil bucket dibandingkan dengan agregat tabel `tickets` dan hierarchy.
+- Hasil API overview cocok persis dengan tiket open yang memiliki `workzone_id`: Customer 4.015; Proactive 7.543; Unspec 10.735; Non Technical 48.498; SQM Update 157; Obsolete 14.172; Unknown 25.061. Total eligible 110.181.
+- Hasil raw `tickets` untuk `lifecycle='open'` berjumlah 121.268. Selisih 11.087 semuanya memiliki `workzone_id IS NULL`, bukan foreign key yatim; constraint `tickets_workzone_id_workzones_id_fk` tervalidasi. Tanpa workzone, tiket tidak memenuhi scope/hierarchy predicate dan memang tidak masuk daftar/overview Ticket Management. Per bucket null workzone: Customer 1.779; Proactive 787; Unspec 651; Non Technical 6.946; Obsolete 2; Unknown 922; SQM Update 0.
+- Kesimpulan: angka overview/halaman bucket cocok dengan jumlah baris `open` yang punya Workzone dan bisa masuk scope. Angka itu tidak sama dengan semua raw open rows karena 11.087 tiket tidak memiliki `workzone_id`. Pagination seluruh dataset produksi/local tidak disapu satu per satu karena memerlukan ribuan query; ketuntasan cursor diuji pada integration fixture semua bucket (168 assertions).
+- Tidak ada data yang diubah, tidak ada raw incident/PII yang dibaca atau dicatat, dan tidak ada perubahan schema/deployment.
+
 ## 2026-12-10 WIB — Panduan deploy aaPanel dan Proxmox
 
 - Permintaan: buat tutorial deploy DOMPIS V3 ke VPS pemilik dengan database dan web pada container terpisah.
@@ -6736,3 +6755,14 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: menambahkan unit test dengan transaksi SQL tiruan untuk admission gate. Test memverifikasi `gate_database_ms` dan `wait_ms` dipisah dari `request_http_finished.http_response_ms` serta event tidak mengekspos URL/identifier/payload/token.
 - Verifikasi: `bun run typecheck:worker`; unit suite gate/stale-review/scheduler 12 pass/0 fail/41 assertions.
 - Batas: integration test gate dengan role `dompis_worker` tetap belum dijalankan; unit test menguji kontrak event, bukan transaksi PostgreSQL nyata.
+
+## 2026-12-16 11:09 WIB — Jangan biarkan rejected row menghentikan review NOSSA
+
+- Permintaan: perbaiki sinkronisasi agar tiket baru tertangkap, tiket open lama tetap diperbarui sampai closed, dan tiket closed ikut terekap, tanpa menambah tabel `ticket_raw`.
+- Audit: v3 sudah memiliki polling open 15 menit, polling closed 24 jam, weekly review dua endpoint pada jendela rolling tujuh hari, serta exact-incident refresh untuk tiket lokal yang stale. Weekly review menahan posisi bila satu bounded window berakhir dengan row rejection. Log runtime historis menunjukkan contoh weekly open `row_rejected`; satu row malformed dapat menahan penemuan tiket lain pada seluruh window berikutnya.
+- Perubahan: weekly review kini maju setelah `observed_end` walaupun ada rejected rows. Observasi valid tetap ditulis, row invalid tetap dikarantina, dan event tersanitasi mencatat resource/rentang/jumlah reject. Run tetap parsial; rentang yang mengandung rejection dicoba lagi pada pass rolling berikutnya. Kegagalan transport/sequence/page tetap menahan cursor dengan backoff. Tidak menambah tabel, kolom schema, payload staging, worker, concurrency, atau request lane.
+- Dokumentasi: `docs/Sync-Engine.md` menjelaskan kemajuan cursor saat rejection dan menegaskan bahwa ini tidak membuktikan coverage provider.
+- Verifikasi: tes/typecheck/build tidak dijalankan sesuai batasan turn; source dan diff ditinjau manual. Tidak ada endpoint live, database production, atau deployment yang digunakan.
+- Risiko/batas: rejection yang berulang tetap menjadi gap sampai sumber diperbaiki, tetapi tidak lagi memblokir window dan resource lain. Weekly review masih mencakup rolling tujuh hari; coverage penuh di luar horizon tersebut belum terbukti dan memerlukan batas histori aktif yang dikonfirmasi dari provider/business. Coverage checkpoint tidak dimajukan.
+- File: `apps/worker/src/nossa-review.ts`, `docs/Sync-Engine.md`, Handover ini.
+- Langkah berikutnya: setelah deploy terkoordinasi yang disetujui, pantau event `nossa_weekly_review_window_rejected` dan progres `weekly_review` pada kedua resource; bandingkan inserted/updated/rejected serta freshness. Jangan klaim tiket production telah diperbaiki sebelum worker memuat perubahan dan run baru membuktikan progres.

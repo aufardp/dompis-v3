@@ -128,9 +128,18 @@ export async function reviewWeek(database: SQL, now: number, run: Run) {
 		await save(database, key, { start, end, resource, width: Math.max(1, Math.floor(width / 2)) });
 		return;
 	}
-	if (result?.scanState !== 'observed_end' || result.rejected > 0) {
+	if (result?.scanState !== 'observed_end') {
 		await save(database, key, withReviewCooldown(state, now));
 		return;
+	}
+	if (result.rejected > 0) {
+		// Valid rows from this bounded window were already written and rejected
+		// rows were quarantined. Keep the weekly lane moving; the rolling review
+		// revisits this window on its next pass instead of letting one bad row
+		// block discovery and refresh for every later ticket.
+		console.warn({ event: 'nossa_weekly_review_window_rejected', resource,
+			date_from: formatNossaWibSecond(start), date_to: formatNossaWibSecond(stop - 1),
+			rejected: result.rejected, retry_on_next_review_cycle: true });
 	}
 	const next = resource === 'nossa' ? { start, end, width, resource: 'nossa_closed' } :
 		stop < end ? { start: stop, end, resource: 'nossa' } : {};
