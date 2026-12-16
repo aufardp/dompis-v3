@@ -1,7 +1,7 @@
 import { SQL } from 'bun';
 import { expect, test } from 'bun:test';
 import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
-import { reviewOldIncident, reviewWeek, type ReviewRequest } from './nossa-review';
+import { getNossaOpenInventoryStartSeconds, reviewOldIncident, reviewOpenInventory, reviewWeek, type ReviewRequest } from './nossa-review';
 import type { NossaSyncRunResult } from './nossa-sync-run';
 
 test('resumes a dense weekly slice and retries failed incident lookup without advancing its cursor', async () => {
@@ -109,6 +109,31 @@ test('resumes a dense weekly slice and retries failed incident lookup without ad
 		await reviewOldIncident(db, incidentRetryTwoAt, run);
 		expect(calls.length).toBe(beforeIncidentRecovery + 2);
 		expect((await db`SELECT lifecycle FROM tickets WHERE incident='TEST-REVIEW'`)[0].lifecycle).toBe('closed');
+		const inventoryNow = Date.UTC(2026, 11, 2);
+		const inventoryNowSeconds = Math.floor(inventoryNow / 1000);
+		await db`UPDATE sync_checkpoints SET state=${JSON.stringify({ open_inventory: {
+			start: inventoryNowSeconds - 86400, end: inventoryNowSeconds, width: 86400,
+			cycle_started_at: inventoryNowSeconds - 3 * 86400, windows_completed: 3
+		} })}::text::jsonb WHERE stream='nossa_week_review'`;
+		let inventoryCalls = 0;
+		const inventoryRun = async () => { inventoryCalls += 1; return empty; };
+		const nextInventoryCycleMs = await reviewOpenInventory(db, inventoryNow, inventoryRun);
+		const [completedInventory] = await db`SELECT state->'open_inventory' AS inventory FROM nossa_review_positions
+			WHERE stream='nossa_week_review'`;
+		expect(completedInventory.inventory.windows_completed).toBe(0);
+		expect(Number(completedInventory.inventory.next_cycle_at)).toBe(inventoryNowSeconds + 86400);
+		expect(nextInventoryCycleMs).toBe(Number(completedInventory.inventory.next_cycle_at) * 1000);
+		const deferredCycleMs = await reviewOpenInventory(db, inventoryNow + 60_000, inventoryRun);
+		expect(deferredCycleMs).toBe(nextInventoryCycleMs);
+		expect(inventoryCalls).toBe(1);
+		const nextInventoryAt = Number(completedInventory.inventory.next_cycle_at) * 1000;
+		const nextInventoryDueMs = await reviewOpenInventory(db, nextInventoryAt, inventoryRun);
+		expect(nextInventoryDueMs).toBeNull();
+		expect(inventoryCalls).toBe(2);
+		const [resumedInventory] = await db`SELECT state->'open_inventory' AS inventory FROM nossa_review_positions
+			WHERE stream='nossa_week_review'`;
+		expect(Number(resumedInventory.inventory.start)).toBe(getNossaOpenInventoryStartSeconds(nextInventoryAt) + 86400);
+		expect(Number(resumedInventory.inventory.windows_completed)).toBe(1);
 	} finally {
 		await db`DELETE FROM tickets WHERE incident='TEST-REVIEW'`;
 		await db`DELETE FROM sync_checkpoints WHERE stream IN ('nossa_week_review','nossa_incident_review')`;

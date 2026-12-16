@@ -6816,3 +6816,18 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Tujuan: memperoleh angka runtime untuk menentukan apakah perlu mengubah interval/cadence atau ukuran jendela; belum ada tuning berbasis angka produksi.
 - Verifikasi: unit review/scheduler lulus (13 tests, 42 assertions); worker typecheck dan `git diff --check` lulus. Tidak ada endpoint live atau DB.
 - File: `apps/worker/src/nossa-review.ts`, `apps/worker/src/nossa-review.test.ts`, `docs/Sync-Engine.md`, Handover ini.
+
+## 2026-12-16 — Kurangi pemindaian ulang inventory 90 hari
+
+- Temuan kode: setelah mencapai akhir rentang, review langsung memulai putaran 90 hari baru. Dengan scheduler inventory satu dari tiga giliran, ini berpotensi terus mengulang seluruh rentang dan membuat sync run/requests berulang.
+- Perubahan: setelah putaran penuh, simpan `next_cycle_at` 24 jam ke depan pada checkpoint yang sama. Inventory tetap berulang harian; exact refresh untuk tiket lama yang sudah dikenal dan review rolling tujuh hari tetap berjalan di sela-selanya. Catat jumlah slice dan lama satu putaran pada event ringkas tanpa identitas tiket.
+- State: jumlah slice dan waktu mulai putaran ikut checkpoint, sehingga restart melanjutkan proses atau menghormati jeda 24 jam. Tidak ada tabel/kolom/index baru atau request tambahan.
+- Verifikasi: review integration lulus (1 test, 35 assertions), memeriksa penyelesaian putaran, tidak ada request sebelum jeda, dan putaran baru mulai pada batas 90 hari terkini. Unit review/scheduler lulus (13 tests, 42 assertions); worker typecheck dan `git diff --check` lulus. Tidak ada endpoint live.
+- Batas: interval 24 jam adalah kebijakan aplikasi, bukan jaminan coverage provider. Runtime produksi belum diukur; event baru memberi data setelah rilis.
+
+## 2026-12-16 — Hindari baca checkpoint selama jeda inventory
+
+- Perubahan: `reviewOpenInventory` mengembalikan timestamp due yang disimpan pada checkpoint. Scheduler menyimpan timestamp itu di memori dan melewati fungsi inventory selama cooldown, sehingga tidak mengulang SELECT posisi setiap giliran. Setelah restart, scheduler membaca checkpoint sekali dan memulihkan jeda. Gagal/expired retry membawa waktu retry kembali ke scheduler.
+- Dampak yang diharapkan: selama jeda 24 jam tidak ada SELECT inventory pada setiap slot 30 detik; poll cepat dan review incident/mingguan tidak berubah.
+- Verifikasi: review integration lulus (1 test, 38 assertions), menguji timestamp due, no-op sebelum due, dan lanjut setelah due; scheduler integration lulus (1 test, 22 assertions); unit review/scheduler lulus (13 tests, 42 assertions); worker typecheck dan `git diff --check` lulus. Tidak ada endpoint live.
+- File: `apps/worker/src/nossa-review.ts`, `apps/worker/src/nossa-poll-scheduler.ts`, `apps/worker/src/nossa-review.integration.test.ts`, docs ini.

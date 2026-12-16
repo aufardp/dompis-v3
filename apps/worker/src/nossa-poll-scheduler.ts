@@ -186,6 +186,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	let nextOpenAt = 0;
 	let nextClosedAt = 0;
 	let nextReviewAt = 0;
+	let nextOpenInventoryAt = 0;
 	let reviewTurn = 0;
 	let authPauseLogged = false;
 	let controlFailureLogged = false;
@@ -274,12 +275,22 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		if (!options.signal.aborted && currentTime >= nextReviewAt && currentTime < Math.min(nextOpenAt, nextClosedAt)) {
 			if (!manualItemProcessed) {
 				const reviewTask = reviewTurn === 0 ? 'incident' : reviewTurn === 1 ? 'week' : 'open_inventory';
-				const review = reviewTask === 'incident' ? reviewOldIncident
-					: reviewTask === 'week' ? reviewWeek : reviewOpenInventory;
-				try {
-					await review(options.database, currentTime, run);
-				} catch {
-					console.error({ event: 'nossa_review_failed', task: reviewTask });
+				if (reviewTask === 'open_inventory') {
+					if (currentTime >= nextOpenInventoryAt) {
+						try {
+							nextOpenInventoryAt = await reviewOpenInventory(options.database, currentTime, run) ?? 0;
+						} catch {
+							nextOpenInventoryAt = 0;
+							console.error({ event: 'nossa_review_failed', task: reviewTask });
+						}
+					}
+				} else {
+					const review = reviewTask === 'incident' ? reviewOldIncident : reviewWeek;
+					try {
+						await review(options.database, currentTime, run);
+					} catch {
+						console.error({ event: 'nossa_review_failed', task: reviewTask });
+					}
 				}
 				reviewTurn = (reviewTurn + 1) % 3;
 				nextReviewAt = now() + nossaReviewIntervalMs;

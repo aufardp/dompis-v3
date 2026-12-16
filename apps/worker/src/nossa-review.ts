@@ -5,6 +5,7 @@ import type { NossaSyncRunResult, NossaSyncRunOrigin } from './nossa-sync-run';
 
 const week = 7 * 86400;
 const openInventoryLookbackSeconds = 90 * 86400;
+const openInventoryRescanIntervalSeconds = 24 * 60 * 60;
 const reviewSliceSeconds = 24 * 60 * 60;
 const openInventoryMaximumSliceSeconds = 7 * reviewSliceSeconds;
 const reviewStateVersion = 2;
@@ -202,15 +203,25 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 	const state = await position(database, key);
 	const inventory = typeof state.open_inventory === 'object' && state.open_inventory !== null
 		? state.open_inventory as Record<string, unknown> : {};
-	if (isReviewCoolingDown(inventory, now)) return;
+	if (isReviewCoolingDown(inventory, now)) {
+		return typeof inventory.retry_after === 'number' ? inventory.retry_after * 1000 : null;
+	}
 	const nowSeconds = Math.floor(now / 1000);
-	const start = typeof inventory.start === 'number' ? inventory.start : getNossaOpenInventoryStartSeconds(now);
-	const end = typeof inventory.end === 'number' ? inventory.end : nowSeconds;
+	const nextCycleAt = typeof inventory.next_cycle_at === 'number' ? inventory.next_cycle_at : null;
+	if (nextCycleAt !== null && nowSeconds < nextCycleAt) return nextCycleAt * 1000;
+	const startingCycle = typeof inventory.cycle_started_at !== 'number' || (nextCycleAt !== null && nowSeconds >= nextCycleAt);
+	const { next_cycle_at: _nextCycleAt, ...cycleState } = inventory;
+	const start = !startingCycle && typeof inventory.start === 'number'
+		? inventory.start : getNossaOpenInventoryStartSeconds(now);
+	const end = !startingCycle && typeof inventory.end === 'number' ? inventory.end : nowSeconds;
 	const storedWidth = typeof inventory.width === 'number' && Number.isSafeInteger(inventory.width) && inventory.width > 0
 		? inventory.width : reviewSliceSeconds;
-	const width = Math.min(storedWidth, openInventoryMaximumSliceSeconds);
+	const width = Math.min(startingCycle ? reviewSliceSeconds : storedWidth, openInventoryMaximumSliceSeconds);
 	const stop = Math.min(end, start + width);
-	const activeInventory = { ...inventory, start, end, width };
+	const activeInventory = { ...cycleState, start, end, width,
+		cycle_started_at: startingCycle ? nowSeconds : inventory.cycle_started_at,
+		windows_completed: startingCycle ? 0 : Number.isSafeInteger(inventory.windows_completed) && Number(inventory.windows_completed) >= 0
+			? Number(inventory.windows_completed) : 0 };
 	await save(database, key, { ...state, open_inventory: activeInventory });
 	const runStartedAt = performance.now();
 	const result = await run({ resource: 'nossa', dateFrom: formatNossaWibSecond(start),
@@ -221,11 +232,12 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 	if (result?.failureReason === 'review_page_budget') {
 		await save(database, key, { ...state, open_inventory: { ...activeInventory,
 			width: Math.max(1, Math.floor(width / 2)) } });
-		return;
+		return null;
 	}
 	if (result?.scanState !== 'observed_end') {
-		await save(database, key, { ...state, open_inventory: withReviewCooldown(activeInventory, now) });
-		return;
+		const coolingInventory = withReviewCooldown(activeInventory, now);
+		await save(database, key, { ...state, open_inventory: coolingInventory });
+		return typeof coolingInventory.retry_after === 'number' ? coolingInventory.retry_after * 1000 : null;
 	}
 	if (result.rejected > 0) {
 		console.warn({ event: 'nossa_open_inventory_window_rejected',
@@ -236,9 +248,19 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 	const nextWidth = result.pagesFetched === 1 && observedRows < sparseWindowRowThreshold
 		? Math.min(openInventoryMaximumSliceSeconds, width * 2) : width;
 	const readyInventory = withoutReviewCooldown(activeInventory);
+	const previousWindows = Number.isSafeInteger(readyInventory.windows_completed) && Number(readyInventory.windows_completed) >= 0
+		? Number(readyInventory.windows_completed) : 0;
+	const windowsCompleted = previousWindows + 1;
 	const nextInventory = stop < end
-		? { ...readyInventory, start: stop, width: nextWidth }
+		? { ...readyInventory, start: stop, width: nextWidth, windows_completed: windowsCompleted }
 		: { start: getNossaOpenInventoryStartSeconds(now), end: nowSeconds,
-			width: reviewSliceSeconds, cycle_started_at: nowSeconds };
+			width: reviewSliceSeconds, cycle_started_at: nowSeconds, windows_completed: 0,
+			next_cycle_at: nowSeconds + openInventoryRescanIntervalSeconds };
+	if (stop >= end) {
+		console.info({ event: 'nossa_open_inventory_cycle_finished', windows_completed: windowsCompleted,
+			cycle_elapsed_seconds: Math.max(0, nowSeconds - Number(readyInventory.cycle_started_at ?? nowSeconds)),
+			next_cycle_after_seconds: openInventoryRescanIntervalSeconds });
+	}
 	await save(database, key, { ...state, open_inventory: nextInventory });
+	return stop >= end ? (nowSeconds + openInventoryRescanIntervalSeconds) * 1000 : null;
 }
