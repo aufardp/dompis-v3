@@ -10,6 +10,7 @@ import {
 	jsonb,
 	numeric,
 	pgTable,
+	pgView,
 	primaryKey,
 	smallint,
 	text,
@@ -325,10 +326,26 @@ export const syncRuns = pgTable('sync_runs', {
 	unchanged: bigint('unchanged', { mode: 'bigint' }).notNull().default(sql`0`),
 	stale: bigint('stale', { mode: 'bigint' }).notNull().default(sql`0`),
 	rejected: bigint('rejected', { mode: 'bigint' }).notNull().default(sql`0`),
-	errorCode: text('error_code')
+	errorCode: text('error_code'),
+	upstreamAttempts: integer('upstream_attempts').notNull().default(0),
+	httpSuccesses: integer('http_successes').notNull().default(0),
+	httpRedirects: integer('http_redirects').notNull().default(0),
+	httpClientErrors: integer('http_client_errors').notNull().default(0),
+	httpServerErrors: integer('http_server_errors').notNull().default(0),
+	httpNetworkErrors: integer('http_network_errors').notNull().default(0),
+	http429: integer('http_429').notNull().default(0),
+	gateWaitMs: bigint('gate_wait_ms', { mode: 'bigint' }).notNull().default(sql`0`),
+	gateWaitMaxMs: integer('gate_wait_max_ms').notNull().default(0),
+	gateDatabaseMs: bigint('gate_database_ms', { mode: 'bigint' }).notNull().default(sql`0`),
+	gateDatabaseMaxMs: integer('gate_database_max_ms').notNull().default(0),
+	httpResponseMs: bigint('http_response_ms', { mode: 'bigint' }).notNull().default(sql`0`),
+	httpResponseMaxMs: integer('http_response_max_ms').notNull().default(0),
+	retryAfterCount: integer('retry_after_count').notNull().default(0),
+	circuitOpenCount: integer('circuit_open_count').notNull().default(0),
+	authPauseCount: integer('auth_pause_count').notNull().default(0)
 }, (table) => [
 	check('sync_runs_stream_check', sql`${table.stream} IN ('open','closed','backfill','lookup','legacy_migration')`),
-	check('sync_runs_origin_check', sql`${table.origin} IS NULL OR ${table.origin} IN ('scheduled_poll','weekly_review','incident_review')`),
+	check('sync_runs_origin_check', sql`${table.origin} IS NULL OR ${table.origin} IN ('scheduled_poll','weekly_review','incident_review','open_inventory')`),
 	check('sync_runs_status_check', sql`${table.status} IN ('running','succeeded','partial','failed')`),
 	check('sync_runs_window_check', sql`${table.windowTo} IS NULL OR ${table.windowFrom}<${table.windowTo}`),
 	index('sync_runs_stream_started').on(table.stream, table.startedAt.desc())
@@ -500,6 +517,20 @@ export const syncCheckpoints = pgTable('sync_checkpoints', {
 	state: jsonb('state').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`)
 });
 
+/** Sanitized open-inventory cursor fields for the sync dashboard; incident review cursor is excluded. */
+export const nossaOpenInventoryStatus = pgView('nossa_open_inventory_status', {
+	startSeconds: bigint('start_seconds', { mode: 'number' }),
+	endSeconds: bigint('end_seconds', { mode: 'number' }),
+	widthSeconds: bigint('width_seconds', { mode: 'number' }),
+	cycleStartedAt: bigint('cycle_started_at', { mode: 'number' }),
+	windowsCompleted: integer('windows_completed'),
+	unresolvedWindows: integer('unresolved_windows'),
+	lastCycleUnresolvedWindows: integer('last_cycle_unresolved_windows'),
+	lastCycleWindowsCompleted: integer('last_cycle_windows_completed'),
+	nextCycleAt: bigint('next_cycle_at', { mode: 'number' }),
+	retryAfter: bigint('retry_after', { mode: 'number' })
+}).existing();
+
 /** Singleton operator-controlled polling state. Provider credentials remain in the worker environment. */
 export const syncControl = pgTable('sync_control', {
 	id: id(),
@@ -521,7 +552,11 @@ export const syncWorkerHeartbeats = pgTable('sync_worker_heartbeats', {
 	singleton: boolean('singleton').notNull().default(true).unique(),
 	workerId: uuid('worker_id').notNull(),
 	heartbeatAt: timestamptz('heartbeat_at').notNull().defaultNow(),
-	appliedControlRevision: bigint('applied_control_revision', { mode: 'number' }).notNull()
+	appliedControlRevision: bigint('applied_control_revision', { mode: 'number' }).notNull(),
+	workerRssMb: integer('worker_rss_mb').notNull().default(0),
+	workerHeapUsedMb: integer('worker_heap_used_mb').notNull().default(0),
+	workerExternalMb: integer('worker_external_mb').notNull().default(0),
+	workerUptimeSeconds: integer('worker_uptime_seconds').notNull().default(0)
 }, (table) => [check('sync_worker_heartbeat_singleton_check', sql`${table.singleton}`)]);
 
 export const syncQuarantine = pgTable('sync_quarantine', {

@@ -22,7 +22,10 @@ test('includes only the sanitized internal scan failure code in run log fields',
 	const result = {
 		scanState: 'failed', observations: [], rejections: [], pagesFetched: 0, rejected: 0, projected: 0,
 		coverageProven: false, checkpointEligible: false, failureReason: 'status_date_order_regression',
-		runId: '00000000-0000-4000-8000-000000000001', inserted: 0, updated: 0, unchanged: 0
+		runId: '00000000-0000-4000-8000-000000000001', inserted: 0, updated: 0, unchanged: 0,
+		telemetry: { upstreamAttempts: 0, httpSuccesses: 0, httpRedirects: 0, httpClientErrors: 0, httpServerErrors: 0,
+			httpNetworkErrors: 0, http429: 0, gateWaitMs: 0, gateWaitMaxMs: 0, gateDatabaseMs: 0, gateDatabaseMaxMs: 0,
+			httpResponseMs: 0, httpResponseMaxMs: 0, retryAfterCount: 0, circuitOpenCount: 0, authPauseCount: 0 }
 	} as NossaSyncRunResult;
 	expect(buildNossaRunLogFields('nossa_closed', result)).toEqual({
 		resource: 'nossa_closed', scan_state: 'failed', failure_reason: 'status_date_order_regression',

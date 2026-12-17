@@ -3,6 +3,7 @@
 
 	type LatestRun = {
 		id: string;
+		origin: string | null;
 		status: 'running' | 'succeeded' | 'partial' | 'failed';
 		startedAt: string;
 		finishedAt: string | null;
@@ -12,17 +13,37 @@
 		updated: string;
 		unchanged: string;
 		rejected: string;
+		durationMs: number;
+		upstreamAttempts: number;
+		httpSuccesses: number;
+		httpRedirects: number;
+		httpClientErrors: number;
+		httpServerErrors: number;
+		httpNetworkErrors: number;
+		http429: number;
+		gateWaitMs: string;
+		gateWaitMaxMs: number;
+		gateDatabaseMs: string;
+		gateDatabaseMaxMs: number;
+		httpResponseMs: string;
+		httpResponseMaxMs: number;
+		retryAfterCount: number;
+		circuitOpenCount: number;
+		authPauseCount: number;
 		errorCode: string | null;
 		lastSuccessfulAt: string | null;
 		freshness: 'fresh' | 'stale';
 	};
 	type SyncControlResponse = {
 		control: { pollingEnabled: boolean; requestsPerMinute: number; updatedAt: string; revision: number; updatedBy: string | null };
-		worker: { connected: boolean; heartbeatAt: string | null; heartbeatAgeSeconds: number | null; appliedControlRevision: number | null };
+		worker: { connected: boolean; heartbeatAt: string | null; heartbeatAgeSeconds: number | null; appliedControlRevision: number | null; workerRssMb: number | null; workerHeapUsedMb: number | null; workerExternalMb: number | null; workerUptimeSeconds: number | null };
 		pollingStatus: 'disconnected' | 'running' | 'paused';
 		cadenceMinutes: { open: 2; closed: 5 };
 		asOf: string;
 		latestRuns: { open: LatestRun | null; closed: LatestRun | null };
+		recentRuns: (LatestRun & { stream: string })[];
+		summary24h: { runs: number; partialRuns: number; failedRuns: number; inserted: string; updated: string; rejected: string; upstreamAttempts: number; http429: number; httpNetworkErrors: number; httpServerErrors: number; gateWaitMs: string; gateDatabaseMs: string; httpResponseMs: string };
+		inventory: { startSeconds: number | null; endSeconds: number | null; widthSeconds: number | null; cycleStartedAt: number | null; windowsCompleted: number | null; unresolvedWindows: number | null; lastCycleUnresolvedWindows: number | null; lastCycleWindowsCompleted: number | null; nextCycleAt: number | null; retryAfter: number | null } | null;
 	};
 	type ApiError = { error?: string };
 
@@ -166,6 +187,24 @@
 		catch { return '—'; }
 	}
 
+	function formatDuration(ms: number): string {
+		if (!Number.isFinite(ms) || ms < 0) return '—';
+		if (ms < 1000) return `${Math.round(ms)} ms`;
+		if (ms < 60_000) return `${(ms / 1000).toFixed(1)} dtk`;
+		return `${Math.floor(ms / 60_000)} mnt ${Math.floor(ms % 60_000 / 1000)} dtk`;
+	}
+
+	function formatMsTotal(value: string): string { return formatDuration(Number(value)); }
+	function formatBytesMb(value: number | null): string { return value === null ? '—' : `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(value)} MB`; }
+	function originLabel(origin: string | null): string {
+		if (origin === 'open_inventory') return 'Inventory open';
+		if (origin === 'weekly_review') return 'Review mingguan';
+		if (origin === 'incident_review') return 'Review tiket';
+		if (origin === 'scheduled_poll') return 'Polling rutin';
+		return origin ?? '—';
+	}
+	function streamLabel(stream: string): string { return stream === 'open' ? 'Open' : stream === 'closed' ? 'Closed' : stream; }
+
 	function statusLabel(value: SyncControlResponse['pollingStatus']): string {
 		if (value === 'disconnected') return 'Worker tidak terhubung';
 		if (value === 'running') return 'Polling berjalan';
@@ -203,6 +242,28 @@
 				<div><strong>{statusLabel(status.pollingStatus)}</strong><p>{#if status.worker.connected}Heartbeat {status.worker.heartbeatAgeSeconds ?? 0} detik lalu{:else}Tidak ada heartbeat dalam 45 detik terakhir{/if}</p></div>
 			</div>
 			<div class="status-meta"><span>Revisi konfigurasi <strong>{status.control.revision}</strong></span><span>Diubah {formatTimestamp(status.control.updatedAt)}</span></div>
+		</section>
+		<section class="panel runtime-panel" aria-labelledby="runtime-heading">
+			<div class="panel-heading"><div><h2 id="runtime-heading">Kondisi runtime · 24 jam</h2><p>Agregat aktivitas worker dan waktu yang digunakan. Data diperbarui otomatis tiap 15 detik.</p></div><span class="runtime-updated">Snapshot {formatTimestamp(status.asOf)}</span></div>
+			<div class="runtime-grid">
+				<div class="runtime-stat"><span>Run</span><strong>{status.summary24h.runs}</strong><small>{status.summary24h.partialRuns} parsial · {status.summary24h.failedRuns} gagal</small></div>
+				<div class="runtime-stat"><span>Ticket berubah</span><strong>+{formatCount(status.summary24h.inserted)} / ~{formatCount(status.summary24h.updated)}</strong><small>baru / diperbarui</small></div>
+				<div class="runtime-stat"><span>Request upstream</span><strong>{status.summary24h.upstreamAttempts}</strong><small>{status.summary24h.http429} rate limit · {status.summary24h.httpNetworkErrors + status.summary24h.httpServerErrors} gangguan</small></div>
+				<div class="runtime-stat"><span>Waktu kumulatif</span><strong>{formatMsTotal(status.summary24h.httpResponseMs)}</strong><small>respons provider · gate DB {formatMsTotal(status.summary24h.gateDatabaseMs)}</small></div>
+			</div>
+			<div class="worker-runtime"><span>Worker</span><strong>RSS {formatBytesMb(status.worker.workerRssMb)}</strong><span>Heap {formatBytesMb(status.worker.workerHeapUsedMb)}</span><span>External {formatBytesMb(status.worker.workerExternalMb)}</span><span>Uptime {formatDuration((status.worker.workerUptimeSeconds ?? 0) * 1000)}</span></div>
+		</section>
+
+		<section class="panel inventory-panel" aria-labelledby="inventory-heading">
+			<div class="panel-heading"><div><h2 id="inventory-heading">Inventory ticket open lama</h2><p>Pemeriksaan bertahap tiket open dengan rentang historis 90 hari.</p></div>
+				{#if !status.inventory}<span class="inventory-state">Belum dimulai</span>{:else if status.inventory.nextCycleAt && status.inventory.nextCycleAt * 1000 > Date.now()}<span class="inventory-state">Menunggu jadwal berikutnya</span>{:else}<span class="inventory-state">Siklus berjalan</span>{/if}
+			</div>
+			{#if status.inventory}
+				<div class="inventory-grid"><div><span>Hasil siklus terakhir</span><strong>{status.inventory.lastCycleWindowsCompleted ?? '—'} jendela selesai</strong><small>{status.inventory.lastCycleUnresolvedWindows ?? 0} jendela perlu dicoba ulang</small></div>
+					<div><span>Posisi siklus aktif</span><strong>{status.inventory.windowsCompleted ?? 0} jendela selesai</strong><small>Mulai {status.inventory.cycleStartedAt ? formatTimestamp(new Date(status.inventory.cycleStartedAt * 1000).toISOString()) : '—'}</small></div>
+					<div><span>Jadwal / jeda retry</span><strong>{status.inventory.nextCycleAt ? formatTimestamp(new Date(status.inventory.nextCycleAt * 1000).toISOString()) : 'Belum dijadwalkan'}</strong><small>{status.inventory.retryAfter ? `Retry setelah ${formatTimestamp(new Date(status.inventory.retryAfter * 1000).toISOString())}` : 'Tidak ada retry tertunda'}</small></div>
+				</div>
+			{:else}<p class="empty-run">Belum ada checkpoint inventory. Data akan tampil setelah worker menjalankan siklus inventory.</p>{/if}
 		</section>
 
 		<div class="control-grid">
@@ -251,6 +312,15 @@
 			</div>
 			<p class="coverage-note">Status sukses menunjukkan siklus selesai, bukan jaminan bahwa seluruh data provider telah tercakup.</p>
 		</section>
+
+		<section class="panel activity-panel" aria-labelledby="activity-heading">
+			<div class="panel-heading"><div><h2 id="activity-heading">Aktivitas sinkronisasi</h2><p>50 run terakhir, termasuk polling, review tiket, dan inventory open.</p></div><span class="runtime-updated">{status.recentRuns.length} aktivitas</span></div>
+			<div class="activity-table-wrap"><table class="activity-table"><thead><tr><th>Mulai</th><th>Jenis</th><th>Status</th><th>Durasi</th><th>Diambil</th><th>Baru / diubah</th><th>Request</th><th>Respons avg / max</th><th>Gate avg / max</th></tr></thead><tbody>
+				{#each status.recentRuns as run (run.id)}
+					<tr><td>{formatTimestamp(run.startedAt)}</td><td>{streamLabel(run.stream)}<small>{originLabel(run.origin)}</small></td><td><span class:run-success={run.status === 'succeeded'} class:run-warning={run.status === 'partial' || run.status === 'running'} class:run-error={run.status === 'failed'} class="run-state">{runLabel(run.status)}</span></td><td>{formatDuration(run.durationMs)}</td><td>{formatCount(run.fetched)}</td><td>+{formatCount(run.inserted)} / ~{formatCount(run.updated)}</td><td>{run.upstreamAttempts}<small>{run.http429}× 429 · {run.httpNetworkErrors + run.httpServerErrors} error</small></td><td>{run.upstreamAttempts ? formatDuration(Number(run.httpResponseMs) / run.upstreamAttempts) : '—'} / {formatDuration(run.httpResponseMaxMs)}</td><td>{run.upstreamAttempts ? formatDuration(Number(run.gateWaitMs) / run.upstreamAttempts) : '—'} / {formatDuration(run.gateWaitMaxMs)}</td></tr>
+				{:else}<tr><td colspan="9" class="empty-cell">Belum ada aktivitas sinkronisasi.</td></tr>{/each}
+			</tbody></table></div>
+		</section>
 	{:else}
 		<section class="notice" role="alert">{pageMessage || 'Status sinkronisasi belum tersedia.'}</section>
 	{/if}
@@ -264,6 +334,9 @@
 	.refresh-button,.quiet-button{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:8px;padding:9px 13px;font-size:12px;font-weight:650;cursor:pointer}
 	.refresh-button:disabled,.quiet-button:disabled{opacity:.5;cursor:wait}
 	.status-strip{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:17px 20px;background:var(--surface);border:1px solid var(--line);border-radius:14px;margin-bottom:17px}
+	.runtime-panel,.inventory-panel,.activity-panel{margin-bottom:17px}.runtime-updated,.inventory-state{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:5px 9px;white-space:nowrap}.inventory-state{color:var(--accent-text)}
+	.runtime-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.runtime-stat,.inventory-grid>div{display:grid;gap:5px;min-width:0;padding:13px;background:var(--canvas);border:1px solid var(--line);border-radius:10px}.runtime-stat span,.inventory-grid span,.worker-runtime>span:first-child{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}.runtime-stat strong,.inventory-grid strong{font-size:17px;letter-spacing:-.02em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.runtime-stat small,.inventory-grid small{font-size:10px;color:var(--muted);line-height:1.45}.worker-runtime{display:flex;align-items:center;gap:20px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:13px;margin-top:14px;font-size:11px;color:var(--muted)}.worker-runtime strong{color:var(--text)}
+	.inventory-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.activity-table-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px}.activity-table{width:100%;border-collapse:collapse;font-size:11px;white-space:nowrap}.activity-table th{text-align:left;color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:.05em;background:var(--canvas);padding:10px 11px}.activity-table td{padding:10px 11px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}.activity-table td small{display:block;font-size:9px;color:var(--muted);margin-top:3px}.empty-cell{text-align:center;color:var(--muted);padding:24px!important}
 	.status-primary{display:flex;align-items:center;gap:13px}.status-primary strong{font-size:15px}.status-primary p{margin:3px 0 0;color:var(--muted);font-size:12px}
 	.status-dot{width:11px;height:11px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 4px color-mix(in srgb,var(--muted) 16%,transparent)}
 	.status-dot.state-running{background:var(--status-open);box-shadow:0 0 0 4px color-mix(in srgb,var(--status-open) 18%,transparent)}
@@ -286,6 +359,7 @@
 	.run-time,.run-freshness,.empty-run{font-size:11px;color:var(--muted);margin:8px 0 12px}.run-freshness{margin-top:-7px}.run-stale{color:var(--warning)}.run-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 15px;margin:0}.run-metrics div{min-width:0}.run-metrics dd{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;margin:4px 0 0;overflow-wrap:anywhere}.run-error-code{font-size:10px;color:var(--danger-text);margin:13px 0 0;overflow-wrap:anywhere}.coverage-note{border-top:1px solid var(--line);padding-top:13px;margin:0;color:var(--muted);font-size:11px;line-height:1.55}
 	.notice,.message{padding:14px 16px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-size:12px;margin:0 0 16px}.access-denied p{color:var(--muted)}.access-denied a{color:var(--accent-text)}.message-success{color:var(--status-open)}.message-error{color:var(--danger-text)}
 	@media(max-width:850px){.sync-page{padding:24px 24px 42px}.control-grid{grid-template-columns:1fr}.run-grid{grid-template-columns:1fr 1fr}}
-	@media(max-width:600px){.sync-page{padding:20px 15px 34px}.page-heading{align-items:flex-start;flex-direction:column}.refresh-button{align-self:flex-end}.status-strip{align-items:flex-start;flex-direction:column}.status-meta{align-items:flex-start}.cadence-list{gap:20px}.rate-input-row{flex-wrap:wrap}.rate-input-row input{flex:1;max-width:none}.rate-input-row span{margin-right:0}.rate-input-row button{width:100%}.run-grid{grid-template-columns:1fr}.run-section{padding:15px 0}.runs-heading{align-items:flex-start;flex-direction:column}}
+	@media(max-width:850px){.runtime-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.inventory-grid{grid-template-columns:1fr 1fr}}
+	@media(max-width:600px){.sync-page{padding:20px 15px 34px}.page-heading{align-items:flex-start;flex-direction:column}.refresh-button{align-self:flex-end}.status-strip{align-items:flex-start;flex-direction:column}.status-meta{align-items:flex-start}.cadence-list{gap:20px}.rate-input-row{flex-wrap:wrap}.rate-input-row input{flex:1;max-width:none}.rate-input-row span{margin-right:0}.rate-input-row button{width:100%}.run-grid{grid-template-columns:1fr}.run-section{padding:15px 0}.runs-heading{align-items:flex-start;flex-direction:column}.runtime-grid,.inventory-grid{grid-template-columns:1fr 1fr}.panel{padding:16px}.runtime-panel .panel-heading,.inventory-panel .panel-heading,.activity-panel .panel-heading{align-items:flex-start;flex-direction:column}}
 	@media(prefers-reduced-motion:reduce){.primary-button,.secondary-button,.danger-button{transition:none}.primary-button:hover,.secondary-button:hover,.danger-button:hover{transform:none}}
 </style>

@@ -1,6 +1,24 @@
 # Handover — chronological append-only agent log
 
+## 2026-12-16 15:15 UTC — Perluas halaman sinkronisasi untuk memantau runtime
+
+- Permintaan: jadikan halaman Sinkronisasi lebih lengkap untuk memantau aktivitas sinkronisasi, dampak runtime, dan perubahan worker.
+- Status: implementasi lokal selesai; belum diterapkan ke database runtime atau production.
+- Perubahan: API `GET /api/admin/sync-control` kini memberikan 50 run terbaru, agregat 24 jam, metrik HTTP/gate per run, kondisi memori dan uptime worker, serta status inventory open lewat view SQL yang hanya mengekspos angka/jadwal checkpoint dan tidak mengekspos cursor tiket. UI menampilkan kondisi worker, ringkasan 24 jam, progres inventory dalam hitungan window, siklus open/closed, dan tabel aktivitas dengan jenis run (termasuk `open_inventory`).
+- Telemetry: setiap request provider tetap hanya menghasilkan event in-memory; metrik diringkas dan disimpan bersama finalisasi `sync_runs`. Heartbeat yang sudah ada diperluas dengan sampel RSS/heap/external/uptime, tanpa menambah frekuensi write heartbeat. Tidak ada tabel raw baru atau write per-request.
+- Database: migrasi Drizzle 0026 menambah kolom metrik dan view checkpoint berizin-baca; migrasi 0027 menambah kolom redirect dan grant selektif pada kolom `sync_runs`. API tetap memakai `sync.manage` dan global-scope authorization. Tidak ada migrasi yang dijalankan.
+- File: API sync-control, UI `/admin/sync`, scheduler/review/run worker, schema dan migrasi DB, unit telemetry, fixture tipe test, `Sync-Engine.md` dan Handover.
+- Verifikasi: `bun run typecheck:api`, `bun run typecheck:worker`, `bun run typecheck:web` lulus; 14 test unit worker lulus; `bun run db:generate` menghasilkan migrasi 0027; `git diff --check` lulus. Build web dan browser QA belum dijalankan.
+- Batas/risiko: metrik mulai terkumpul setelah worker versi baru berjalan; run historis akan menunjukkan nol untuk kolom baru. Inventory adaptif ditampilkan sebagai jumlah window, bukan persen, karena lebar window berubah. Akses monitor tetap dibatasi superadmin global. Perubahan belum di-deploy.
+- Langkah berikutnya: review lalu commit, apply migrasi hanya pada target yang disetujui setelah backup, deploy API/worker/web terkoordinasi, lalu amati halaman ini di production sebelum mengambil kesimpulan runtime.
+
 Purpose: record the end of every AI agent change, including docs-only, migration, bug fix, failed attempt, or verification. Append entry, never erase prior decisions. Do not log credentials, full customer payload or personal data. Use UTC timestamp plus WIB where useful; record exact branch/commit when available. Latest verified status is not necessarily newest planned task.
+
+## 2026-12-16 17:51 UTC — Verifikasi akhir dashboard sinkronisasi
+
+- Tindak lanjut atas implementasi monitoring di atas: label inventory saat checkpoint belum tersedia kini menunjukkan “Belum dimulai”; migrasi view dan grant kolom dibungkus guard agar aman pada lingkungan yang role `dompis_api` belum dibuat.
+- Verifikasi akhir: API, worker, dan web typecheck lulus; 14 unit test worker lulus (43 assertions); build web lulus; `git diff --check` lulus.
+- Batas: tidak menjalankan integration test database karena migrasi belum diaplikasikan; tidak menjalankan browser QA; tidak menerapkan migrasi atau deploy. Metrik runtime baru muncul setelah migrasi dan worker versi ini dipasang pada target yang disetujui.
 
 ## 2026-12-16 08:25 WIB — Audit pagination Ticket Management semua bucket
 

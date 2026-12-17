@@ -17,8 +17,17 @@ export async function readNossaSyncControl(database: SQL): Promise<NossaSyncCont
 
 export async function writeNossaSyncHeartbeat(database: SQL, workerId: string, controlRevision: number): Promise<void> {
 	if (!Number.isSafeInteger(controlRevision) || controlRevision < 1) throw new Error('sync_control_revision_invalid');
-	await database`INSERT INTO public.sync_worker_heartbeats(singleton,worker_id,heartbeat_at,applied_control_revision)
-		VALUES(true,${workerId}::uuid,clock_timestamp(),${controlRevision}::bigint)
+	const memory = process.memoryUsage();
+	const megabytes = (bytes: number) => Math.max(0, Math.round(bytes / (1024 * 1024)));
+	const rssMb = megabytes(memory.rss);
+	const heapUsedMb = megabytes(memory.heapUsed);
+	const externalMb = megabytes(memory.external);
+	const uptimeSeconds = Math.max(0, Math.floor(process.uptime()));
+	await database`INSERT INTO public.sync_worker_heartbeats(singleton,worker_id,heartbeat_at,applied_control_revision,
+		worker_rss_mb,worker_heap_used_mb,worker_external_mb,worker_uptime_seconds)
+		VALUES(true,${workerId}::uuid,clock_timestamp(),${controlRevision}::bigint,${rssMb},${heapUsedMb},${externalMb},${uptimeSeconds})
 		ON CONFLICT(singleton) DO UPDATE SET worker_id=EXCLUDED.worker_id, heartbeat_at=clock_timestamp(),
-		applied_control_revision=EXCLUDED.applied_control_revision`;
+		applied_control_revision=EXCLUDED.applied_control_revision,worker_rss_mb=EXCLUDED.worker_rss_mb,
+		worker_heap_used_mb=EXCLUDED.worker_heap_used_mb,worker_external_mb=EXCLUDED.worker_external_mb,
+		worker_uptime_seconds=EXCLUDED.worker_uptime_seconds`;
 }

@@ -19,6 +19,10 @@ export interface SyncWorkerHeartbeat {
 	readonly workerId: string;
 	readonly heartbeatAt: Date;
 	readonly appliedControlRevision: number;
+	readonly workerRssMb: number;
+	readonly workerHeapUsedMb: number;
+	readonly workerExternalMb: number;
+	readonly workerUptimeSeconds: number;
 }
 
 export interface SyncControlPatch {
@@ -85,7 +89,11 @@ export async function readSyncWorkerHeartbeat(database: SyncControlReader): Prom
 	const [heartbeat] = await database.select({
 		workerId: schema.syncWorkerHeartbeats.workerId,
 		heartbeatAt: schema.syncWorkerHeartbeats.heartbeatAt,
-		appliedControlRevision: schema.syncWorkerHeartbeats.appliedControlRevision
+		appliedControlRevision: schema.syncWorkerHeartbeats.appliedControlRevision,
+		workerRssMb: schema.syncWorkerHeartbeats.workerRssMb,
+		workerHeapUsedMb: schema.syncWorkerHeartbeats.workerHeapUsedMb,
+		workerExternalMb: schema.syncWorkerHeartbeats.workerExternalMb,
+		workerUptimeSeconds: schema.syncWorkerHeartbeats.workerUptimeSeconds
 	}).from(schema.syncWorkerHeartbeats).where(eq(schema.syncWorkerHeartbeats.singleton, true)).limit(1);
 	return heartbeat ?? null;
 }

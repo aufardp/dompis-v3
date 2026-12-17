@@ -6,7 +6,10 @@ const run = (counts: Pick<NossaSyncRunResult, 'inserted' | 'updated' | 'unchange
 	...counts,
 	scanState: 'observed_end', pagesFetched: 1, projected: 1, rejected: 0,
 	observations: [], rejections: [], coverageProven: false, checkpointEligible: false,
-	runId: '00000000-0000-4000-8000-000000000001'
+	runId: '00000000-0000-4000-8000-000000000001',
+	telemetry: { upstreamAttempts: 0, httpSuccesses: 0, httpRedirects: 0, httpClientErrors: 0, httpServerErrors: 0,
+		httpNetworkErrors: 0, http429: 0, gateWaitMs: 0, gateWaitMaxMs: 0, gateDatabaseMs: 0, gateDatabaseMaxMs: 0,
+		httpResponseMs: 0, httpResponseMaxMs: 0, retryAfterCount: 0, circuitOpenCount: 0, authPauseCount: 0 }
 }) as NossaSyncRunResult;
 
 test('summarizes a successful stale refresh without exposing incident identity', () => {

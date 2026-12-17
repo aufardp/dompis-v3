@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
 import { appendAuditEvent, database, readSyncControl, readSyncWorkerHeartbeat, schema, updateSyncControlRow } from '@dompis/db';
 import { validateMutationSecurity } from './auth';
@@ -10,18 +10,57 @@ const csrfCookieName = '__Host-dompis_csrf';
 const staleHeartbeatMs = 45_000;
 const latestRunSchema = t.Nullable(t.Object({
 	id: t.String(),
+	origin: t.Nullable(t.String()),
 	status: t.String(),
 	startedAt: t.Date(),
 	finishedAt: t.Nullable(t.Date()),
+	windowFrom: t.Nullable(t.Date()),
+	windowTo: t.Nullable(t.Date()),
+	durationMs: t.Number(),
 	pages: t.Number(),
 	fetched: t.String(),
 	inserted: t.String(),
 	updated: t.String(),
 	unchanged: t.String(),
 	rejected: t.String(),
+	upstreamAttempts: t.Number(),
+	httpSuccesses: t.Number(),
+	httpRedirects: t.Number(),
+	httpClientErrors: t.Number(),
+	httpServerErrors: t.Number(),
+	httpNetworkErrors: t.Number(),
+	http429: t.Number(),
+	gateWaitMs: t.String(),
+	gateWaitMaxMs: t.Number(),
+	gateDatabaseMs: t.String(),
+	gateDatabaseMaxMs: t.Number(),
+	httpResponseMs: t.String(),
+	httpResponseMaxMs: t.Number(),
+	retryAfterCount: t.Number(),
+	circuitOpenCount: t.Number(),
+	authPauseCount: t.Number(),
 	errorCode: t.Nullable(t.String()),
 	lastSuccessfulAt: t.Nullable(t.Date()),
 	freshness: t.Union([t.Literal('fresh'), t.Literal('stale')])
+}));
+const recentRunSchema = t.Array(t.Object({
+	id: t.String(), stream: t.String(), origin: t.Nullable(t.String()), status: t.String(),
+	startedAt: t.Date(), finishedAt: t.Nullable(t.Date()), windowFrom: t.Nullable(t.Date()), windowTo: t.Nullable(t.Date()), durationMs: t.Number(),
+	pages: t.Number(), fetched: t.String(), inserted: t.String(), updated: t.String(), unchanged: t.String(), rejected: t.String(), errorCode: t.Nullable(t.String()),
+	upstreamAttempts: t.Number(), httpSuccesses: t.Number(), httpRedirects: t.Number(), httpClientErrors: t.Number(), httpServerErrors: t.Number(), httpNetworkErrors: t.Number(), http429: t.Number(),
+	gateWaitMs: t.String(), gateWaitMaxMs: t.Number(), gateDatabaseMs: t.String(), gateDatabaseMaxMs: t.Number(), httpResponseMs: t.String(), httpResponseMaxMs: t.Number(),
+	retryAfterCount: t.Number(), circuitOpenCount: t.Number(), authPauseCount: t.Number()
+}));
+const runtimeSummarySchema = t.Object({
+	runs: t.Number(), partialRuns: t.Number(), failedRuns: t.Number(), inserted: t.String(), updated: t.String(), rejected: t.String(),
+	upstreamAttempts: t.Number(), http429: t.Number(), httpNetworkErrors: t.Number(), httpServerErrors: t.Number(),
+	gateWaitMs: t.String(), gateDatabaseMs: t.String(), httpResponseMs: t.String()
+});
+const inventorySchema = t.Nullable(t.Object({
+	startSeconds: t.Nullable(t.Number()), endSeconds: t.Nullable(t.Number()), widthSeconds: t.Nullable(t.Number()),
+	cycleStartedAt: t.Nullable(t.Number()), windowsCompleted: t.Nullable(t.Number()), unresolvedWindows: t.Nullable(t.Number()),
+	lastCycleUnresolvedWindows: t.Nullable(t.Number()), lastCycleWindowsCompleted: t.Nullable(t.Number()),
+	nextCycleAt: t.Nullable(t.Number()), retryAfter: t.Nullable(t.Number())
 }));
 const errorSchema = t.Object({ error: t.String() });
 
@@ -32,16 +71,35 @@ function sanitizeErrorCode(errorCode: string | null): string | null {
 async function loadLatestRun(databaseConnection: SyncControlDatabase, stream: 'open' | 'closed', asOf: Date, intervalMs: number) {
 	const [[run], [success]] = await Promise.all([databaseConnection.select({
 		id: schema.syncRuns.id,
+		origin: schema.syncRuns.origin,
 		status: schema.syncRuns.status,
 		startedAt: schema.syncRuns.startedAt,
 		finishedAt: schema.syncRuns.finishedAt,
+		windowFrom: schema.syncRuns.windowFrom,
+		windowTo: schema.syncRuns.windowTo,
 		pages: schema.syncRuns.pages,
 		fetched: schema.syncRuns.fetched,
 		inserted: schema.syncRuns.inserted,
 		updated: schema.syncRuns.updated,
 		unchanged: schema.syncRuns.unchanged,
 		rejected: schema.syncRuns.rejected,
-		errorCode: schema.syncRuns.errorCode
+		errorCode: schema.syncRuns.errorCode,
+		upstreamAttempts: schema.syncRuns.upstreamAttempts,
+		httpSuccesses: schema.syncRuns.httpSuccesses,
+		httpRedirects: schema.syncRuns.httpRedirects,
+		httpClientErrors: schema.syncRuns.httpClientErrors,
+		httpServerErrors: schema.syncRuns.httpServerErrors,
+		httpNetworkErrors: schema.syncRuns.httpNetworkErrors,
+		http429: schema.syncRuns.http429,
+		gateWaitMs: schema.syncRuns.gateWaitMs,
+		gateWaitMaxMs: schema.syncRuns.gateWaitMaxMs,
+		gateDatabaseMs: schema.syncRuns.gateDatabaseMs,
+		gateDatabaseMaxMs: schema.syncRuns.gateDatabaseMaxMs,
+		httpResponseMs: schema.syncRuns.httpResponseMs,
+		httpResponseMaxMs: schema.syncRuns.httpResponseMaxMs,
+		retryAfterCount: schema.syncRuns.retryAfterCount,
+		circuitOpenCount: schema.syncRuns.circuitOpenCount,
+		authPauseCount: schema.syncRuns.authPauseCount
 	}).from(schema.syncRuns).where(eq(schema.syncRuns.stream, stream)).orderBy(desc(schema.syncRuns.startedAt)).limit(1), databaseConnection.select({
 		lastSuccessfulAt: schema.syncRuns.finishedAt
 	}).from(schema.syncRuns).where(and(eq(schema.syncRuns.stream, stream), eq(schema.syncRuns.status, 'succeeded')))
@@ -50,15 +108,63 @@ async function loadLatestRun(databaseConnection: SyncControlDatabase, stream: 'o
 	if (!run) return null;
 	return {
 		...run,
+		durationMs: Math.max(0, (run.finishedAt ?? asOf).getTime() - run.startedAt.getTime()),
 		fetched: String(run.fetched),
 		inserted: String(run.inserted),
 		updated: String(run.updated),
 		unchanged: String(run.unchanged),
 		rejected: String(run.rejected),
+		gateWaitMs: String(run.gateWaitMs), gateDatabaseMs: String(run.gateDatabaseMs), httpResponseMs: String(run.httpResponseMs),
 		errorCode: sanitizeErrorCode(run.errorCode),
 		lastSuccessfulAt,
 		freshness: asOf.getTime() - (run.finishedAt?.getTime() ?? run.startedAt.getTime()) > intervalMs * 2 ? 'stale' as const : 'fresh' as const
 	};
+}
+
+async function loadRecentRuns(databaseConnection: SyncControlDatabase, asOf: Date) {
+	const rows = await databaseConnection.select({
+		id: schema.syncRuns.id, stream: schema.syncRuns.stream, origin: schema.syncRuns.origin, status: schema.syncRuns.status,
+		startedAt: schema.syncRuns.startedAt, finishedAt: schema.syncRuns.finishedAt,
+		windowFrom: schema.syncRuns.windowFrom, windowTo: schema.syncRuns.windowTo,
+		pages: schema.syncRuns.pages, fetched: schema.syncRuns.fetched, inserted: schema.syncRuns.inserted,
+		updated: schema.syncRuns.updated, unchanged: schema.syncRuns.unchanged, rejected: schema.syncRuns.rejected,
+		errorCode: schema.syncRuns.errorCode, upstreamAttempts: schema.syncRuns.upstreamAttempts,
+		httpSuccesses: schema.syncRuns.httpSuccesses, httpRedirects: schema.syncRuns.httpRedirects,
+		httpClientErrors: schema.syncRuns.httpClientErrors, httpServerErrors: schema.syncRuns.httpServerErrors,
+		httpNetworkErrors: schema.syncRuns.httpNetworkErrors, http429: schema.syncRuns.http429,
+		gateWaitMs: schema.syncRuns.gateWaitMs, gateWaitMaxMs: schema.syncRuns.gateWaitMaxMs,
+		gateDatabaseMs: schema.syncRuns.gateDatabaseMs, gateDatabaseMaxMs: schema.syncRuns.gateDatabaseMaxMs,
+		httpResponseMs: schema.syncRuns.httpResponseMs, httpResponseMaxMs: schema.syncRuns.httpResponseMaxMs,
+		retryAfterCount: schema.syncRuns.retryAfterCount, circuitOpenCount: schema.syncRuns.circuitOpenCount,
+		authPauseCount: schema.syncRuns.authPauseCount
+	}).from(schema.syncRuns).orderBy(desc(schema.syncRuns.startedAt)).limit(50);
+	return rows.map((run) => ({ ...run,
+		durationMs: Math.max(0, (run.finishedAt ?? asOf).getTime() - run.startedAt.getTime()),
+		fetched: String(run.fetched), inserted: String(run.inserted), updated: String(run.updated),
+		unchanged: String(run.unchanged), rejected: String(run.rejected),
+		gateWaitMs: String(run.gateWaitMs), gateDatabaseMs: String(run.gateDatabaseMs), httpResponseMs: String(run.httpResponseMs),
+		errorCode: sanitizeErrorCode(run.errorCode)
+	}));
+}
+
+async function loadRuntimeSummary(databaseConnection: SyncControlDatabase, asOf: Date) {
+	const [summary] = await databaseConnection.select({
+		runs: sql<number>`count(*)::int`,
+		partialRuns: sql<number>`count(*) FILTER (WHERE ${schema.syncRuns.status}='partial')::int`,
+		failedRuns: sql<number>`count(*) FILTER (WHERE ${schema.syncRuns.status}='failed')::int`,
+		inserted: sql<string>`COALESCE(sum(${schema.syncRuns.inserted}),0)::text`,
+		updated: sql<string>`COALESCE(sum(${schema.syncRuns.updated}),0)::text`,
+		rejected: sql<string>`COALESCE(sum(${schema.syncRuns.rejected}),0)::text`,
+		upstreamAttempts: sql<number>`COALESCE(sum(${schema.syncRuns.upstreamAttempts}),0)::int`,
+		http429: sql<number>`COALESCE(sum(${schema.syncRuns.http429}),0)::int`,
+		httpNetworkErrors: sql<number>`COALESCE(sum(${schema.syncRuns.httpNetworkErrors}),0)::int`,
+		httpServerErrors: sql<number>`COALESCE(sum(${schema.syncRuns.httpServerErrors}),0)::int`,
+		gateWaitMs: sql<string>`COALESCE(sum(${schema.syncRuns.gateWaitMs}),0)::text`,
+		gateDatabaseMs: sql<string>`COALESCE(sum(${schema.syncRuns.gateDatabaseMs}),0)::text`,
+		httpResponseMs: sql<string>`COALESCE(sum(${schema.syncRuns.httpResponseMs}),0)::text`
+	}).from(schema.syncRuns).where(gte(schema.syncRuns.startedAt, new Date(asOf.getTime() - 24 * 60 * 60 * 1000)));
+	return summary ?? { runs: 0, partialRuns: 0, failedRuns: 0, inserted: '0', updated: '0', rejected: '0',
+		upstreamAttempts: 0, http429: 0, httpNetworkErrors: 0, httpServerErrors: 0, gateWaitMs: '0', gateDatabaseMs: '0', httpResponseMs: '0' };
 }
 
 async function isCurrentSyncManager(databaseConnection: SyncControlReader, actorId: string): Promise<boolean> {
@@ -85,11 +191,14 @@ export function createSyncControlRoutes(databaseConnection: SyncControlDatabase 
 			if (!(await isCurrentSyncManager(databaseConnection, authorization.userId))) { set.status = 403; return { error: 'forbidden' as const }; }
 			try {
 				const asOf = new Date();
-				const [control, heartbeat, latestOpenRun, latestClosedRun] = await Promise.all([
+				const [control, heartbeat, latestOpenRun, latestClosedRun, recentRuns, summary24h, inventoryRows] = await Promise.all([
 					readSyncControl(databaseConnection),
 					readSyncWorkerHeartbeat(databaseConnection),
 					loadLatestRun(databaseConnection, 'open', asOf, 2 * 60_000),
-					loadLatestRun(databaseConnection, 'closed', asOf, 5 * 60_000)
+					loadLatestRun(databaseConnection, 'closed', asOf, 5 * 60_000),
+					loadRecentRuns(databaseConnection, asOf),
+					loadRuntimeSummary(databaseConnection, asOf),
+					databaseConnection.select().from(schema.nossaOpenInventoryStatus).limit(1)
 				]);
 				const workerConnected = heartbeat !== null && asOf.getTime() - heartbeat.heartbeatAt.getTime() <= staleHeartbeatMs;
 				return {
@@ -98,12 +207,19 @@ export function createSyncControlRoutes(databaseConnection: SyncControlDatabase 
 						connected: workerConnected,
 						heartbeatAt: heartbeat?.heartbeatAt ?? null,
 						heartbeatAgeSeconds: heartbeat ? Math.max(0, Math.floor((asOf.getTime() - heartbeat.heartbeatAt.getTime()) / 1000)) : null,
-						appliedControlRevision: heartbeat?.appliedControlRevision ?? null
+						appliedControlRevision: heartbeat?.appliedControlRevision ?? null,
+						workerRssMb: heartbeat?.workerRssMb ?? null,
+						workerHeapUsedMb: heartbeat?.workerHeapUsedMb ?? null,
+						workerExternalMb: heartbeat?.workerExternalMb ?? null,
+						workerUptimeSeconds: heartbeat?.workerUptimeSeconds ?? null
 					},
 					pollingStatus: !workerConnected ? 'disconnected' as const : control.pollingEnabled ? 'running' as const : 'paused' as const,
 					cadenceMinutes: { open: 2, closed: 5 },
 					asOf,
-					latestRuns: { open: latestOpenRun, closed: latestClosedRun }
+					latestRuns: { open: latestOpenRun, closed: latestClosedRun },
+					recentRuns,
+					summary24h,
+					inventory: inventoryRows[0] ?? null
 				};
 			} catch {
 				console.error({ event: 'sync_control_read_failed' });
@@ -115,11 +231,14 @@ export function createSyncControlRoutes(databaseConnection: SyncControlDatabase 
 			response: {
 				200: t.Object({
 					control: t.Object({ pollingEnabled: t.Boolean(), requestsPerMinute: t.Number(), updatedAt: t.Date(), revision: t.Number(), updatedBy: t.Nullable(t.String()) }),
-					worker: t.Object({ connected: t.Boolean(), heartbeatAt: t.Nullable(t.Date()), heartbeatAgeSeconds: t.Nullable(t.Number()), appliedControlRevision: t.Nullable(t.Number()) }),
+					worker: t.Object({ connected: t.Boolean(), heartbeatAt: t.Nullable(t.Date()), heartbeatAgeSeconds: t.Nullable(t.Number()), appliedControlRevision: t.Nullable(t.Number()), workerRssMb: t.Nullable(t.Number()), workerHeapUsedMb: t.Nullable(t.Number()), workerExternalMb: t.Nullable(t.Number()), workerUptimeSeconds: t.Nullable(t.Number()) }),
 					pollingStatus: t.Union([t.Literal('disconnected'), t.Literal('running'), t.Literal('paused')]),
 					cadenceMinutes: t.Object({ open: t.Literal(2), closed: t.Literal(5) }),
 					asOf: t.Date(),
-					latestRuns: t.Object({ open: latestRunSchema, closed: latestRunSchema })
+					latestRuns: t.Object({ open: latestRunSchema, closed: latestRunSchema }),
+					recentRuns: recentRunSchema,
+					summary24h: runtimeSummarySchema,
+					inventory: inventorySchema
 				}),
 				401: errorSchema, 403: errorSchema, 422: t.Object({ error: t.Literal('invalid_request'), requestId: t.String() }), 503: errorSchema
 			}

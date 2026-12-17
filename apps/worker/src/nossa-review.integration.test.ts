@@ -7,11 +7,14 @@ import type { NossaSyncRunResult } from './nossa-sync-run';
 test('resumes a dense weekly slice and retries failed incident lookup without advancing its cursor', async () => {
 	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME), { max: 1 });
 	const calls: ReviewRequest[] = [];
-	const origins: Array<'weekly_review' | 'incident_review'> = [];
+	const origins: Array<'weekly_review' | 'incident_review' | 'open_inventory'> = [];
 	const empty: NossaSyncRunResult = { scanState: 'observed_end', pagesFetched: 1, projected: 0, rejected: 0,
 		observations: [], rejections: [], checkpointEligible: false, coverageProven: false,
-		runId: '00000000-0000-4000-8000-000000000001', inserted: 0, updated: 0, unchanged: 0 };
-	const run = async (request: ReviewRequest, origin: 'weekly_review' | 'incident_review') => {
+		runId: '00000000-0000-4000-8000-000000000001', inserted: 0, updated: 0, unchanged: 0,
+		telemetry: { upstreamAttempts: 0, httpSuccesses: 0, httpRedirects: 0, httpClientErrors: 0, httpServerErrors: 0,
+			httpNetworkErrors: 0, http429: 0, gateWaitMs: 0, gateWaitMaxMs: 0, gateDatabaseMs: 0, gateDatabaseMaxMs: 0,
+		httpResponseMs: 0, httpResponseMaxMs: 0, retryAfterCount: 0, circuitOpenCount: 0, authPauseCount: 0 } };
+	const run = async (request: ReviewRequest, origin: 'weekly_review' | 'incident_review' | 'open_inventory') => {
 		calls.push(request);
 		origins.push(origin);
 		return empty;

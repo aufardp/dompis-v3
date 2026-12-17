@@ -21,7 +21,7 @@ export interface ReviewRequest {
 	incident?: string;
 	onePage?: boolean;
 }
-type ReviewOrigin = Extract<NossaSyncRunOrigin, 'weekly_review' | 'incident_review'>;
+type ReviewOrigin = Extract<NossaSyncRunOrigin, 'weekly_review' | 'incident_review' | 'open_inventory'>;
 type Run = (request: ReviewRequest, origin: ReviewOrigin) => Promise<NossaSyncRunResult | undefined>;
 
 export function getNossaOpenInventoryStartSeconds(nowMilliseconds: number): number {
@@ -249,7 +249,7 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 	if (startingCycle) await save(database, key, { ...state, open_inventory: activeInventory });
 	const runStartedAt = performance.now();
 	const result = await run({ resource: 'nossa', dateFrom: formatNossaWibSecond(start),
-		dateTo: formatNossaWibSecond(stop - 1), limit: 1000, onePage: width > 1 }, 'weekly_review');
+		dateTo: formatNossaWibSecond(stop - 1), limit: 1000, onePage: width > 1 }, 'open_inventory');
 	console.info({ event: 'nossa_open_inventory_window_finished', ...buildNossaOpenInventoryLogFields({
 		start, stop, width, elapsedMs: performance.now() - runStartedAt, result: result ?? null
 	}) });
@@ -274,6 +274,7 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 		await save(database, key, { ...state, open_inventory: { start: getNossaOpenInventoryStartSeconds(now),
 			end: nowSeconds, width: reviewSliceSeconds, cycle_started_at: nowSeconds, windows_completed: 0,
 			unresolved_page_budget_windows: 0, last_cycle_unresolved_page_budget_windows: unresolvedWindows,
+			last_cycle_windows_completed: previousWindows + 1,
 			next_cycle_at: nextCycleAtSeconds } });
 		console.info({ event: 'nossa_open_inventory_cycle_finished',
 			windows_completed: previousWindows + 1,
@@ -305,6 +306,7 @@ export async function reviewOpenInventory(database: SQL, now: number, run: Run) 
 			width: reviewSliceSeconds, cycle_started_at: nowSeconds, windows_completed: 0,
 			unresolved_page_budget_windows: 0,
 			last_cycle_unresolved_page_budget_windows: nonnegativeStateCount(readyInventory, 'unresolved_page_budget_windows'),
+			last_cycle_windows_completed: windowsCompleted,
 			next_cycle_at: nowSeconds + openInventoryRescanIntervalSeconds };
 	if (stop >= end) {
 		console.info({ event: 'nossa_open_inventory_cycle_finished', windows_completed: windowsCompleted,

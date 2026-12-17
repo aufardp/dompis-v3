@@ -8,6 +8,7 @@ import { formatNossaWibSecond } from './nossa-adaptive-window';
 import { runNossaSyncStream, type NossaSyncRunOrigin, type NossaSyncRunResult } from './nossa-sync-run';
 import type { NossaRuntimeConfigResult } from './nossa-runtime-config';
 import { createNossaRequestGate } from './nossa-request-gate';
+import { createNossaRunTelemetry } from './nossa-run-telemetry';
 import { readNossaSyncControl } from './nossa-sync-control';
 import { maintainNossaIncidentBatchQueue, processOneNossaIncidentBatchItem } from './nossa-incident-batch-queue';
 
@@ -167,11 +168,17 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	const now = options.now ?? Date.now;
 	const queueWorkerId = options.workerId ?? randomUUID();
 	const wait = options.wait ?? ((milliseconds) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+	let activeRunTelemetry: ReturnType<typeof createNossaRunTelemetry> | null = null;
 	const requestGate = createNossaRequestGate(options.database, {
 		requestsPerMinute: 50,
 		managedControl: true,
 		fetchImpl: options.fetchImpl ?? fetch,
-		wait
+		wait,
+		onGateEvent: (event) => {
+			const { type, ...fields } = event;
+			console.info({ event: type, ...fields });
+			activeRunTelemetry?.record(event);
+		}
 	});
 	// The database gate owns the configurable rate; this local guard enforces only the provider maximum.
 	const fetchImpl = createRateLimitedFetch(50, requestGate, wait, now, (event) => {
@@ -196,12 +203,15 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	const run = async (request: ReviewRequest, origin: NossaSyncRunOrigin = 'scheduled_poll'): Promise<ExactRunResult | undefined> => {
 		const input: Omit<NossaPageFetchInput, 'offset'> = { ...request, baseUrl: options.config.baseUrl };
 		const runStartedAt = performance.now();
+		const telemetry = createNossaRunTelemetry();
+		activeRunTelemetry = telemetry;
 		try {
 			const result = await runNossaSyncStream({
 				database: options.database,
 				resource: request.resource,
 				origin,
 				request: input,
+				telemetry: telemetry.snapshot,
 				fetchPage: (pageRequest) => request.onePage && pageRequest.offset > 0
 					? Promise.resolve({ ok: false, reason: 'review_page_budget' })
 					: fetchNossaWindowPage({ ...pageRequest, baseUrl: options.config.baseUrl }, {
@@ -215,6 +225,8 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		} catch {
 			console.error({ event: 'nossa_sync_run_failed', resource: request.resource, error: 'sync_run_failed',
 			run_duration_ms: Math.max(0, Math.round(performance.now() - runStartedAt)), ...buildWorkerMemoryLogFields() });
+		} finally {
+			activeRunTelemetry = null;
 		}
 	};
 

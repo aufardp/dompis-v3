@@ -5,6 +5,7 @@ import type { NossaPageFetcher, NossaWindowDriverResult } from './nossa-window-d
 import type { NossaSyncCycleResult } from './nossa-sync-cycle';
 import { runNossaSyncCycleWithDatabase } from './nossa-sync-cycle';
 import { loadNossaCatalogSnapshot } from './nossa-catalog';
+import type { NossaRunTelemetrySnapshot } from './nossa-run-telemetry';
 
 export interface NossaSyncRunCompletion {
 	readonly status: 'partial' | 'succeeded';
@@ -16,9 +17,10 @@ export interface NossaSyncRunResult extends NossaSyncCycleResult {
 	readonly inserted: number;
 	readonly updated: number;
 	readonly unchanged: number;
+	readonly telemetry: NossaRunTelemetrySnapshot;
 }
 
-export type NossaSyncRunOrigin = 'scheduled_poll' | 'weekly_review' | 'incident_review';
+export type NossaSyncRunOrigin = 'scheduled_poll' | 'weekly_review' | 'incident_review' | 'open_inventory';
 
 /** A short scan is only an observed end. No current driver result proves full upstream coverage. */
 export function getNossaSyncRunCompletion(scan: NossaWindowDriverResult): NossaSyncRunCompletion {
@@ -50,6 +52,7 @@ export interface RunNossaSyncStreamInput {
 	readonly origin: NossaSyncRunOrigin;
 	readonly request: Omit<NossaPageFetchInput, 'offset'>;
 	readonly fetchPage: NossaPageFetcher;
+	readonly telemetry?: () => NossaRunTelemetrySnapshot;
 }
 
 /** Create a durable sync run, apply one provisional scan through the ticket writer, and finish it partial. */
@@ -61,6 +64,10 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 	const [run] = await input.database`INSERT INTO public.sync_runs(stream,origin,status,window_from,window_to)
 		VALUES(${stream},${input.origin},'running',${window.windowFrom},${window.windowTo}) RETURNING id`;
 	if (!run || typeof run.id !== 'string') throw new Error('nossa_sync_run_create_failed');
+	const telemetrySnapshot = () => input.telemetry?.() ?? { upstreamAttempts: 0, httpSuccesses: 0, httpRedirects: 0,
+		httpClientErrors: 0, httpServerErrors: 0, httpNetworkErrors: 0, http429: 0, gateWaitMs: 0,
+		gateWaitMaxMs: 0, gateDatabaseMs: 0, gateDatabaseMaxMs: 0, httpResponseMs: 0,
+		httpResponseMaxMs: 0, retryAfterCount: 0, circuitOpenCount: 0, authPauseCount: 0 };
 
 	try {
 		const result = await runNossaSyncCycleWithDatabase({
@@ -73,17 +80,32 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 			derive: catalog.derive
 		});
 		const completion = getNossaSyncRunCompletion(result);
-		const finalized = await input.database`UPDATE public.sync_runs SET pages=pages+${result.pagesFetched},status=${completion.status},finished_at=transaction_timestamp(),error_code=${completion.errorCode} WHERE id=${run.id}::uuid AND status='running' RETURNING id,inserted,updated,unchanged`;
+		const telemetry = telemetrySnapshot();
+		const finalized = await input.database`UPDATE public.sync_runs SET pages=pages+${result.pagesFetched},status=${completion.status},finished_at=transaction_timestamp(),error_code=${completion.errorCode},
+			upstream_attempts=${telemetry.upstreamAttempts},http_successes=${telemetry.httpSuccesses},http_redirects=${telemetry.httpRedirects},
+			http_client_errors=${telemetry.httpClientErrors},http_server_errors=${telemetry.httpServerErrors},http_network_errors=${telemetry.httpNetworkErrors},http_429=${telemetry.http429},
+			gate_wait_ms=${telemetry.gateWaitMs},gate_wait_max_ms=${telemetry.gateWaitMaxMs},gate_database_ms=${telemetry.gateDatabaseMs},gate_database_max_ms=${telemetry.gateDatabaseMaxMs},
+			http_response_ms=${telemetry.httpResponseMs},http_response_max_ms=${telemetry.httpResponseMaxMs},retry_after_count=${telemetry.retryAfterCount},
+			circuit_open_count=${telemetry.circuitOpenCount},auth_pause_count=${telemetry.authPauseCount}
+			WHERE id=${run.id}::uuid AND status='running' RETURNING id,inserted,updated,unchanged`;
 		if (finalized.length !== 1) throw new Error('nossa_sync_run_finalize_failed');
 		return {
 			...result,
 			runId: String(run.id),
 			inserted: Number(finalized[0]!.inserted),
 			updated: Number(finalized[0]!.updated),
-			unchanged: Number(finalized[0]!.unchanged)
+			unchanged: Number(finalized[0]!.unchanged),
+			telemetry
 		};
 	} catch {
-		await input.database`UPDATE public.sync_runs SET status='failed',finished_at=transaction_timestamp(),error_code='sync_cycle_failed' WHERE id=${run.id}::uuid AND status='running'`;
+		const telemetry = telemetrySnapshot();
+		await input.database`UPDATE public.sync_runs SET status='failed',finished_at=transaction_timestamp(),error_code='sync_cycle_failed',
+			upstream_attempts=${telemetry.upstreamAttempts},http_successes=${telemetry.httpSuccesses},http_redirects=${telemetry.httpRedirects},
+			http_client_errors=${telemetry.httpClientErrors},http_server_errors=${telemetry.httpServerErrors},http_network_errors=${telemetry.httpNetworkErrors},http_429=${telemetry.http429},
+			gate_wait_ms=${telemetry.gateWaitMs},gate_wait_max_ms=${telemetry.gateWaitMaxMs},gate_database_ms=${telemetry.gateDatabaseMs},gate_database_max_ms=${telemetry.gateDatabaseMaxMs},
+			http_response_ms=${telemetry.httpResponseMs},http_response_max_ms=${telemetry.httpResponseMaxMs},retry_after_count=${telemetry.retryAfterCount},
+			circuit_open_count=${telemetry.circuitOpenCount},auth_pause_count=${telemetry.authPauseCount}
+			WHERE id=${run.id}::uuid AND status='running'`;
 		throw new Error('nossa_sync_cycle_failed');
 	}
 }
