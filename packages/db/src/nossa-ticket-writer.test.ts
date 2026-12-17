@@ -5,6 +5,86 @@ import { createSourceVlookupResolver, deriveNossaTicketFields } from '../../cont
 import { writeNossaTicketBatch } from './nossa-ticket-writer';
 import { getVerifiedTestDatabaseUrl } from './test-database-guard';
 
+test('maps unique active workzones and leaves ambiguous or inactive codes outside ticket scope', async () => {
+	const database = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
+	const key = `MAP-${randomUUID().slice(0, 8).toUpperCase()}`;
+	const incidents = [`${key}-UNIQUE`, `${key}-NEW`, `${key}-AMBIGUOUS`, `${key}-INACTIVE`];
+	const catalog = createSourceVlookupResolver([]);
+	const [revisionBefore] = await database`SELECT revision FROM sync_revision WHERE singleton=true`;
+	let runId: string | undefined;
+	try {
+		const [area] = await database`INSERT INTO areas(code,name) VALUES(${key},${key}) RETURNING id`;
+		const [region] = await database`INSERT INTO regions(area_id,code,name) VALUES(${area.id},${key},${key}) RETURNING id`;
+		const [branch] = await database`INSERT INTO branches(region_id,code,name) VALUES(${region.id},${key},${key}) RETURNING id`;
+		const [active] = await database`INSERT INTO service_areas(branch_id,code,name)
+			VALUES(${branch.id},${key},${key}) RETURNING id`;
+		const [inactive] = await database`INSERT INTO service_areas(branch_id,code,name,active)
+			VALUES(${branch.id},${key + '-OFF'},${key},false) RETURNING id`;
+		const uniqueCode = `${key}-A`;
+		const ambiguousCode = `${key}-B`;
+		const inactiveCode = `${key}-C`;
+		const [unique] = await database`INSERT INTO workzones(service_area_id,code,name)
+			VALUES(${active.id},${uniqueCode},${key}) RETURNING id`;
+		await database`INSERT INTO workzones(service_area_id,code,name) VALUES
+			(${active.id},${ambiguousCode},${key}),
+			(${inactive.id},${ambiguousCode.toLowerCase()},${key}),
+			(${inactive.id},${inactiveCode},${key})`;
+		const [run] = await database`INSERT INTO sync_runs(stream,status) VALUES('open','running') RETURNING id`;
+		runId = run.id as string;
+		const [existing] = await database`INSERT INTO tickets(incident,status,lifecycle,data_origin,migrated_at,
+			source_workzone,operational_bucket,kpi_seg,rule_version)
+			VALUES(${incidents[0]},'BACKEND','open','legacy',clock_timestamp(),${uniqueCode},'unknown','unknown','synthetic')
+			RETURNING id`;
+
+		const observe = (incident: string, sourceWorkzone?: string | null) => ({
+			incident, status: 'BACKEND',
+			fields: { status: 'BACKEND', ...(sourceWorkzone === undefined ? {} : { sourceWorkzone }) }
+		});
+		const write = (observations: ReturnType<typeof observe>[]) => writeNossaTicketBatch(database, {
+			runId: run.id as string, stream: 'open', sourceEndpoint: 'nossa', observations,
+			derive: state => deriveNossaTicketFields(state, catalog)
+		});
+		const observations = [
+			observe(incidents[0], ` ${uniqueCode.toLowerCase()} `),
+			observe(incidents[1], uniqueCode),
+			observe(incidents[2], ambiguousCode),
+			observe(incidents[3], inactiveCode)
+		];
+		const result = await write(observations);
+		expect(result).toMatchObject({ inserted: 3, updated: 1, revisionAdvanced: true });
+		const rows = await database`SELECT id, workzone_id, quality_flags FROM tickets
+			WHERE incident = ANY(${incidents}::text[]) ORDER BY array_position(${incidents}::text[], incident)`;
+		expect(rows[0]).toMatchObject({ id: existing.id, workzone_id: unique.id, quality_flags: [] });
+		expect(rows[1]).toMatchObject({ workzone_id: unique.id, quality_flags: [] });
+		for (const row of rows.slice(2)) {
+			expect(row).toMatchObject({ workzone_id: null, quality_flags: ['unmapped_workzone'] });
+		}
+		expect(await write(observations)).toMatchObject({ unchanged: 4, revisionAdvanced: false });
+		await write([observe(incidents[0])]);
+		const [preserved] = await database`SELECT id, workzone_id FROM tickets WHERE incident=${incidents[0]}`;
+		expect(preserved).toEqual({ id: existing.id, workzone_id: unique.id });
+		expect(await write([observe(incidents[0], null)])).toMatchObject({ updated: 1 });
+		const [cleared] = await database`SELECT id, workzone_id FROM tickets WHERE incident=${incidents[0]}`;
+		expect(cleared).toEqual({ id: existing.id, workzone_id: null });
+	} finally {
+		try {
+			await database`DELETE FROM ticket_status_events WHERE ticket_id IN (
+				SELECT id FROM tickets WHERE incident=ANY(${incidents}::text[]))`;
+			await database`DELETE FROM tickets WHERE incident=ANY(${incidents}::text[])`;
+			if (runId) await database`DELETE FROM sync_runs WHERE id=${runId}::uuid`;
+			await database`DELETE FROM workzones WHERE name=${key}`;
+			await database`DELETE FROM service_areas WHERE name=${key}`;
+			await database`DELETE FROM branches WHERE name=${key}`;
+			await database`DELETE FROM regions WHERE name=${key}`;
+			await database`DELETE FROM areas WHERE name=${key}`;
+			if (revisionBefore) await database`UPDATE sync_revision SET revision=${revisionBefore.revision} WHERE singleton=true`;
+			else await database`DELETE FROM sync_revision WHERE singleton=true`;
+		} finally {
+			await database.close();
+		}
+	}
+});
+
 test('upserts changed canonical rows atomically, preserves identity, records lifecycle events, and skips exact replay', async () => {
 	const database = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
 	const runStream = 'open';

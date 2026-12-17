@@ -8,6 +8,7 @@ interface NossaWorkerDatabaseRole {
 	readonly hasRoleMemberships: boolean;
 	readonly ownsSyncObjects: boolean;
 	readonly canReadCatalog: boolean;
+	readonly canReadWorkzoneHierarchy: boolean;
 	readonly canReadTickets: boolean;
 	readonly canInsertTickets: boolean;
 	readonly canUpdateTickets: boolean;
@@ -34,7 +35,7 @@ function isNossaWorkerDatabaseRole(input: unknown): input is NossaWorkerDatabase
 	const row = input as Record<string, unknown>;
 	return typeof row.roleName === 'string' &&
 		['roleCanLogin', 'roleIsSuperuser', 'roleBypassesRls', 'hasRoleMemberships', 'ownsSyncObjects',
-			'canReadCatalog', 'canReadTickets', 'canInsertTickets', 'canUpdateTickets', 'canReadRuns',
+			'canReadCatalog', 'canReadWorkzoneHierarchy', 'canReadTickets', 'canInsertTickets', 'canUpdateTickets', 'canReadRuns',
 			'canInsertRuns', 'canUpdateRuns', 'canInsertStatusEvents', 'canReadRevision',
 			'canInsertRevision', 'canUpdateRevision', 'canInsertQuarantine', 'canReadQuarantineWriteMetadata',
 			'canReadRequestGate', 'canUpdateRequestGate']
@@ -46,7 +47,7 @@ function isNossaWorkerDatabaseRole(input: unknown): input is NossaWorkerDatabase
 export function validateNossaWorkerDatabaseRole(input: unknown): NossaWorkerDatabaseReadinessResult {
 	if (!isNossaWorkerDatabaseRole(input) || input.roleName !== 'dompis_worker' || !input.roleCanLogin ||
 		input.roleIsSuperuser || input.roleBypassesRls || input.hasRoleMemberships || input.ownsSyncObjects ||
-		!input.canReadCatalog || !input.canReadTickets || !input.canInsertTickets || !input.canUpdateTickets ||
+		!input.canReadCatalog || !input.canReadWorkzoneHierarchy || !input.canReadTickets || !input.canInsertTickets || !input.canUpdateTickets ||
 		!input.canReadRuns || !input.canInsertRuns || !input.canUpdateRuns || !input.canInsertStatusEvents ||
 		!input.canReadRevision || !input.canInsertRevision || !input.canUpdateRevision || !input.canInsertQuarantine ||
 		!input.canReadQuarantineWriteMetadata || !input.canReadRequestGate || !input.canUpdateRequestGate || input.canManageIncidentQueue === false) {
@@ -61,6 +62,14 @@ export async function checkNossaWorkerDatabaseReadiness(database: SQL): Promise<
 		EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid) AS "hasRoleMemberships",
 		EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname IN ('tickets','sync_runs','ticket_status_events','sync_revision','sync_quarantine','sync_request_gate','source_vlookup','sync_ingestion_batches','sync_ingestion_batch_items') AND c.relowner=r.oid) AS "ownsSyncObjects",
 		has_table_privilege(current_user,'public.source_vlookup','SELECT') AS "canReadCatalog",
+		(SELECT bool_and(has_column_privilege(current_user, required.relation, required.column_name, 'SELECT'))
+		 FROM (VALUES
+			('public.workzones', 'id'), ('public.workzones', 'code'), ('public.workzones', 'active'), ('public.workzones', 'service_area_id'),
+			('public.service_areas', 'id'), ('public.service_areas', 'active'), ('public.service_areas', 'branch_id'),
+			('public.branches', 'id'), ('public.branches', 'active'), ('public.branches', 'region_id'),
+			('public.regions', 'id'), ('public.regions', 'active'), ('public.regions', 'area_id'),
+			('public.areas', 'id'), ('public.areas', 'active')
+		 ) AS required(relation, column_name)) AS "canReadWorkzoneHierarchy",
 		has_table_privilege(current_user,'public.tickets','SELECT') AS "canReadTickets",
 		has_table_privilege(current_user,'public.tickets','INSERT') AS "canInsertTickets",
 		has_table_privilege(current_user,'public.tickets','UPDATE') AS "canUpdateTickets",

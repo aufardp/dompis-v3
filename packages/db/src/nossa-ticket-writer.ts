@@ -44,6 +44,12 @@ const maximumWriteBatchSize = 500;
 const protectedProperties = new Set(['id', 'createdAt', 'updatedAt', 'version']);
 const ticketColumns = getTableColumns(tickets);
 const propertyByDatabaseName = new Map(Object.entries(ticketColumns).map(([property, column]) => [column.name, property]));
+const workzoneRuleVersion = 'nossa-workzone-direct-v1';
+const unmappedWorkzoneFlag = 'unmapped_workzone';
+
+function normalizeWorkzoneCode(value: unknown): string {
+	return typeof value === 'string' ? value.replace(/^ +| +$/g, '').replace(/[a-z]/g, letter => letter.toUpperCase()) : '';
+}
 
 function quoteIdentifier(value: string): string {
 	return `"${value.replaceAll('"', '""')}"`;
@@ -155,11 +161,42 @@ export async function writeNossaTicketBatch(
 		}
 
 		const observedAt = new Date();
-		const rows = input.observations.map((observation) => {
+		const mergedRows = input.observations.map((observation) => {
 			const previous = existingByIncident.get(observation.incident) ?? null;
 			const merged = mergeNossaTicketObservation(previous, observation, (state) => ({ ...input.derive(state) }));
+			const code = normalizeWorkzoneCode(merged.sourceWorkzone);
+			const hasExistingMapping = typeof previous?.workzoneId === 'string' &&
+				code === normalizeWorkzoneCode(previous.sourceWorkzone);
+			return { observation, previous, merged, code, hasExistingMapping };
+		});
+		const codes = [...new Set(mergedRows.filter(row => !row.hasExistingMapping && row.code).map(row => row.code))];
+		const byCode = new Map<string, string>();
+		if (codes.length > 0) {
+			const candidates = await transaction<{ code: string; id: string }[]>`
+				SELECT normalized.code, (array_agg(w.id))[1] AS id
+				FROM public.workzones w
+				JOIN public.service_areas sa ON sa.id = w.service_area_id
+				JOIN public.branches b ON b.id = sa.branch_id
+				JOIN public.regions r ON r.id = b.region_id
+				JOIN public.areas a ON a.id = r.area_id
+				CROSS JOIN LATERAL (
+					SELECT translate(btrim(w.code), 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') AS code
+				) normalized
+				WHERE normalized.code = ANY(${codes}::text[])
+				GROUP BY normalized.code
+				HAVING count(*) = 1 AND bool_and(w.active AND sa.active AND b.active AND r.active AND a.active)`;
+			for (const { code, id } of candidates) byCode.set(code, id);
+		}
+		const rows = mergedRows.map(({ observation, previous, merged, code, hasExistingMapping }) => {
+			const workzoneId = hasExistingMapping ? previous?.workzoneId : byCode.get(code) ?? null;
+			const qualityFlags = Array.isArray(merged.qualityFlags)
+				? merged.qualityFlags.filter(flag => flag !== unmappedWorkzoneFlag) : [];
+			if (workzoneId === null) qualityFlags.push(unmappedWorkzoneFlag);
+			const ruleVersion = typeof merged.ruleVersion === 'string' && merged.ruleVersion.length > 0
+				? `${merged.ruleVersion}+${workzoneRuleVersion}` : merged.ruleVersion;
+			const mapped = { ...merged, workzoneId, qualityFlags, ruleVersion };
 			const firstSeen = previous?.firstSourceSeenAt ?? observedAt;
-			return toDatabaseRow(toInsertRow(merged, observation.incident, observation.status, input.sourceEndpoint,
+			return toDatabaseRow(toInsertRow(mapped, observation.incident, observation.status, input.sourceEndpoint,
 				sourceHash(observation), firstSeen));
 		});
 

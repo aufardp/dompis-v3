@@ -9,6 +9,7 @@ const readyRole = {
 	hasRoleMemberships: false,
 	ownsSyncObjects: false,
 	canReadCatalog: true,
+	canReadWorkzoneHierarchy: true,
 	canReadTickets: true,
 	canInsertTickets: true,
 	canUpdateTickets: true,
@@ -40,6 +41,8 @@ test('accepts only the dedicated least-privilege worker role with required sync 
 	expect(validateNossaWorkerDatabaseRole({ ...readyRole, ownsSyncObjects: true }))
 		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
 	expect(validateNossaWorkerDatabaseRole({ ...readyRole, canUpdateTickets: false }))
+		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
+	expect(validateNossaWorkerDatabaseRole({ ...readyRole, canReadWorkzoneHierarchy: false }))
 		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
 	expect(validateNossaWorkerDatabaseRole({ ...readyRole, canReadQuarantineWriteMetadata: false }))
 		.toEqual({ ok: false, reason: 'worker_database_role_unsafe' });
