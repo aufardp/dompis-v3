@@ -94,6 +94,20 @@ The NOSSA writer applies `nossa-workzone-direct-v1` during the canonical transac
 
 For existing unmapped tickets, start with an exact replay through NOSSA Ingestion. Verify that the ticket keeps its UUID, gains the expected workzone, and is readable in the expected account scope. Replaying unchanged source data can repair a missing assignment through the same transaction, rollup and SSE notification path as other changes. Review the unresolved cohort separately before considering bulk reconciliation.
 
+### Backfill workzone NOSSA
+
+Run `bun --no-env-file scripts/backfill-nossa-workzone.ts` from the repository root. Set `NOSSA_WORKZONE_BACKFILL_DATABASE_URL` to the reviewed maintenance connection via a PostgreSQL Unix socket on the database host. The URL must use host `localhost`, database `dompis_v3`, and an explicit socket, for example `?host=%2Fvar%2Frun%2Fpostgresql`. Disposable rehearsal database names beginning with `dompis_v3_test_` are also accepted. Supply the connection securely. The runtime API credential is unsuitable for apply.
+
+```bash
+bun --no-env-file scripts/backfill-nossa-workzone.ts preview --lifecycle=open --limit=100
+bun --no-env-file scripts/backfill-nossa-workzone.ts apply --lifecycle=open --limit=100 --token=TOKEN_DARI_PREVIEW --journal=/path/private/workzone-batch-001.json
+bun --no-env-file scripts/backfill-nossa-workzone.ts rollback --journal=/path/private/workzone-batch-001.json
+```
+
+Preview is the default and reports aggregate outcomes for open and closed tickets, plus the size and token of the next eligible batch. It uses a read-only transaction and never lists incident IDs. It counts only synced tickets with no assigned workzone. Apply uses the same normalized master-code rule as the live writer and runs one batch per invocation, up to 500 rows. Process open first, then preview with `--lifecycle=closed` separately. The token binds the target, lifecycle, and exact selected rows, versions, and proposed workzones. Run another preview for the next batch or if the token is rejected.
+
+Apply shares the writer advisory lock and takes short hierarchy locks to verify the mapping while committing. It updates only workzone assignment, the mapping quality flag and rule version, and normal version/timestamp/revision metadata. Existing rollup maintenance and SSE notification run in the same transaction. The script writes a private journal before applying DML. Store journals in an existing access-restricted directory using a fresh filename for each batch. The journal contains internal UUIDs and prior mapping metadata, so keep it outside Git. Rollback checks every current version and assigned workzone. If any row changed after apply, the whole rollback fails for review. This preserves subsequent ticket updates. Use the production bulk repair procedure in [Database Access](Database-Access.md) before applying on production.
+
 ### Status replay write probe
 
 A disposable PostgreSQL 18.7 cluster compared a 10,000-row batch against a 100,000-row synthetic table with a UUIDv7 primary key and an incident unique index. Exactly 100 statuses changed. This probe isolates database write behavior and excludes production payloads, ticket indexes, status history and concurrent readers.

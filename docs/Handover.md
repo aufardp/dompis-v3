@@ -6945,3 +6945,10 @@ Verifikasi lokal melalui `bun run typecheck:worker`, 31 tes unit sync-cycle/sync
 - Hak akses: gunakan grant pembacaan kolom hierarki dari migration 0022 atau skrip provisioning. Readiness memeriksa grant sebelum polling. Tidak ada migrasi baru atau perubahan akses baca Ticket Management.
 - Verifikasi: 21 test unit readiness/sync-cycle, tiga test integrasi PostgreSQL disposable (36 assertion), typecheck worker, dan `git diff --check`. Fixture memverifikasi pemetaan tiket baru dan pengisian ulang tiket lama dengan UUID yang sama, duplikat termasuk kandidat nonaktif, hierarki nonaktif, field absen, explicit null, dan replay idempoten.
 - Rilis: belum dideploy. Setelah deploy worker, lakukan satu exact replay terverifikasi dan periksa akses akun sesuai workzone. Audit cohort tak terpetakan terlebih dahulu sebelum mempertimbangkan rekonsiliasi massal.
+
+## 2026-12-17 — Script backfill workzone NOSSA
+
+- Menambahkan `scripts/backfill-nossa-workzone.ts` dan memakai normalisasi serta relasi master yang sama dengan writer. Preview default memakai transaksi baca saja dan merangkum kandidat per lifecycle dan alasan. Hanya tiket NOSSA yang pernah dilihat dan belum memiliki workzone masuk cohort.
+- Apply mengunci satu batch hingga 500 tiket, memvalidasi ulang token preview, menyimpan jurnal privat sebelum DML, lalu memperbarui workzone, flag, versi aturan, dan revisi tiket. Rollback memeriksa versi serta workzone setiap tiket dan membatalkan seluruh transaksi jika satu saja berubah setelah apply. Koneksi wajib melalui socket PostgreSQL lokal dan nama database harus cocok dengan target.
+- Verifikasi: typecheck worker dan script, `git diff --check`, tiga integration test writer/sync-run pada PostgreSQL disposable. Uji CLI sintetis mengonfirmasi preview open/closed, apply tepat satu tiket, penolakan token usang, rollback journal, dan penolakan rollback ulang. Kesalahan fixture awal diperbaiki dengan hash sintetis 32 byte sesuai constraint.
+- Script dan contoh perintah ada di Sync-Engine.md. Backfill belum dijalankan terhadap data aplikasi lokal atau produksi. Untuk produksi, tinjau hasil preview dan ikuti runbook bulk repair sebelum apply.
