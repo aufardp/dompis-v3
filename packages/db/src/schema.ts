@@ -342,7 +342,8 @@ export const syncRuns = pgTable('sync_runs', {
 	httpResponseMaxMs: integer('http_response_max_ms').notNull().default(0),
 	retryAfterCount: integer('retry_after_count').notNull().default(0),
 	circuitOpenCount: integer('circuit_open_count').notNull().default(0),
-	authPauseCount: integer('auth_pause_count').notNull().default(0)
+	authPauseCount: integer('auth_pause_count').notNull().default(0),
+	discoverySummary: jsonb('discovery_summary').$type<Record<string, unknown> | null>().default(null)
 }, (table) => [
 	check('sync_runs_stream_check', sql`${table.stream} IN ('open','closed','backfill','lookup','legacy_migration')`),
 	check('sync_runs_origin_check', sql`${table.origin} IS NULL OR ${table.origin} IN ('scheduled_poll','weekly_review','incident_review','open_inventory')`),

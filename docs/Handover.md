@@ -6896,3 +6896,31 @@ Read-only search pada source `dompis_v2` dan dokumen v3 tidak mengubah file sour
 - Perubahan: `docs/Database.md` kini mengganti kandidat “90 hari lalu archive per policy” dengan kebijakan sementara retain-in-place; kaji ulang hanya setelah ukuran/pertumbuhan production terukur dan ada rencana menjaga referensi.
 - Verifikasi: dokumentasi ditinjau; `git diff --check` dijalankan. Unit/integration/typecheck sebelumnya pada turn ini lulus; tidak ada perubahan kode/schema, database write atau deployment pada perubahan ini.
 - Sisa terbuka: dampak runtime produksi belum dapat diukur karena deployment/aktivasi worker NOSSA tetap tertahan checklist role khusus, monitoring, reliability dan backup/restore di [Deployment-aaPanel-Proxmox](Deployment-aaPanel-Proxmox.md). Test runtime synthetic bukan pengganti produksi.
+
+## 2026-12-17 — Rencana discovery NOSSA berdasarkan dua respons
+
+Menambahkan docs/superpowers/plans/2026-12-17-nossa-discovery.md. Membandingkan batas waktu halaman, meninjau urutan scan dan commit worker, serta menyusun diagnosis, fixture sintetis, kriteria canary dan rollback. Timestamp seri dan satu halaman per observasi membatasi kesimpulan tentang kelengkapan. Langkah pertama implementasi adalah mengukur waktu fetch hingga commit pada scanner reguler dan memeriksa cakupan jendela. Perubahan hanya dokumentasi. Verifikasi format dengan git diff --check. Tidak menjalankan test runtime, mengakses endpoint atau menyimpan payload pelanggan.
+
+## 2026-12-17 — Implementasi discovery open dan perbandingan lokal
+
+Worker mendukung NOSSA_DISCOVERY_MODE=off/shadow/canary pada scheduled open poll. Scheduler memakai satu GET tambahan maksimum, gate bersama, pemeriksaan urutan, projector dan writer reguler. Log membandingkan observasi valid head dengan hasil scan dan mencatat waktu penerimaan halaman hingga commit. Detail operasi dan rollback ada di Sync-Engine.md. File implementasi di apps/worker/src mencakup nossa-client, nossa-runtime-config, nossa-poll-scheduler, nossa-window-driver, nossa-sync-run dan nossa-sync-cycle. Nilai bawaan di .env.example adalah off.
+
+Dua GET live terotorisasi. Pertama menghasilkan 100 incident unik, 100 lolos proyeksi dan 63 nilai Status_Date berbeda. Pada respons kedua pukul 09:44:22 WIB, 1 dari 100 incident ditemukan di tickets lokal. Run scheduled terakhir di dompis_v3 mulai 8 Desember. Dari 100 scheduled run selesai terakhir, 68 open mempunyai median 52,17 detik dan p95 632,71 detik. Durasi tersebut mencakup seluruh run. Pemeriksaan read-only menemukan public.sync_runs belum mempunyai upstream_attempts. Belum dilakukan migrasi database utama, aktivasi worker atau pengukuran p95 canary live.
+
+Verifikasi dengan bun test untuk tujuh suite worker (62 lulus), dua integration test sync-run/scheduler dengan PostgreSQL disposable dan provider sintetis (2 lulus), bun run typecheck:worker serta git diff --check. Test scheduler membaca tiket yang sudah ter-commit sebelum request reguler pertama, dengan fetch-to-commit 5 ms pada run sintetis terakhir. Fixture review memakai origin open_inventory dan membersihkan event sebelum tiket. Database disposable sudah dibersihkan. Langkah operasional berikutnya adalah menyelaraskan skema database tujuan melalui prosedur migrasi dan backup proyek, lalu membandingkan hasil shadow dengan target latensi serta anggaran request.
+
+## 2026-12-17 — Migrasi database lokal untuk discovery
+
+Backup penuh dompis_v3 disimpan pada /private/tmp/dompis_v3_before_discovery_20261217.dump, pg_dump selesai dengan exit 0 dan daftar arsip pg_restore berhasil dibaca. Migrasi tertunda diterapkan menggunakan packages/db/src/migrate.ts pada dompis_v3 lokal. Riwayat kini mencapai id 28, kolom sync_runs.upstream_attempts tersedia, jumlah tiket sebelum dan sesudah 1.221.480. Polling tetap disabled, dan worker yang sedang terhubung perlu diperbarui dan dikonfigurasi shadow sebelum pengukuran. Arsip belum diuji dengan restore penuh. Tidak ada deployment atau pengaktifan polling.
+
+## 2026-12-17 — Status akhir verifikasi discovery NOSSA
+
+Shadow discovery pada worker memakai durable gate berhasil satu kali: GET head menghasilkan 100 baris valid, dan ringkasan tersimpan pada sync_runs melalui migration 0028. Run reguler terkait berakhir partial/coverage_unproven dengan 4 halaman; ringkasan mencatat outsideScan=0. Ini menunjukkan semua 100 incident head tampak juga di observasi reguler run itu, tetapi bukan bukti cakupan lengkap. Run lain pada rentang uji berakhir repeated_incident, upstream_rejected, invalid_json, atau sync_cycle_failed. Penyebab yang konsisten dengan perilaku offset dinamis belum dapat dibuktikan untuk tiap kegagalan.
+
+Worker lokal yang tertinggal ditemukan sebagai PID 9791/9792 dan dihentikan. Polling sync_control nonaktif, tidak ada sync_run running, tidak ada worker aktif sesudah penghentian. Grant dompis_worker SELECT, UPDATE pada sync_control ditambahkan di database lokal untuk mendukung FOR SHARE durable gate; perubahan grant produksi belum dilakukan. Migrasi 0028 dan implementasi discovery masih perubahan workspace yang belum dirilis.
+
+Verifikasi terakhir: bun run typecheck:worker lulus; empat suite worker lulus 34 test/114 assertion; git diff --check lulus. Polling live belum menghasilkan siklus dengan scan yang cukup untuk menghitung p95 atau memvalidasi keseluruhan pagination. Status keputusan: kode siap untuk review dan pengujian shadow terbatas setelah PR, belum ada konfirmasi kesiapan deployment; jangan mengaktifkan canary/produksi atau menyatakan coverage lengkap. Gate yang tersisa adalah review migrasi/grant pada target, rencana rollout/rollback worker, dan bukti shadow terjadwal yang stabil dalam mode default off.
+
+## 2026-12-17 — Integration regression after discovery-summary migration
+
+After migration 0028, ran sync-run and scheduler integration tests against a newly migrated disposable PostgreSQL database with synthetic provider responses. Both passed (2 tests, 36 assertions). The disposable database was dropped after verification. This validates schema/writer/scheduler code locally and does not replace the incomplete live shadow scan evidence. Deployment remains pending target schema/grant verification and a rollout decision for shadow mode.

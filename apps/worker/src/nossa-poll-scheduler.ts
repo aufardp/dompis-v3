@@ -62,6 +62,8 @@ export function buildNossaRunLogFields(resource: NossaWindowResource, result: No
 		updated: result.updated,
 		unchanged: result.unchanged,
 		database_write_ms: result.databaseWriteMs ?? null,
+		first_page_to_commit_ms: result.firstPageToCommitMs ?? null,
+		...(result.discovery ? { discovery: result.discovery } : {}),
 		coverage_proven: result.coverageProven
 	};
 }
@@ -206,7 +208,13 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		const telemetry = createNossaRunTelemetry();
 		activeRunTelemetry = telemetry;
 		try {
+			const mode = options.config.discoveryMode;
+			const discovery = (mode === 'shadow' || mode === 'canary') && origin === 'scheduled_poll' && request.resource === 'nossa'
+				? { mode, fetch: () => fetchNossaWindowPage({ ...input, offset: 0, limit: 100 },
+					{ headers, fetchImpl, discoveryHead: true }) }
+				: undefined;
 			const result = await runNossaSyncStream({
+				...(discovery ? { discovery } : {}),
 				database: options.database,
 				resource: request.resource,
 				origin,

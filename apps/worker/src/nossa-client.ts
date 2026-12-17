@@ -55,6 +55,7 @@ export function createNossaRequestGateFailureResponse(): Response {
 export interface NossaPageFetchOptions {
 	readonly fetchImpl?: NossaFetch;
 	readonly headers?: HeadersInit;
+	readonly discoveryHead?: boolean;
 	readonly wait?: (milliseconds: number) => Promise<void>;
 	readonly maxAttempts?: number;
 	readonly timeoutMs?: number;
@@ -126,7 +127,7 @@ export async function fetchNossaWindowPage(
 	options: NossaPageFetchOptions = {}
 ): Promise<NossaPageFetchResult> {
 	const target = buildNossaWindowPageRequestTarget(request);
-	const maxAttempts = options.maxAttempts ?? 3;
+	const maxAttempts = options.discoveryHead ? 1 : options.maxAttempts ?? 3;
 	const timeoutMs = options.timeoutMs ?? 15_000;
 	const retryBaseDelayMs = options.retryBaseDelayMs ?? 500;
 	if (!target.ok || !isValidBaseUrl(request.baseUrl) ||
@@ -137,6 +138,13 @@ export async function fetchNossaWindowPage(
 	}
 
 	const url = new URL(target.target, request.baseUrl);
+	if (options.discoveryHead) {
+		if (request.incident !== undefined || request.resource !== 'nossa' || request.limit !== 100 || request.offset !== 0) {
+			return { ok: false, reason: 'invalid_config' };
+		}
+		url.searchParams.delete('date_from');
+		url.searchParams.delete('date_to');
+	}
 	if (request.incident !== undefined) {
 		if (!/^[A-Z0-9_-]{1,32}$/.test(request.incident)) return { ok: false, reason: 'invalid_config' };
 		url.searchParams.delete('date_from');
@@ -210,6 +218,7 @@ export async function fetchNossaWindowPage(
 		}
 		const page = validateNossaWindowPageResponse(responseRequest, payload);
 		if (!page.ok) return { ok: false, reason: page.reason };
+		if (options.discoveryHead && page.observedResource !== 'nossa') return { ok: false, reason: 'invalid_resource' };
 		return {
 			ok: true,
 			page: incidentLookupMode === undefined ? page : { ...page, incidentLookupMode }

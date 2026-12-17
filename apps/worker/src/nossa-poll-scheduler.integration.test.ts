@@ -10,6 +10,7 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 	const controller = new AbortController();
 	const catalogValueId = 2_000_000_000;
 	const incident = 'TEST-GATE-INCIDENT';
+	const discovered = 'TEST-ZZ-DISCOVERY';
 	let physicalRequests = 0;
 	let runIds: string[] = [];
 	try {
@@ -28,7 +29,7 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 			database,
 			config: {
 				ok: true, enabled: true, databaseUrl, baseUrl: 'https://bridge.example', apiKey: 'synthetic',
-				apiKeyHeader: 'Authorization', apiKeyPrefix: 'Bearer ', requestsPerMinute: 50
+				apiKeyHeader: 'Authorization', apiKeyPrefix: 'Bearer ', requestsPerMinute: 50, discoveryMode: 'canary'
 			},
 			signal: controller.signal,
 			fetchImpl: async (input) => {
@@ -38,7 +39,18 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 				expect(url.pathname.endsWith(resource === 'nossa' ? '/nossa' : '/nossa-closed')).toBe(true);
 				const requestedIncident = url.searchParams.get('incident');
 				if (requestedIncident !== null) expect(requestedIncident).toBe(incident);
-				if (physicalRequests === 6) controller.abort();
+				if (physicalRequests === 1) {
+					expect(resource).toBe('nossa');
+					expect(url.search).toBe('?limit=100&offset=0');
+					return Response.json({ ok: true, resource, filters: [], generated_at: 'synthetic',
+						meta: { count: 1, limit: 100, offset: 0 }, data: [{ Incident: discovered, Status: 'BACKEND', Status_Date: new Date().toISOString() }] });
+				}
+				if (physicalRequests === 2) {
+					expect(url.searchParams.has('date_from')).toBe(true);
+					const [row] = await database`SELECT status FROM tickets WHERE incident=${discovered}`;
+					expect(row?.status).toBe('BACKEND');
+				}
+				if (physicalRequests === 7) controller.abort();
 				return Response.json({ ok: true, resource,
 					filters: requestedIncident === null ? [] : { incident: requestedIncident }, generated_at: 'synthetic',
 					meta: { count: 0, limit: Number(url.searchParams.get('limit')), offset: Number(url.searchParams.get('offset')) }, data: [] });
@@ -55,7 +67,7 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 		expect(runs).toHaveLength(6);
 		expect(runs.map(({ stream }) => stream).sort()).toEqual(['closed', 'closed', 'open', 'open', 'open', 'open']);
 		expect(runs.map(({ origin }) => origin).sort()).toEqual([
-			'incident_review', 'incident_review', 'scheduled_poll', 'scheduled_poll', 'weekly_review', 'weekly_review'
+			'incident_review', 'incident_review', 'open_inventory', 'scheduled_poll', 'scheduled_poll', 'weekly_review'
 		]);
 		for (const run of runs) {
 			expect(run).toMatchObject({ status: 'partial', error_code: 'coverage_unproven' });
@@ -63,7 +75,7 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 		const [gate] = await database`SELECT lease_token IS NULL AS lease_clear,
 			next_allowed_at > clock_timestamp() AS spacing_reserved FROM public.sync_request_gate WHERE gate_key='nossa'`;
 		expect(gate).toEqual({ lease_clear: true, spacing_reserved: true });
-		expect(physicalRequests).toBe(6);
+		expect(physicalRequests).toBe(7);
 		const [reviewPosition] = await database`SELECT state->>'after' AS after FROM public.nossa_review_positions
 			WHERE stream='nossa_incident_review'`;
 		expect(reviewPosition.after).toBe(incident);
@@ -74,8 +86,9 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 			WHERE stream='nossa_week_review'`;
 		expect(openInventory.inventory.start).toBeGreaterThan(0);
 	} finally {
+		await database`DELETE FROM public.ticket_status_events WHERE ticket_id IN (SELECT id FROM public.tickets WHERE incident IN (${incident},${discovered}))`;
+		await database`DELETE FROM public.tickets WHERE incident IN (${incident},${discovered})`;
 		for (const runId of runIds) await database`DELETE FROM public.sync_runs WHERE id=${runId}::uuid`;
-		await database`DELETE FROM public.tickets WHERE incident=${incident}`;
 		await database`DELETE FROM public.sync_checkpoints WHERE stream IN ('nossa_incident_review','nossa_week_review')`;
 		await database`DROP VIEW IF EXISTS public.nossa_review_positions`;
 		await database`DELETE FROM public.source_vlookup WHERE value_id=${catalogValueId}`;

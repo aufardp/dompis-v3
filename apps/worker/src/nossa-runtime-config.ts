@@ -9,6 +9,7 @@ export type NossaRuntimeConfigResult =
 			readonly apiKeyHeader: 'Authorization';
 			readonly apiKeyPrefix: 'Bearer ';
 			readonly requestsPerMinute: number;
+			readonly discoveryMode?: 'off' | 'shadow' | 'canary';
 		}
 	| { readonly ok: false; readonly reason: 'runtime_config_invalid' };
 
@@ -57,6 +58,10 @@ export function readNossaRuntimeConfig(environment: RuntimeEnvironment): NossaRu
 	if (!isValidDatabaseUrl(databaseUrl) || !isValidBaseUrl(baseUrl) || apiKey.length === 0 ||
 		!validHeader(`${apiKeyPrefix}${apiKey}`) ||
 		!/^[1-9][0-9]*$/.test(rateText)) return { ok: false, reason: 'runtime_config_invalid' };
+	const discoveryMode = environment.NOSSA_DISCOVERY_MODE ?? 'off';
+	if (discoveryMode !== 'off' && discoveryMode !== 'shadow' && discoveryMode !== 'canary') {
+		return { ok: false, reason: 'runtime_config_invalid' };
+	}
 	const requestsPerMinute = Number(rateText);
 	if (!Number.isSafeInteger(requestsPerMinute) || requestsPerMinute > 50) {
 		return { ok: false, reason: 'runtime_config_invalid' };
@@ -69,6 +74,7 @@ export function readNossaRuntimeConfig(environment: RuntimeEnvironment): NossaRu
 		apiKey,
 		apiKeyHeader,
 		apiKeyPrefix,
+		discoveryMode,
 		requestsPerMinute
 	};
 }

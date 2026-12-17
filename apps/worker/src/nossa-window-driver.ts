@@ -35,6 +35,20 @@ function fingerprintSourceRow(sourceRow: unknown): Uint8Array {
 	return createHash('sha256').update(JSON.stringify(sourceRow) ?? String(sourceRow)).digest();
 }
 
+export function describeNossaPage(responsePage: Extract<NossaPageFetchResult, { ok: true }>['page']): NossaWindowPage {
+	return {
+		offset: responsePage.offset,
+		limit: responsePage.limit,
+		count: responsePage.rowCount,
+		incidents: [
+			...responsePage.observations.map((observation) => observation.incident),
+			...responsePage.rejections.flatMap((rejection) => rejection.incident === null ? [] : [rejection.incident])
+		],
+		statusDates: responsePage.observations.map((observation) => observation.sourceStatusDate),
+		...(responsePage.incidentLookupMode === undefined ? {} : { incidentLookupMode: responsePage.incidentLookupMode })
+	};
+}
+
 /** Fetch one bounded offset sequence. Provisional observations never imply checkpoint coverage. */
 export async function scanNossaWindowPages(
 	request: Omit<NossaPageFetchInput, 'offset'>,
@@ -71,17 +85,7 @@ export async function scanNossaWindowPages(
 				fingerprint: fingerprintSourceRow(rejection.sourceRow)
 			});
 		}
-		pages.push({
-			offset: responsePage.offset,
-			limit: responsePage.limit,
-			count: responsePage.rowCount,
-			incidents: [
-				...responsePage.observations.map((observation) => observation.incident),
-				...responsePage.rejections.flatMap((rejection) => rejection.incident === null ? [] : [rejection.incident])
-			],
-			statusDates: responsePage.observations.map((observation) => observation.sourceStatusDate),
-			...(responsePage.incidentLookupMode === undefined ? {} : { incidentLookupMode: responsePage.incidentLookupMode })
-		});
+		pages.push(describeNossaPage(responsePage));
 		const inspected = inspectNossaWindowScan(request.limit, pages);
 		if (inspected.kind === 'repeated_incident' || inspected.kind === 'invalid_page_sequence' ||
 			inspected.kind === 'lookup_mode_changed' ||

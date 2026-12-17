@@ -195,3 +195,92 @@ test.each([1, 2, 5])('ingests a variable GAMAS child count across pages (%i chil
 	expect(writes).toEqual(children);
 	expect(writes).not.toContain(parent);
 });
+
+test.each(['shadow', 'canary'] as const)('observes the head before scanning in %s mode', async (mode) => {
+	const order: string[] = [];
+	const headRows = [baseRow, { ...baseRow, Incident: 'INC-HEAD-ONLY', GAUL: 2 },
+		{ ...baseRow, Incident: 'INC-INVALID', ISOBSOLETE: 'maybe' }];
+	const result = await runNossaSyncCycle({
+		runId: 'synthetic-run', stream: 'open', sourceEndpoint: 'nossa',
+		request: { baseUrl: 'https://bridge.example', resource: 'nossa', limit: 10, dateFrom: '2026-12-02', dateTo: '2026-12-03' },
+		discovery: { mode, fetch: () => fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-12-02', dateTo: '2026-12-03', offset: 0, limit: 100
+		}, { discoveryHead: true, maxAttempts: 1, fetchImpl: async input => {
+			expect(new URL(String(input)).search).toBe('?limit=100&offset=0');
+			return Response.json({ ok: true, resource: 'nossa', filters: [], generated_at: 'synthetic',
+				meta: { limit: 100, offset: 0, count: headRows.length }, data: headRows });
+		} }) },
+		fetchPage: async () => {
+			order.push('scan');
+			return page(0, [{ ...baseRow, Status: 'CLOSED' }]);
+		},
+		derive: () => ({}),
+		writeBatch: async batch => { order.push(...batch.observations.map(row => row.status)); },
+		onRejected: async ({ rejections }) => { expect(rejections).toHaveLength(1); order.push('quarantine'); }
+	});
+	expect(order).toEqual(mode === 'shadow' ? ['scan', 'CLOSED'] : ['BACKEND', 'BACKEND', 'quarantine', 'scan', 'CLOSED']);
+	expect(result).toMatchObject({ pagesFetched: 2, checkpointEligible: false, discovery: {
+		mode, valid: 2, rejected: 1, committed: mode === 'shadow' ? 0 : 2, outsideScan: 1, failure: null
+	} });
+	expect(result.firstPageToCommitMs).toBeGreaterThanOrEqual(0);
+});
+
+test('continues the regular scan after a rate-limited discovery and retains partial coverage', async () => {
+	const result = await runNossaSyncCycle({
+		runId: 'synthetic-run', stream: 'open', sourceEndpoint: 'nossa',
+		request: { baseUrl: 'https://bridge.example', resource: 'nossa', limit: 10, dateFrom: '2026-12-02', dateTo: '2026-12-03' },
+		discovery: { mode: 'canary', fetch: async () => ({ ok: false, reason: 'rate_limited', retryAfterMs: 5000 }) },
+		fetchPage: async () => page(0, [baseRow]), derive: () => ({}), writeBatch: async () => {}, onRejected: async () => {}
+	});
+	expect(result).toMatchObject({ projected: 1, pagesFetched: 1, checkpointEligible: false,
+		discovery: { failure: 'rate_limited', committed: 0, fetchToCommitMs: null } });
+});
+
+test.each(['tie', 'duplicate', 'out_of_order'] as const)('handles a full discovery page with %s timestamps or identities', async (variant) => {
+	const rows = Array.from({ length: 100 }, (_, index) => ({
+		Incident: 'SYNTH-' + (variant === 'duplicate' && index === 99 ? 0 : index),
+		Status: 'BACKEND', Status_Date: variant === 'out_of_order' && index === 99
+			? '2026-12-17T09:31:00+07:00' : '2026-12-17T09:30:00+07:00',
+		C_RESOLVE_DATE: '2026-12-16T08:00:00+07:00', GAUL: 2, service_no: 'DEFAULT-REG-4'
+	}));
+	const result = await runNossaSyncCycle({
+		runId: 'synthetic-run', stream: 'open', sourceEndpoint: 'nossa',
+		request: { baseUrl: 'https://bridge.example', resource: 'nossa', limit: 10, dateFrom: '2026-12-02', dateTo: '2026-12-03' },
+		discovery: { mode: 'canary', fetch: () => fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-12-02', dateTo: '2026-12-03', limit: 100, offset: 0
+		}, { discoveryHead: true, fetchImpl: async () => Response.json({ ok: true, resource: 'nossa', filters: [],
+			generated_at: 'synthetic', meta: { count: 100, limit: 100, offset: 0 }, data: rows }) }) },
+		fetchPage: async () => page(0, []), derive: () => ({}), writeBatch: async ({ observations }) => {
+			expect(observations.every(row => row.status === 'BACKEND')).toBe(true);
+		}, onRejected: async () => {}
+	});
+	const expectedFailure = { tie: null, duplicate: 'repeated_incident', out_of_order: 'status_date_order_regression' };
+	expect(result).toMatchObject({ checkpointEligible: false, coverageProven: false,
+		discovery: { committed: variant === 'tie' ? 100 : 0, failure: expectedFailure[variant] } });
+});
+
+test('records time spent waiting for a second regular page before the first regular commit', async () => {
+	const rows = Array.from({ length: 10 }, (_, i) => ({ ...baseRow, Incident: 'INC-DELAY-' + i }));
+	const result = await runNossaSyncCycle({
+		runId: 'synthetic-run', stream: 'open', sourceEndpoint: 'nossa',
+		request: { baseUrl: 'https://bridge.example', resource: 'nossa', limit: 10, dateFrom: '2026-12-02', dateTo: '2026-12-03' },
+		fetchPage: async ({ offset }) => {
+			if (offset === 0) return page(0, rows);
+			await Bun.sleep(40);
+			return page(offset, []);
+		},
+		derive: () => ({}), writeBatch: async () => {}, onRejected: async () => {}
+	});
+	expect(result.firstPageToCommitMs).toBeGreaterThanOrEqual(30);
+	expect(result.projected).toBe(10);
+	expect(result.discovery).toBeUndefined();
+});
+
+test('bounds a discovery probe to one physical attempt on 429', async () => {
+	let attempts = 0;
+	const result = await fetchNossaWindowPage({
+		baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-12-02', dateTo: '2026-12-03', limit: 100, offset: 0
+	}, { discoveryHead: true, fetchImpl: async () => { attempts++; return new Response(null, { status: 429 }); } });
+	expect(attempts).toBe(1);
+	expect(result).toMatchObject({ ok: false, reason: 'rate_limited' });
+});

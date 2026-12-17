@@ -30,7 +30,7 @@ test('includes only the sanitized internal scan failure code in run log fields',
 	expect(buildNossaRunLogFields('nossa_closed', result)).toEqual({
 		resource: 'nossa_closed', scan_state: 'failed', failure_reason: 'status_date_order_regression',
 		pages_fetched: 0, projected: 0, rejected: 0, inserted: 0, updated: 0, unchanged: 0,
-		database_write_ms: null, coverage_proven: false
+		database_write_ms: null, first_page_to_commit_ms: null, coverage_proven: false
 	});
 });
 

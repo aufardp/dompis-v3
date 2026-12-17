@@ -2,7 +2,7 @@ import type { SQL } from 'bun';
 import { parseSourceTimestamp, type NossaWindowResource } from '@dompis/contracts';
 import type { NossaPageFetchInput } from './nossa-client';
 import type { NossaPageFetcher, NossaWindowDriverResult } from './nossa-window-driver';
-import type { NossaSyncCycleResult } from './nossa-sync-cycle';
+import type { NossaSyncCycleInput, NossaSyncCycleResult } from './nossa-sync-cycle';
 import { runNossaSyncCycleWithDatabase } from './nossa-sync-cycle';
 import { loadNossaCatalogSnapshot } from './nossa-catalog';
 import type { NossaRunTelemetrySnapshot } from './nossa-run-telemetry';
@@ -52,6 +52,7 @@ export interface RunNossaSyncStreamInput {
 	readonly origin: NossaSyncRunOrigin;
 	readonly request: Omit<NossaPageFetchInput, 'offset'>;
 	readonly fetchPage: NossaPageFetcher;
+	readonly discovery?: NonNullable<NossaSyncCycleInput['discovery']>;
 	readonly telemetry?: () => NossaRunTelemetrySnapshot;
 }
 
@@ -77,11 +78,12 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 			sourceEndpoint: input.resource,
 			request: input.request,
 			fetchPage: input.fetchPage,
+			...(input.discovery ? { discovery: input.discovery } : {}),
 			derive: catalog.derive
 		});
 		const completion = getNossaSyncRunCompletion(result);
 		const telemetry = telemetrySnapshot();
-		const finalized = await input.database`UPDATE public.sync_runs SET pages=pages+${result.pagesFetched},status=${completion.status},finished_at=transaction_timestamp(),error_code=${completion.errorCode},
+		const finalized = await input.database`UPDATE public.sync_runs SET pages=pages+${result.pagesFetched},status=${completion.status},finished_at=transaction_timestamp(),error_code=${completion.errorCode},discovery_summary=${result.discovery ? JSON.stringify(result.discovery) : null}::jsonb,
 			upstream_attempts=${telemetry.upstreamAttempts},http_successes=${telemetry.httpSuccesses},http_redirects=${telemetry.httpRedirects},
 			http_client_errors=${telemetry.httpClientErrors},http_server_errors=${telemetry.httpServerErrors},http_network_errors=${telemetry.httpNetworkErrors},http_429=${telemetry.http429},
 			gate_wait_ms=${telemetry.gateWaitMs},gate_wait_max_ms=${telemetry.gateWaitMaxMs},gate_database_ms=${telemetry.gateDatabaseMs},gate_database_max_ms=${telemetry.gateDatabaseMaxMs},

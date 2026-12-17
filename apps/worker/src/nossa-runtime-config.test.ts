@@ -18,7 +18,7 @@ test('accepts bounded runtime configuration without transforming or exposing sec
 		QOSMIC_BASE_URL: 'https://qosmic.solusee.id',
 		QOSMIC_API_KEY: 'synthetic-key'
 	});
-	expect(result).toMatchObject({ ok: true, enabled: true, requestsPerMinute: 20, apiKeyHeader: 'Authorization', apiKeyPrefix: 'Bearer ' });
+	expect(result).toMatchObject({ ok: true, enabled: true, discoveryMode: 'off', requestsPerMinute: 20, apiKeyHeader: 'Authorization', apiKeyPrefix: 'Bearer ' });
 	if (result.ok && result.enabled) {
 		expect(result.databaseUrl).toContain('postgres://worker:secret@');
 		expect(result.apiKey).toBe('synthetic-key');
@@ -31,5 +31,9 @@ test('rejects unsafe URLs, malformed header names, and rates above the approved 
 		QOSMIC_BASE_URL: 'https://bridge.example', QOSMIC_API_KEY: 'synthetic-key'
 	};
 	expect(readNossaRuntimeConfig({ ...required, QOSMIC_BASE_URL: 'http://bridge.example/api/metabase-bridge' }).ok).toBe(false);
+	expect(readNossaRuntimeConfig({ ...required, NOSSA_DISCOVERY_MODE: 'true' }).ok).toBe(false);
+	for (const discoveryMode of ['shadow', 'canary']) {
+		expect(readNossaRuntimeConfig({ ...required, NOSSA_DISCOVERY_MODE: discoveryMode })).toMatchObject({ discoveryMode });
+	}
 	expect(readNossaRuntimeConfig({ ...required, QOSMIC_RATE_PER_MIN: '51' }).ok).toBe(false);
 });
