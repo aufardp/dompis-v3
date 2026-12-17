@@ -6924,3 +6924,9 @@ Verifikasi terakhir: bun run typecheck:worker lulus; empat suite worker lulus 34
 ## 2026-12-17 — Integration regression after discovery-summary migration
 
 After migration 0028, ran sync-run and scheduler integration tests against a newly migrated disposable PostgreSQL database with synthetic provider responses. Both passed (2 tests, 36 assertions). The disposable database was dropped after verification. This validates schema/writer/scheduler code locally and does not replace the incomplete live shadow scan evidence. Deployment remains pending target schema/grant verification and a rollout decision for shadow mode.
+
+## 2026-12-17 — Ukur insert tiket baru dari canary NOSSA
+
+Worker mencatat `discovery.inserted` dari hasil transaksi writer dan `discovery.fetchToFirstInsertMs` dari penerimaan respons discovery sampai commit pertama yang memuat insert. Metrik tersimpan di JSON ringkasan dan log yang sudah ada. Panduan query ada di Sync-Engine.md. Ringkasan lama tidak bisa dipakai untuk menghitung insert discovery karena total insert run mencampur kedua jalur.
+
+Verifikasi lokal melalui `bun run typecheck:worker`, 31 tes unit sync-cycle/sync-run/poll-scheduler, dan dua tes integrasi sync-run/poll-scheduler pada PostgreSQL 18 disposable. Fixture scheduler mengonfirmasi tiket discovery sudah tersedia sebelum request reguler pertama dan ringkasan menyimpan satu insert dengan latensi 4 ms pada sampel sintetis. Perubahan siap dirilis ke worker yang ada tanpa migrasi. Metrik produksi baru tersedia setelah deploy dan run canary selesai. Pengukuran ini belum mencakup latensi upstream, jeda polling, atau tampilan UI.

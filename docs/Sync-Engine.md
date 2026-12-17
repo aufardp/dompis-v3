@@ -139,3 +139,31 @@ Worker membaca NOSSA_DISCOVERY_MODE saat startup. Nilai bawaan off. Mode shadow 
 Log nossa_sync_run_finished memuat first_page_to_commit_ms untuk waktu sejak penerimaan halaman reguler pertama hingga commit batch reguler pertama. Nilai null berarti tahap itu tidak teramati. discovery.fetchToCommitMs mengukur tahap yang sama untuk halaman teratas pada canary. committed menghitung observasi yang diserahkan ke writer dan transaksi berhasil, termasuk unchanged. outsideScan menghitung incident valid pada head yang tidak lolos proyeksi pada scan reguler run yang sama. Saat scan parsial, angka ini juga dapat mencerminkan batas pagination. pages_fetched mencakup halaman discovery yang berhasil diterima. Status cakupan hanya berasal dari scanner reguler.
 
 Aktifkan shadow dahulu pada worker dengan migrasi dan gate deployment yang sudah terpenuhi. Bandingkan distribusi waktu, volume sampel, outsideScan, request dan dampak pada jadwal closed. Setelah target p95 dan anggaran disetujui, gunakan canary pada worker terbatas. Rollback dengan mengembalikan mode ke off dan restart worker, lalu rekonsiliasi interval canary bila diperlukan.
+
+`discovery.inserted` menghitung tiket baru yang benar-benar diinsert oleh writer dari halaman discovery. `discovery.fetchToFirstInsertMs` mengukur waktu dari respons halaman discovery diterima hingga batch pertama yang memuat insert berhasil commit. Nilainya null bila halaman itu tidak menghasilkan insert. Kedua field tersimpan di `sync_runs.discovery_summary` dan log `nossa_sync_run_finished`. Ringkasan dari versi lama belum mempunyai kedua field ini.
+
+Gunakan query berikut setelah merilis worker untuk membaca pengukuran terbaru. `run_inserted` adalah total insert dari seluruh run, sedangkan `discovery_inserted` berasal dari halaman discovery.
+
+```sql
+WITH recent AS (
+    SELECT started_at, inserted, error_code,
+           CASE WHEN jsonb_typeof(discovery_summary) = 'string'
+                THEN (discovery_summary #>> '{}')::jsonb
+                ELSE discovery_summary
+           END AS discovery
+    FROM public.sync_runs
+    WHERE origin = 'scheduled_poll' AND stream = 'open'
+      AND finished_at IS NOT NULL
+    ORDER BY started_at DESC
+    LIMIT 20
+)
+SELECT started_at, error_code, inserted AS run_inserted,
+       discovery->>'failure' AS discovery_failure,
+       (discovery->>'inserted')::int AS discovery_inserted,
+       (discovery->>'fetchToFirstInsertMs')::int AS fetch_to_first_insert_ms
+FROM recent
+WHERE discovery->>'mode' = 'canary'
+ORDER BY started_at DESC;
+```
+
+Latensi ini dimulai setelah worker menerima respons dan belum mencakup jeda polling, respons upstream, atau waktu sampai tiket tampil di UI. Untuk menilai peningkatan latensi tiket baru, bandingkan pengamatan pada sampel yang memuat insert dengan baseline yang mengukur tahap yang sama.

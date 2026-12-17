@@ -30,7 +30,7 @@ test('writes validated page observations in bounded batches and leaves coverage 
 			incidents: batch.observations.map(({ incident }) => incident),
 			sourcePayload: batch.observations[0]?.sourcePayload,
 			countPage: batch.countPage
-		}); },
+		}); return { inserted: 0 }; },
 		onRejected: async () => {}
 	});
 
@@ -74,7 +74,7 @@ test('writes valid rows and batches malformed source rows as fingerprints while 
 			? page(0, [baseRow], 'nossa', [{ incident: 'INC-SYNTHETIC-REJECTED', reason: 'invalid_source_field', sourceRow: invalidRow }])
 			: page(offset, []),
 		derive: () => ({ lifecycle: 'open', operationalBucket: 'IN_PROGRESS', kpiSeg: 'UNKNOWN', ruleVersion: 'test' }),
-		writeBatch: async ({ observations }) => { writes.push(...observations.map(({ incident }) => incident)); },
+		writeBatch: async ({ observations }) => { writes.push(...observations.map(({ incident }) => incident)); return { inserted: 0 }; },
 		onRejected: async ({ rejections }) => { rejectionBatches.push(rejections); }
 	});
 
@@ -100,7 +100,7 @@ test.each([
 		request: { baseUrl: 'https://bridge.example', resource, limit: 10, dateFrom: '2026-12-02', dateTo: '2026-12-03' },
 		fetchPage: async ({ offset }) => page(offset, [{ ...baseRow, Status: status }], resource),
 		derive: () => ({}),
-		writeBatch: async (batch) => { writes.push(batch); },
+		writeBatch: async (batch) => { writes.push(batch); return { inserted: 0 }; },
 		onRejected: async () => {}
 	});
 
@@ -136,7 +136,7 @@ test('ingests parent fallback children from both endpoints without creating a pa
 				fetchImpl: async () => Response.json(fallbackResponse)
 			}),
 			derive: () => ({}),
-			writeBatch: async ({ sourceEndpoint, stream, observations }) => { writes.push({ sourceEndpoint, stream, observations }); },
+			writeBatch: async ({ sourceEndpoint, stream, observations }) => { writes.push({ sourceEndpoint, stream, observations }); return { inserted: 0 }; },
 			onRejected: async () => {}
 		});
 
@@ -186,7 +186,7 @@ test.each([1, 2, 5])('ingests a variable GAMAS child count across pages (%i chil
 			}
 		}),
 		derive: () => ({}),
-		writeBatch: async ({ observations }) => { writes.push(...observations.map(({ incident }) => incident)); },
+		writeBatch: async ({ observations }) => { writes.push(...observations.map(({ incident }) => incident)); return { inserted: 0 }; },
 		onRejected: async () => {}
 	});
 
@@ -196,7 +196,11 @@ test.each([1, 2, 5])('ingests a variable GAMAS child count across pages (%i chil
 	expect(writes).not.toContain(parent);
 });
 
-test.each(['shadow', 'canary'] as const)('observes the head before scanning in %s mode', async (mode) => {
+test.each([
+	{ mode: 'shadow', headInserts: 0 },
+	{ mode: 'canary', headInserts: 0 },
+	{ mode: 'canary', headInserts: 1 }
+] as const)('records discovery inserts for %s', async ({ mode, headInserts }) => {
 	const order: string[] = [];
 	const headRows = [baseRow, { ...baseRow, Incident: 'INC-HEAD-ONLY', GAUL: 2 },
 		{ ...baseRow, Incident: 'INC-INVALID', ISOBSOLETE: 'maybe' }];
@@ -215,13 +219,18 @@ test.each(['shadow', 'canary'] as const)('observes the head before scanning in %
 			return page(0, [{ ...baseRow, Status: 'CLOSED' }]);
 		},
 		derive: () => ({}),
-		writeBatch: async batch => { order.push(...batch.observations.map(row => row.status)); },
+		writeBatch: async batch => {
+			order.push(...batch.observations.map(row => row.status));
+			return { inserted: batch.observations.length === 2 ? headInserts : 1 };
+		},
 		onRejected: async ({ rejections }) => { expect(rejections).toHaveLength(1); order.push('quarantine'); }
 	});
 	expect(order).toEqual(mode === 'shadow' ? ['scan', 'CLOSED'] : ['BACKEND', 'BACKEND', 'quarantine', 'scan', 'CLOSED']);
 	expect(result).toMatchObject({ pagesFetched: 2, checkpointEligible: false, discovery: {
-		mode, valid: 2, rejected: 1, committed: mode === 'shadow' ? 0 : 2, outsideScan: 1, failure: null
+		mode, valid: 2, rejected: 1, committed: mode === 'shadow' ? 0 : 2, outsideScan: 1, failure: null, inserted: headInserts
 	} });
+	if (headInserts > 0) expect(result.discovery?.fetchToFirstInsertMs).toBe(result.discovery?.fetchToCommitMs);
+	else expect(result.discovery?.fetchToFirstInsertMs).toBeNull();
 	expect(result.firstPageToCommitMs).toBeGreaterThanOrEqual(0);
 });
 
@@ -230,10 +239,10 @@ test('continues the regular scan after a rate-limited discovery and retains part
 		runId: 'synthetic-run', stream: 'open', sourceEndpoint: 'nossa',
 		request: { baseUrl: 'https://bridge.example', resource: 'nossa', limit: 10, dateFrom: '2026-12-02', dateTo: '2026-12-03' },
 		discovery: { mode: 'canary', fetch: async () => ({ ok: false, reason: 'rate_limited', retryAfterMs: 5000 }) },
-		fetchPage: async () => page(0, [baseRow]), derive: () => ({}), writeBatch: async () => {}, onRejected: async () => {}
+		fetchPage: async () => page(0, [baseRow]), derive: () => ({}), writeBatch: async () => ({ inserted: 0 }), onRejected: async () => {}
 	});
 	expect(result).toMatchObject({ projected: 1, pagesFetched: 1, checkpointEligible: false,
-		discovery: { failure: 'rate_limited', committed: 0, fetchToCommitMs: null } });
+		discovery: { failure: 'rate_limited', committed: 0, fetchToCommitMs: null, inserted: 0, fetchToFirstInsertMs: null } });
 });
 
 test.each(['tie', 'duplicate', 'out_of_order'] as const)('handles a full discovery page with %s timestamps or identities', async (variant) => {
@@ -252,6 +261,7 @@ test.each(['tie', 'duplicate', 'out_of_order'] as const)('handles a full discove
 			generated_at: 'synthetic', meta: { count: 100, limit: 100, offset: 0 }, data: rows }) }) },
 		fetchPage: async () => page(0, []), derive: () => ({}), writeBatch: async ({ observations }) => {
 			expect(observations.every(row => row.status === 'BACKEND')).toBe(true);
+			return { inserted: observations.length };
 		}, onRejected: async () => {}
 	});
 	const expectedFailure = { tie: null, duplicate: 'repeated_incident', out_of_order: 'status_date_order_regression' };
@@ -269,7 +279,7 @@ test('records time spent waiting for a second regular page before the first regu
 			await Bun.sleep(40);
 			return page(offset, []);
 		},
-		derive: () => ({}), writeBatch: async () => {}, onRejected: async () => {}
+		derive: () => ({}), writeBatch: async () => ({ inserted: 0 }), onRejected: async () => {}
 	});
 	expect(result.firstPageToCommitMs).toBeGreaterThanOrEqual(30);
 	expect(result.projected).toBe(10);

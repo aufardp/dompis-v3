@@ -72,6 +72,14 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 		for (const run of runs) {
 			expect(run).toMatchObject({ status: 'partial', error_code: 'coverage_unproven' });
 		}
+		const [discovery] = await database`SELECT CASE
+			WHEN jsonb_typeof(discovery_summary) = 'string' THEN (discovery_summary #>> '{}')::jsonb
+			ELSE discovery_summary
+			END AS summary
+			FROM public.sync_runs WHERE stream='open' AND origin='scheduled_poll'`;
+		expect(discovery.summary).toMatchObject({ mode: 'canary', committed: 1, inserted: 1, outsideScan: 1 });
+		expect(discovery.summary.fetchToFirstInsertMs).toBeGreaterThanOrEqual(0);
+		expect(discovery.summary.fetchToFirstInsertMs).toBe(discovery.summary.fetchToCommitMs);
 		const [gate] = await database`SELECT lease_token IS NULL AS lease_clear,
 			next_allowed_at > clock_timestamp() AS spacing_reserved FROM public.sync_request_gate WHERE gate_key='nossa'`;
 		expect(gate).toEqual({ lease_clear: true, spacing_reserved: true });
