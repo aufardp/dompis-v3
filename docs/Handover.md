@@ -20,6 +20,14 @@ Purpose: record the end of every AI agent change, including docs-only, migration
 - Verifikasi akhir: API, worker, dan web typecheck lulus; 14 unit test worker lulus (43 assertions); build web lulus; `git diff --check` lulus.
 - Batas: tidak menjalankan integration test database karena migrasi belum diaplikasikan; tidak menjalankan browser QA; tidak menerapkan migrasi atau deploy. Metrik runtime baru muncul setelah migrasi dan worker versi ini dipasang pada target yang disetujui.
 
+## 2026-12-16 17:51 UTC — Tangani mismatch kontrak API di halaman sinkronisasi
+
+- Gejala: browser melaporkan `Cannot read properties of undefined (reading 'inserted')` dari bundle halaman sinkronisasi.
+- Analisis: akses `summary24h.inserted` hanya aman jika API mengembalikan properti `summary24h`. Handler API pada source saat ini mengirim object itu, termasuk fallback saat agregat kosong. Karena API live tidak diperiksa (tidak ada panggilan endpoint production), bukti paling sesuai adalah versi API yang dilayani belum sejalan dengan bundle web.
+- Perubahan: sebelum menyimpan respons API ke state UI, halaman memvalidasi kontrak field monitoring. Jika field belum ada, UI menampilkan instruksi deploy/restart API dan reload, tanpa melempar TypeError.
+- Verifikasi: `bun run typecheck:web`, `bun run build:web`, dan `git diff --check` lulus.
+- Batas: perubahan mencegah crash dan memperjelas mismatch; untuk memulihkan metrik lengkap, deploy/restart API versi yang cocok dengan frontend. Endpoint production sengaja tidak dipanggil.
+
 ## 2026-12-16 08:25 WIB — Audit pagination Ticket Management semua bucket
 
 - Permintaan: periksa gejala navigasi halaman berikutnya lalu kembali ke halaman pertama pada semua bucket; validasi cursor, jumlah overview, dan seluruh item pada setiap bucket.

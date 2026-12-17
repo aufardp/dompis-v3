@@ -47,6 +47,15 @@
 	};
 	type ApiError = { error?: string };
 
+	function hasMonitoringContract(payload: unknown): payload is SyncControlResponse {
+		if (payload === null || typeof payload !== 'object') return false;
+		const response = payload as Record<string, unknown>;
+		if (!('summary24h' in response) || !('recentRuns' in response) || !('inventory' in response)) return false;
+		if (response.summary24h === null || typeof response.summary24h !== 'object') return false;
+		const summary = response.summary24h as Record<string, unknown>;
+		return typeof summary.inserted === 'string' && Array.isArray(response.recentRuns);
+	}
+
 	let isLoading = $state(true);
 	let isSaving = $state(false);
 	let hasPermission = $state(false);
@@ -103,12 +112,17 @@
 
 	async function loadControl(): Promise<void> {
 		try {
-			status = await requestJson<SyncControlResponse>('/api/admin/sync-control');
+			const response = await requestJson<unknown>('/api/admin/sync-control');
+			if (!hasMonitoringContract(response)) throw new Error('sync_api_version_mismatch');
+			status = response;
 			requestedRate = String(status.control.requestsPerMinute);
 		} catch (cause) {
 			if (cause instanceof Error && cause.message === 'forbidden') {
 				hasPermission = false;
 				pageMessage = 'Hak akses berubah. Masuk kembali atau hubungi superadmin.';
+			} else if (cause instanceof Error && cause.message === 'sync_api_version_mismatch') {
+				status = null;
+				pageMessage = 'Versi halaman dan API sinkronisasi belum cocok. Deploy atau restart API dengan versi terbaru, lalu muat ulang halaman.';
 			} else {
 				pageMessage = 'Status sinkronisasi belum tersedia. Periksa koneksi database atau muat ulang halaman.';
 			}
