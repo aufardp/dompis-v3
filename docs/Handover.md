@@ -6957,3 +6957,8 @@ Verifikasi lokal melalui `bun run typecheck:worker`, 31 tes unit sync-cycle/sync
 
 - Mode `run` membuka preview dan meminta satu konfirmasi dari terminal. Token diteruskan secara internal dan jurnal dibuat otomatis dalam direktori privat. Satu eksekusi mengubah satu batch hingga 250 tiket secara default. Mode tanpa argumen tetap preview.
 - Verifikasi PostgreSQL disposable melalui terminal semu: input noninteraktif ditolak, jawaban `n` membatalkan, jawaban `y` menerapkan satu tiket, izin direktori/jurnal 0700/0600, dan rollback memulihkan pemetaan. Tiga tes integrasi writer/sync-run, typecheck script, dan `git diff --check` lulus. Tidak ada eksekusi terhadap data aplikasi.
+
+## 2026-12-17 — Backfill eligible open dan closed dalam satu eksekusi
+
+- Mode `run-all` menampilkan preview gabungan dan meminta satu konfirmasi. Daftar UUID, versi, dan target dari preview membatasi semua batch. Open diproses dahulu. Apply memvalidasi ulang setiap kandidat dan melewati tiket yang berubah. Setiap batch memiliki transaksi serta jurnal sendiri. Error menghentikan batch berikutnya dan hasil parsial dilaporkan beserta direktori jurnal.
+- Verifikasi: typecheck script dan `git diff --check`, tiga tes integrasi writer/sync-run, serta uji CLI pada PostgreSQL disposable melalui terminal semu. Konfirmasi ditolak tanpa write, satu sesi memproses beberapa batch, kandidat yang berubah dan kandidat baru di luar preview tidak diproses, kode tak dikenal tetap kosong, dan tiga jurnal batch berhasil di-rollback. Belum ada apply pada database aplikasi.
