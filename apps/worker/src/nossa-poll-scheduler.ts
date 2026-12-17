@@ -15,7 +15,10 @@ import { maintainNossaIncidentBatchQueue, processOneNossaIncidentBatchItem } fro
 const openPollIntervalMs = 2 * 60_000;
 const closedPollIntervalMs = 5 * 60_000;
 const openOverlapSeconds = 15 * 60;
-const closedLookbackSeconds = 24 * 60 * 60;
+const closedLookbackSeconds = 30 * 60;
+const closedReconciliationLookbackSeconds = 24 * 60 * 60;
+const closedReconciliationIntervalMs = 60 * 60_000;
+const minimumPollGapMs = 10_000;
 const pageLimit = 1000;
 export const nossaReviewIntervalMs = 10_000;
 
@@ -31,7 +34,11 @@ type ExactRunResult = NossaSyncRunResult;
 const circuitFailureThreshold = 3;
 const circuitCooldownMs = 30_000;
 
-export function buildNossaPollRequests(nowMilliseconds: number) {
+export function nextNossaPollAt(startedAt: number, finishedAt: number, intervalMs: number): number {
+	return Math.max(startedAt + intervalMs, finishedAt + minimumPollGapMs);
+}
+
+export function buildNossaPollRequests(nowMilliseconds: number, reconcileClosed = false) {
 	if (!Number.isFinite(nowMilliseconds)) throw new Error('invalid_nossa_poll_clock');
 	const end = Math.floor(nowMilliseconds / 1000);
 	return {
@@ -43,7 +50,7 @@ export function buildNossaPollRequests(nowMilliseconds: number) {
 		},
 		closed: {
 			resource: 'nossa_closed' as const,
-			dateFrom: formatNossaWibSecond(end - closedLookbackSeconds),
+			dateFrom: formatNossaWibSecond(end - (reconcileClosed ? closedReconciliationLookbackSeconds : closedLookbackSeconds)),
 			dateTo: formatNossaWibSecond(end),
 			limit: pageLimit
 		}
@@ -194,6 +201,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	headers.set(options.config.apiKeyHeader, `${options.config.apiKeyPrefix}${options.config.apiKey}`);
 	let nextOpenAt = 0;
 	let nextClosedAt = 0;
+	let nextClosedReconciliationAt = 0;
 	let nextReviewAt = 0;
 	let nextOpenInventoryAt = 0;
 	let reviewTurn = 0;
@@ -202,7 +210,11 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	let nextManualQueueAt = 0;
 	let nextQueueMaintenanceAt = 0;
 
-	const run = async (request: ReviewRequest, origin: NossaSyncRunOrigin = 'scheduled_poll'): Promise<ExactRunResult | undefined> => {
+	const run = async (
+		request: ReviewRequest,
+		origin: NossaSyncRunOrigin = 'scheduled_poll',
+		maxAttempts?: number
+	): Promise<ExactRunResult | undefined> => {
 		const input: Omit<NossaPageFetchInput, 'offset'> = { ...request, baseUrl: options.config.baseUrl };
 		const runStartedAt = performance.now();
 		const telemetry = createNossaRunTelemetry();
@@ -223,9 +235,8 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				fetchPage: (pageRequest) => request.onePage && pageRequest.offset > 0
 					? Promise.resolve({ ok: false, reason: 'review_page_budget' })
 					: fetchNossaWindowPage({ ...pageRequest, baseUrl: options.config.baseUrl }, {
-					headers,
-					fetchImpl
-				})
+						headers, fetchImpl, ...(maxAttempts === undefined ? {} : { maxAttempts })
+					})
 			});
 			console.info({ event: 'nossa_sync_run_finished', ...buildNossaRunLogFields(request.resource, result),
 				run_duration_ms: Math.max(0, Math.round(performance.now() - runStartedAt)), ...buildWorkerMemoryLogFields() });
@@ -237,6 +248,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 			activeRunTelemetry = null;
 		}
 	};
+	const runReview = (request: ReviewRequest, origin: NossaSyncRunOrigin) => run(request, origin, 1);
 
 	while (!options.signal.aborted) {
 		let control: Awaited<ReturnType<typeof readNossaSyncControl>>;
@@ -269,14 +281,16 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		let currentTime = now();
 		if (currentTime >= nextOpenAt) {
 			await run(buildNossaPollRequests(currentTime).open, 'scheduled_poll');
-			nextOpenAt = now() + openPollIntervalMs;
+			nextOpenAt = nextNossaPollAt(currentTime, now(), openPollIntervalMs);
 		}
 		if (options.signal.aborted) break;
 		if (fetchImpl.isAuthPaused()) continue;
 		currentTime = now();
 		if (currentTime >= nextClosedAt) {
-			await run(buildNossaPollRequests(currentTime).closed, 'scheduled_poll');
-			nextClosedAt = now() + closedPollIntervalMs;
+			const reconcile = currentTime >= nextClosedReconciliationAt;
+			if (reconcile) nextClosedReconciliationAt = currentTime + closedReconciliationIntervalMs;
+			await run(buildNossaPollRequests(currentTime, reconcile).closed, 'scheduled_poll', reconcile ? 1 : undefined);
+			nextClosedAt = nextNossaPollAt(currentTime, now(), closedPollIntervalMs);
 		}
 		if (options.signal.aborted || fetchImpl.isAuthPaused()) continue;
 		currentTime = now();
@@ -298,7 +312,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				if (reviewTask === 'open_inventory') {
 					if (currentTime >= nextOpenInventoryAt) {
 						try {
-							nextOpenInventoryAt = await reviewOpenInventory(options.database, currentTime, run) ?? 0;
+							nextOpenInventoryAt = await reviewOpenInventory(options.database, currentTime, runReview) ?? 0;
 						} catch {
 							nextOpenInventoryAt = 0;
 							console.error({ event: 'nossa_review_failed', task: reviewTask });
@@ -307,7 +321,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				} else {
 					const review = reviewTask === 'incident' ? reviewOldIncident : reviewWeek;
 					try {
-						await review(options.database, currentTime, run);
+						await review(options.database, currentTime, runReview);
 					} catch {
 						console.error({ event: 'nossa_review_failed', task: reviewTask });
 					}

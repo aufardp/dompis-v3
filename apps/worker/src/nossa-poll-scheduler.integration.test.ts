@@ -50,6 +50,13 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 					const [row] = await database`SELECT status FROM tickets WHERE incident=${discovered}`;
 					expect(row?.status).toBe('BACKEND');
 				}
+				if (physicalRequests === 3) {
+					expect(resource).toBe('nossa_closed');
+					const from = url.searchParams.get('date_from');
+					const to = url.searchParams.get('date_to');
+					expect(Date.parse(`${to?.replace(' ', 'T')}+07:00`) -
+						Date.parse(`${from?.replace(' ', 'T')}+07:00`)).toBe(86_400_000);
+				}
 				if (physicalRequests === 7) controller.abort();
 				return Response.json({ ok: true, resource,
 					filters: requestedIncident === null ? [] : { incident: requestedIncident }, generated_at: 'synthetic',

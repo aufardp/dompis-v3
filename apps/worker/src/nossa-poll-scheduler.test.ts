@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import * as pollScheduler from './nossa-poll-scheduler';
-import { buildNossaPollRequests, buildNossaRunLogFields, buildWorkerMemoryLogFields, nossaReviewIntervalMs } from './nossa-poll-scheduler';
+import { buildNossaPollRequests, buildNossaRunLogFields, buildWorkerMemoryLogFields, nextNossaPollAt, nossaReviewIntervalMs } from './nossa-poll-scheduler';
 import type { NossaSyncRunResult } from './nossa-sync-run';
 
 type PausableFetch = ((input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) & {
@@ -8,14 +8,23 @@ type PausableFetch = ((input: RequestInfo | URL, init?: RequestInit) => Promise<
 	isCircuitOpen(): boolean;
 };
 
-test('builds the overlapping open window and rolling 24-hour closed window in WIB', () => {
-	const requests = buildNossaPollRequests(Date.parse('2026-12-02T03:00:00.000Z'));
+test('builds recent windows and keeps a separate 24-hour closed reconciliation in WIB', () => {
+	const now = Date.parse('2026-12-02T03:00:00.000Z');
+	const requests = buildNossaPollRequests(now);
 	expect(requests.open).toMatchObject({
 		resource: 'nossa', dateFrom: '2026-12-02 09:45:00', dateTo: '2026-12-02 10:00:00', limit: 1000
 	});
 	expect(requests.closed).toMatchObject({
+		resource: 'nossa_closed', dateFrom: '2026-12-02 09:30:00', dateTo: '2026-12-02 10:00:00', limit: 1000
+	});
+	expect(buildNossaPollRequests(now, true).closed).toMatchObject({
 		resource: 'nossa_closed', dateFrom: '2026-12-01 10:00:00', dateTo: '2026-12-02 10:00:00', limit: 1000
 	});
+});
+
+test('counts polling interval from start and leaves a short gap after an overrun', () => {
+	expect(nextNossaPollAt(1000, 31_000, 120_000)).toBe(121_000);
+	expect(nextNossaPollAt(1000, 136_000, 120_000)).toBe(146_000);
 });
 
 test('includes only the sanitized internal scan failure code in run log fields', () => {

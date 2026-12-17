@@ -58,6 +58,7 @@
 		asOf: string;
 	};
 	type SyncResourceHealth = {
+		status: 'running' | 'succeeded' | 'partial' | 'failed' | 'unknown' | 'never';
 		finishedAt: string | null;
 		lastSuccessfulAt: string | null;
 	};
@@ -144,6 +145,7 @@
 	let pageMounted = false;
 	let revisionRefreshInProgress = false;
 	let revisionRefreshPending = false;
+	let ticketDetailRequest = 0;
 	let ticketListRequest = 0;
 
 	onMount(() => {
@@ -273,9 +275,11 @@
 				revisionRefreshPending = false;
 				const activeCursor = currentCursor;
 				const selectedIncident = selectedTicket?.incident;
-				await loadTickets(activeCursor);
-				await loadTicketSyncHealth();
-				if (selectedIncident) await openTicket(selectedIncident);
+				await Promise.all([
+					loadTickets(activeCursor),
+					loadTicketSyncHealth(),
+					selectedIncident ? openTicket(selectedIncident, true) : undefined
+				]);
 			} while (revisionRefreshPending && pageMounted);
 		} finally {
 			revisionRefreshInProgress = false;
@@ -589,8 +593,9 @@
 	}
 
 	function syncUpdatedLabel(resource: SyncResourceHealth): string {
-		const updatedAt = resource.finishedAt ?? resource.lastSuccessfulAt;
-		return updatedAt ? `Diperbarui ${formatDate(updatedAt)}` : 'Belum diperbarui';
+		if (resource.finishedAt) return `Run selesai ${formatDate(resource.finishedAt)}`;
+		if (resource.status === 'running') return 'Sinkronisasi berjalan';
+		return 'Belum ada run selesai';
 	}
 
 	async function goToNextPage(): Promise<void> {
@@ -623,33 +628,41 @@
 		await loadTickets(currentCursor, request, parameters);
 	}
 
-	async function openTicket(incident: string): Promise<void> {
-		selectedTicket = null;
-		activeDetailTab = 'overview';
-		detailError = '';
-		loadingDetail = true;
+	async function openTicket(incident: string, refresh = false): Promise<void> {
+		const request = ++ticketDetailRequest;
+		if (!refresh) {
+			selectedTicket = null;
+			activeDetailTab = 'overview';
+			detailError = '';
+			loadingDetail = true;
+		}
 		try {
 			const response = await fetch(`/tickets/${encodeURIComponent(incident)}`, {
 				credentials: 'same-origin', cache: 'no-store'
 			});
+			if (request !== ticketDetailRequest) return;
 			if (response.status === 401) {
 				await goto('/');
 				return;
 			}
 			if (response.status === 404) {
+				selectedTicket = null;
 				detailError = 'Ticket tidak ditemukan dalam cakupan akun ini.';
 				return;
 			}
 			if (!response.ok) throw new Error('ticket_detail_failed');
-			selectedTicket = await response.json() as TicketDetail;
+			const detail = await response.json() as TicketDetail;
+			if (request === ticketDetailRequest) selectedTicket = detail;
 		} catch {
-			detailError = 'Detail ticket belum dapat dimuat.';
+			if (request === ticketDetailRequest && !refresh) detailError = 'Detail ticket belum dapat dimuat.';
 		} finally {
-			loadingDetail = false;
+			if (request === ticketDetailRequest) loadingDetail = false;
 		}
 	}
 
 	function closeTicket(): void {
+		ticketDetailRequest += 1;
+		loadingDetail = false;
 		selectedTicket = null;
 		detailError = '';
 	}
