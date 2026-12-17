@@ -21,6 +21,7 @@ function firstRow<T>(rows: readonly T[], label: string): T {
 
 test('Ticket Management pagination covers every bucket and replays pages 3 → 2 → 1 exactly', async () => {
 	const token = randomBytes(32).toString('base64url');
+	const cursorSecret = randomBytes(32);
 	try {
 		await db.transaction(async (tx) => {
 			const suffix = crypto.randomUUID().replaceAll('-', '').toUpperCase();
@@ -80,11 +81,17 @@ test('Ticket Management pagination covers every bucket and replays pages 3 → 2
 			);
 			await tx.insert(schema.tickets).values(rows);
 
-			const app = new Elysia().use(createTicketRoutes(tx));
 			const headers = { cookie: `__Host-dompis_session=${token}` };
+			const invalidCursorParameters = new URLSearchParams({ population: 'open', cursor: 'invalid-cursor' });
+			const invalidCursorResponse = await new Elysia().use(createTicketRoutes(tx, cursorSecret)).handle(new Request(
+				`http://localhost/tickets?${invalidCursorParameters.toString()}`, { headers }
+			));
+			expect(invalidCursorResponse.status).toBe(400);
+			expect(await invalidCursorResponse.json()).toMatchObject({ error: 'invalid_cursor' });
+
 			for (const bucket of buckets) {
 				const filters = new URLSearchParams({ population: 'open', lifecycle: 'open', bucket });
-				const overviewResponse = await app.handle(new Request(
+				const overviewResponse = await new Elysia().use(createTicketRoutes(tx, cursorSecret)).handle(new Request(
 					`http://localhost/tickets/overview?${filters.toString()}`, { headers }
 				));
 				expect(overviewResponse.status).toBe(200);
@@ -98,7 +105,8 @@ test('Ticket Management pagination covers every bucket and replays pages 3 → 2
 					const parameters = new URLSearchParams(filters);
 					parameters.set('limit', '2');
 					if (cursor) parameters.set('cursor', cursor);
-					const response = await app.handle(new Request(
+					// A new route instance per request simulates API process replacement.
+					const response = await new Elysia().use(createTicketRoutes(tx, cursorSecret)).handle(new Request(
 						`http://localhost/tickets?${parameters.toString()}`, { headers }
 					));
 					expect(response.status).toBe(200);
@@ -128,7 +136,7 @@ test('Ticket Management pagination covers every bucket and replays pages 3 → 2
 					const expectedPage = pages[pageIndex];
 					if (!expectedPage) throw new Error('synthetic_ticket_page_missing');
 					if (priorCursor) parameters.set('cursor', priorCursor);
-					const response = await app.handle(new Request(
+					const response = await new Elysia().use(createTicketRoutes(tx, cursorSecret)).handle(new Request(
 						`http://localhost/tickets?${parameters.toString()}`, { headers }
 					));
 					expect(response.status).toBe(200);

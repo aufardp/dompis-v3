@@ -92,9 +92,12 @@ API_HOST=127.0.0.1
 API_PORT=3000
 DATABASE_POOL_MAX=4
 SEMESTA_EXPORT_DIR=/var/lib/dompis/semesta-exports
+# TICKET_CURSOR_SECRET=<stable 64-character hex value from openssl rand -hex 32>
 ```
 
 Gunakan password acak dari password manager/secret manager. Jangan menambahkan `MIGRATION_DATABASE_URL`, kredensial pgAdmin, atau `QOSMIC_API_KEY` ke service API. `DATABASE_POOL_MAX=4` mempertahankan default konservatif; kapasitas produksi perlu diukur pada VPS.
+
+`TICKET_CURSOR_SECRET` wajib di production. Buat sekali dengan `openssl rand -hex 32`, simpan di secret manager atau file environment API dengan mode terbatas, lalu gunakan nilai yang sama untuk semua instance API. Pertahankan nilainya saat restart dan deploy; menggantinya membatalkan cursor halaman yang sedang aktif. Readiness mengembalikan `ticket_cursor_secret_not_configured` atau `ticket_cursor_secret_invalid` jika key belum disetel dengan benar.
 
 Semesta menulis file sementara di direktori private bersama API dan worker. Sebelum memasang unit baru, buat direktori itu sebagai `www:www` dengan mode `700`; worker memakai `SEMESTA_EXPORT_DIR` yang sama. API hanya membaca file. Job dan file dibersihkan setelah 24 jam. Pantau ruang disk CT web; kebutuhan disk mengikuti jumlah unduhan yang sedang dibuat dan ukuran hasilnya.
 
@@ -190,7 +193,7 @@ curl -fsS http://127.0.0.1:3000/health/live
 curl -fsS https://dops.telkomakses-area3.id/health/ready
 ```
 
-`/health/ready` harus mengembalikan `{"status":"ready"}` setelah database dan `APP_ORIGIN` valid. Lalu buka domain HTTPS, login melalui akun bootstrap resmi, dan periksa browser Network bahwa request `/auth`, `/tickets`, dan `/api/tickets/events` memakai origin HTTPS domain yang sama. `health/live` saja tidak membuktikan database siap.
+`/health/ready` harus mengembalikan `{"status":"ready"}` setelah database, `APP_ORIGIN`, dan `TICKET_CURSOR_SECRET` valid. Lalu buka domain HTTPS, login melalui akun bootstrap resmi, dan periksa browser Network bahwa request `/auth`, `/tickets`, dan `/api/tickets/events` memakai origin HTTPS domain yang sama. `health/live` saja tidak membuktikan database siap.
 
 Pantau `journalctl -u dompis-api` dan log Nginx aaPanel. Log aplikasi menyimpan request ID dan metadata error yang disanitasi; jangan aktifkan logging body request atau payload ticket.
 

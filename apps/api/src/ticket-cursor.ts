@@ -14,6 +14,11 @@ interface CursorPayload {
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
+export function parseTicketCursorSecret(value: string | undefined): Uint8Array | null {
+	if (value === undefined || !/^[0-9a-f]{64}$/i.test(value)) return null;
+	return Buffer.from(value, 'hex');
+}
+
 function digest(value: string): string {
 	return createHash('sha256').update(value).digest('hex');
 }

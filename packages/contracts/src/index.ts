@@ -2,7 +2,8 @@ export type ReadinessState =
 	| { status: 'ready' }
 	| {
 			status: 'not_ready';
-			reason: 'database_not_configured' | 'database_unavailable' | 'auth_origin_not_configured' | 'auth_origin_invalid';
+			reason: 'database_not_configured' | 'database_unavailable' | 'auth_origin_not_configured' | 'auth_origin_invalid' |
+				'ticket_cursor_secret_not_configured' | 'ticket_cursor_secret_invalid';
 		};
 
 export { normalizeIncident } from './incident';

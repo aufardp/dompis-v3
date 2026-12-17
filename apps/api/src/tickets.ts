@@ -12,6 +12,7 @@ import { getTicketSyncFreshness, type TicketSyncResource } from './ticket-sync-f
 
 export const TICKET_READ_PERMISSION = 'tickets.read';
 const invalidRequestResponse = t.Object({ error: t.Literal('invalid_request'), requestId: t.String() });
+const invalidCursorResponse = t.Object({ error: t.Literal('invalid_cursor'), requestId: t.String() });
 const internalErrorResponse = t.Object({ error: t.Literal('internal_error'), requestId: t.String() });
 const authorizationDeniedResponse = t.Union([
 	t.Object({ error: t.Literal('forbidden') }),
@@ -248,7 +249,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				: undefined;
 			if (query.cursor && !decodedPosition) {
 				set.status = 400;
-				return { error: 'invalid_request' as const, requestId: String(set.headers['x-request-id'] ?? randomUUID()) };
+				return { error: 'invalid_cursor' as const, requestId: String(set.headers['x-request-id'] ?? randomUUID()) };
 			}
 			const position = decodedPosition ?? undefined;
 			if (!database) {
@@ -343,7 +344,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			requirePermission: TICKET_READ_PERMISSION,
 			response: {
 				200: t.Object({ items: t.Array(ticketListItem), nextCursor: t.Nullable(t.String()) }),
-				400: invalidRequestResponse,
+				400: t.Union([invalidRequestResponse, invalidCursorResponse]),
 				401: t.Object({ error: t.Literal('unauthenticated') }),
 				403: authorizationDeniedResponse,
 				503: t.Union([

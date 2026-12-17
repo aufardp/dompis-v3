@@ -129,6 +129,7 @@
 	let loading = $state(true);
 	let loadingDetail = $state(false);
 	let errorMessage = $state('');
+	let paginationNotice = $state('');
 	let detailError = $state('');
 	let canManageUsers = $state(false);
 	let canManageSqmUpdate = $state(false);
@@ -433,6 +434,7 @@
 
 	async function applyFilters(event?: SubmitEvent): Promise<void> {
 		event?.preventDefault();
+		paginationNotice = '';
 		currentCursor = undefined;
 		previousCursors = [];
 		pageNumber = 1;
@@ -462,10 +464,11 @@
 			if (request !== ticketListRequest) return;
 			if (cursor && response.status === 400) {
 				const failure = await response.json().catch(() => null) as { error?: unknown } | null;
-				if (failure?.error === 'invalid_request') {
+				if (failure?.error === 'invalid_cursor') {
 					currentCursor = undefined;
 					previousCursors = [];
 					pageNumber = 1;
+					paginationNotice = 'Penanda halaman tidak lagi valid. Daftar dimuat ulang dari halaman pertama; jika ini berulang, periksa kestabilan TICKET_CURSOR_SECRET pada API.';
 					const firstPageParameters = new URLSearchParams(filterParameters);
 					firstPageParameters.delete('cursor');
 					await goto(`${pagePath}?${firstPageParameters.toString()}`, { replaceState: true });
@@ -600,6 +603,7 @@
 
 	async function goToNextPage(): Promise<void> {
 		if (!nextCursor) return;
+		paginationNotice = '';
 		previousCursors = [...previousCursors, currentCursor];
 		currentCursor = nextCursor;
 		pageNumber += 1;
@@ -615,6 +619,7 @@
 
 	async function goToPreviousPage(): Promise<void> {
 		if (pageNumber <= 1) return;
+		paginationNotice = '';
 		currentCursor = previousCursors.at(-1);
 		previousCursors = previousCursors.slice(0, -1);
 		pageNumber -= 1;
@@ -878,6 +883,9 @@
 			</div>
 		</section>
 
+		{#if paginationNotice}
+			<p class="pagination-notice" role="status">{paginationNotice}</p>
+		{/if}
 		{#if errorMessage}
 			<section class="state-card error-state" role="alert">
 				<span class="state-symbol" aria-hidden="true">!</span>
@@ -1102,6 +1110,7 @@
 	.overview-buckets strong { color: var(--text); font-variant-numeric: tabular-nums; }
 	.overview-footnote { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 14px; margin-top: 9px; font-size: 10px; }
 	.overview-state { margin: 0; }
+	.pagination-notice { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; color: var(--muted); background: var(--surface); font-size: 12px; }
 	.sync-health { display: flex; flex-wrap: wrap; gap: 5px 16px; margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
 	.sync-health span { font-variant-numeric: tabular-nums; }
 	.table-panel { overflow: hidden; }

@@ -1,5 +1,5 @@
 import { Elysia } from 'elysia';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { closeDatabase, database, pingDatabase } from '@dompis/db';
 import type { ReadinessState } from '@dompis/contracts';
 import { createAuthRoutes } from './auth';
@@ -12,6 +12,7 @@ import { createOrganizationMoveRoutes } from './organization-move';
 import { createSyncControlRoutes } from './sync-control';
 import { createReportRoutes } from './reports';
 import { createNossaIncidentBatchRoutes } from './nossa-incident-batches';
+import { parseTicketCursorSecret } from './ticket-cursor';
 
 const MAX_REQUEST_BODY_BYTES = 16 * 1024;
 
@@ -37,6 +38,14 @@ export function createApp() {
 	const configuredAppOrigin = Bun.env.APP_ORIGIN;
 	const appOrigin = isValidAppOrigin(configuredAppOrigin) ? configuredAppOrigin : undefined;
 	const appOriginFailure = configuredAppOrigin ? 'auth_origin_invalid' as const : 'auth_origin_not_configured' as const;
+	const configuredCursorSecret = Bun.env.TICKET_CURSOR_SECRET;
+	const parsedCursorSecret = parseTicketCursorSecret(configuredCursorSecret);
+	const ticketCursorSecret = parsedCursorSecret ?? randomBytes(32);
+	const cursorSecretFailure = configuredCursorSecret !== undefined && parsedCursorSecret === null
+		? 'ticket_cursor_secret_invalid' as const
+		: Bun.env.NODE_ENV === 'production' && configuredCursorSecret === undefined
+			? 'ticket_cursor_secret_not_configured' as const
+			: null;
 
 	return new Elysia({ serve: { maxRequestBodySize: MAX_REQUEST_BODY_BYTES } })
 		.onRequest(({ set }) => {
@@ -80,6 +89,10 @@ export function createApp() {
 				set.status = 503;
 				return { status: 'not_ready', reason: appOriginFailure };
 			}
+			if (cursorSecretFailure) {
+				set.status = 503;
+				return { status: 'not_ready', reason: cursorSecretFailure };
+			}
 
 			try {
 				await pingDatabase(database);
@@ -96,7 +109,7 @@ export function createApp() {
 			}
 		})
 		.use(createAuthRoutes(database, appOrigin))
-		.use(createTicketRoutes(database))
+		.use(createTicketRoutes(database, ticketCursorSecret))
 		.use(createReportRoutes(database))
 		.use(createTicketRevisionEventRoutes(database))
 		.use(createUserRoutes(database, appOrigin))
