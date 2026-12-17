@@ -1,6 +1,6 @@
 # Phase 0C — Operational bucket golden cases
 
-Rule version `operational-bucket-v1`. ADR-057 approved the shared F01/F03 rule on 2026-11-29 WIB. All examples are synthetic. The overlaps exercise precedence after each candidate predicate has independently matched.
+Rule version `operational-bucket-v5`. ADR-057 approved the shared F01/F03 rule on 2026-11-29 WIB; ADR-108 adds channel 28 for technical Proactive SQM/SQM-CCAN while preserving the Unspec type split. All examples are synthetic. The overlaps exercise precedence after each candidate predicate has independently matched.
 
 | Fixture | Relevant facts or matched candidates | Expected bucket |
 |---|---|---|
@@ -9,7 +9,11 @@ Rule version `operational-bucket-v1`. ADR-057 approved the shared F01/F03 rule o
 | Type 2 alone cannot enter Unspec | PROACTIVE, 28, TECHNICAL, ineligible type 1, type 2 UNSPEC, no other match | `unknown` |
 | Proactive channel 50 | PROACTIVE, 50, TECHNICAL, type 1 SQM, no update reason | `kpi_proactive` |
 | Proactive channel 83 | PROACTIVE, 83, TECHNICAL, type 1 SQM-CCAN, no update reason | `kpi_proactive` |
-| Channel 28 no longer Proactive | PROACTIVE, 28, TECHNICAL, type 1 SQM, no other match | `unknown` |
+| Proactive channel 28 SQM | PROACTIVE, 28, TECHNICAL, type 1 SQM, no update reason | `kpi_proactive` |
+| Proactive channel 28 SQM-CCAN | PROACTIVE, 28, TECHNICAL, type 1 SQM-CCAN, no update reason | `kpi_proactive` |
+| Channel 28 UNSPEC remains Unspec | PROACTIVE, 28, TECHNICAL, type 1 UNSPEC | `non_kpi_unspec` |
+| Channel 28 UNSPEC B2B remains Unspec | PROACTIVE, 28, TECHNICAL, type 1 UNSPEC B2B | `non_kpi_unspec` |
+| Channel 50 UNSPEC B2B is not Proactive | PROACTIVE, 50, TECHNICAL, type 1 UNSPEC B2B | `unknown` |
 | Customer Technical | CUSTOMER, TECHNICAL, type 1 REGULER, no other match | `kpi_customer` |
 | Customer without flag | CUSTOMER, flag NULL, type 1 REGULER, no other match | `unknown` |
 | Obsolete beats SQM Update | Obsolete, SQM Update, Proactive all match | `obsolete` |
@@ -20,7 +24,7 @@ Rule version `operational-bucket-v1`. ADR-057 approved the shared F01/F03 rule o
 | Proactive beats Customer | Proactive and Customer both match in precedence test input | `kpi_proactive` |
 | No predicate matches | Empty match set | `unknown` (Belum diklasifikasikan) |
 
-Some precedence tests intentionally inject a set of candidate matches even when current field predicates make that combination unreachable. They pin rule order independently of fact extraction. Apply the same accepted bucket result to list, summary and drilldown under the same scoped population. The shared TypeScript classifier and companion Bun tests are in `packages/contracts/src/operational-bucket.ts` and `operational-bucket.test.ts`. The executable tests cover the approved precedence plus exact input matching, blank reasons, missing flags and the Reseller-to-Indibiz mapping. Reconcile and review real-data deltas before wiring the rule to persisted tickets or publishing counts.
+Some precedence tests intentionally inject a set of candidate matches even when current field predicates make that combination unreachable. They pin rule order independently of fact extraction. Apply the same accepted bucket result to list, summary and drilldown under the same scoped population. The shared TypeScript classifier and companion Bun tests are in `packages/contracts/src/operational-bucket.ts` and `operational-bucket.test.ts`. The executable tests cover the approved precedence plus exact input matching, blank reasons, missing flags and the Reseller-to-Indibiz mapping. Review the full-table preview and real-data transition counts before applying a production backfill or publishing resulting counts.
 
 ## Read-only snapshot delta
 

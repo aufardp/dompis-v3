@@ -1001,3 +1001,11 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Decision: grant the existing `tickets.read` permission to those three roles; retain the existing `superadmin` grant. The operational navigation is displayed only for sessions with `tickets.read`.
 - Security: all data and report endpoints continue to enforce `tickets.read` and the user's effective server-side scope. `teknisi` and `senior_leader` receive no grant from this decision.
 - Consequences: additive data-only migration; no schema or ticket data changes. The migration must be applied through the reviewed deployment process before production role access changes.
+
+## ADR-108 — Classify channel 28 Proactive SQM tickets (2026-12-17 WIB)
+
+- Status: owner-approved by explicit request in this conversation.
+- Decision: classify source `PROACTIVE`, category `TECHNICAL`, type 1 `SQM` or `SQM-CCAN` on channels 28, 50, or 83 as Proactive, subject to existing precedence. On channel 28, type 1 `UNSPEC` or `UNSPEC B2B` remains in Unspec. Channel 28 alone never determines the bucket; ticket type must match the corresponding rule.
+- Versioning: operational bucket rule becomes `operational-bucket-v5`; ongoing NOSSA writes use the updated shared classifier.
+- Backfill: provide a full-table preview and interactive batched apply for existing tickets. The script recalculates only `operational_bucket` from stored canonical facts, updates derived rule version when the bucket changes or an old operational-bucket version is present, increments ticket version/revision, maintains rollups through existing triggers, and writes private per-batch rollback journals. No production data is changed by this decision or implementation task.
+- Validation: synthetic fixtures cover channel 28 SQM, SQM-CCAN, UNSPEC and UNSPEC B2B, plus the nonmatching channel-50 UNSPEC B2B case. Before production apply, review the transition preview and run during a maintenance window with a verified database backup.

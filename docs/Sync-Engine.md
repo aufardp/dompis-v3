@@ -112,6 +112,22 @@ Preview is the default and reports aggregate outcomes for open and closed ticket
 
 Apply shares the writer advisory lock and takes short hierarchy locks to verify the mapping while committing. It updates only workzone assignment, the mapping quality flag and rule version, and normal version/timestamp/revision metadata. Existing rollup maintenance and SSE notification run in the same transaction. The script writes a private journal before applying DML. Store journals in an existing access-restricted directory using a fresh filename for each batch. The journal contains internal UUIDs and prior mapping metadata, so keep it outside Git. Rollback checks every current version and assigned workzone. If any row changed after apply, the whole rollback fails for review. This preserves subsequent ticket updates. Use the production bulk repair procedure in [Database Access](Database-Access.md) before applying on production.
 
+### Reclassify operational buckets
+
+`packages/contracts/src/operational-bucket.ts` defines rule `operational-bucket-v5`. A `PROACTIVE` technical ticket with type 1 `SQM` or `SQM-CCAN` now matches Proactive on channel 28, 50, or 83. On channel 28, type 1 `UNSPEC` or `UNSPEC B2B` matches Unspec. Existing precedence and other bucket predicates are unchanged. The classifier uses stored type fields and resolves a missing classification flag from the approved Symptom category segment.
+
+Run `bun --no-env-file scripts/backfill-operational-buckets.ts` for a read-only full-table projection. It prints only aggregate bucket transitions and row counts; the internal UUID high-water mark is never printed, and ticket identifiers or source text are not exposed. `run-all` acquires the shared ticket-writer advisory lock before calculating the preview, holds it while awaiting one confirmation and through all batches, then updates only rows whose bucket changes or whose rule version contains an older operational-bucket component. It scans up to the captured high-water mark, leaves later inserts for normal NOSSA processing, increments ticket version and `sync_revision`, and lets the existing rollup trigger maintain aggregates. Per-batch transactions are bounded; default size is 1,000 and maximum is 2,500. Each changed batch gets a mode-0600 journal in a mode-0700 directory.
+
+Set `NOSSA_BUCKET_BACKFILL_DATABASE_URL` to an administrative maintenance connection over the local PostgreSQL Unix socket on the database host. The target must be `dompis_v3` or a named disposable `dompis_v3_test_*` database; the script rejects TCP connections and other database names. Do not use the runtime API role. For production, compile the script on the app CT with Bun, transfer the binary through the Proxmox host as for the workzone backfill, and execute it on the DB CT where Bun is unavailable. Use a verified backup, a maintenance window, and a reviewed preview before confirmation; the writer lock temporarily blocks NOSSA writes and ticket actions that share that lock.
+
+```bash
+bun --no-env-file scripts/backfill-operational-buckets.ts preview
+bun --no-env-file scripts/backfill-operational-buckets.ts run-all --limit=1000
+bun --no-env-file scripts/backfill-operational-buckets.ts rollback --journal-directory=/var/lib/postgresql/.dompis-bucket-backfill-XXXXXX
+```
+
+Rollback processes journal batches in reverse order and restores the previous bucket/rule-version values only when each ticket still has the exact post-apply version and values. It increments ticket version/revision and sends the normal change notification; it does not rewind timestamps or erase later updates. Any conflict stops that journal and requires review. A process interruption leaves already committed batches in the private journal directory; rerun `preview` before considering another apply.
+
 ### Status replay write probe
 
 A disposable PostgreSQL 18.7 cluster compared a 10,000-row batch against a 100,000-row synthetic table with a UUIDv7 primary key and an incident unique index. Exactly 100 statuses changed. This probe isolates database write behavior and excludes production payloads, ticket indexes, status history and concurrent readers.

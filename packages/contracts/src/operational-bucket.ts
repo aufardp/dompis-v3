@@ -1,4 +1,4 @@
-export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v4';
+export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v5';
 
 const operationalBucketPrecedence = [
 	'obsolete',
@@ -61,7 +61,7 @@ export function classifyOperationalBucket(facts: OperationalBucketFacts): Operat
 			classificationFlag === 'BILLING' || nonTechnicalTicketTypes.has(ticketType))) matches.add('non_technical');
 	if (proactiveSource && technical && channel === '28' &&
 		(ticketType === 'UNSPEC' || ticketType === 'UNSPEC B2B')) matches.add('non_kpi_unspec');
-	if (technicalSqm && (channel === '50' || channel === '83')) matches.add('kpi_proactive');
+	if (technicalSqm && (channel === '28' || channel === '50' || channel === '83')) matches.add('kpi_proactive');
 	if (customerSource && technical && customerTicketTypes.has(ticketType)) matches.add('kpi_customer');
 
 	return resolveOperationalBucket(matches);
