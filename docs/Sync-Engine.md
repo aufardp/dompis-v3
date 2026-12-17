@@ -98,6 +98,8 @@ For existing unmapped tickets, start with an exact replay through NOSSA Ingestio
 
 Run `bun --no-env-file scripts/backfill-nossa-workzone.ts` from the repository root. Set `NOSSA_WORKZONE_BACKFILL_DATABASE_URL` to the reviewed maintenance connection via a PostgreSQL Unix socket on the database host. The URL must use host `localhost`, database `dompis_v3`, and an explicit socket, for example `?host=%2Fvar%2Frun%2Fpostgresql`. Disposable rehearsal database names beginning with `dompis_v3_test_` are also accepted. Supply the connection securely. The runtime API credential is unsuitable for apply.
 
+For interactive use, run `bun --no-env-file scripts/backfill-nossa-workzone.ts run`. The script shows the preview for an open batch of up to 250 tickets and asks for one confirmation. It keeps the preview token internally and prints the journal path before applying. It creates a private directory under the operator's home directory by default, or under an existing access-restricted directory specified by `NOSSA_WORKZONE_BACKFILL_JOURNAL_ROOT`. Use `run --lifecycle=closed` for closed tickets, and rerun the command for each next batch. Declining the confirmation leaves the database unchanged. Running without arguments still only previews.
+
 ```bash
 bun --no-env-file scripts/backfill-nossa-workzone.ts preview --lifecycle=open --limit=100
 bun --no-env-file scripts/backfill-nossa-workzone.ts apply --lifecycle=open --limit=100 --token=TOKEN_DARI_PREVIEW --journal=/path/private/workzone-batch-001.json

@@ -1,7 +1,9 @@
 import { SQL } from 'bun';
 import { createHash } from 'node:crypto';
-import { closeSync, fsyncSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { hostname } from 'node:os';
+import { closeSync, fsyncSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import {
 	normalizedNossaWorkzoneSql, nossaWorkzoneHierarchyActiveSql, nossaWorkzoneHierarchySql,
 	nossaWorkzoneRuleVersion, unmappedNossaWorkzoneFlag
@@ -30,7 +32,7 @@ const inputRowsSql = 'jsonb_to_recordset($1::jsonb) AS j(id uuid, target_id uuid
 
 function options(args: readonly string[]) {
 	const mode = args[0] ?? 'preview';
-	if (mode !== 'preview' && mode !== 'apply' && mode !== 'rollback') throw new Error('invalid_mode');
+	if (mode !== 'preview' && mode !== 'apply' && mode !== 'rollback' && mode !== 'run') throw new Error('invalid_mode');
 	const entries = new Map<string, string>();
 	for (const arg of args.slice(1)) {
 		const match = /^--(lifecycle|limit|token|journal)=(.+)$/.exec(arg);
@@ -43,7 +45,7 @@ function options(args: readonly string[]) {
 	const token = entries.get('token');
 	if ((lifecycle !== 'open' && lifecycle !== 'closed') || !Number.isSafeInteger(limit) ||
 		limit < 1 || limit > maximumBatchSize ||
-		(mode === 'preview' && (journal !== undefined || token !== undefined)) ||
+		((mode === 'preview' || mode === 'run') && (journal !== undefined || token !== undefined)) ||
 		(mode === 'apply' && (!journal || !token || !/^[\da-f]{64}$/.test(token))) ||
 		(mode === 'rollback' && (!journal || entries.size !== 1))) throw new Error('invalid_options');
 	return { mode, lifecycle, limit, journal, token } as const;
@@ -78,7 +80,7 @@ function digest(target: Target, lifecycle: Lifecycle, rows: Row[]): string {
 	return createHash('sha256').update(JSON.stringify({ target, lifecycle, rows })).digest('hex');
 }
 
-async function run(mode: Mode, args: ReturnType<typeof options>): Promise<void> {
+async function execute(mode: Mode, args: ReturnType<typeof options>) {
 	const dsn = Bun.env.NOSSA_WORKZONE_BACKFILL_DATABASE_URL;
 	if (!dsn) throw new Error('database_url_missing');
 	const url = new URL(dsn);
@@ -91,7 +93,7 @@ async function run(mode: Mode, args: ReturnType<typeof options>): Promise<void> 
 	}
 	const database = new SQL({ url: dsn, max: 1, connectionTimeout: 5 });
 	try {
-		const result = await database.begin(async tx => {
+		return await database.begin(async tx => {
 			if (mode === 'preview') await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
 			await tx`SET LOCAL lock_timeout = '2s'`;
 			await tx`SET LOCAL statement_timeout = '30s'`;
@@ -154,15 +156,47 @@ async function run(mode: Mode, args: ReturnType<typeof options>): Promise<void> 
 			await tx`SELECT pg_notify('tickets_changed', ${String(revision.revision)})`;
 			return { mode, database: expected, updated: changed.length, revision: String(revision.revision) };
 		});
-		console.log(JSON.stringify(result, null, 2));
 	} finally {
 		await database.close();
 	}
 }
 
+function print(result: object): void {
+	console.log(JSON.stringify(result, null, 2));
+}
+
+async function runInteractive(args: ReturnType<typeof options>): Promise<void> {
+	if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('interactive_terminal_required');
+	const preview = await execute('preview', args);
+	if (preview.mode !== 'preview') throw new Error('backfill_preview_missing');
+	const { token, ...summary } = preview;
+	print(summary);
+	if (token === null) return;
+
+	const terminal = createInterface({ input: process.stdin, output: process.stdout });
+	let answer: string;
+	try {
+		answer = await terminal.question(`Terapkan batch ${preview.batchSize} tiket ${args.lifecycle} di ${preview.database}? [y/N] `);
+	} finally {
+		terminal.close();
+	}
+	if (answer.trim().toLowerCase() !== 'y') {
+		print({ mode: 'cancelled', updated: 0 });
+		return;
+	}
+
+	const journalParent = Bun.env.NOSSA_WORKZONE_BACKFILL_JOURNAL_ROOT ?? homedir();
+	const directory = mkdtempSync(join(journalParent, '.dompis-workzone-backfill-'));
+	const journal = join(directory, 'journal.json');
+	// Display the path before apply so the operator can recover it if the process stops.
+	print({ journal });
+	print(await execute('apply', { ...args, token, journal }));
+}
+
 try {
 	const args = options(process.argv.slice(2));
-	await run(args.mode, args);
+	if (args.mode === 'run') await runInteractive(args);
+	else print(await execute(args.mode, args));
 } catch (error) {
 	// Driver details can contain connection or query values. Emit only a fixed error code.
 	const message = error instanceof Error ? error.message : '';

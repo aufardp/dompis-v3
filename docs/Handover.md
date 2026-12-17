@@ -6952,3 +6952,8 @@ Verifikasi lokal melalui `bun run typecheck:worker`, 31 tes unit sync-cycle/sync
 - Apply mengunci satu batch hingga 500 tiket, memvalidasi ulang token preview, menyimpan jurnal privat sebelum DML, lalu memperbarui workzone, flag, versi aturan, dan revisi tiket. Rollback memeriksa versi serta workzone setiap tiket dan membatalkan seluruh transaksi jika satu saja berubah setelah apply. Koneksi wajib melalui socket PostgreSQL lokal dan nama database harus cocok dengan target.
 - Verifikasi: typecheck worker dan script, `git diff --check`, tiga integration test writer/sync-run pada PostgreSQL disposable. Uji CLI sintetis mengonfirmasi preview open/closed, apply tepat satu tiket, penolakan token usang, rollback journal, dan penolakan rollback ulang. Kesalahan fixture awal diperbaiki dengan hash sintetis 32 byte sesuai constraint.
 - Script dan contoh perintah ada di Sync-Engine.md. Backfill belum dijalankan terhadap data aplikasi lokal atau produksi. Untuk produksi, tinjau hasil preview dan ikuti runbook bulk repair sebelum apply.
+
+## 2026-12-17 — Sederhanakan eksekusi backfill workzone
+
+- Mode `run` membuka preview dan meminta satu konfirmasi dari terminal. Token diteruskan secara internal dan jurnal dibuat otomatis dalam direktori privat. Satu eksekusi mengubah satu batch hingga 250 tiket secara default. Mode tanpa argumen tetap preview.
+- Verifikasi PostgreSQL disposable melalui terminal semu: input noninteraktif ditolak, jawaban `n` membatalkan, jawaban `y` menerapkan satu tiket, izin direktori/jurnal 0700/0600, dan rollback memulihkan pemetaan. Tiga tes integrasi writer/sync-run, typecheck script, dan `git diff --check` lulus. Tidak ada eksekusi terhadap data aplikasi.
