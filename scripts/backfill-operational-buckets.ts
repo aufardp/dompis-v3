@@ -36,7 +36,9 @@ type Journal = { format: 'operational-bucket-backfill-v1'; target: DatabaseTarge
 type Preview = {
 	mode: 'preview';
 	database: string;
-	eligibleTickets: number;
+	candidateTickets: number;
+	actionableTickets: number;
+	skippedByPrecedence: number;
 	wouldChangeBucket: number;
 	wouldUpdateRuleVersionOnly: number;
 	wouldUpdateTotal: number;
@@ -110,6 +112,11 @@ function isChannel28Target(row: TicketRow): boolean {
 		resolveNossaClassificationCategory(row.classification_flag, row.symptom) === 'TECHNICAL';
 }
 
+function expectedChannel28Bucket(row: TicketRow): OperationalBucket {
+	const typeOne = row.jenis_tiket_1?.trim().toUpperCase();
+	return typeOne === 'SQM' || typeOne === 'SQM-CCAN' ? 'kpi_proactive' : 'non_kpi_unspec';
+}
+
 function parseTarget(): { database: SQL; target: Omit<DatabaseTarget, 'port'> } {
 	const dsn = Bun.env.NOSSA_BUCKET_BACKFILL_DATABASE_URL;
 	if (!dsn) throw new Error('database_url_missing');
@@ -173,11 +180,14 @@ async function createPreview(database: SQL, target: Omit<DatabaseTarget, 'port'>
 		const [maximum] = await tx`SELECT id::text AS high_water_id FROM public.tickets ORDER BY id DESC LIMIT 1`;
 		const highWaterId = typeof maximum?.high_water_id === 'string' ? maximum.high_water_id : null;
 		if (!highWaterId) return {
-			mode: 'preview', database: target.database, eligibleTickets: 0, wouldChangeBucket: 0,
+			mode: 'preview', database: target.database, candidateTickets: 0, actionableTickets: 0,
+			skippedByPrecedence: 0, wouldChangeBucket: 0,
 			wouldUpdateRuleVersionOnly: 0, wouldUpdateTotal: 0, transitions: {}, highWaterId: null
 		};
 		let cursor: string | null = null;
-		let eligibleTickets = 0;
+		let candidateTickets = 0;
+		let actionableTickets = 0;
+		let skippedByPrecedence = 0;
 		let wouldChangeBucket = 0;
 		let wouldUpdateRuleVersionOnly = 0;
 		const transitions: Record<string, number> = {};
@@ -186,8 +196,13 @@ async function createPreview(database: SQL, target: Omit<DatabaseTarget, 'port'>
 			if (!rows.length) break;
 			for (const row of rows) {
 				if (!isChannel28Target(row)) continue;
+				candidateTickets++;
 				const projection = project(row);
-				eligibleTickets++;
+				if (projection.bucket !== expectedChannel28Bucket(row)) {
+					skippedByPrecedence++;
+					continue;
+				}
+				actionableTickets++;
 				const bucketChanged = projection.bucket !== row.operational_bucket;
 				const ruleChanged = nextRuleVersion(row.rule_version, true) !== row.rule_version;
 				if (bucketChanged) {
@@ -199,7 +214,8 @@ async function createPreview(database: SQL, target: Omit<DatabaseTarget, 'port'>
 			cursor = rows.at(-1)!.id;
 		}
 		return {
-			mode: 'preview', database: target.database, eligibleTickets, wouldChangeBucket,
+			mode: 'preview', database: target.database, candidateTickets, actionableTickets,
+			skippedByPrecedence, wouldChangeBucket,
 			wouldUpdateRuleVersionOnly, wouldUpdateTotal: wouldChangeBucket + wouldUpdateRuleVersionOnly,
 			transitions: Object.fromEntries(Object.entries(transitions).sort(([left], [right]) => left.localeCompare(right))), highWaterId
 		};
@@ -251,7 +267,7 @@ async function runAll(database: SQL, targetBase: Omit<DatabaseTarget, 'port'>, l
 		const { highWaterId, ...summary } = preview;
 		console.log(JSON.stringify({ ...summary, batchSize: limit, writerLock: 'held' }, null, 2));
 		if (preview.wouldUpdateTotal === 0 || highWaterId === null) return;
-		if (!await confirm(`Terapkan perubahan bucket channel 28 pada maksimal ${preview.eligibleTickets} tiket di ${target.database}?`)) {
+		if (!await confirm(`Terapkan bucket channel 28 sesuai jenis tiket pada maksimal ${preview.actionableTickets} tiket di ${target.database}?`)) {
 			console.log(JSON.stringify({ mode: 'cancelled', updated: 0 }));
 			return;
 		}
@@ -274,8 +290,9 @@ async function runAll(database: SQL, targetBase: Omit<DatabaseTarget, 'port'>, l
 				let eligible = 0;
 				for (const row of rows) {
 					if (!isChannel28Target(row)) continue;
-					eligible++;
 					const projection = project(row);
+					if (projection.bucket !== expectedChannel28Bucket(row)) continue;
+					eligible++;
 					const channel28RuleVersion = nextRuleVersion(row.rule_version, true);
 					if (projection.bucket === row.operational_bucket && channel28RuleVersion === row.rule_version) continue;
 					if (!isOperationalBucket(row.operational_bucket)) throw new Error('ticket_row_invalid');
@@ -311,13 +328,13 @@ async function runAll(database: SQL, targetBase: Omit<DatabaseTarget, 'port'>, l
 			updated += result.updated;
 			bucketChanges += result.bucketChanges;
 			if (batchNumber > 0 && batchNumber % 20 === 0) {
-				console.log(JSON.stringify({ mode: 'progress', scannedCandidates: scanned, eligibleScanned,
-					eligibleTotal: preview.eligibleTickets, updated, bucketChanges }));
+				console.log(JSON.stringify({ mode: 'progress', scannedCandidates: scanned, actionableScanned: eligibleScanned,
+					actionableTotal: preview.actionableTickets, updated, bucketChanges }));
 			}
 		}
-		console.log(JSON.stringify({ mode: 'complete', scannedCandidates: scanned, eligibleScanned,
-			eligibleTotal: preview.eligibleTickets, updated, bucketChanges,
-			unchanged: eligibleScanned - updated, journalBatches: batchNumber, journalDirectory }));
+		console.log(JSON.stringify({ mode: 'complete', scannedCandidates: scanned, actionableScanned: eligibleScanned,
+			actionableTotal: preview.actionableTickets, skippedByPrecedence: preview.skippedByPrecedence,
+			updated, bucketChanges, unchanged: eligibleScanned - updated, journalBatches: batchNumber, journalDirectory }));
 	} finally {
 		await database`SELECT pg_advisory_unlock(hashtextextended('dompis-ticket-writer',0))`;
 	}
