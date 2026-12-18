@@ -304,6 +304,7 @@ export async function listTickets(
 				serviceNo: schema.tickets.serviceNo,
 				status: schema.tickets.status,
 				lifecycle: schema.tickets.lifecycle,
+				actualSolution: schema.tickets.actualSolution,
 				sourceWorkzone: schema.tickets.sourceWorkzone,
 				reportedAt: schema.tickets.reportedAt,
 				reportedAtCursor: sql<string | null>`CASE WHEN ${schema.tickets.reportedAt} IS NULL THEN NULL ELSE to_char(${schema.tickets.reportedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`,

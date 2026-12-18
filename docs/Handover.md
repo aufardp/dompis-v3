@@ -1,5 +1,65 @@
 # Handover — chronological append-only agent log
 
+## 2026-12-18 04:16 UTC — Tengahkan kolom Workzone
+
+- Permintaan: data kolom Workzone pada drilldown rata tengah.
+- Perubahan: header dan isi kolom Workzone diberi `text-align: center`, termasuk aturan lebar layar kecil.
+- Verifikasi: `git diff --check` lulus.
+- File: `apps/web/src/routes/reports/+page.svelte`. Belum deploy.
+
+## 2026-12-18 04:15 UTC — Tetapkan lebar semua kolom drilldown
+
+- Permintaan: sesuaikan lebar semua kolom pada modal drilldown Rekap Workorder.
+- Perubahan: kolom Incident, Status, Workzone, Jenis Tiket, tiga tanggal, dan Actual Solution kini memiliki lebar eksplisit; ukuran tabel mengikuti total lebar kolom dan tetap dapat digulir horizontal. Pada layar kecil lebar kolom diringkas. Teks yang terpotong memiliki title untuk melihat nilai lengkap.
+- Verifikasi: `bun run typecheck:web` lulus tanpa error/warning; `bun run build:web` lulus; `git diff --check` lulus.
+- File: `apps/web/src/routes/reports/+page.svelte`. Belum deploy.
+
+## 2026-12-18 04:12 UTC — Atur lebar kolom Workzone di modal
+
+- Permintaan: sesuaikan lebar kolom Workzone pada modal drilldown.
+- Perubahan: lebar dibatasi 160 px pada desktop dan 130 px pada viewport kecil; nama panjang dipotong dengan ellipsis dan tetap dapat dibaca utuh lewat title saat hover.
+- Verifikasi: `bun run typecheck:web` lulus tanpa error/warning; `bun run build:web` lulus; `git diff --check` lulus.
+- File: `apps/web/src/routes/reports/+page.svelte`. Belum deploy.
+
+## 2026-12-18 04:09 UTC — Tampilkan nama Workzone tanpa kode
+
+- Umpan balik: kolom yang dimaksud Workzone saja, hanya nama tanpa kode.
+- Perubahan: label kolom kembali menjadi `Workzone`; nilai sel memakai `item.workzone.name` tanpa `item.workzone.code`.
+- Verifikasi: `bun run typecheck:web` lulus tanpa error/warning; `git diff --check` lulus.
+- File: `apps/web/src/routes/reports/+page.svelte`. Belum deploy.
+
+## 2026-12-18 04:08 UTC — Ganti kolom Workzone ke Service Area pada drilldown
+
+- Permintaan: modal drilldown Rekap menampilkan nama Service Area, bukan kode/nama Workzone.
+- Perubahan: label kolom menjadi `Service Area` dan sel menampilkan nama dari data hierarki tiket (`workzone.serviceArea`). Tidak ada perubahan query atau scope.
+- Verifikasi: `bun run typecheck:web` lulus tanpa error/warning; `bun run build:web` lulus; `git diff --check` lulus.
+- File: `apps/web/src/routes/reports/+page.svelte`. Belum deploy.
+
+## 2026-12-18 03:56 UTC — Tampilkan Actual Solution di drilldown rekap
+
+- Permintaan: ganti kolom Closed dengan Actual Solution pada modal drilldown Rekap Workorder.
+- Perubahan: modal kini menampilkan `actualSolution` dari field `tickets.actual_solution`; nilai kosong ditampilkan sebagai `—` dan nilai panjang dipotong visual dengan teks penuh tersedia saat hover. Proyeksi field ditambahkan pada query DB list, tetapi DTO hanya menyertakannya pada endpoint drilldown Rekap; Semesta, Detail WO HI, dan Ticket Management tidak menerima field ini.
+- Regression: fixture auth diberi nilai sintetis dan test memastikan nilainya sampai pada drilldown, sementara respons Semesta tidak menyertakan field tersebut.
+- Verifikasi: `bun run typecheck:web` lulus; `bun run build:web` dan `bun run build:api` lulus; `git diff --check` lulus. `bun run typecheck:api` masih gagal pada enam argumen `string | undefined` di `packages/db/src/nossa-ticket-writer.test.ts` (baris 48–66), di luar file yang diubah. Integration test belum dijalankan karena memerlukan PostgreSQL disposable yang belum diverifikasi.
+- File: `packages/db/src/tickets.ts`, `apps/api/src/reports.ts`, `apps/api/src/auth.test.ts`, `apps/web/src/routes/reports/+page.svelte`, dan Handover ini. Belum deploy.
+
+## 2026-12-18 03:36 UTC — Pusatkan modal drilldown
+
+- Umpan balik: modal Rekap Workorder tidak tampil tepat di tengah viewport.
+- Perubahan: tetapkan posisi fixed, titik tengah viewport, dan transform translate pada dialog; ukuran batas viewport responsif tetap digunakan.
+- Verifikasi: menunggu typecheck/build web.
+- File: `apps/web/src/routes/reports/+page.svelte` dan Handover ini. Belum deploy.
+
+## 2026-12-18 03:34 UTC — Modal drilldown Rekap Workorder
+
+- Permintaan: klik angka pada tabel Rekap Workorder untuk membuka daftar tiket yang benar-benar sesuai dengan angka pada sel tersebut.
+- Perubahan: angka pada baris Region, Branch, Service Area, dan Workzone kini menjadi tombol drilldown. Pilihan mengirim tingkat dan ID scope beserta bucket, lifecycle, segmen, dan detail jenis yang membentuk sel. API menggunakan filter hierarki dan populasi aktif + closed hari ini yang sama dengan matriks; jalur `workzoneId` lama tetap diterima.
+- UI: modal responsif dengan heading filter/scope, incident, status, workzone, jenis tiket, tanggal operasional, dan pagination keyset. Modal native mendukung Escape/focus handling. Total API harus sama dengan angka yang diklik; jika data berubah di antara pemuatan matriks dan detail, daftar tidak ditampilkan dan pengguna diminta memuat ulang rekap.
+- Keamanan/paritas: endpoint tetap `tickets.read`; predicates DB tetap menerapkan scope hierarki berizin. Count API dan item memakai filter yang sama. Integration regression ditambahkan untuk membandingkan jumlah cell Region vs Workzone serta total vs item yang dikembalikan.
+- Verifikasi: `bun run typecheck:web` lulus (0 error/warning); `bun run build:web` lulus; `bun run build:api` lulus; `git diff --check` lulus. `bun run typecheck:api` gagal pada enam error tipe di `packages/db/src/nossa-ticket-writer.test.ts` (argumen `string | undefined` pada baris 48–66), bukan pada file API yang diubah. Integration test belum dijalankan karena test memerlukan target PostgreSQL disposable dan target itu tidak diverifikasi/tersedia dalam sesi.
+- Batas: belum ada browser QA interaktif dan belum deploy. Ketika data berubah sesudah matriks dimuat, hitungan sengaja fail-closed dan meminta refresh, bukan menampilkan daftar yang berpotensi tidak cocok.
+- File: `apps/web/src/lib/components/RekapWorkorderTable.svelte`, `apps/web/src/routes/reports/+page.svelte`, `apps/api/src/reports.ts`, `apps/api/src/auth.test.ts`, dan Handover ini. Perubahan terpisah yang sudah ada di `packages/db/src/ticket-sqm-update.ts` dipertahankan.
+
 ## 2026-12-16 15:15 UTC — Perluas halaman sinkronisasi untuk memantau runtime
 
 - Permintaan: jadikan halaman Sinkronisasi lebih lengkap untuk memantau aktivitas sinkronisasi, dampak runtime, dan perubahan worker.

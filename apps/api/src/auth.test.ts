@@ -84,6 +84,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 					incident: allowedIncident, workzoneId: allowedWorkzone.id, sourceWorkzone: allowedWorkzoneCode,
 					status: 'OPEN', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
 					reportedAt: new Date('2026-11-26T10:00:00.123Z'),
+					actualSolution: 'Synthetic repair completed',
 					operationalBucket: 'kpi_customer', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				},
 				{
@@ -281,6 +282,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(semestaTickets.nextCursor).toBeNull();
 			expect(semestaTickets.items[0]).not.toHaveProperty('summary');
 			expect(semestaTickets.items[0]).not.toHaveProperty('serviceNo');
+			expect(semestaTickets.items[0]).not.toHaveProperty('actualSolution');
 			const detailWoResponse = await reportApp.handle(new Request('http://localhost/reports/detail-wo-hi', {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
@@ -292,7 +294,21 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(cellResponse.status).toBe(200);
-			expect((await cellResponse.json() as { total: number }).total).toBe(2);
+			const workzoneCell = await cellResponse.json() as { total: number; items: Array<{ incident: string; actualSolution: string | null }> };
+			expect(workzoneCell.total).toBe(2);
+			expect(workzoneCell.items).toHaveLength(workzoneCell.total);
+			expect(workzoneCell.items.find((item) => item.incident === allowedIncident)?.actualSolution).toBe('Synthetic repair completed');
+			const regionCellResponse = await reportApp.handle(new Request(`http://localhost/reports/rekap-workorder/drilldown?scopeLevel=region&scopeId=${region.id}&bucket=kpi_customer&lifecycle=open`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(regionCellResponse.status).toBe(200);
+			const regionCell = await regionCellResponse.json() as { total: number; items: unknown[] };
+			expect(regionCell.total).toBe(workzoneCell.total);
+			expect(regionCell.items).toHaveLength(regionCell.total);
+			const invalidScopeCell = await reportApp.handle(new Request(`http://localhost/reports/rekap-workorder/drilldown?scopeLevel=region&scopeId=${region.id}&workzoneId=${allowedWorkzone.id}`, {
+				headers: { cookie: `__Host-dompis_session=${token}` }
+			}));
+			expect(invalidScopeCell.status).toBe(400);
 			const unknownLifecycleCell = await reportApp.handle(new Request(`http://localhost/reports/rekap-workorder/drilldown?workzoneId=${allowedWorkzone.id}&bucket=kpi_customer&lifecycle=unknown`, {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));

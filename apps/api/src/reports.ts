@@ -27,7 +27,9 @@ const semestaScopeOptionsQuery = t.Object({
 	limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 }))
 });
 const drilldownQuery = t.Object({
-	workzoneId: t.String({ format: 'uuid' }),
+	workzoneId: t.Optional(t.String({ format: 'uuid' })),
+	scopeLevel: t.Optional(t.Union([t.Literal('region'), t.Literal('branch'), t.Literal('service_area'), t.Literal('workzone')])),
+	scopeId: t.Optional(t.String({ format: 'uuid' })),
 	bucket: t.Optional(t.Union([t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'), t.Literal('non_technical'), t.Literal('sqm_update'), t.Literal('obsolete'), t.Literal('unknown')])),
 	lifecycle: t.Optional(t.Union([t.Literal('open'), t.Literal('closed'), t.Literal('unknown')])),
 	kpiSeg: t.Optional(t.Union([t.Literal('b2c'), t.Literal('b2b'), t.Literal('netral'), t.Literal('unknown')])),
@@ -440,12 +442,22 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 		}, { requirePermission: 'tickets.read' })
 		.get('/reports/rekap-workorder/drilldown', async ({ authorization, query, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
+			const legacyWorkzone = Boolean(query.workzoneId) && !query.scopeLevel && !query.scopeId;
+			const scopedSelection = Boolean(query.scopeLevel) && Boolean(query.scopeId) && !query.workzoneId;
+			const scopeId = query.scopeId ?? query.workzoneId;
+			if ((!legacyWorkzone && !scopedSelection) || !scopeId) { set.status = 400; return { error: 'invalid_scope_filter' as const }; }
 			const bounds = getJakartaDayBounds(new Date());
 			const population = query.lifecycle === 'closed' ? 'closed_today' as const
 				: query.lifecycle === 'open' ? 'open' as const
 					: query.lifecycle === 'unknown' ? 'unknown' as const : 'current' as const;
+			const scopeFilter: Pick<TicketListFilters, 'regionId' | 'branchId' | 'serviceAreaId' | 'workzoneId'> = legacyWorkzone
+				? { workzoneId: scopeId }
+				: query.scopeLevel === 'region' ? { regionId: scopeId }
+					: query.scopeLevel === 'branch' ? { branchId: scopeId }
+						: query.scopeLevel === 'service_area' ? { serviceAreaId: scopeId }
+							: { workzoneId: scopeId };
 			const filters: TicketListFilters = {
-				population, workzoneId: query.workzoneId,
+				population, ...scopeFilter,
 				...(query.bucket ? { bucket: query.bucket } : {}), ...(query.kpiSeg ? { kpiSeg: query.kpiSeg } : {}),
 				...(query.detailType ? { detailType: query.detailType } : {}),
 				...(population === 'closed_today' || population === 'current' ? { resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before } : {})
@@ -462,7 +474,8 @@ export function createReportRoutes(database: ReportDatabase | undefined) {
 				priority: last.priority, reportedAt: last.reportedAtCursor, id: last.id
 			}) : null;
 			set.headers['cache-control'] = 'private, no-store';
-			return { asOf: asOf.toISOString(), total: (await getTicketOverview(database, authorization, filters)).total, items: page.map((row) => ticketReportItem(row, asOf)), nextCursor };
+			return { asOf: asOf.toISOString(), total: (await getTicketOverview(database, authorization, filters)).total,
+				items: page.map((row) => ({ ...ticketReportItem(row, asOf), actualSolution: row.actualSolution })), nextCursor };
 		}, { requirePermission: 'tickets.read', query: drilldownQuery })
 		.get('/reports/detail-wo-hi', async ({ authorization, query, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }

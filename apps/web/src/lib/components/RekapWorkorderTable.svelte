@@ -12,14 +12,15 @@
 	};
 	type DetailRow = { workzoneId: string; bucket: string; lifecycle: string; kpiSeg: string; detailType: string; count: number };
 	export type RekapCellSelection = {
-		workzoneId: string; workzoneName: string; bucket?: Bucket; lifecycle?: Lifecycle; kpiSeg?: Segment; detailType?: string; label: string;
+		scopeLevel: RowKind; scopeId: string; scopeName: string; count: number;
+		bucket?: Bucket; lifecycle?: Lifecycle; kpiSeg?: Segment; detailType?: string; label: string;
 	};
 	type Pair = Record<Lifecycle, number>;
 	type HeaderCell = { id: string; label: string; colSpan: number; rowSpan: number };
 	type BucketSegments = Record<Bucket, Record<Segment, Pair>>;
 	type Metrics = { total: Pair; segments: Record<Segment, Pair>; buckets: Record<Bucket, Pair>; bucketSegments: BucketSegments; detailTypes: Record<string, Pair> };
 	type RowKind = 'region' | 'branch' | 'service_area' | 'workzone';
-	type TableRow = { id: string; kind: RowKind; label: string; metrics: Metrics; children: TableRow[]; workzoneId?: string; workzoneName?: string };
+	type TableRow = { id: string; kind: RowKind; label: string; metrics: Metrics; children: TableRow[]; scopeId?: string };
 	type Props = { rows: MatrixRow[]; details: DetailRow[]; onCellClick: (selection: RekapCellSelection) => void };
 	let { rows, details, onCellClick }: Props = $props();
 
@@ -85,19 +86,20 @@
 			const sourceBucket: Bucket = buckets.some((item) => item.key === source.bucket) ? source.bucket as Bucket : 'unknown';
 			if (sourceBucket !== activeBucket) continue;
 			let region = regions.get(source.regionId);
-			if (!region) { region = makeNode(`region:${source.regionId}`, 'region', source.region); regions.set(source.regionId, region); }
+			if (!region) { region = makeNode(`region:${source.regionId}`, 'region', source.region); region.scopeId = source.regionId; regions.set(source.regionId, region); }
 			let branch = branches.get(source.branchId);
-			if (!branch) { branch = makeNode(`branch:${source.branchId}`, 'branch', source.branch); branches.set(source.branchId, branch); region.children.push(branch); }
+			if (!branch) { branch = makeNode(`branch:${source.branchId}`, 'branch', source.branch); branch.scopeId = source.branchId; branches.set(source.branchId, branch); region.children.push(branch); }
 			const serviceKey = source.serviceAreaId;
 			let serviceArea = serviceAreas.get(serviceKey);
 			if (!serviceArea) {
 				serviceArea = makeNode(`service:${serviceKey}`, 'service_area', source.serviceArea);
+				serviceArea.scopeId = source.serviceAreaId;
 				serviceAreas.set(serviceKey, serviceArea); branch.children.push(serviceArea);
 			}
 			let workzone = workzones.get(source.workzoneId);
 			if (!workzone) {
 				workzone = makeNode(`workzone:${source.workzoneId}`, 'workzone', source.workzoneName);
-				workzone.workzoneId = source.workzoneId; workzone.workzoneName = source.workzoneName;
+				workzone.scopeId = source.workzoneId;
 				workzones.set(source.workzoneId, workzone); serviceArea.children.push(workzone);
 				ancestors.set(source.workzoneId, [region, branch, serviceArea, workzone]);
 			}
@@ -215,15 +217,16 @@
 		if (parts[0] === 'detail') return row.metrics.bucketSegments[activeBucket][parts[1] as Segment][parts[2] as Lifecycle];
 		return row.metrics.total[parts[1] as Lifecycle];
 	}
-	function selectionFor(row: TableRow, columnId: string): RekapCellSelection | null {
-		if (row.kind !== 'workzone' || !row.workzoneId || !row.workzoneName) return null;
-		if (columnId === 'total_all') return null;
+	function selectionFor(row: TableRow, columnId: string, count: number): RekapCellSelection | null {
+		if (!row.scopeId || count <= 0) return null;
+		const scope = { scopeLevel: row.kind, scopeId: row.scopeId, scopeName: row.label, count };
+		if (columnId === 'total_all') return { ...scope, bucket: activeBucket, label: `${bucketLabels.get(activeBucket)} · Semua status` };
 		if (columnId.startsWith('type:')) {
 			const [, segment, encodedType, lifecycle] = columnId.split(':');
 			const detailType = decodeURIComponent(encodedType);
 			const selectedLifecycle: Lifecycle = lifecycle === 'open' ? 'open' : 'closed';
 			const kpiSeg = activeBucket === 'obsolete' ? undefined : segment as Segment;
-			return { workzoneId: row.workzoneId, workzoneName: row.workzoneName, bucket: activeBucket, lifecycle: selectedLifecycle,
+			return { ...scope, bucket: activeBucket, lifecycle: selectedLifecycle,
 				...(kpiSeg ? { kpiSeg } : {}), detailType,
 				label: `${bucketLabels.get(activeBucket)} · ${detailType} · ${lifeLabels[selectedLifecycle]}` };
 		}
@@ -232,13 +235,13 @@
 		const selectedLifecycle: Lifecycle = rawLifecycle === 'open' ? 'open' : rawLifecycle === 'unknown' ? 'unknown' : 'closed';
 		if (parts[0] === 'summary') {
 			const kpiSeg = parts[2] as Segment;
-			return { workzoneId: row.workzoneId, workzoneName: row.workzoneName, bucket: activeBucket, kpiSeg, lifecycle: selectedLifecycle, label: `${bucketLabels.get(activeBucket)} · ${segments.find((item) => item.key === kpiSeg)?.label} · ${lifeLabels[selectedLifecycle]}` };
+			return { ...scope, bucket: activeBucket, kpiSeg, lifecycle: selectedLifecycle, label: `${bucketLabels.get(activeBucket)} · ${segments.find((item) => item.key === kpiSeg)?.label} · ${lifeLabels[selectedLifecycle]}` };
 		}
 		if (parts[0] === 'detail') {
 			const kpiSeg = parts[1] as Segment;
-			return { workzoneId: row.workzoneId, workzoneName: row.workzoneName, bucket: activeBucket, kpiSeg, lifecycle: selectedLifecycle, label: `${bucketLabels.get(activeBucket)} · ${segments.find((item) => item.key === kpiSeg)?.label} · ${lifeLabels[selectedLifecycle]}` };
+			return { ...scope, bucket: activeBucket, kpiSeg, lifecycle: selectedLifecycle, label: `${bucketLabels.get(activeBucket)} · ${segments.find((item) => item.key === kpiSeg)?.label} · ${lifeLabels[selectedLifecycle]}` };
 		}
-		return { workzoneId: row.workzoneId, workzoneName: row.workzoneName, bucket: activeBucket, lifecycle: selectedLifecycle, label: `${bucketLabels.get(activeBucket)} · ${lifeLabels[selectedLifecycle]}` };
+		return { ...scope, bucket: activeBucket, lifecycle: selectedLifecycle, label: `${bucketLabels.get(activeBucket)} · ${lifeLabels[selectedLifecycle]}` };
 	}
 	function number(value: number): string { return value.toLocaleString('id-ID'); }
 </script>
@@ -289,7 +292,7 @@
 							</td>
 						{:else}
 							{@const value = cell.getValue<number>() ?? valueFor(row.original, cell.column.id)}
-							{@const selection = selectionFor(row.original, cell.column.id)}
+							{@const selection = selectionFor(row.original, cell.column.id, value)}
 			<td class:open-count={cell.column.id.endsWith('_open') || cell.column.id.startsWith('summary_open_') || cell.column.id.endsWith(':open')} class:close-count={cell.column.id.includes('_close') || cell.column.id.startsWith('summary_close_') || cell.column.id.endsWith(':closed')} class:unknown-count={cell.column.id.endsWith('_unknown')}>
 								{#if selection && value > 0}<button class="count-button" aria-label={`Buka ${number(value)} tiket: ${selection.label} · ${row.original.label}`} onclick={() => onCellClick(selection)}>{number(value)}</button>{:else}{number(value)}{/if}
 							</td>

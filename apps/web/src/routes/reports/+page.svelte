@@ -12,7 +12,7 @@
 	type ReportTicket = {
 		incident: string; status: string; lifecycle: string; operationalBucket: string;
 		reportedAt: string | null; bookingAt: string | null; resolvedAt: string | null; closedAt: string | null;
-		jenisTiket1: string | null; jenisTiket2: string | null; displayedMaxTtrAt: string | null;
+		jenisTiket1: string | null; jenisTiket2: string | null; actualSolution?: string | null; displayedMaxTtrAt: string | null;
 		workzone: { id: string; code: string; name: string; serviceArea: string; branch: string };
 	};
 	type PagedResponse = { asOf: string; items: ReportTicket[]; nextCursor: string | null; total?: number; dateFrom?: string | null; dateTo?: string | null; population?: string; resolvedAtFrom?: string; resolvedAtBefore?: string };
@@ -66,6 +66,13 @@
 	let page = $state<PagedResponse | null>(null);
 	let items = $state<ReportTicket[]>([]);
 	let selectedCell = $state<RekapCellSelection | null>(null);
+	let drilldownDialog: HTMLDialogElement;
+	let drilldownPage = $state<PagedResponse | null>(null);
+	let drilldownItems = $state<ReportTicket[]>([]);
+	let drilldownLoading = $state(false);
+	let drilldownError = $state('');
+	let drilldownCountMismatch = $state<number | null>(null);
+	let drilldownGeneration = 0;
 	let loading = $state(false);
 	let errorMessage = $state('');
 	let pageLoading = $state(false);
@@ -128,15 +135,6 @@
 		return await response.json() as T;
 	}
 	function reportPageUrl(cursor?: string): string {
-		if (selectedCell) {
-			const params = new URLSearchParams({ workzoneId: selectedCell.workzoneId });
-			if (selectedCell.bucket) params.set('bucket', selectedCell.bucket);
-			if (selectedCell.lifecycle) params.set('lifecycle', selectedCell.lifecycle);
-			if (selectedCell.kpiSeg) params.set('kpiSeg', selectedCell.kpiSeg);
-			if (selectedCell.detailType) params.set('detailType', selectedCell.detailType);
-			if (cursor) params.set('cursor', cursor);
-			return `/reports/rekap-workorder/drilldown?${params}`;
-		}
 		if (view === 'semesta') {
 			const params = new URLSearchParams(queryFilters());
 			if (cursor) params.set('cursor', cursor);
@@ -236,15 +234,70 @@
 		} finally { pageLoading = false; }
 	}
 	async function openCell(selection: RekapCellSelection) {
+		const generation = ++drilldownGeneration;
 		selectedCell = selection;
-		pageLoading = true;
-		errorMessage = '';
+		drilldownPage = null;
+		drilldownItems = [];
+		drilldownCountMismatch = null;
+		drilldownError = '';
+		drilldownLoading = true;
+		if (!drilldownDialog.open) drilldownDialog.showModal();
 		try {
-			page = await request<PagedResponse>(reportPageUrl());
-			items = page.items;
+			const first = await request<PagedResponse>(drilldownUrl(selection));
+			if (generation !== drilldownGeneration) return;
+			if (!drilldownPageMatches(first, selection)) {
+				drilldownCountMismatch = first.total !== selection.count ? first.total ?? -1 : first.items.length;
+				return;
+			}
+			drilldownPage = first;
+			drilldownItems = first.items;
 		} catch (error: unknown) {
-			errorMessage = error instanceof Error ? error.message : 'Drilldown gagal dimuat.';
-		} finally { pageLoading = false; }
+			if (generation === drilldownGeneration) drilldownError = error instanceof Error ? error.message : 'Drilldown gagal dimuat.';
+		} finally { if (generation === drilldownGeneration) drilldownLoading = false; }
+	}
+	function drilldownUrl(selection: RekapCellSelection, cursor?: string): string {
+		const params = new URLSearchParams({ scopeLevel: selection.scopeLevel, scopeId: selection.scopeId, limit: '50' });
+		if (selection.bucket) params.set('bucket', selection.bucket);
+		if (selection.lifecycle) params.set('lifecycle', selection.lifecycle);
+		if (selection.kpiSeg) params.set('kpiSeg', selection.kpiSeg);
+		if (selection.detailType) params.set('detailType', selection.detailType);
+		if (cursor) params.set('cursor', cursor);
+		return `/reports/rekap-workorder/drilldown?${params}`;
+	}
+	function drilldownPageMatches(response: PagedResponse, selection: RekapCellSelection, loadedBefore = 0): boolean {
+		const fetched = loadedBefore + response.items.length;
+		return response.total === selection.count && fetched <= selection.count &&
+			(response.nextCursor ? fetched < selection.count : fetched === selection.count);
+	}
+	async function loadDrilldownMore() {
+		if (!selectedCell || !drilldownPage?.nextCursor || drilldownLoading) return;
+		const generation = drilldownGeneration;
+		drilldownLoading = true;
+		drilldownError = '';
+		try {
+			const next = await request<PagedResponse>(drilldownUrl(selectedCell, drilldownPage.nextCursor));
+			if (generation !== drilldownGeneration) return;
+			if (!drilldownPageMatches(next, selectedCell, drilldownItems.length)) {
+				const fetched = drilldownItems.length + next.items.length;
+				drilldownItems = [];
+				drilldownPage = null;
+				drilldownCountMismatch = next.total !== selectedCell.count ? next.total ?? -1 : fetched;
+				return;
+			}
+			drilldownPage = next;
+			drilldownItems = [...drilldownItems, ...next.items];
+		} catch (error: unknown) {
+			if (generation === drilldownGeneration) drilldownError = error instanceof Error ? error.message : 'Halaman berikutnya gagal dimuat.';
+		} finally { if (generation === drilldownGeneration) drilldownLoading = false; }
+	}
+	function closeDrilldown() {
+		drilldownGeneration++;
+		selectedCell = null;
+		drilldownLoading = false;
+		drilldownPage = null;
+		drilldownItems = [];
+		drilldownError = '';
+		drilldownCountMismatch = null;
 	}
 	async function csrfToken(): Promise<string> {
 		const response = await fetch('/auth/csrf', { credentials: 'same-origin', cache: 'no-store' });
@@ -618,15 +671,37 @@
 			</section>
 			<RekapHourlyClose />
 		{/if}
-		{#if (view === 'detail' || (view === 'semesta' && semesta) || selectedCell) && !loading}
-			<section class="panel detail-panel"><div class="panel-heading"><div><h2>{selectedCell ? `Drilldown ${selectedCell.workzoneName} · ${selectedCell.label}` : view === 'semesta' ? 'Daftar tiket' : 'Detail WO HI hari ini'}</h2><p class="panel-note">{view === 'semesta' ? `Reported Date ${dateRangeLabel(reportedDateFrom, reportedDateTo)}. Data dan halaman berikutnya memakai scope yang sama.` : page?.total !== undefined ? `${page.total.toLocaleString('id-ID')} tiket` : 'Data dan halaman berikutnya memakai scope yang sama.'}</p></div></div>
-				<div class="table-scroll"><table><thead><tr><th>Incident</th><th>Status</th><th>Workzone</th><th>Jenis</th><th>Usia</th><th>Dilaporkan</th><th>Booking</th><th>Resolved</th><th>Closed</th><th>Max TTR</th></tr></thead><tbody>
+		{#if (view === 'detail' || (view === 'semesta' && semesta)) && !loading}
+			<section class="panel detail-panel"><div class="panel-heading"><div><h2>{view === 'semesta' ? 'Daftar tiket' : 'Detail WO HI hari ini'}</h2><p class="panel-note">{view === 'semesta' ? `Reported Date ${dateRangeLabel(reportedDateFrom, reportedDateTo)}. Data dan halaman berikutnya memakai scope yang sama.` : page?.total !== undefined ? `${page.total.toLocaleString('id-ID')} tiket` : 'Data dan halaman berikutnya memakai scope yang sama.'}</p></div></div>
+				<div class="table-scroll"><table><thead><tr><th>Incident</th><th>Status</th><th>Workzone</th><th>Jenis</th><th>Usia</th><th>Reported Date</th><th>Booking</th><th>Resolved</th><th>Closed</th><th>Max TTR</th></tr></thead><tbody>
 					{#each items as item}<tr><td><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td>{item.status}</td><td>{item.workzone.code} · {item.workzone.name}</td><td>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td>{formatAge(item)}</td><td>{formatDate(item.reportedAt)}</td><td>{formatDate(item.bookingAt)}</td><td>{formatDate(item.resolvedAt)}</td><td>{formatDate(item.closedAt)}</td><td>{formatDate(item.displayedMaxTtrAt)}</td></tr>{/each}
 					{#if items.length === 0}<tr><td colspan="10" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}
 				</tbody></table></div>
 				{#if page?.nextCursor}<div class="table-footer"><span>Menampilkan {items.length.toLocaleString('id-ID')} baris</span><button class="primary" onclick={loadMore} disabled={pageLoading}>{pageLoading ? 'Memuat…' : 'Muat berikutnya'}</button></div>{/if}
 			</section>
 		{/if}
+		<dialog bind:this={drilldownDialog} class="drilldown-dialog" aria-labelledby="drilldown-title" onclose={closeDrilldown}>
+			{#if selectedCell}
+				<div class="drilldown-header">
+					<div><p class="eyebrow">Drilldown Rekap Workorder</p><h2 id="drilldown-title">{selectedCell.scopeName}</h2><p class="panel-note">{selectedCell.label} · {selectedCell.count.toLocaleString('id-ID')} tiket</p></div>
+					<button type="button" class="dialog-close" aria-label="Tutup daftar tiket" onclick={() => drilldownDialog.close()}>×</button>
+				</div>
+				{#if drilldownLoading && drilldownItems.length === 0}
+					<div class="drilldown-state" role="status">Memuat daftar tiket…</div>
+				{:else if drilldownError}
+					<div class="drilldown-state error" role="alert">{drilldownError}<button type="button" class="primary" onclick={() => selectedCell && openCell(selectedCell)}>Coba lagi</button></div>
+				{:else if drilldownCountMismatch !== null}
+					<div class="drilldown-state error" role="alert"><strong>Jumlah berubah sejak rekap dimuat.</strong><span>Angka pada sel: {selectedCell.count.toLocaleString('id-ID')}; hasil daftar terbaru: {drilldownCountMismatch < 0 ? 'tidak tersedia' : drilldownCountMismatch.toLocaleString('id-ID')}.</span><span>Daftar tidak ditampilkan agar angka dan tiket tidak menyesatkan.</span><button type="button" class="primary" onclick={() => { drilldownDialog.close(); void loadView('rekap'); }}>Muat ulang rekap</button></div>
+				{:else}
+					<div class="drilldown-meta"><span>{drilldownItems.length.toLocaleString('id-ID')} dari {selectedCell.count.toLocaleString('id-ID')} tiket</span><span>Scope: {selectedCell.scopeLevel.replace('_', ' ')}</span></div>
+					<div class="table-scroll drilldown-table"><table><thead><tr><th class="incident-column">Incident</th><th class="status-column">Status</th><th class="workzone-column">Workzone</th><th class="type-column">Jenis tiket</th><th class="date-column">Reported Date</th><th class="date-column">Booking</th><th class="date-column">Resolved</th><th class="solution-column">Actual Solution</th></tr></thead><tbody>
+						{#each drilldownItems as item}<tr><td class="incident-column" title={item.incident}><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td class="status-column" title={item.status}>{item.status}</td><td class="workzone-column" title={item.workzone.name}>{item.workzone.name}</td><td class="type-column" title={item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td class="date-column" title={formatDate(item.reportedAt)}>{formatDate(item.reportedAt)}</td><td class="date-column" title={formatDate(item.bookingAt)}>{formatDate(item.bookingAt)}</td><td class="date-column" title={formatDate(item.resolvedAt)}>{formatDate(item.resolvedAt)}</td><td class="solution-column" title={item.actualSolution ?? ''}>{item.actualSolution?.trim() || '—'}</td></tr>{/each}
+						{#if drilldownItems.length === 0}<tr><td colspan="8" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}
+					</tbody></table></div>
+					{#if drilldownPage?.nextCursor}<div class="drilldown-footer"><span>Daftar memakai filter dan scope yang sama dengan angka sel.</span><button type="button" class="primary" onclick={loadDrilldownMore} disabled={drilldownLoading}>{drilldownLoading ? 'Memuat…' : 'Muat berikutnya'}</button></div>{/if}
+				{/if}
+			{/if}
+		</dialog>
 	</main>
 </div>
 
@@ -664,6 +739,26 @@
 	.panel { padding: 17px 19px; margin-bottom: 12px; overflow: hidden; }
 	.panel h2 { margin: 0 0 14px; color: var(--text); font-size: 15px; letter-spacing: -.015em; }
 	.panel-note { margin: -7px 0 12px; }
+	.drilldown-dialog { position: fixed; inset-block-start: 50%; inset-inline-start: 50%; transform: translate(-50%, -50%); margin: 0; width: min(1180px, calc(100vw - 32px)); max-width: 1180px; max-height: min(86vh, 900px); padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: 0 24px 80px #0008; }
+	.drilldown-dialog::backdrop { background: #06101bb8; backdrop-filter: blur(3px); }
+	.drilldown-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 22px 16px; border-bottom: 1px solid var(--line); background: var(--raised); }
+	.drilldown-header h2 { margin: 0; font-size: 20px; }
+	.drilldown-header .eyebrow { margin: 0 0 5px; color: var(--primary); font-size: 10px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+	.drilldown-header .panel-note { margin: 5px 0 0; }
+	.dialog-close { width: 34px; height: 34px; flex: 0 0 34px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); font-size: 23px; line-height: 1; cursor: pointer; }
+	.drilldown-meta, .drilldown-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 22px; color: var(--muted); font-size: 12px; }
+	.drilldown-table { max-height: min(58vh, 620px); }
+	.drilldown-table table { width: 100%; min-width: 1105px; table-layout: fixed; }
+	.drilldown-table .incident-column { width: 130px; max-width: 130px; }
+	.drilldown-table .status-column { width: 85px; max-width: 85px; }
+	.drilldown-table .workzone-column { width: 145px; max-width: 145px; text-align: center; }
+	.drilldown-table .type-column { width: 125px; max-width: 125px; }
+	.drilldown-table .date-column { width: 130px; max-width: 130px; }
+	.drilldown-table .solution-column { width: 230px; max-width: 230px; }
+	.drilldown-table .incident-column, .drilldown-table .status-column, .drilldown-table .workzone-column, .drilldown-table .type-column, .drilldown-table .date-column, .drilldown-table .solution-column { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.drilldown-state { display: grid; justify-items: center; gap: 12px; padding: 56px 20px; color: var(--muted); text-align: center; }
+	.drilldown-state.error { color: var(--danger-text); }
+	.drilldown-footer { border-top: 1px solid var(--line); }
 	.segment-list { display: grid; gap: 2px; }
 	.chart-details { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 9px; }
 	.chart-details summary { color: var(--muted); font-size: 12px; cursor: pointer; }
@@ -714,5 +809,5 @@
 	@media (max-width: 900px) { .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 	@media (max-width: 1100px) { .reports-main { padding-right: 22px; padding-left: 22px; } }
 	@media (max-width: 760px) { .reports-main { padding-right: 14px; padding-left: 14px; } }
-	@media (max-width: 600px) { .summary-grid { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); }.section-grid { grid-template-columns: 1fr; }.filter-grid { grid-template-columns: 1fr; }.filter-actions { align-items: stretch; }.filter-actions > button { flex: 1; }.export-actions { display: grid; grid-template-columns: 1fr; }.export-job { align-items: flex-start; }.export-job-actions .cell-button { white-space: nowrap; } }
+	@media (max-width: 600px) { .summary-grid { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); }.section-grid { grid-template-columns: 1fr; }.filter-grid { grid-template-columns: 1fr; }.filter-actions { align-items: stretch; }.filter-actions > button { flex: 1; }.export-actions { display: grid; grid-template-columns: 1fr; }.export-job { align-items: flex-start; }.export-job-actions .cell-button { white-space: nowrap; }.drilldown-dialog { width: calc(100vw - 16px); max-height: 92vh; }.drilldown-header { padding: 16px; }.drilldown-meta,.drilldown-footer { align-items: flex-start; flex-direction: column; padding: 10px 16px; }.drilldown-table table { min-width: 1000px; }.drilldown-table .incident-column { width: 115px; max-width: 115px; }.drilldown-table .status-column { width: 75px; max-width: 75px; }.drilldown-table .workzone-column { width: 125px; max-width: 125px; text-align: center; }.drilldown-table .type-column { width: 115px; max-width: 115px; }.drilldown-table .date-column { width: 120px; max-width: 120px; }.drilldown-table .solution-column { width: 190px; max-width: 190px; } }
 </style>
