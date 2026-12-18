@@ -64,7 +64,7 @@ import download from '@iconify-icons/lucide/download';
 		const links: { href: string; label: string; icon: typeof usersRound }[] = [];
 		if (session.globalScope && permissions.has('users.manage') && permissions.has('users.read')) links.push({ href: '/admin/users', label: 'Pengguna', icon: usersRound });
 		if (session.globalScope && permissions.has('organization.manage')) {
-			links.push({ href: '/admin/organization', label: 'Organisasi', icon: network });
+			links.push({ href: '/admin/organization', label: 'Pengelolaan Organisasi', icon: network });
 			links.push({ href: '/admin/organization/move', label: 'Pindah unit', icon: arrowLeftRight });
 		}
 		if (session.globalScope && permissions.has('audit.read')) links.push({ href: '/admin/audit', label: 'Audit log', icon: scrollText });

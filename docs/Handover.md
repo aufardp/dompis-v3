@@ -1,5 +1,29 @@
 # Handover — chronological append-only agent log
 
+## 2026-12-18 08:09 UTC — Rapikan panel detail organisasi
+
+- Temuan hook: border aksen hanya di sisi panel detail unit.
+- Perubahan: diganti menjadi border penuh dengan warna garis standar; latar panel tetap.
+- Verifikasi: `bun run typecheck:web` lulus tanpa error/warning; `git diff --check` lulus. Tidak ada temuan yang disuppress atau dibiarkan.
+
+## 2026-12-18 08:06 UTC — Implementasi pengelolaan master organisasi
+
+- Permintaan: implementasikan pengelolaan hierarki Area, Region, Branch, Service Area, dan Workzone dari menu aplikasi.
+- UI: menu Admin kini bernama `Pengelolaan Organisasi`. Halaman menampilkan pencarian/paginasi unit aktif atau nonaktif, detail parent langsung, edit nama, aktif/nonaktif, tombol tambah (mengarah ke alur create dengan impact preview yang ada), dan tautan pindah unit (alur preview yang sudah ada). Dialog mutation meminta password superadmin.
+- API: endpoint list admin menampilkan unit per level termasuk nonaktif; endpoint edit hanya mengubah nama. Endpoint status menerapkan soft delete, mewajibkan urutan anak nonaktif dahulu dan parent aktif saat reaktivasi, menjaga Area struktural tetap aktif, serta menghitung grant parent/subtree dan membatalkan sesi hanya untuk user dengan cakupan terkait (Area struktural non-grantable dikecualikan). Perubahan scope version, update status, revokasi sesi, dan audit berjalan pada transaksi yang sama. Mutasi memeriksa permission/superadmin/global scope kembali di transaksi, memvalidasi Origin/CSRF dan reauth. ID dan relasi tiket dipertahankan; tidak ada hard delete.
+- Batas edit: kode tidak dapat diubah lewat UI/API karena kode Workzone memengaruhi pencocokan sumber. Perubahan parent tetap melalui route perpindahan yang sudah ada. Status de/aktivasi membatalkan sesi user yang grant-nya mencakup jalur terdampak; UI menjelaskan efek tersebut.
+- Verifikasi: `bun run typecheck:web` lulus tanpa error/warning; `bun run build:web` lulus; `bun run build:api` lulus; `git diff --check` lulus. `bun run typecheck:api` masih gagal pada enam error lama di `packages/db/src/nossa-ticket-writer.test.ts` (argumen `string | undefined`, baris 48–66); file API baru tidak menghasilkan error tipe. Integration test dan browser QA tidak dijalankan.
+- File: `apps/api/src/organization-admin.ts`, `apps/api/src/app.ts`, `apps/web/src/routes/admin/organization/+page.svelte`, `apps/web/src/lib/components/AppShell.svelte`, rencana `docs/superpowers/plans/2026-12-18-organization-master-data-crud.md`, dan Handover ini. Belum deploy.
+- Risiko/lanjutan: sebelum deploy, jalankan integration test dengan database disposable untuk list/edit/status, validasi dampak revokasi sesi, dan review pesan/error API. Kode belum bisa diedit sampai kontrak perubahan mapping sumber disetujui dan dibuktikan aman.
+
+## 2026-12-18 07:19 UTC — Rencana administrasi master organisasi
+
+- Permintaan: susun rencana UI/UX dan sistem untuk menambah, mengubah, dan menghapus Area, Region, Branch, Service Area, dan Workzone.
+- Interpretasi aman sesuai kebijakan: “hapus” direncanakan sebagai nonaktifkan/aktifkan; penghapusan fisik tidak disediakan. Halaman Organization Management saat ini sudah mendukung pembuatan unit dengan pratinjau dampak user, dan alur perpindahan sudah terpisah. Rencana memperluas alur yang ada.
+- Perubahan: menambahkan `docs/superpowers/plans/2026-12-18-organization-master-data-crud.md` berisi UI, kontrak sistem, keamanan/scope, transaksi/audit, pengujian sintetis, acceptance criteria, risiko, dan langkah rollout.
+- Verifikasi: tinjauan baca terhadap halaman Organization Management, API child-impact/move, schema hierarchy, `Organization-Scope.md`, `Security.md`, dan `Handover.md`. Tidak menjalankan test/build karena hanya menyusun rencana.
+- Batas: belum ada implementasi, perubahan schema, backfill, atau deployment. Code Workzone diperlakukan sebagai tidak dapat diedit sampai dependensi source matching dan alias diverifikasi.
+
 ## 2026-12-18 04:16 UTC — Tengahkan kolom Workzone
 
 - Permintaan: data kolom Workzone pada drilldown rata tengah.
@@ -7041,3 +7065,46 @@ Verifikasi lokal melalui `bun run typecheck:worker`, 31 tes unit sync-cycle/sync
 - Perubahan lanjutan: API mengembalikan `invalid_cursor` khusus saat signature/filter/authorization cursor tidak valid. UI hanya melakukan pemulihan halaman pertama untuk error itu dan menampilkan pemberitahuan jika terjadi; error request lain tidak lagi memicu reset tersembunyi. Integration test pagination kini membuat route API baru pada tiap request dengan secret yang sama, untuk mensimulasikan restart antar halaman, dan memeriksa respons cursor rusak.
 - Verifikasi: `bun test apps/api/src/ticket-cursor.test.ts` lulus (3 test, 13 assertions); `bun run build:api`, `bun run typecheck:web` (0 error/warning), `bun run build:web`, dan `git diff --check` lulus. `bun run typecheck:api` tetap diblokir enam TS2345 pada `packages/db/src/nossa-ticket-writer.test.ts`. Integration test gagal sebelum menjalankan assertion karena PostgreSQL disposable tidak aktif pada socket `/tmp` (`ERR_POSTGRES_CONNECTION_REFUSED`).
 - Produksi: belum deploy dan tidak mengubah server atau database. Setelah deploy, set satu `TICKET_CURSOR_SECRET` 64 hex pada environment API di aaPanel, pertahankan nilainya untuk restart/semua instance, restart API satu kali, lalu mulai navigasi dari halaman pertama agar cursor lama terganti.
+
+## 2026-12-18 — Hapus permanen unit organisasi yang tidak terpakai
+
+- Keputusan pemilik: sediakan penghapusan permanen dengan konfirmasi password superadmin. Ini menggantikan larangan penghapusan fisik sebelumnya untuk kasus terbatas yang dijelaskan ADR-109.
+- UI Pengelolaan Organisasi menampilkan aksi pada unit nonaktif. Dialog menyebut unit dan konsekuensi, meminta password, dan menampilkan error guard tepat di dalam modal.
+- API `DELETE /api/admin/organization/node` memeriksa Origin/CSRF, permission/global superadmin dan password saat ini; mengulang validasi aktor di transaksi; menolak unit aktif, unit beranak, grant scope langsung, workzone yang dipakai tiket, serta semua dependency yang ditolak FK. Audit `organization.node_deleted` disimpan atomik bersama penghapusan. Tidak ada cascade untuk hierarchy, scope, atau tiket. Tidak ada migrasi.
+- Memperbarui Organization-Scope, Security, Decision-Log dan rencana organisasi agar tidak lagi bertentangan dengan keputusan penghapusan terbatas.
+- Hook desain melaporkan side-tab accent border pada line 319, tetapi elemen itu tidak ditemukan pada file saat pemeriksaan (line 319 adalah tombol pratinjau); temuan attribution-unknown dibiarkan tanpa suppression.
+- Verifikasi: `bun run typecheck:web` lulus (0 error/warning), `bun run build:web`, `bun run build:api`, dan `git diff --check` lulus. Tidak menjalankan test suite. Typecheck API belum bersih karena enam TS2345 lama pada `packages/db/src/nossa-ticket-writer.test.ts`; perubahan API berhasil dibundle. Tidak ada database/production yang diubah. Fitur belum dideploy.
+
+## 2026-12-18 — Cascade status dan penghapusan pohon organisasi
+
+- Investigasi laporan UI: kegagalan PATCH status ditulis ke notice global di belakang modal sehingga password/guard error tak terlihat. Sesudah status sukses, filter tetap `Aktif`, membuat node nonaktif menghilang dan menyembunyikan tombol Hapus permanen. Dialog toggle kini punya error inline; sesudah sukses, filter berpindah ke status hasil aksi.
+- Aksi nonaktif sekarang menonaktifkan node dan seluruh descendant sampai Workzone dalam satu transaksi, menjaga tiket dan grant tetap ada, menaikkan versi scope, serta mencabut sesi pengguna terdampak selain sesi operator agar operator tidak terputus sebelum daftar diperbarui. Structural Area dapat dinonaktifkan; marker `is_scope_grantable=false` tetap mencegah grant langsung. Aktivasi parent hanya mengaktifkan node itu; child tetap nonaktif dan dapat diaktifkan satu per satu dari level yang diperlukan.
+- Hapus permanen pada node nonaktif sekarang menghapus seluruh subtree secara bottom-up dalam satu transaksi. Tindakan dibatalkan untuk seluruh subtree jika ada node aktif, grant scope, workzone yang dirujuk tiket, atau dependency FK lainnya. Tiket, scope dan history tidak ikut terhapus. Setiap node mendapat audit event atomik; respons memberi jumlah node yang dihapus.
+- Dialog konfirmasi kini menerangkan dampak subtree dan proteksi dependency. Error status ditampilkan di modal. Sesudah nonaktif sukses, daftar otomatis beralih ke filter Nonaktif agar aksi hapus terlihat.
+- Verifikasi: `bun run build:api`, `bun run typecheck:web` (0 error/warning), `bun run build:web`, dan `git diff --check` lulus. `bun run typecheck:api` hanya melaporkan enam TS2345 lama pada `packages/db/src/nossa-ticket-writer.test.ts`, tanpa error pada route baru. Tidak menjalankan test suite dan tidak melakukan perubahan pada database/production. Perlu deploy API+web bersama; tidak ada migrasi.
+
+## 2026-12-18 — Diagnosis HTTP 500 pada perubahan status organisasi
+
+- Request production yang diberikan owner mengembalikan `internal_error` untuk PATCH `/api/admin/organization/node/active` (request ID `1ce4f7aa-6d48-4f75-bb92-548c4ee041b6`). Pemeriksaan role contract menemukan root cause: `dompis_api` sebelumnya hanya memiliki INSERT pada master organisasi dan UPDATE parent FK terbatas; tidak memiliki UPDATE atas `active`/`updated_at`. Tidak memiliki DELETE untuk hard-delete route juga.
+- Menambahkan migration `0029_organization_admin_mutations.sql` untuk grant UPDATE kolom `active, updated_at` dan DELETE pada lima tabel hierarki ke `dompis_api`; menyelaraskan `scripts/provision-local-database-roles.sql`. Tidak ada perubahan kolom/tabel.
+- Sisa verifikasi operasional: migration ini belum diterapkan ke production. Terapkan via role migrator sesudah backup/target identity check sesuai Deployment-aaPanel-Proxmox, lalu deploy API+web matching commit dan cek role privilege/health. Tidak menjalankan command production. API build sebelumnya lulus untuk source route; perubahan terakhir hanya migration/provisioning/docs. `git diff --check` lulus.
+
+## 2026-12-18 — Terapkan grant organisasi di database lokal
+
+- Owner meminta menjalankan migration pada database lokal `dompis_v3`. Target diverifikasi melalui PostgreSQL socket `/tmp`: database `dompis_v3`, role migrator lokal `pakbreng`; `.env` runtime tetap memakai `dompis_api` dan tidak dipakai untuk migration.
+- `bun run db:migrate` berhasil menerapkan migration `0029_organization_admin_mutations.sql`, hash `8232e8a5e5d1d72e4211132f75111a5396925274fcc36bfdb218450677c2112a`; tabel `drizzle.__drizzle_migrations` mencatat id 30/timestamp 1797582978000.
+- Post-check pada target yang sama: `has_column_privilege` untuk `areas.active` dan `workzones.updated_at` UPDATE, serta `has_table_privilege` untuk DELETE areas/workzones semuanya `true`. `git diff --check` lulus. Tidak ada perubahan ke production; API lokal perlu memakai ulang koneksi agar hak baru terbaca.
+
+## 2026-12-18 — Perjelas tombol aksi organisasi pada tema gelap
+
+- Temuan: tombol `Aktifkan` dan `Hapus permanen` memakai teks merah gelap tetap di atas permukaan gelap, sehingga kontrasnya rendah.
+- Perubahan: `Aktifkan` memakai token status sukses (`--status-open`), sedangkan `Hapus permanen` memakai token bahaya (`--danger-text`); border dan hover tint mengikuti token yang sama untuk tema terang maupun gelap. Perilaku aksi tidak berubah.
+- Verifikasi: `git diff --check` lulus. Tidak menjalankan test/build atau browser visual QA. Temuan hook side-tab sebelumnya sudah ditangani dengan border penuh; tidak ada temuan yang disuppress atau dibiarkan pada perubahan ini.
+
+## 2026-12-18 — Perbaiki HTTP 500 saat edit nama unit organisasi
+
+- Request lokal `PATCH /api/admin/organization/node` gagal karena API memperbarui kolom `name`, tetapi privilege migration sebelumnya hanya mencakup `active` dan `updated_at`. Pemeriksaan sebelum perubahan mengonfirmasi `dompis_api` tidak memiliki UPDATE `name` pada kelima tabel organisasi.
+- Menambahkan migration `0030_organization_admin_rename.sql` untuk memberi UPDATE terbatas pada `name, updated_at`, serta menyelaraskan SQL provisioning role lokal. Tidak mengubah kode unit maupun baris data.
+- Menerapkan migration pada PostgreSQL lokal `dompis_v3` menggunakan role migrator `pakbreng`; journal mencatat id 31/timestamp 1797585000000. Pemeriksaan pasca-migrasi mengonfirmasi UPDATE `name` dan `updated_at` tersedia pada areas, regions, branches, service_areas, dan workzones. Production tidak disentuh.
+- Verifikasi: `git diff --check` lulus. Tidak menjalankan test/build atau mengirim request edit dengan sesi pengguna. Jika UI masih 500, pastikan API lokal terhubung ke database lokal yang sama.
+- Keamanan: request yang dibagikan memuat cookie sesi/token. Jangan gunakan atau catat nilainya; pemilik sebaiknya logout/revoke sesi yang terpapar.

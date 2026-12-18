@@ -204,6 +204,20 @@
       "when": 1797500000000,
       "tag": "0028_nossa_discovery_summary",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797582978000,
+      "tag": "0029_organization_admin_mutations",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797585000000,
+      "tag": "0030_organization_admin_rename",
+      "breakpoints": true
     }
   ]
 }

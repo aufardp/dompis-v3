@@ -122,6 +122,8 @@ GRANT SELECT (run_id, resolved_at) ON sync_quarantine TO dompis_api;
 GRANT INSERT, UPDATE ON users, sessions TO dompis_api;
 GRANT INSERT, DELETE ON user_scopes TO dompis_api;
 GRANT INSERT ON areas, regions, branches, service_areas, workzones, audit_events TO dompis_api;
+GRANT UPDATE (active, name, updated_at) ON areas, regions, branches, service_areas, workzones TO dompis_api;
+GRANT DELETE ON areas, regions, branches, service_areas, workzones TO dompis_api;
 GRANT SELECT, INSERT ON sync_ingestion_batches, sync_ingestion_batch_items TO dompis_api;
 GRANT SELECT, INSERT ON semesta_export_jobs TO dompis_api;
 GRANT UPDATE (area_id, updated_at) ON regions TO dompis_api;
