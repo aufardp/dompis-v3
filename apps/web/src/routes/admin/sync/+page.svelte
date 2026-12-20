@@ -46,6 +46,9 @@
 		inventory: { startSeconds: number | null; endSeconds: number | null; widthSeconds: number | null; cycleStartedAt: number | null; windowsCompleted: number | null; unresolvedWindows: number | null; lastCycleUnresolvedWindows: number | null; lastCycleWindowsCompleted: number | null; nextCycleAt: number | null; retryAfter: number | null } | null;
 	};
 	type ApiError = { error?: string };
+	type AlertState = { alertKey: string; active: boolean; firstDetectedAt: string | null; lastNotifiedAt: string | null; lastAttemptAt: string | null; lastDeliveryErrorCode: string | null };
+	type AlertSettings = { enabled: boolean; telegramChatId: string; openStaleMinutes: number; closedStaleMinutes: number; workerStaleSeconds: number; repeatMinutes: number; updatedAt: string };
+	type AlertResponse = { settings: AlertSettings; telegramConfigured: boolean; states: AlertState[] };
 
 	function hasMonitoringContract(payload: unknown): payload is SyncControlResponse {
 		if (payload === null || typeof payload !== 'object') return false;
@@ -65,12 +68,21 @@
 	let requestedRate = $state('20');
 	let resumeConfirmation = $state(false);
 	let currentPassword = $state('');
+	let alertSettings = $state<AlertSettings>({ enabled: false, telegramChatId: '', openStaleMinutes: 10, closedStaleMinutes: 15, workerStaleSeconds: 90, repeatMinutes: 30, updatedAt: '' });
+	let alertStates = $state<AlertState[]>([]);
+	let telegramConfigured = $state(false);
+	let alertPassword = $state('');
+	let recoverPassword = $state('');
+	let alertBusy = $state(false);
+	let alertMessage = $state('');
+	let alertTone = $state<'success' | 'error' | 'neutral'>('neutral');
 	let refreshTimer: ReturnType<typeof setInterval> | undefined;
 
 	onMount(() => {
 		void initializePage();
 		refreshTimer = setInterval(() => {
 			if (document.visibilityState === 'visible' && hasPermission && !isSaving) void loadControl();
+			if (document.visibilityState === 'visible' && hasPermission && !alertBusy) void loadAlerts();
 		}, 15_000);
 	});
 
@@ -102,6 +114,7 @@
 				return;
 			}
 			await loadControl();
+			await loadAlerts();
 		} catch {
 			pageMessage = 'Sesi tidak aktif atau status worker belum tersedia. Masuk kembali atau coba muat ulang.';
 			messageTone = 'error';
@@ -129,6 +142,70 @@
 			messageTone = 'error';
 		}
 	}
+
+	async function loadAlerts(): Promise<void> {
+		try {
+			const response = await requestJson<AlertResponse>('/api/admin/sync-alerts');
+			alertSettings = response.settings;
+			alertStates = response.states;
+			telegramConfigured = response.telegramConfigured;
+		} catch {
+			alertMessage = 'Status alert belum tersedia. Pastikan migrasi monitoring sudah diterapkan lalu muat ulang.';
+			alertTone = 'error';
+		}
+	}
+
+	async function saveAlertSettings(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		if (alertBusy || !alertPassword) return;
+		alertBusy = true;
+		alertMessage = '';
+		try {
+			const token = await csrfToken();
+			await requestJson('/api/admin/sync-alerts', { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-csrf-token': token }, body: JSON.stringify({ enabled: alertSettings.enabled, telegramChatId: alertSettings.telegramChatId, openStaleMinutes: Number(alertSettings.openStaleMinutes), closedStaleMinutes: Number(alertSettings.closedStaleMinutes), workerStaleSeconds: Number(alertSettings.workerStaleSeconds), repeatMinutes: Number(alertSettings.repeatMinutes), currentPassword: alertPassword }) });
+			alertMessage = 'Pengaturan monitoring tersimpan.';
+			alertTone = 'success';
+			alertPassword = '';
+			await loadAlerts();
+		} catch (cause) {
+			alertTone = 'error';
+			alertMessage = cause instanceof Error && cause.message === 'telegram_configuration_required'
+				? 'Atur TELEGRAM_BOT_TOKEN di environment API dan isi chat ID sebelum mengaktifkan alert.'
+				: cause instanceof Error && cause.message === 'reauthentication_required' ? 'Password superadmin tidak cocok.' : 'Pengaturan belum tersimpan. Periksa koneksi dan coba lagi.';
+		} finally { alertBusy = false; }
+	}
+
+	async function sendTestAlert(): Promise<void> {
+		if (alertBusy) return;
+		alertBusy = true;
+		try {
+			const token = await csrfToken();
+			await requestJson('/api/admin/sync-alerts/test', { method: 'POST', headers: { 'x-csrf-token': token } });
+			alertTone = 'success'; alertMessage = 'Pesan uji berhasil dikirim ke Telegram.';
+		} catch { alertTone = 'error'; alertMessage = 'Pesan uji gagal. Cek token API, chat ID, dan izin bot di Telegram.'; }
+		finally { alertBusy = false; await loadAlerts(); }
+	}
+
+	async function recoverAuthGate(): Promise<void> {
+		if (alertBusy || !recoverPassword) return;
+		alertBusy = true;
+		try {
+			const token = await csrfToken();
+			await requestJson('/api/admin/sync-alerts/recover-auth', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': token }, body: JSON.stringify({ currentPassword: recoverPassword }) });
+			alertTone = 'success'; alertMessage = 'Gate autentikasi dibuka. Jika credential upstream masih salah, gate akan terkunci kembali saat request ditolak.';
+			recoverPassword = '';
+			await loadControl(); await loadAlerts();
+		} catch (cause) {
+			alertTone = 'error';
+			alertMessage = cause instanceof Error && cause.message === 'reauthentication_required' ? 'Password superadmin tidak cocok.' : cause instanceof Error && cause.message === 'auth_gate_not_recoverable' ? 'Gate tidak sedang terkunci atau masih ada lease request aktif.' : 'Gate belum berhasil dipulihkan. Coba lagi setelah request aktif selesai.';
+		} finally { alertBusy = false; }
+	}
+
+	function alertLabel(key: string): string {
+		return ({ worker_missing: 'Worker berhenti mengirim heartbeat', auth_paused: 'Autentikasi NOSSA ditolak', open_stale: 'Polling tiket open terlambat', closed_stale: 'Polling tiket closed terlambat' } as Record<string, string>)[key] ?? 'Kondisi monitoring';
+	}
+
+	function alertState(key: string): AlertState | undefined { return alertStates.find((item) => item.alertKey === key); }
 
 	async function csrfToken(): Promise<string> {
 		const payload = await requestJson<{ csrfToken: string }>('/auth/csrf');
@@ -268,6 +345,29 @@
 			<div class="worker-runtime"><span>Worker</span><strong>RSS {formatBytesMb(status.worker.workerRssMb)}</strong><span>Heap {formatBytesMb(status.worker.workerHeapUsedMb)}</span><span>External {formatBytesMb(status.worker.workerExternalMb)}</span><span>Uptime {formatDuration((status.worker.workerUptimeSeconds ?? 0) * 1000)}</span></div>
 		</section>
 
+		<section class="panel alert-panel" aria-labelledby="alert-heading">
+			<div class="panel-heading"><div><h2 id="alert-heading">Monitoring dan alert Telegram</h2><p>Watchdog pada proses API tetap memeriksa worker saat proses worker berhenti. Pemeriksaan berjalan setiap 30 detik.</p></div><span class:run-success={alertSettings.enabled && telegramConfigured} class:run-warning={!alertSettings.enabled || !telegramConfigured} class="run-state">{alertSettings.enabled && telegramConfigured ? 'Alert aktif' : 'Belum aktif'}</span></div>
+			{#if alertMessage}<p class:message-error={alertTone === 'error'} class:message-success={alertTone === 'success'} class="message" role={alertTone === 'error' ? 'alert' : 'status'}>{alertMessage}</p>{/if}
+			<div class="alert-config-state"><span>Token bot</span><strong>{telegramConfigured ? 'Tersedia di environment API' : 'Belum dikonfigurasi di environment API'}</strong><small>Token tidak disimpan di database dan tidak ditampilkan di browser. Gunakan bot DOMPIS yang sama dengan V2.</small></div>
+			<form class="alert-settings-form" onsubmit={saveAlertSettings}>
+				<label class="toggle-row"><input type="checkbox" bind:checked={alertSettings.enabled} /><span><strong>Aktifkan notifikasi Telegram</strong><small>Alert baru, pengingat berkala, dan notifikasi saat kondisi pulih.</small></span></label>
+				<div class="alert-fields">
+					<label for="alert-chat">Chat ID Telegram<input id="alert-chat" bind:value={alertSettings.telegramChatId} maxlength="128" autocomplete="off" placeholder="Contoh: -100… atau ID pengguna" /></label>
+					<label for="open-stale">Open dianggap terlambat (menit)<input id="open-stale" bind:value={alertSettings.openStaleMinutes} type="number" min="4" max="1440" step="1" /></label>
+					<label for="closed-stale">Closed dianggap terlambat (menit)<input id="closed-stale" bind:value={alertSettings.closedStaleMinutes} type="number" min="5" max="1440" step="1" /></label>
+					<label for="worker-stale">Heartbeat worker terlambat (detik)<input id="worker-stale" bind:value={alertSettings.workerStaleSeconds} type="number" min="45" max="3600" step="1" /></label>
+					<label for="repeat-alert">Pengingat ulang (menit)<input id="repeat-alert" bind:value={alertSettings.repeatMinutes} type="number" min="5" max="1440" step="1" /></label>
+				</div>
+				<label for="alert-password">Konfirmasi password superadmin<input id="alert-password" bind:value={alertPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label>
+				<div class="form-actions"><button class="primary-button" type="submit" disabled={alertBusy || !alertPassword}>{alertBusy ? 'Menyimpan…' : 'Simpan pengaturan alert'}</button><button class="secondary-button" type="button" onclick={sendTestAlert} disabled={alertBusy || !telegramConfigured || !alertSettings.telegramChatId}>Kirim pesan uji</button></div>
+			</form>
+			<div class="alert-history"><h3>Status setiap kondisi</h3><ul>{#each ['worker_missing', 'auth_paused', 'open_stale', 'closed_stale'] as key (key)}{@const item = alertState(key)}<li><strong>{alertLabel(key)} · {item?.active ? 'Aktif' : 'Normal'}</strong><span>{item?.active ? `Sejak ${formatTimestamp(item.firstDetectedAt)}` : 'Tidak ada kondisi alarm aktif'} · delivery terakhir {formatTimestamp(item?.lastNotifiedAt ?? null)}</span>{#if item?.lastDeliveryErrorCode}<small>Delivery terakhir gagal: {item.lastDeliveryErrorCode}</small>{/if}</li>{/each}</ul></div>
+			{#if alertStates.some((item) => item.alertKey === 'auth_paused' && item.active)}
+				<form class="recover-form" onsubmit={(event) => { event.preventDefault(); void recoverAuthGate(); }}><p>Gate menahan request karena provider mengembalikan 401. Pastikan credential NOSSA sudah diperbaiki pada environment worker sebelum membuka gate.</p><label for="recover-password">Password superadmin untuk membuka gate<input id="recover-password" bind:value={recoverPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label><button class="danger-button" type="submit" disabled={alertBusy || !recoverPassword}>{alertBusy ? 'Memulihkan…' : 'Buka kembali gate NOSSA'}</button></form>
+			{/if}
+			<p class="fine-print">Alert stale hanya berlaku ketika polling diaktifkan. Saat polling dijeda, ketiadaan request bukan gangguan. Jika API/server ikut mati, diperlukan monitor eksternal.</p>
+		</section>
+
 		<section class="panel inventory-panel" aria-labelledby="inventory-heading">
 			<div class="panel-heading"><div><h2 id="inventory-heading">Inventory ticket open lama</h2><p>Pemeriksaan bertahap tiket open dengan rentang historis 90 hari.</p></div>
 				{#if !status.inventory}<span class="inventory-state">Belum dimulai</span>{:else if status.inventory.nextCycleAt && status.inventory.nextCycleAt * 1000 > Date.now()}<span class="inventory-state">Menunggu jadwal berikutnya</span>{:else}<span class="inventory-state">Siklus berjalan</span>{/if}
@@ -359,6 +459,7 @@
 	.status-meta{display:flex;flex-direction:column;align-items:flex-end;gap:3px;color:var(--muted);font-size:11px}.status-meta strong{color:var(--text);font-variant-numeric:tabular-nums}
 	.control-grid{display:grid;grid-template-columns:1fr 1fr;gap:17px;margin-bottom:17px}
 	.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:21px}
+	.alert-panel{margin-bottom:17px}.alert-config-state{display:grid;gap:4px;padding:13px 15px;background:var(--canvas);border:1px solid var(--line);border-radius:10px;margin-bottom:17px}.alert-config-state span,.alert-config-state small,.alert-history li span,.alert-history li small{font-size:11px;color:var(--muted)}.alert-config-state strong{font-size:13px}.alert-settings-form{display:grid;gap:15px}.toggle-row{display:flex;align-items:flex-start;gap:11px;padding-bottom:14px;border-bottom:1px solid var(--line);cursor:pointer}.toggle-row input{margin-top:3px;accent-color:var(--primary)}.toggle-row span{display:grid;gap:4px}.toggle-row strong{font-size:12px}.toggle-row small{font-size:11px;color:var(--muted)}.alert-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.alert-fields label,.alert-settings-form>label:not(.toggle-row),.recover-form label{display:grid;gap:6px;font-size:11px;font-weight:650}.alert-fields input,.alert-settings-form>label:not(.toggle-row) input,.recover-form input{width:100%;min-width:0;background:var(--canvas);border:1px solid var(--line);border-radius:8px;padding:9px 10px;color:var(--text)}.alert-history{margin-top:20px;border-top:1px solid var(--line);padding-top:14px}.alert-history h3{font-size:13px;margin:0 0 10px}.alert-history ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}.alert-history li{display:grid;gap:4px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--danger-text) 35%,var(--line));border-radius:9px;background:color-mix(in srgb,var(--danger-text) 6%,var(--surface))}.alert-history li strong{font-size:12px}.recover-form{display:grid;gap:10px;margin-top:17px;padding:14px;background:color-mix(in srgb,var(--warning) 7%,var(--surface));border:1px solid color-mix(in srgb,var(--warning) 35%,var(--line));border-radius:10px}.recover-form p{font-size:11px;line-height:1.5;color:var(--muted);margin:0}
 	.panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:19px}.panel-heading h2{font-size:17px;letter-spacing:-.02em;margin:0 0 5px}
 	.cadence-list{display:flex;gap:32px;margin:0 0 20px}.cadence-list div{display:grid;gap:3px}.cadence-list dt,.run-metrics dt{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.cadence-list dd{font-weight:650;font-size:13px;margin:0;font-variant-numeric:tabular-nums}
 	.primary-button,.secondary-button,.danger-button{border:0;border-radius:8px;padding:10px 14px;font-size:12px;font-weight:700;cursor:pointer;transition:filter .15s ease,transform .15s ease}
@@ -372,8 +473,8 @@
 	.run-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}.run-section{padding:17px 0 19px;border-top:1px solid var(--line);min-width:0}.run-title{display:flex;align-items:center;justify-content:space-between;gap:12px}.run-title h3{font-size:13px;margin:0}.run-state{font-size:10px;font-weight:700;border-radius:20px;padding:4px 8px;background:var(--raised);color:var(--muted)}.run-state.run-success{color:var(--status-open);background:color-mix(in srgb,var(--status-open) 12%,var(--surface))}.run-state.run-warning{color:var(--warning);background:color-mix(in srgb,var(--warning) 12%,var(--surface))}.run-state.run-error{color:var(--danger-text);background:color-mix(in srgb,var(--danger-text) 12%,var(--surface))}
 	.run-time,.run-freshness,.empty-run{font-size:11px;color:var(--muted);margin:8px 0 12px}.run-freshness{margin-top:-7px}.run-stale{color:var(--warning)}.run-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 15px;margin:0}.run-metrics div{min-width:0}.run-metrics dd{font-size:13px;font-weight:650;font-variant-numeric:tabular-nums;margin:4px 0 0;overflow-wrap:anywhere}.run-error-code{font-size:10px;color:var(--danger-text);margin:13px 0 0;overflow-wrap:anywhere}.coverage-note{border-top:1px solid var(--line);padding-top:13px;margin:0;color:var(--muted);font-size:11px;line-height:1.55}
 	.notice,.message{padding:14px 16px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-size:12px;margin:0 0 16px}.access-denied p{color:var(--muted)}.access-denied a{color:var(--accent-text)}.message-success{color:var(--status-open)}.message-error{color:var(--danger-text)}
-	@media(max-width:850px){.sync-page{padding:24px 24px 42px}.control-grid{grid-template-columns:1fr}.run-grid{grid-template-columns:1fr 1fr}}
+	@media(max-width:850px){.sync-page{padding:24px 24px 42px}.control-grid{grid-template-columns:1fr}.run-grid{grid-template-columns:1fr 1fr}.alert-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 	@media(max-width:850px){.runtime-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.inventory-grid{grid-template-columns:1fr 1fr}}
-	@media(max-width:600px){.sync-page{padding:20px 15px 34px}.page-heading{align-items:flex-start;flex-direction:column}.refresh-button{align-self:flex-end}.status-strip{align-items:flex-start;flex-direction:column}.status-meta{align-items:flex-start}.cadence-list{gap:20px}.rate-input-row{flex-wrap:wrap}.rate-input-row input{flex:1;max-width:none}.rate-input-row span{margin-right:0}.rate-input-row button{width:100%}.run-grid{grid-template-columns:1fr}.run-section{padding:15px 0}.runs-heading{align-items:flex-start;flex-direction:column}.runtime-grid,.inventory-grid{grid-template-columns:1fr 1fr}.panel{padding:16px}.runtime-panel .panel-heading,.inventory-panel .panel-heading,.activity-panel .panel-heading{align-items:flex-start;flex-direction:column}}
+	@media(max-width:600px){.sync-page{padding:20px 15px 34px}.page-heading{align-items:flex-start;flex-direction:column}.refresh-button{align-self:flex-end}.status-strip{align-items:flex-start;flex-direction:column}.status-meta{align-items:flex-start}.cadence-list{gap:20px}.rate-input-row{flex-wrap:wrap}.rate-input-row input{flex:1;max-width:none}.rate-input-row span{margin-right:0}.rate-input-row button{width:100%}.run-grid{grid-template-columns:1fr}.run-section{padding:15px 0}.runs-heading{align-items:flex-start;flex-direction:column}.runtime-grid,.inventory-grid,.alert-fields{grid-template-columns:1fr}.panel{padding:16px}.runtime-panel .panel-heading,.inventory-panel .panel-heading,.activity-panel .panel-heading,.alert-panel .panel-heading{align-items:flex-start;flex-direction:column}}
 	@media(prefers-reduced-motion:reduce){.primary-button,.secondary-button,.danger-button{transition:none}.primary-button:hover,.secondary-button:hover,.danger-button:hover{transform:none}}
 </style>

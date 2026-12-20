@@ -560,6 +560,38 @@ export const syncWorkerHeartbeats = pgTable('sync_worker_heartbeats', {
 	workerUptimeSeconds: integer('worker_uptime_seconds').notNull().default(0)
 }, (table) => [check('sync_worker_heartbeat_singleton_check', sql`${table.singleton}`)]);
 
+/** Superadmin-managed watchdog policy. Telegram token is process secret and never stored here. */
+export const syncAlertSettings = pgTable('sync_alert_settings', {
+	id: id(),
+	singleton: boolean('singleton').notNull().default(true).unique(),
+	enabled: boolean('enabled').notNull().default(false),
+	telegramChatId: text('telegram_chat_id'),
+	openStaleMinutes: integer('open_stale_minutes').notNull().default(10),
+	closedStaleMinutes: integer('closed_stale_minutes').notNull().default(15),
+	workerStaleSeconds: integer('worker_stale_seconds').notNull().default(90),
+	repeatMinutes: integer('repeat_minutes').notNull().default(30),
+	updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+	updatedAt: timestamptz('updated_at').notNull().defaultNow()
+}, (table) => [
+	check('sync_alert_settings_singleton_check', sql`${table.singleton}`),
+	check('sync_alert_settings_open_stale_check', sql`${table.openStaleMinutes} BETWEEN 4 AND 1440`),
+	check('sync_alert_settings_closed_stale_check', sql`${table.closedStaleMinutes} BETWEEN 5 AND 1440`),
+	check('sync_alert_settings_worker_stale_check', sql`${table.workerStaleSeconds} BETWEEN 45 AND 3600`),
+	check('sync_alert_settings_repeat_check', sql`${table.repeatMinutes} BETWEEN 5 AND 1440`),
+	check('sync_alert_settings_chat_check', sql`${table.telegramChatId} IS NULL OR length(btrim(${table.telegramChatId})) BETWEEN 1 AND 128`)
+]);
+
+/** Durable deduplication and delivery status for each watchdog condition. */
+export const syncAlertStates = pgTable('sync_alert_states', {
+	alertKey: text('alert_key').primaryKey(),
+	active: boolean('active').notNull().default(false),
+	firstDetectedAt: timestamptz('first_detected_at'),
+	lastNotifiedAt: timestamptz('last_notified_at'),
+	lastAttemptAt: timestamptz('last_attempt_at'),
+	lastDeliveryErrorCode: text('last_delivery_error_code'),
+	updatedAt: timestamptz('updated_at').notNull().defaultNow()
+}, (table) => [check('sync_alert_states_key_check', sql`${table.alertKey} IN ('worker_missing','auth_paused','open_stale','closed_stale')`)]);
+
 export const syncQuarantine = pgTable('sync_quarantine', {
 	id: id(),
 	runId: uuid('run_id').notNull().references(() => syncRuns.id),

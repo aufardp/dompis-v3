@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, gt, sql } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
 import { appendAuditEvent, database, readSyncControl, readSyncWorkerHeartbeat, schema, updateSyncControlRow } from '@dompis/db';
 import { validateMutationSecurity } from './auth';
@@ -100,9 +100,9 @@ async function loadLatestRun(databaseConnection: SyncControlDatabase, stream: 'o
 		retryAfterCount: schema.syncRuns.retryAfterCount,
 		circuitOpenCount: schema.syncRuns.circuitOpenCount,
 		authPauseCount: schema.syncRuns.authPauseCount
-	}).from(schema.syncRuns).where(eq(schema.syncRuns.stream, stream)).orderBy(desc(schema.syncRuns.startedAt)).limit(1), databaseConnection.select({
+	}).from(schema.syncRuns).where(and(eq(schema.syncRuns.stream, stream), eq(schema.syncRuns.origin, 'scheduled_poll'))).orderBy(desc(schema.syncRuns.startedAt)).limit(1), databaseConnection.select({
 		lastSuccessfulAt: schema.syncRuns.finishedAt
-	}).from(schema.syncRuns).where(and(eq(schema.syncRuns.stream, stream), eq(schema.syncRuns.status, 'succeeded')))
+	}).from(schema.syncRuns).where(and(eq(schema.syncRuns.stream, stream), eq(schema.syncRuns.origin, 'scheduled_poll'), gt(schema.syncRuns.httpSuccesses, 0)))
 		.orderBy(desc(schema.syncRuns.finishedAt)).limit(1)]);
 	const lastSuccessfulAt = success?.lastSuccessfulAt ?? null;
 	if (!run) return null;

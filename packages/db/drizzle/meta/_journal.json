@@ -218,6 +218,13 @@
       "when": 1797585000000,
       "tag": "0030_organization_admin_rename",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797778312575,
+      "tag": "0031_fuzzy_khan",
+      "breakpoints": true
     }
   ]
 }

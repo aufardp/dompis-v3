@@ -1,5 +1,16 @@
 # Handover — chronological append-only agent log
 
+## 2026-12-20 — Watchdog sinkronisasi dan alert Telegram superadmin
+
+- Permintaan: monitoring proaktif karena polling NOSSA berhenti lama tanpa alert; gunakan bot Telegram DOMPIS V2 dan kelola pengaturan dari web superadmin.
+- API watchdog berjalan dalam proses API yang sudah ada, tiap 30 detik. Ia memeriksa heartbeat worker, gate 401/auth pause, serta waktu request upstream sukses untuk scheduled open/closed polling. Review manual tidak lagi menutupi run rutin di kartu latest run. Kondisi hanya alarm saat polling diaktifkan; pause terencana menonaktifkan kondisi stale.
+- UI Admin → Sinkronisasi menambahkan enable/disable alert, Chat ID, ambang open/closed/heartbeat, repeat interval, pesan uji, dan state/delivery aktif. Perubahan setting meminta password superadmin dan CSRF/permission; token tidak pernah masuk database atau UI. Aksi buka gate auth-paused juga tersedia dari UI dengan reauth password dan audit; aksi menolak lease provider yang masih aktif. Token di environment API `TELEGRAM_BOT_TOKEN` harus dipasang manual. Pengiriman memakai HTTPS Bot API `sendMessage`; API tidak membaca updates sehingga bot V2 tetap memakai prosesnya sendiri.
+- Database: Drizzle migration 0031 menambahkan singleton `sync_alert_settings`, state dedupe `sync_alert_states`, seed settings disabled, dan grant API minimum termasuk SELECT kolom gate. Migration dibuat, belum diaplikasikan ke database lokal/production. Tidak ada command production atau perubahan data yang dilakukan.
+- Verifikasi: `bun run build:api` lulus; `bun run typecheck:web` lulus (0 error/warning); `git diff --check` lulus. API typecheck tidak lagi menunjukkan error pada kode baru tetapi tetap gagal pada enam TS2345 lama di `packages/db/src/nossa-ticket-writer.test.ts` (baris 48–66). Tidak menjalankan test suite atau browser screenshot QA. Impeccable context/craft-floor sudah dibaca; hook berhenti memberi hint setelah banyak edit, tidak ada issue design bernomor yang disuppress.
+- Batas/risiko: notifikasi memerlukan migrasi 0031, satu API process aktif, dan token bot valid. Jika API/server ikut mati, loop dalam API tidak bisa mengirim alert; gunakan monitor eksternal untuk kegagalan host/API. Pengaturan alert nonaktif sampai superadmin mengisi chat ID, set token pada API env, kirim pesan uji, dan mengaktifkannya. Belum deploy.
+- File: `apps/api/src/sync-alerts.ts`, `apps/api/src/index.ts`, `apps/api/src/app.ts`, `apps/api/src/sync-control.ts`, `apps/web/src/routes/admin/sync/+page.svelte`, schema/migration 0031, metadata Drizzle, Deployment-aaPanel-Proxmox, dan Handover.
+- Hook design: tidak ada finding yang dipersist sebagai suppression. Tidak ada issue finding yang dibiarkan terbuka pada perubahan halaman.
+
 ## 2026-12-18 08:09 UTC — Rapikan panel detail organisasi
 
 - Temuan hook: border aksen hanya di sisi panel detail unit.

@@ -11,6 +11,7 @@ import { createAuditRoutes } from './audit';
 import { createOrganizationMoveRoutes } from './organization-move';
 import { createOrganizationAdminRoutes } from './organization-admin';
 import { createSyncControlRoutes } from './sync-control';
+import { createSyncAlertRoutes } from './sync-alerts';
 import { createReportRoutes } from './reports';
 import { createNossaIncidentBatchRoutes } from './nossa-incident-batches';
 import { parseTicketCursorSecret } from './ticket-cursor';
@@ -119,6 +120,7 @@ export function createApp() {
 		.use(createOrganizationMoveRoutes(database, appOrigin))
 		.use(createOrganizationAdminRoutes(database, appOrigin))
 		.use(createSyncControlRoutes(database, appOrigin))
+		.use(createSyncAlertRoutes(database, appOrigin))
 		.use(createNossaIncidentBatchRoutes(database, appOrigin))
 		.onStop(async () => {
 			await closeDatabase();

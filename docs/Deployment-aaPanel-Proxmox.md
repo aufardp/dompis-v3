@@ -93,9 +93,12 @@ API_PORT=3000
 DATABASE_POOL_MAX=4
 SEMESTA_EXPORT_DIR=/var/lib/dompis/semesta-exports
 # TICKET_CURSOR_SECRET=<stable 64-character hex value from openssl rand -hex 32>
+# TELEGRAM_BOT_TOKEN=<token bot DOMPIS; secret, hanya dibaca proses API>
 ```
 
-Gunakan password acak dari password manager/secret manager. Jangan menambahkan `MIGRATION_DATABASE_URL`, kredensial pgAdmin, atau `QOSMIC_API_KEY` ke service API. `DATABASE_POOL_MAX=4` mempertahankan default konservatif; kapasitas produksi perlu diukur pada VPS.
+Gunakan password acak dari password manager/secret manager. Jangan menambahkan `MIGRATION_DATABASE_URL`, kredensial pgAdmin, atau `QOSMIC_API_KEY` ke service API. `TELEGRAM_BOT_TOKEN` memakai token bot DOMPIS yang telah ada; jangan menaruhnya pada UI, database, Git, atau log. Chat ID dan ambang alert disimpan dan dikelola oleh superadmin di Admin → Sinkronisasi. Jika bot V2 memakai token yang sama, endpoint V3 hanya mengirim `sendMessage` dan tidak mengambil updates. `DATABASE_POOL_MAX=4` mempertahankan default konservatif; kapasitas produksi perlu diukur pada VPS.
+
+Migration `0031_fuzzy_khan.sql` menambahkan konfigurasi/state watchdog dan grant kolom gate minimum yang diperlukan untuk monitoring serta pemulihan 401 dari UI. Terapkan dengan migrator hanya sesudah backup dan identity check database sesuai prosedur migrasi. Setelah build/deploy dan restart API, buka Admin → Sinkronisasi, isi Chat ID, tentukan ambang, uji pesan, lalu aktifkan alert. Worker tidak memerlukan token Telegram dan tidak perlu runtime tambahan.
 
 `TICKET_CURSOR_SECRET` wajib di production. Buat sekali dengan `openssl rand -hex 32`, simpan di secret manager atau file environment API dengan mode terbatas, lalu gunakan nilai yang sama untuk semua instance API. Pertahankan nilainya saat restart dan deploy; menggantinya membatalkan cursor halaman yang sedang aktif. Readiness mengembalikan `ticket_cursor_secret_not_configured` atau `ticket_cursor_secret_invalid` jika key belum disetel dengan benar.
 
