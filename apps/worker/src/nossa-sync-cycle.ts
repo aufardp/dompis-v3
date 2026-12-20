@@ -14,6 +14,7 @@ export interface NossaSyncCycleInput {
 	readonly sourceEndpoint: NossaWindowResource;
 	readonly request: Omit<NossaPageFetchInput, 'offset'>;
 	readonly fetchPage: NossaPageFetcher;
+	readonly exactIncidentOnly?: boolean;
 	readonly discovery?: {
 		readonly mode: 'shadow' | 'canary';
 		readonly fetch: () => Promise<NossaPageFetchResult>;
@@ -179,9 +180,12 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 	const rejections = scan.rejections.map(({ incident, reason, fingerprint }) => ({
 		...(incident === null ? {} : { incident }), reason, fingerprint
 	}));
-	const batch = await write(scan.observations, rejections, true);
+	const observations = input.exactIncidentOnly
+		? scan.observations.filter(row => row.incident === input.request.incident)
+		: scan.observations;
+	const batch = await write(observations, rejections, true);
 	for (const row of batch.observations) headIncidents.delete(row.incident);
-	return { ...scan, pagesFetched: scan.pagesFetched + headPages, projected: batch.observations.length + (head?.committed ?? 0),
+	return { ...scan, observations, pagesFetched: scan.pagesFetched + headPages, projected: batch.observations.length + (head?.committed ?? 0),
 		rejected: rejections.length + (head?.mode === 'canary' ? head.rejected : 0),
 		...(head ? { discovery: { ...head, outsideScan: headIncidents.size } } : {}),
 		firstPageToCommitMs: firstPageAt === undefined || batch.firstCommitAt === undefined ? null : Math.round(batch.firstCommitAt - firstPageAt),

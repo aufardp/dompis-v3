@@ -138,6 +138,29 @@ function toDatabaseRow(row: Readonly<Record<string, unknown>>): Readonly<Record<
 	return databaseRow;
 }
 
+function statusClock(value: unknown): number | null {
+	const time = value instanceof Date ? value.getTime() : typeof value === 'string' ? Date.parse(value) : NaN;
+	return Number.isFinite(time) ? time : null;
+}
+
+export function acceptNossaWatchedStatus(previous: Readonly<Record<string, unknown>> | null, observation: NossaTicketWriteObservation): boolean {
+	if (!previous) return true;
+	const before = statusClock(previous.statusAt);
+	const incoming = statusClock(observation.fields.statusAt);
+	if (incoming !== null && before !== null && (incoming < before ||
+		(incoming === before && previous.status !== observation.status))) return false;
+	const terminalTransition = previous.status !== observation.status &&
+		(previous.status === 'CLOSED' || observation.status === 'CLOSED');
+	if (!terminalTransition) {
+		const savedUpdate = statusClock(previous.sourceUpdatedAt);
+		const sourceUpdate = statusClock(observation.fields.sourceUpdatedAt);
+		return previous.status !== observation.status || (incoming !== null && before !== null && incoming > before) ||
+			savedUpdate === null || sourceUpdate === null || sourceUpdate >= savedUpdate;
+	}
+	if (incoming === null) return before === null && observation.status === 'CLOSED';
+	return before === null || incoming > before;
+}
+
 /** Apply a bounded canonical batch under the migration/sync writer lock. This function never advances coverage. */
 export async function writeNossaTicketBatch(
 	database: SQL,
@@ -149,17 +172,30 @@ export async function writeNossaTicketBatch(
 		if (!lock?.acquired) throw new Error('ticket_writer_busy');
 		const [run] = await transaction`SELECT id FROM public.sync_runs WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' FOR UPDATE`;
 		if (!run) throw new Error('nossa_sync_run_not_running');
-		const existingRows = await transaction`SELECT to_jsonb(t) AS ticket_state FROM public.tickets t WHERE t.incident = ANY(${incidents}::text[]) FOR UPDATE`;
+		const existingRows = await transaction`SELECT to_jsonb(t) AS ticket_state, w.ticket_id IS NOT NULL AS watched FROM public.tickets t LEFT JOIN public.nossa_ticket_watch w ON w.ticket_id=t.id WHERE t.incident = ANY(${incidents}::text[]) FOR UPDATE OF t`;
 		const existingByIncident = new Map<string, Readonly<Record<string, unknown>>>();
+		const watched = new Set<string>();
 		for (const row of existingRows) {
 			const state = camelizeTicketState(row.ticket_state);
 			const incident = state.incident;
 			if (typeof incident !== 'string') throw new Error('invalid_nossa_ticket_state');
 			existingByIncident.set(incident, state);
+			if (row.watched) watched.add(incident);
 		}
 
 		const observedAt = new Date();
-		const mergedRows = input.observations.map((observation) => {
+		const accepted = input.observations.filter((observation) => {
+			const previous = existingByIncident.get(observation.incident) ?? null;
+			const inScope = watched.has(observation.incident) || previous?.lifecycle === 'open' ||
+				previous?.lifecycle === 'unknown' || previous?.status === 'CLOSED';
+			return !inScope || acceptNossaWatchedStatus(previous, observation);
+		});
+		if (accepted.length === 0) {
+			await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},
+				fetched=fetched+${incidents.length},unchanged=unchanged+${incidents.length} WHERE id=${input.runId}::uuid`;
+			return { inserted: 0, updated: 0, unchanged: incidents.length, revision: null, revisionAdvanced: false };
+		}
+		const mergedRows = accepted.map((observation) => {
 			const previous = existingByIncident.get(observation.incident) ?? null;
 			const merged = mergeNossaTicketObservation(previous, observation, (state) => ({ ...input.derive(state) }));
 			const code = normalizeNossaWorkzoneCode(merged.sourceWorkzone);
@@ -211,7 +247,28 @@ export async function writeNossaTicketBatch(
 		}>;
 		const inserted = returned.filter((row) => !existingByIncident.has(String(row.incident))).length;
 		const updated = returned.length - inserted;
-		const unchanged = rows.length - returned.length;
+		const unchanged = incidents.length - returned.length;
+		const verified = accepted.map(observation => ({
+			incident: observation.incident,
+			terminal: observation.status === 'CLOSED' && statusClock(observation.fields.statusAt) !== null,
+			confirmable: observation.status !== 'CLOSED' || statusClock(observation.fields.statusAt) !== null
+		}));
+		// Verification metadata is independent of content version and SSE notifications.
+		await transaction.unsafe(`WITH verified AS MATERIALIZED (
+			SELECT t.id, t.lifecycle, v.terminal, v.confirmable
+			FROM jsonb_to_recordset($1::jsonb) AS v(incident text,terminal boolean,confirmable boolean)
+			JOIN public.tickets t ON t.incident=v.incident
+			WHERE t.incident ~ '^[A-Z0-9_-]{1,32}$'
+		), closed AS (
+			DELETE FROM public.nossa_ticket_watch w USING verified v
+			WHERE w.ticket_id=v.id AND v.terminal
+		)
+		INSERT INTO public.nossa_ticket_watch (ticket_id,due_at,verified_at)
+		SELECT v.id, transaction_timestamp()+interval '1 day', transaction_timestamp()
+		FROM verified v LEFT JOIN public.nossa_ticket_watch w ON w.ticket_id=v.id
+		WHERE NOT v.terminal AND v.confirmable AND (v.lifecycle IN ('open','unknown') OR w.ticket_id IS NOT NULL)
+		ON CONFLICT (ticket_id) DO UPDATE SET due_at=EXCLUDED.due_at,verified_at=EXCLUDED.verified_at,
+			failures=0,reason=NULL`, [verified]);
 		if (returned.length > 0) {
 			const events = returned.flatMap((row) => {
 				const previous = existingByIncident.get(String(row.incident));
@@ -233,11 +290,11 @@ export async function writeNossaTicketBatch(
 			const [revision] = await transaction`INSERT INTO public.sync_revision(singleton,revision) VALUES(true,1) ON CONFLICT(singleton) DO UPDATE SET revision=public.sync_revision.revision+1,updated_at=transaction_timestamp() RETURNING revision`;
 			if (!revision) throw new Error('nossa_sync_revision_update_failed');
 			await transaction`SELECT pg_notify('tickets_changed',${String(revision.revision)})`;
-			const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${rows.length},inserted=inserted+${inserted},updated=updated+${updated},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
+			const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${incidents.length},inserted=inserted+${inserted},updated=updated+${updated},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
 			if (updatedRun.length !== 1) throw new Error('nossa_sync_run_changed');
 			return { inserted, updated, unchanged, revision: Number(revision.revision), revisionAdvanced: true };
 		}
-		const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${rows.length},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
+		const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${incidents.length},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
 		if (updatedRun.length !== 1) throw new Error('nossa_sync_run_changed');
 		return { inserted, updated, unchanged, revision: null, revisionAdvanced: false };
 	});

@@ -7119,3 +7119,18 @@ Verifikasi lokal melalui `bun run typecheck:worker`, 31 tes unit sync-cycle/sync
 - Menerapkan migration pada PostgreSQL lokal `dompis_v3` menggunakan role migrator `pakbreng`; journal mencatat id 31/timestamp 1797585000000. Pemeriksaan pasca-migrasi mengonfirmasi UPDATE `name` dan `updated_at` tersedia pada areas, regions, branches, service_areas, dan workzones. Production tidak disentuh.
 - Verifikasi: `git diff --check` lulus. Tidak menjalankan test/build atau mengirim request edit dengan sesi pengguna. Jika UI masih 500, pastikan API lokal terhubung ke database lokal yang sama.
 - Keamanan: request yang dibagikan memuat cookie sesi/token. Jangan gunakan atau catat nilainya; pemilik sebaiknya logout/revoke sesi yang terpapar.
+
+## Diagnosis konfigurasi Telegram
+API membedakan token kosong dan format tidak valid setelah trim. Halaman Sinkronisasi menunjukkan kegagalan baca terpisah dan menjaga isian saat refresh 15 detik. Tidak mengakses token atau server produksi. Tidak ada perubahan skema.
+
+## 2026-12-20 — Rancangan pemantauan tiket sampai status CLOSED
+
+Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali superadmin dan uji penerimaan dicatat di [Sync-Reconciliation.md](synchronization/Sync-Reconciliation.md) dan dirujuk dari Sync-Engine.md. Tahap berikutnya adalah menguji perilaku worker terhadap kriteria tersebut sebelum rollout. Perubahan pada entri ini hanya dokumentasi.
+
+## 2026-12-21 — Implementasi rekonsiliasi NOSSA sampai CLOSED
+
+- Worker yang sama menjalankan antrean tiket dengan lease, jadwal retry, dan pemulihan rentang perubahan. Polling open/closed tetap mendapat prioritas. Antrean batch manual menunda gate/circuit yang menolak request dan mencatat percobaan HTTP berdasarkan telemetry.
+- Writer mengonfirmasi verifikasi dalam transaksi yang sama dengan observasi, termasuk replay tanpa perubahan isi. Tiket dipantau sampai CLOSED dengan waktu status sumber yang dapat diterima. Status konflik yang lebih tua atau berubah pada waktu yang sama ditahan, dan reopen yang lebih baru dapat mendaftarkan tiket kembali. Lookup pemantauan hanya memakai incident yang sama.
+- Migrasi 0032–0033 menambah antrean dan state gap, memasang grant terpisah, dan menyediakan kondisi Telegram untuk verifikasi terlambat. Panel Admin → Sinkronisasi memiliki metrik, progres gap, serta kontrol aktif/jeda dengan password superadmin dan audit. Fitur pemeriksaan tambahan dijeda pada pemasangan awal.
+- Verifikasi lokal memakai PostgreSQL 18 disposable dan fixture sintetis. Suite NOSSA, gate, writer, dan akses superadmin lulus 80 tes. Uji ulang versi akhir dan klasifikasi lifecycle lulus 30 tes. Typecheck API/web/worker, build API/web, pemeriksaan schema Drizzle, dan git diff --check lulus. Pada 100.000 tiket sintetis yang belum jatuh tempo, EXPLAIN ANALYZE memakai index due dengan 3 shared buffer hits dan eksekusi 0,029 ms.
+- Deploy perlu menerapkan kedua migrasi sebelum restart API/worker dan aktivasi dari panel. Cakupan gap tetap observasional, dengan subrentang ambigu disimpan untuk verifikasi. Laju pemulihan produksi dan pengiriman Telegram nyata belum diukur. Tidak menjalankan request NOSSA live, mengubah database kerja, atau deploy.

@@ -225,6 +225,20 @@
       "when": 1797778312575,
       "tag": "0031_fuzzy_khan",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797786142469,
+      "tag": "0032_jazzy_the_spike",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797786423016,
+      "tag": "0033_typical_electro",
+      "breakpoints": true
     }
   ]
 }

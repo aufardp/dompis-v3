@@ -33,7 +33,7 @@ export { classifyTicketTypeCandidate } from './ticket-type-candidate';
 export type { TicketTypeCandidate, TicketTypeFacts } from './ticket-type-candidate';
 export { classifyTicketKpiSegment } from './ticket-kpi-segment';
 export type { TicketKpiSegment, TicketKpiSegmentFacts } from './ticket-kpi-segment';
-export { classifyTicketLifecycle, isTicketReopen } from './ticket-lifecycle';
+export { classifyTicketLifecycle, isTicketReopen, OPEN_TICKET_STATUSES } from './ticket-lifecycle';
 export type { TicketLifecycle } from './ticket-lifecycle';
 export { decideNossaTicketRefresh } from './nossa-ticket-refresh';
 export type { NossaTicketIdentity, NossaTicketRefreshDecision } from './nossa-ticket-refresh';

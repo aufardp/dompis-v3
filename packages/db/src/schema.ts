@@ -16,6 +16,7 @@ import {
 	text,
 	timestamp,
 	unique,
+	uniqueIndex,
 	uuid,
 	varchar
 } from 'drizzle-orm/pg-core';
@@ -590,7 +591,7 @@ export const syncAlertStates = pgTable('sync_alert_states', {
 	lastAttemptAt: timestamptz('last_attempt_at'),
 	lastDeliveryErrorCode: text('last_delivery_error_code'),
 	updatedAt: timestamptz('updated_at').notNull().defaultNow()
-}, (table) => [check('sync_alert_states_key_check', sql`${table.alertKey} IN ('worker_missing','auth_paused','open_stale','closed_stale')`)]);
+}, (table) => [check('sync_alert_states_key_check', sql`${table.alertKey} IN ('worker_missing','auth_paused','open_stale','closed_stale','reconciliation_stale')`)]);
 
 export const syncQuarantine = pgTable('sync_quarantine', {
 	id: id(),
@@ -622,3 +623,37 @@ export const auditEvents = pgTable('audit_events', {
 	metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
 	createdAt: timestamptz('created_at').notNull().defaultNow()
 }, (table) => [index('audit_events_date').on(table.createdAt.desc(), table.id.desc())]);
+
+export const nossaReconciliation = pgTable('nossa_reconciliation', {
+	id: id(),
+	singleton: boolean('singleton').notNull().default(true).unique(),
+	enabled: boolean('enabled').notNull().default(false),
+	seedAfter: uuid('seed_after'),
+	seedComplete: boolean('seed_complete').notNull().default(false),
+	gapCheckedAt: timestamptz('gap_checked_at')
+}, (table) => [check('nossa_reconciliation_singleton_check', sql`${table.singleton}`)]);
+
+export const nossaTicketWatch = pgTable('nossa_ticket_watch', {
+	ticketId: uuid('ticket_id').primaryKey().references(() => tickets.id, { onDelete: 'cascade' }),
+	dueAt: timestamptz('due_at').notNull().defaultNow(),
+	verifiedAt: timestamptz('verified_at'),
+	attempts: integer('attempts').notNull().default(0),
+	failures: integer('failures').notNull().default(0),
+	reason: text('reason'),
+	leaseToken: uuid('lease_token'),
+	leaseUntil: timestamptz('lease_until')
+}, (table) => [index('nossa_ticket_watch_due_idx').on(table.dueAt, table.ticketId)]);
+
+export const nossaRecoveryWindows = pgTable('nossa_recovery_windows', {
+	id: id(),
+	stream: text('stream').notNull(),
+	startAt: timestamptz('start_at').notNull(),
+	endAt: timestamptz('end_at').notNull(),
+	cursorAt: timestamptz('cursor_at').notNull(),
+	widthSeconds: integer('width_seconds').notNull().default(3600),
+	retryAt: timestamptz('retry_at'),
+	unresolved: jsonb('unresolved').notNull().default(sql`'[]'::jsonb`)
+}, (table) => [
+	uniqueIndex('nossa_recovery_window_stream_end_idx').on(table.stream, table.endAt),
+	check('nossa_recovery_window_stream_check', sql`${table.stream} IN ('open','closed')`)
+]);

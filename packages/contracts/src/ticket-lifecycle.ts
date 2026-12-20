@@ -1,8 +1,7 @@
 export const TICKET_LIFECYCLE_RULE_VERSION = 'ticket-lifecycle-v1';
 
-const openTicketStatuses: ReadonlySet<string> = new Set([
-	'NEW', 'DRAFT', 'ANALYSIS', 'PENDING', 'BACKEND'
-]);
+export const OPEN_TICKET_STATUSES = ['NEW', 'DRAFT', 'ANALYSIS', 'PENDING', 'BACKEND'] as const;
+const openTicketStatuses: ReadonlySet<string> = new Set(OPEN_TICKET_STATUSES);
 
 const closedTicketStatuses: ReadonlySet<string> = new Set([
 	'FINALCHECK', 'RESOLVED', 'MEDIACARE', 'SALAMSIM', 'CLOSED'

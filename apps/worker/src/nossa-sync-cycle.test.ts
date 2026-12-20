@@ -109,7 +109,7 @@ test.each([
 	expect(writes[0]).toMatchObject({ sourceEndpoint: resource, stream, observations: [{ incident: baseRow.Incident, status }] });
 });
 
-test('ingests parent fallback children from both endpoints without creating a parent ticket', async () => {
+test.each([false, true])('applies the requested GAMAS parent lookup policy (exact only: %s)', async (exactIncidentOnly) => {
 	const parent = 'INC-PARENT';
 	const children = ['INC-CHILD-1', 'INC-CHILD-2'];
 	const fallbackResponse = {
@@ -129,7 +129,7 @@ test('ingests parent fallback children from both endpoints without creating a pa
 		const writes: Array<{ sourceEndpoint: string; stream: string; observations: readonly { incident: string; fields: Readonly<Record<string, unknown>> }[] }> = [];
 		const result = await runNossaSyncCycle({
 			runId: '00000000-0000-4000-8000-000000000001',
-			stream: resource === 'nossa' ? 'open' : 'closed', sourceEndpoint: resource,
+			stream: resource === 'nossa' ? 'open' : 'closed', sourceEndpoint: resource, exactIncidentOnly,
 			request: { baseUrl: 'https://bridge.example', resource, incident: parent, limit: 100,
 				dateFrom: '2026-12-07', dateTo: '2026-12-07' },
 			fetchPage: (request) => fetchNossaWindowPage(request, {
@@ -140,6 +140,11 @@ test('ingests parent fallback children from both endpoints without creating a pa
 			onRejected: async () => {}
 		});
 
+		if (exactIncidentOnly) {
+			expect(result).toMatchObject({ scanState: 'observed_end', observations: [], projected: 0 });
+			expect(writes).toEqual([]);
+			continue;
+		}
 		expect(result).toMatchObject({ scanState: 'observed_end', projected: 2, rejected: 0, checkpointEligible: false });
 		expect(writes).toHaveLength(1);
 		expect(writes[0]).toMatchObject({

@@ -142,3 +142,11 @@ GRANT SELECT (id, stream) ON sync_runs TO dompis_archive_writer;
 GRANT SELECT ON ticket_legacy_archive TO dompis_backup_operator;
 
 COMMIT;
+
+GRANT SELECT, UPDATE (seed_after, seed_complete, gap_checked_at) ON public.nossa_reconciliation TO dompis_worker;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.nossa_ticket_watch TO dompis_worker;
+GRANT SELECT, INSERT, UPDATE ON public.nossa_recovery_windows TO dompis_worker;
+GRANT SELECT, UPDATE (enabled) ON public.nossa_reconciliation TO dompis_api;
+GRANT SELECT (due_at, verified_at, reason, lease_until) ON public.nossa_ticket_watch TO dompis_api;
+GRANT SELECT ON public.nossa_recovery_windows TO dompis_api;
+GRANT SELECT (lease_until) ON public.sync_request_gate TO dompis_api;

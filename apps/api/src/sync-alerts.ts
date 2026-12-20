@@ -8,14 +8,26 @@ import { createPermissionGuard } from './permission-guard';
 type Db = BunSQLDatabase<typeof schema>;
 type WatchdogDb = Pick<Db, 'select' | 'insert' | 'update'>;
 const errorSchema = t.Object({ error: t.String() });
+const reconciliationSchema = t.Object({
+	enabled: t.Boolean(), seedComplete: t.Boolean(), due: t.Number(), unverified: t.Number(),
+	oldestVerifiedAt: t.Nullable(t.Date()), verifiedLastHour: t.Number(),
+	deferred: t.Array(t.Object({ reason: t.String(), count: t.Number() })),
+	gaps: t.Array(t.Object({ stream: t.String(), startAt: t.Date(), endAt: t.Date(), cursorAt: t.Date(), unresolved: t.Number() }))
+});
 const telegramEndpoint = 'https://api.telegram.org/bot';
 
+function telegramTokenStatus() {
+	const token = Bun.env.TELEGRAM_BOT_TOKEN?.trim();
+	if (!token) return 'missing' as const;
+	return /^[0-9]{5,20}:[A-Za-z0-9_-]{20,}$/.test(token) ? 'configured' as const : 'invalid' as const;
+}
+
 function telegramConfigured(): boolean {
-	return typeof Bun.env.TELEGRAM_BOT_TOKEN === 'string' && /^[0-9]{5,20}:[A-Za-z0-9_-]{20,}$/.test(Bun.env.TELEGRAM_BOT_TOKEN);
+	return telegramTokenStatus() === 'configured';
 }
 
 async function sendTelegram(chatId: string, text: string): Promise<string | null> {
-	const token = Bun.env.TELEGRAM_BOT_TOKEN;
+	const token = Bun.env.TELEGRAM_BOT_TOKEN?.trim();
 	if (!token || !telegramConfigured()) return 'telegram_not_configured';
 	try {
 		const response = await fetch(`${telegramEndpoint}${token}/sendMessage`, {
@@ -34,6 +46,28 @@ async function readSettings(db: Pick<Db, 'select'>) {
 	const [row] = await db.select().from(schema.syncAlertSettings).where(eq(schema.syncAlertSettings.singleton, true)).limit(1);
 	if (!row) throw new Error('sync_alert_settings_missing');
 	return row;
+}
+
+async function readReconciliation(db: Pick<Db, 'select'>) {
+	const [control] = await db.select().from(schema.nossaReconciliation).where(eq(schema.nossaReconciliation.singleton, true));
+	if (!control) throw new Error('nossa_reconciliation_missing');
+	const watch = schema.nossaTicketWatch;
+	const [counts, deferred, gaps] = await Promise.all([
+		db.select({
+			due: sql<number>`count(*) FILTER (WHERE ${watch.dueAt} <= now())::int`,
+			unverified: sql<number>`count(*) FILTER (WHERE ${watch.verifiedAt} IS NULL)::int`,
+			oldestVerifiedAt: sql<Date | null>`min(${watch.verifiedAt})`.mapWith(watch.verifiedAt),
+			verifiedLastHour: sql<number>`count(*) FILTER (WHERE ${watch.verifiedAt} >= now()-interval '1 hour')::int`
+		}).from(watch),
+		db.select({ reason: sql<string>`${watch.reason}`, count: sql<number>`count(*)::int` }).from(watch)
+			.where(sql`${watch.reason} IS NOT NULL`).groupBy(watch.reason),
+		db.select({
+			stream: schema.nossaRecoveryWindows.stream, startAt: schema.nossaRecoveryWindows.startAt,
+			endAt: schema.nossaRecoveryWindows.endAt, cursorAt: schema.nossaRecoveryWindows.cursorAt,
+			unresolved: sql<number>`jsonb_array_length(${schema.nossaRecoveryWindows.unresolved})`
+		}).from(schema.nossaRecoveryWindows).orderBy(desc(schema.nossaRecoveryWindows.endAt)).limit(20)
+	]);
+	return { enabled: control.enabled, seedComplete: control.seedComplete, ...counts[0]!, deferred, gaps };
 }
 
 /** API-process watchdog: it keeps running when the separately managed worker dies. */
@@ -76,9 +110,18 @@ async function processSyncWatchdogTick(db: WatchdogDb): Promise<void> {
 		}
 	}
 
+	if (pollingEnabled) {
+		const [control] = await db.select({ enabled: schema.nossaReconciliation.enabled }).from(schema.nossaReconciliation);
+		if (control?.enabled) {
+			const [overdue] = await db.select({ dueAt: schema.nossaTicketWatch.dueAt }).from(schema.nossaTicketWatch)
+				.where(sql`${schema.nossaTicketWatch.dueAt} <= now()-interval '1 day'`).limit(1);
+			if (overdue) conditions.set('reconciliation_stale', 'Ada tiket yang melewati jadwal verifikasi lebih dari 24 jam. Periksa antrean rekonsiliasi.');
+		}
+	}
+
 	const states = await db.select().from(schema.syncAlertStates);
 	const byKey = new Map(states.map((state) => [state.alertKey, state]));
-	for (const key of ['worker_missing', 'auth_paused', 'open_stale', 'closed_stale']) {
+	for (const key of ['worker_missing', 'auth_paused', 'open_stale', 'closed_stale', 'reconciliation_stale']) {
 		const activeText = conditions.get(key);
 		const previous = byKey.get(key);
 		if (!activeText) {
@@ -117,15 +160,45 @@ export function startSyncWatchdog(db: Db | undefined): () => void {
 
 export function createSyncAlertRoutes(db: Db | undefined, appOrigin: string | undefined) {
 	return new Elysia({ name: 'dompis-sync-alerts' }).use(createPermissionGuard(db))
+		.get('/api/admin/nossa-reconciliation', async ({ authorization, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (!authorization.globalScope) { set.status = 403; return { error: 'global_scope_required' }; }
+			if (!db) { set.status = 503; return { error: 'reconciliation_unavailable' }; }
+			return readReconciliation(db);
+		}, { requirePermission: 'sync.manage', response: { 200: reconciliationSchema, 403: errorSchema, 503: errorSchema } })
+		.patch('/api/admin/nossa-reconciliation', async ({ authorization, body, cookie, request, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (validateMutationSecurity(request, cookie['__Host-dompis_csrf']?.value, appOrigin) !== 'allowed' || !authorization.globalScope) {
+				set.status = 403; return { error: 'forbidden' };
+			}
+			if (!db) { set.status = 503; return { error: 'reconciliation_unavailable' }; }
+			const [actor] = await db.select({ passwordHash: schema.users.passwordHash }).from(schema.users)
+				.where(and(eq(schema.users.id, authorization.userId), eq(schema.users.active, true))).limit(1);
+			if (!actor || !(await Bun.password.verify(body.currentPassword, actor.passwordHash))) {
+				set.status = 403; return { error: 'reauthentication_required' };
+			}
+			const requestId = set.headers['x-request-id'];
+			return db.transaction(async tx => {
+				const [updated] = await tx.update(schema.nossaReconciliation).set({ enabled: body.enabled })
+					.where(eq(schema.nossaReconciliation.singleton, true)).returning({ enabled: schema.nossaReconciliation.enabled });
+				if (!updated) throw new Error('nossa_reconciliation_missing');
+				await appendAuditEvent(tx, { actorId: authorization.userId, action: 'sync.reconciliation_changed', targetId: null,
+					requestId: typeof requestId === 'string' ? requestId : 'unknown', metadata: { enabled: updated.enabled } });
+				return updated;
+			});
+		}, { body: t.Object({ enabled: t.Boolean(), currentPassword: t.String({ minLength: 1, maxLength: 1024 }) }),
+			cookie: t.Cookie({ '__Host-dompis_csrf': t.Optional(t.String()) }), requirePermission: 'sync.manage',
+			response: { 200: t.Object({ enabled: t.Boolean() }), 403: errorSchema, 422: t.Object({ error: t.Literal('invalid_request'), requestId: t.String() }), 503: errorSchema } })
+
 		.get('/api/admin/sync-alerts', async ({ authorization, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			if (!db) { set.status = 503; return { error: 'sync_alerts_unavailable' as const }; }
 			if (!authorization.globalScope) { set.status = 403; return { error: 'global_scope_required' as const }; }
 			try {
 				const [settings, states] = await Promise.all([readSettings(db), db.select().from(schema.syncAlertStates)]);
-				return { settings: { enabled: settings.enabled, telegramChatId: settings.telegramChatId ?? '', openStaleMinutes: settings.openStaleMinutes, closedStaleMinutes: settings.closedStaleMinutes, workerStaleSeconds: settings.workerStaleSeconds, repeatMinutes: settings.repeatMinutes, updatedAt: settings.updatedAt }, telegramConfigured: telegramConfigured(), states };
+				return { settings: { enabled: settings.enabled, telegramChatId: settings.telegramChatId ?? '', openStaleMinutes: settings.openStaleMinutes, closedStaleMinutes: settings.closedStaleMinutes, workerStaleSeconds: settings.workerStaleSeconds, repeatMinutes: settings.repeatMinutes, updatedAt: settings.updatedAt }, telegramConfigured: telegramConfigured(), tokenStatus: telegramTokenStatus(), states };
 			} catch { set.status = 503; return { error: 'sync_alerts_unavailable' as const }; }
-		}, { requirePermission: 'sync.manage', response: { 200: t.Object({ settings: t.Object({ enabled: t.Boolean(), telegramChatId: t.String(), openStaleMinutes: t.Number(), closedStaleMinutes: t.Number(), workerStaleSeconds: t.Number(), repeatMinutes: t.Number(), updatedAt: t.Date() }), telegramConfigured: t.Boolean(), states: t.Array(t.Object({ alertKey: t.String(), active: t.Boolean(), firstDetectedAt: t.Nullable(t.Date()), lastNotifiedAt: t.Nullable(t.Date()), lastAttemptAt: t.Nullable(t.Date()), lastDeliveryErrorCode: t.Nullable(t.String()), updatedAt: t.Date() })) }), 403: errorSchema, 503: errorSchema } })
+		}, { requirePermission: 'sync.manage', response: { 200: t.Object({ settings: t.Object({ enabled: t.Boolean(), telegramChatId: t.String(), openStaleMinutes: t.Number(), closedStaleMinutes: t.Number(), workerStaleSeconds: t.Number(), repeatMinutes: t.Number(), updatedAt: t.Date() }), telegramConfigured: t.Boolean(), tokenStatus: t.String(), states: t.Array(t.Object({ alertKey: t.String(), active: t.Boolean(), firstDetectedAt: t.Nullable(t.Date()), lastNotifiedAt: t.Nullable(t.Date()), lastAttemptAt: t.Nullable(t.Date()), lastDeliveryErrorCode: t.Nullable(t.String()), updatedAt: t.Date() })) }), 403: errorSchema, 503: errorSchema } })
 		.patch('/api/admin/sync-alerts', async ({ authorization, body, cookie, request, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			const security = validateMutationSecurity(request, cookie['__Host-dompis_csrf']?.value, appOrigin);

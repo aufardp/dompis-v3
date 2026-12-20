@@ -1,4 +1,5 @@
-import { reviewOldIncident, reviewOpenInventory, reviewWeek, type ReviewRequest } from './nossa-review';
+import { discoverNossaRecoveryWindows, readNossaBackgroundState, reviewNossaRecoveryWindow, reviewNossaWatchedTicket, seedNossaTicketWatch } from './nossa-reconciliation';
+import { reviewOpenInventory, reviewWeek, type ReviewRequest } from './nossa-review';
 import { randomUUID } from 'node:crypto';
 import type { SQL } from 'bun';
 import type { NossaWindowResource } from '@dompis/contracts';
@@ -28,6 +29,7 @@ type WaitFunction = (milliseconds: number) => Promise<void>;
 type CircuitEvent = { readonly type: 'opened'; readonly cooldownMs: number } | { readonly type: 'recovered' };
 type RateLimitedFetch = FetchFunction & {
 	readonly isAuthPaused: () => boolean;
+	readonly clearAuthPause: () => void;
 	readonly isCircuitOpen: () => boolean;
 };
 type ExactRunResult = NossaSyncRunResult;
@@ -101,7 +103,8 @@ export function createRateLimitedFetch(
 	fetchImpl: FetchFunction,
 	wait: WaitFunction,
 	now: () => number,
-	onCircuitEvent: (event: CircuitEvent) => void = () => undefined
+	onCircuitEvent: (event: CircuitEvent) => void = () => undefined,
+	trackRetryAfter = true
 ): RateLimitedFetch {
 	const spacingMs = Math.ceil(60_000 / requestsPerMinute);
 	let requestAllowedAt = 0;
@@ -153,11 +156,12 @@ export function createRateLimitedFetch(
 			}
 		}
 		requestAllowedAt = Math.max(completedAt + spacingMs,
-			completedAt + retryAfterMs(response.headers.get('retry-after'), completedAt));
+			completedAt + (trackRetryAfter ? retryAfterMs(response.headers.get('retry-after'), completedAt) : 0));
 		return response;
 	};
 	return Object.assign(limitedFetch, {
 		isAuthPaused: () => authPaused,
+		clearAuthPause: () => { authPaused = false; },
 		isCircuitOpen: () => circuitUntil !== null || probeInFlight
 	});
 }
@@ -196,7 +200,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		} else {
 			console.info({ event: 'nossa_sync_circuit_recovered' });
 		}
-	});
+	}, false);
 	const headers = new Headers();
 	headers.set(options.config.apiKeyHeader, `${options.config.apiKeyPrefix}${options.config.apiKey}`);
 	let nextOpenAt = 0;
@@ -208,12 +212,16 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	let authPauseLogged = false;
 	let controlFailureLogged = false;
 	let nextManualQueueAt = 0;
+	let nextRecoveryDiscoveryAt = 0;
+	let nextLegacyReviewAt = 0;
+	let backgroundTurn = 0;
 	let nextQueueMaintenanceAt = 0;
 
 	const run = async (
 		request: ReviewRequest,
 		origin: NossaSyncRunOrigin = 'scheduled_poll',
-		maxAttempts?: number
+		maxAttempts?: number,
+		exactIncidentOnly = false
 	): Promise<ExactRunResult | undefined> => {
 		const input: Omit<NossaPageFetchInput, 'offset'> = { ...request, baseUrl: options.config.baseUrl };
 		const runStartedAt = performance.now();
@@ -231,6 +239,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				resource: request.resource,
 				origin,
 				request: input,
+				exactIncidentOnly,
 				telemetry: telemetry.snapshot,
 				fetchPage: (pageRequest) => request.onePage && pageRequest.offset > 0
 					? Promise.resolve({ ok: false, reason: 'review_page_budget' })
@@ -275,6 +284,15 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				console.error({ event: 'nossa_sync_paused', reason: 'unauthorized' });
 				authPauseLogged = true;
 			}
+			try {
+				const [gate] = await options.database`SELECT auth_paused FROM public.sync_request_gate WHERE gate_key='nossa'`;
+				if (gate?.auth_paused === false) {
+					fetchImpl.clearAuthPause();
+					authPauseLogged = false;
+				}
+			} catch {
+				// Keep the local pause until the shared gate can be read again.
+			}
 			await wait(1000);
 			continue;
 		}
@@ -294,42 +312,51 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		}
 		if (options.signal.aborted || fetchImpl.isAuthPaused()) continue;
 		currentTime = now();
-		let manualItemProcessed = false;
-		if (currentTime >= nextManualQueueAt && currentTime < Math.min(nextOpenAt, nextClosedAt)) {
+		if (currentTime >= nextReviewAt && Math.min(nextOpenAt, nextClosedAt) - currentTime >= 35_000 &&
+			!fetchImpl.isCircuitOpen()) {
 			try {
-				manualItemProcessed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
-					const bound = formatNossaWibSecond(Math.floor(now() / 1000));
-					return run({ resource, incident, limit: pageLimit, dateFrom: bound, dateTo: bound }, 'incident_review');
-				});
-			} catch {
-				console.error({ event: 'nossa_incident_batch_queue_failed' });
-			}
-			nextManualQueueAt = now() + 5_000;
-		}
-		if (!options.signal.aborted && currentTime >= nextReviewAt && currentTime < Math.min(nextOpenAt, nextClosedAt)) {
-			if (!manualItemProcessed) {
-				const reviewTask = reviewTurn === 0 ? 'incident' : reviewTurn === 1 ? 'week' : 'open_inventory';
-				if (reviewTask === 'open_inventory') {
-					if (currentTime >= nextOpenInventoryAt) {
-						try {
-							nextOpenInventoryAt = await reviewOpenInventory(options.database, currentTime, runReview) ?? 0;
-						} catch {
-							nextOpenInventoryAt = 0;
-							console.error({ event: 'nossa_review_failed', task: reviewTask });
-						}
+				const background = await readNossaBackgroundState(options.database);
+				if (background.enabled && currentTime >= nextRecoveryDiscoveryAt) {
+					await discoverNossaRecoveryWindows(options.database);
+					nextRecoveryDiscoveryAt = now() + 60_000;
+				}
+				if (background.admitted) {
+					const turn = backgroundTurn++ % 3;
+					let processed = false;
+					if (turn === 1 && currentTime >= nextManualQueueAt) {
+						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
+							const bound = formatNossaWibSecond(Math.floor(now() / 1000));
+							return run({ resource, incident, limit: pageLimit, dateFrom: bound, dateTo: bound }, 'incident_review', 1);
+						});
+						nextManualQueueAt = now() + 5_000;
 					}
-				} else {
-					const review = reviewTask === 'incident' ? reviewOldIncident : reviewWeek;
-					try {
-						await review(options.database, currentTime, runReview);
-					} catch {
-						console.error({ event: 'nossa_review_failed', task: reviewTask });
+					if (!processed && turn === 2 && background.enabled) {
+						processed = await reviewNossaRecoveryWindow(options.database, currentTime, runReview);
+					}
+					if (!processed && currentTime >= nextLegacyReviewAt && turn === 2) {
+						if (reviewTurn++ % 2 === 0) {
+							await reviewWeek(options.database, currentTime, runReview);
+							processed = true;
+						} else if (currentTime >= nextOpenInventoryAt) {
+							nextOpenInventoryAt = await reviewOpenInventory(options.database, currentTime, runReview) ?? 0;
+							processed = true;
+						}
+						nextLegacyReviewAt = now() + nossaReviewIntervalMs;
+					}
+					if (!processed && background.enabled) {
+						await seedNossaTicketWatch(options.database);
+						await reviewNossaWatchedTicket(options.database, currentTime, (request, origin) => run(request, origin, 1, true));
 					}
 				}
-				reviewTurn = (reviewTurn + 1) % 3;
+				nextReviewAt = now() + (background.enabled ? 1_000 : nossaReviewIntervalMs);
+			} catch {
+				console.error({ event: 'nossa_background_reconciliation_failed' });
 				nextReviewAt = now() + nossaReviewIntervalMs;
 			}
+		} else if (currentTime >= nextReviewAt) {
+			nextReviewAt = currentTime + 1000;
 		}
+
 		const nextRunAt = Math.min(nextOpenAt, nextClosedAt, nextReviewAt);
 		await wait(Math.max(1, Math.min(1000, nextRunAt - now())));
 	}

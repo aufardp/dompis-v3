@@ -5,7 +5,7 @@ import { runNossaPollScheduler } from './nossa-poll-scheduler';
 
 const databaseUrl = getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
 
-test('routes scheduled open, closed, incident-review, weekly-review, and open inventory through the durable gate', async () => {
+test('polls open and closed before reviewing a watched incident through the durable gate', async () => {
 	const database = new SQL(databaseUrl, { max: 1 });
 	const controller = new AbortController();
 	const catalogValueId = 2_000_000_000;
@@ -14,6 +14,7 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 	let physicalRequests = 0;
 	let runIds: string[] = [];
 	try {
+		await database`UPDATE public.nossa_reconciliation SET enabled=true,seed_after=NULL,seed_complete=false`;
 		await database`UPDATE public.sync_control SET polling_enabled=true,requests_per_minute=50 WHERE singleton=true`;
 		await database`UPDATE public.sync_request_gate SET next_allowed_at='-infinity'::timestamptz,
 			lease_token=NULL, lease_until=NULL, auth_paused=false, consecutive_failures=0,
@@ -57,13 +58,13 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 					expect(Date.parse(`${to?.replace(' ', 'T')}+07:00`) -
 						Date.parse(`${from?.replace(' ', 'T')}+07:00`)).toBe(86_400_000);
 				}
-				if (physicalRequests === 7) controller.abort();
+				if (physicalRequests === 5) controller.abort();
 				return Response.json({ ok: true, resource,
 					filters: requestedIncident === null ? [] : { incident: requestedIncident }, generated_at: 'synthetic',
 					meta: { count: 0, limit: Number(url.searchParams.get('limit')), offset: Number(url.searchParams.get('offset')) }, data: [] });
 			}
 		});
-		const runs = await database`SELECT id, stream, status, origin, error_code FROM public.sync_runs ORDER BY started_at DESC LIMIT 6` as Array<{
+		const runs = await database`SELECT id, stream, status, origin, error_code FROM public.sync_runs ORDER BY started_at DESC LIMIT 4` as Array<{
 			readonly id: string;
 			readonly stream: string;
 			readonly status: string;
@@ -71,10 +72,10 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 			readonly error_code: string | null;
 		}>;
 		runIds = runs.map((run) => run.id);
-		expect(runs).toHaveLength(6);
-		expect(runs.map(({ stream }) => stream).sort()).toEqual(['closed', 'closed', 'open', 'open', 'open', 'open']);
+		expect(runs).toHaveLength(4);
+		expect(runs.map(({ stream }) => stream).sort()).toEqual(['closed', 'closed', 'open', 'open']);
 		expect(runs.map(({ origin }) => origin).sort()).toEqual([
-			'incident_review', 'incident_review', 'open_inventory', 'scheduled_poll', 'scheduled_poll', 'weekly_review'
+			'incident_review', 'incident_review', 'scheduled_poll', 'scheduled_poll'
 		]);
 		for (const run of runs) {
 			expect(run).toMatchObject({ status: 'partial', error_code: 'coverage_unproven' });
@@ -90,16 +91,10 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 		const [gate] = await database`SELECT lease_token IS NULL AS lease_clear,
 			next_allowed_at > clock_timestamp() AS spacing_reserved FROM public.sync_request_gate WHERE gate_key='nossa'`;
 		expect(gate).toEqual({ lease_clear: true, spacing_reserved: true });
-		expect(physicalRequests).toBe(7);
-		const [reviewPosition] = await database`SELECT state->>'after' AS after FROM public.nossa_review_positions
-			WHERE stream='nossa_incident_review'`;
-		expect(reviewPosition.after).toBe(incident);
-		const [weeklyPosition] = await database`SELECT state->>'resource' AS resource FROM public.nossa_review_positions
-			WHERE stream='nossa_week_review'`;
-		expect(weeklyPosition.resource).toBe('nossa_closed');
-		const [openInventory] = await database`SELECT state->'open_inventory' AS inventory FROM public.nossa_review_positions
-			WHERE stream='nossa_week_review'`;
-		expect(openInventory.inventory.start).toBeGreaterThan(0);
+		expect(physicalRequests).toBe(5);
+		const [watch] = await database`SELECT w.reason,w.attempts FROM nossa_ticket_watch w JOIN tickets t ON t.id=w.ticket_id WHERE t.incident=${incident}`;
+		expect(watch).toEqual({ reason: 'not_found', attempts: 2 });
+
 	} finally {
 		await database`DELETE FROM public.ticket_status_events WHERE ticket_id IN (SELECT id FROM public.tickets WHERE incident IN (${incident},${discovered}))`;
 		await database`DELETE FROM public.tickets WHERE incident IN (${incident},${discovered})`;
@@ -111,6 +106,7 @@ test('routes scheduled open, closed, incident-review, weekly-review, and open in
 			lease_token=NULL, lease_until=NULL, auth_paused=false, consecutive_failures=0,
 			circuit_until=NULL, updated_at=clock_timestamp() WHERE gate_key='nossa'`;
 		await database`UPDATE public.sync_control SET polling_enabled=false,requests_per_minute=20 WHERE singleton=true`;
+		await database`UPDATE public.nossa_reconciliation SET enabled=false,seed_after=NULL,seed_complete=false,gap_checked_at=NULL`;
 		await database.close();
 	}
 }, 30_000);

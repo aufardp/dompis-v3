@@ -21,7 +21,7 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 			SELECT i.id FROM public.sync_ingestion_batch_items i JOIN public.sync_ingestion_batches b ON b.id=i.batch_id
 			WHERE b.expires_at>clock_timestamp() AND (i.status='queued' OR (i.status='processing' AND i.lease_until<=clock_timestamp()))
 			ORDER BY i.created_at,i.position FOR UPDATE OF i SKIP LOCKED LIMIT 1
-		) UPDATE public.sync_ingestion_batch_items i SET status='processing',attempts=i.attempts+1,
+		) UPDATE public.sync_ingestion_batch_items i SET status='processing',
 			lease_worker_id=${workerId}::uuid,lease_until=clock_timestamp()+(${leaseMilliseconds}::integer*interval '1 millisecond'),
 			started_at=COALESCE(i.started_at,clock_timestamp()) FROM candidate c WHERE i.id=c.id
 			RETURNING i.id,i.batch_id AS "batchId",i.incident,i.attempts`;
@@ -37,9 +37,11 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 	let selected: { result: ExactRun; endpoint: 'nossa' | 'nossa_closed' } | null = null;
 	let failureCode = 'exact_lookup_failed';
 	let bothEndpointsConfirmedMiss = true;
+	let attempts = 0;
 	for (const endpoint of ['nossa', 'nossa_closed'] as const) {
 		try {
 			const result = await lookup({ resource: endpoint, incident: item.incident });
+			attempts += result?.telemetry.upstreamAttempts ?? 0;
 			if (!result || result.scanState !== 'observed_end' || result.rejected > 0) {
 				bothEndpointsConfirmedMiss = false;
 				failureCode = safeErrorCode(result?.failureReason);
@@ -59,14 +61,21 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 
 	if (selected) {
 		const outcome = selected.result.inserted > 0 ? 'inserted' : selected.result.updated > 0 ? 'updated' : 'unchanged';
-		await finishItem(database, workerId, item, { status: 'succeeded', endpoint: selected.endpoint, runId: selected.result.runId, outcome, errorCode: null });
-	} else if (!(await isPollingEnabled(database)) && !bothEndpointsConfirmedMiss) {
-		await requeueAfterGlobalPause(database, workerId, item.id);
-		return true;
+		await finishItem(database, workerId, item, attempts, { status: 'succeeded', endpoint: selected.endpoint, runId: selected.result.runId, outcome, errorCode: null });
+	} else if (!bothEndpointsConfirmedMiss) {
+		const gated = ['circuit_open', 'unauthorized', 'http_429', 'rate_limited', 'request_gate_unavailable'].includes(failureCode);
+		const retryable = ['transport_timeout', 'transport_exhausted', 'transport_dns', 'transport_connection', 'transport_tls'].includes(failureCode);
+		if (gated || (retryable && attempts > 0 && item.attempts + attempts < 3) || !(await isPollingEnabled(database))) {
+			await database`UPDATE public.sync_ingestion_batch_items
+				SET attempts=attempts+${attempts},lease_until=clock_timestamp()+interval '1 minute',error_code=${failureCode}
+				WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid`;
+			return true;
+		}
+		await finishItem(database, workerId, item, attempts, { status: 'failed', endpoint: null, runId: null, outcome: null, errorCode: failureCode });
 	} else if (bothEndpointsConfirmedMiss) {
-		await finishItem(database, workerId, item, { status: 'not_found', endpoint: null, runId: null, outcome: null, errorCode: null });
+		await finishItem(database, workerId, item, attempts, { status: 'not_found', endpoint: null, runId: null, outcome: null, errorCode: null });
 	} else {
-		await finishItem(database, workerId, item, { status: 'failed', endpoint: null, runId: null, outcome: null, errorCode: failureCode });
+		await finishItem(database, workerId, item, attempts, { status: 'failed', endpoint: null, runId: null, outcome: null, errorCode: failureCode });
 	}
 	console.info({ event: 'nossa_incident_batch_item_finished', batchId: item.batchId, status: selected ? 'succeeded' : bothEndpointsConfirmedMiss ? 'not_found' : 'failed' });
 	await purgeTerminalBatchItems(database, now);
@@ -104,11 +113,6 @@ async function isPollingEnabled(database: SQL): Promise<boolean> {
 	return control?.enabled === true;
 }
 
-async function requeueAfterGlobalPause(database: SQL, workerId: string, itemId: string): Promise<void> {
-	await database`UPDATE public.sync_ingestion_batch_items SET status='queued',lease_worker_id=NULL,lease_until=NULL,
-		error_code=NULL WHERE id=${itemId}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid`;
-}
-
 function safeErrorCode(reason: string | undefined): string {
 	if (!reason) return 'exact_lookup_failed';
 	if (reason === 'row_rejected') return 'exact_response_rejected';
@@ -116,12 +120,12 @@ function safeErrorCode(reason: string | undefined): string {
 	return /^[a-z][a-z0-9_]{0,63}$/.test(reason) ? reason : 'exact_lookup_failed';
 }
 
-async function finishItem(database: SQL, workerId: string, item: ClaimedItem, result: {
+async function finishItem(database: SQL, workerId: string, item: ClaimedItem, attempts: number, result: {
 	readonly status: 'succeeded' | 'not_found' | 'failed'; readonly endpoint: 'nossa' | 'nossa_closed' | null;
 	readonly runId: string | null; readonly outcome: 'inserted' | 'updated' | 'unchanged' | null; readonly errorCode: string | null;
 }): Promise<void> {
 	await database.begin(async (tx) => {
-		const updated = await tx`UPDATE public.sync_ingestion_batch_items SET status=${result.status},lease_worker_id=NULL,lease_until=NULL,
+		const updated = await tx`UPDATE public.sync_ingestion_batch_items SET status=${result.status},attempts=attempts+${attempts},lease_worker_id=NULL,lease_until=NULL,
 			source_endpoint=${result.endpoint},run_id=${result.runId}::uuid,outcome=${result.outcome},error_code=${result.errorCode},finished_at=clock_timestamp()
 			WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid RETURNING batch_id`;
 		if (updated.length !== 1) throw new Error('incident_batch_item_lease_lost');

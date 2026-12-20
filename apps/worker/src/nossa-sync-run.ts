@@ -52,6 +52,7 @@ export interface RunNossaSyncStreamInput {
 	readonly origin: NossaSyncRunOrigin;
 	readonly request: Omit<NossaPageFetchInput, 'offset'>;
 	readonly fetchPage: NossaPageFetcher;
+	readonly exactIncidentOnly?: boolean;
 	readonly discovery?: NonNullable<NossaSyncCycleInput['discovery']>;
 	readonly telemetry?: () => NossaRunTelemetrySnapshot;
 }
@@ -78,6 +79,7 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 			sourceEndpoint: input.resource,
 			request: input.request,
 			fetchPage: input.fetchPage,
+			...(input.exactIncidentOnly ? { exactIncidentOnly: true } : {}),
 			...(input.discovery ? { discovery: input.discovery } : {}),
 			derive: catalog.derive
 		});

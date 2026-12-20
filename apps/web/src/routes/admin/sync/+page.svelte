@@ -48,7 +48,64 @@
 	type ApiError = { error?: string };
 	type AlertState = { alertKey: string; active: boolean; firstDetectedAt: string | null; lastNotifiedAt: string | null; lastAttemptAt: string | null; lastDeliveryErrorCode: string | null };
 	type AlertSettings = { enabled: boolean; telegramChatId: string; openStaleMinutes: number; closedStaleMinutes: number; workerStaleSeconds: number; repeatMinutes: number; updatedAt: string };
-	type AlertResponse = { settings: AlertSettings; telegramConfigured: boolean; states: AlertState[] };
+	type AlertResponse = { settings: AlertSettings; telegramConfigured: boolean; tokenStatus?: 'missing' | 'invalid' | 'configured'; states: AlertState[] };
+
+	type Reconciliation = {
+		enabled: boolean; seedComplete: boolean; due: number; unverified: number;
+		oldestVerifiedAt: string | null; verifiedLastHour: number;
+		deferred: { reason: string; count: number }[];
+		gaps: { stream: string; startAt: string; endAt: string; cursorAt: string; unresolved: number }[];
+	};
+	let reconciliation = $state<Reconciliation | null>(null);
+	let reconciliationMessage = $state('');
+	let reconciliationPassword = $state('');
+	let reconciliationBusy = $state(false);
+
+	async function loadReconciliation(): Promise<void> {
+		try {
+			reconciliation = await requestJson<Reconciliation>('/api/admin/nossa-reconciliation');
+		} catch {
+			reconciliation = null;
+			reconciliationMessage = 'Status rekonsiliasi belum tersedia.';
+		}
+	}
+
+	async function toggleReconciliation(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		if (!reconciliation || reconciliationBusy || !reconciliationPassword) return;
+		reconciliationBusy = true;
+		reconciliationMessage = '';
+		try {
+			const token = await csrfToken();
+			await requestJson('/api/admin/nossa-reconciliation', {
+				method: 'PATCH', headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+				body: JSON.stringify({ enabled: !reconciliation.enabled, currentPassword: reconciliationPassword })
+			});
+			await loadReconciliation();
+		} catch (error) {
+			reconciliationMessage = error instanceof Error && error.message === 'reauthentication_required'
+				? 'Password superadmin tidak cocok.' : 'Pengaturan gagal disimpan.';
+		} finally {
+			reconciliationPassword = '';
+			reconciliationBusy = false;
+		}
+	}
+
+	function formatReconciliationEstimate(hours: number): string {
+		if (hours >= 24) return `${Math.ceil(hours / 24)} hari`;
+		if (hours >= 1) return `${Math.ceil(hours)} jam`;
+		return `${Math.ceil(hours * 60)} menit`;
+	}
+
+	function reconciliationReason(reason: string): string {
+		const labels: Record<string, string> = {
+			not_found: 'Belum ditemukan di kedua endpoint', unconfirmed_observation: 'Observasi perlu verifikasi ulang',
+			circuit_open: 'Circuit terbuka', unauthorized: 'Autentikasi ditolak', rate_limited: 'Dibatasi upstream',
+			transport_timeout: 'Request melewati batas waktu', transport_exhausted: 'Gangguan upstream',
+			sync_run_failed: 'Pemeriksaan gagal'
+		};
+		return labels[reason] ?? reason;
+	}
 
 	function hasMonitoringContract(payload: unknown): payload is SyncControlResponse {
 		if (payload === null || typeof payload !== 'object') return false;
@@ -71,6 +128,8 @@
 	let alertSettings = $state<AlertSettings>({ enabled: false, telegramChatId: '', openStaleMinutes: 10, closedStaleMinutes: 15, workerStaleSeconds: 90, repeatMinutes: 30, updatedAt: '' });
 	let alertStates = $state<AlertState[]>([]);
 	let telegramConfigured = $state(false);
+	let tokenLabel = $state('Menunggu respons API');
+	let editingAlerts = $state(false);
 	let alertPassword = $state('');
 	let recoverPassword = $state('');
 	let alertBusy = $state(false);
@@ -83,6 +142,7 @@
 		refreshTimer = setInterval(() => {
 			if (document.visibilityState === 'visible' && hasPermission && !isSaving) void loadControl();
 			if (document.visibilityState === 'visible' && hasPermission && !alertBusy) void loadAlerts();
+			if (document.visibilityState === 'visible' && hasPermission && !reconciliationBusy) void loadReconciliation();
 		}, 15_000);
 	});
 
@@ -114,7 +174,7 @@
 				return;
 			}
 			await loadControl();
-			await loadAlerts();
+			await Promise.all([loadAlerts(), loadReconciliation()]);
 		} catch {
 			pageMessage = 'Sesi tidak aktif atau status worker belum tersedia. Masuk kembali atau coba muat ulang.';
 			messageTone = 'error';
@@ -146,10 +206,12 @@
 	async function loadAlerts(): Promise<void> {
 		try {
 			const response = await requestJson<AlertResponse>('/api/admin/sync-alerts');
-			alertSettings = response.settings;
+			if (!editingAlerts) alertSettings = response.settings;
+			tokenLabel = response.telegramConfigured ? 'Tersedia di environment API' : response.tokenStatus === 'invalid' ? 'Token terbaca, tetapi formatnya tidak valid' : response.tokenStatus === 'missing' ? 'Proses API belum membaca token' : 'Token belum terdeteksi atau formatnya tidak valid';
 			alertStates = response.states;
 			telegramConfigured = response.telegramConfigured;
 		} catch {
+			tokenLabel = 'Status token belum dapat diperiksa';
 			alertMessage = 'Status alert belum tersedia. Pastikan migrasi monitoring sudah diterapkan lalu muat ulang.';
 			alertTone = 'error';
 		}
@@ -163,6 +225,7 @@
 		try {
 			const token = await csrfToken();
 			await requestJson('/api/admin/sync-alerts', { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-csrf-token': token }, body: JSON.stringify({ enabled: alertSettings.enabled, telegramChatId: alertSettings.telegramChatId, openStaleMinutes: Number(alertSettings.openStaleMinutes), closedStaleMinutes: Number(alertSettings.closedStaleMinutes), workerStaleSeconds: Number(alertSettings.workerStaleSeconds), repeatMinutes: Number(alertSettings.repeatMinutes), currentPassword: alertPassword }) });
+			editingAlerts = false;
 			alertMessage = 'Pengaturan monitoring tersimpan.';
 			alertTone = 'success';
 			alertPassword = '';
@@ -202,7 +265,7 @@
 	}
 
 	function alertLabel(key: string): string {
-		return ({ worker_missing: 'Worker berhenti mengirim heartbeat', auth_paused: 'Autentikasi NOSSA ditolak', open_stale: 'Polling tiket open terlambat', closed_stale: 'Polling tiket closed terlambat' } as Record<string, string>)[key] ?? 'Kondisi monitoring';
+		return ({ worker_missing: 'Worker berhenti mengirim heartbeat', auth_paused: 'Autentikasi NOSSA ditolak', open_stale: 'Polling tiket open terlambat', closed_stale: 'Polling tiket closed terlambat', reconciliation_stale: 'Verifikasi tiket terlambat lebih dari 24 jam' } as Record<string, string>)[key] ?? 'Kondisi monitoring';
 	}
 
 	function alertState(key: string): AlertState | undefined { return alertStates.find((item) => item.alertKey === key); }
@@ -345,11 +408,47 @@
 			<div class="worker-runtime"><span>Worker</span><strong>RSS {formatBytesMb(status.worker.workerRssMb)}</strong><span>Heap {formatBytesMb(status.worker.workerHeapUsedMb)}</span><span>External {formatBytesMb(status.worker.workerExternalMb)}</span><span>Uptime {formatDuration((status.worker.workerUptimeSeconds ?? 0) * 1000)}</span></div>
 		</section>
 
+		<section class="panel alert-panel" aria-labelledby="reconciliation-heading">
+			<div class="panel-heading"><div><h2 id="reconciliation-heading">Rekonsiliasi tiket NOSSA</h2>
+				<p>Worker memeriksa ulang tiket yang dipantau sampai sumber mengonfirmasi status CLOSED.</p></div>
+				{#if reconciliation}<span class="run-state" class:run-success={reconciliation.enabled} class:run-warning={!reconciliation.enabled}>{reconciliation.enabled ? 'Aktif' : 'Dijeda'}</span>{/if}
+			</div>
+			{#if reconciliation}
+				<div class="alert-history">
+					<ul>
+						<li><strong>{formatCount(String(reconciliation.due))} tiket jatuh tempo</strong><span>{formatCount(String(reconciliation.unverified))} tiket belum pernah diverifikasi dalam antrean ini</span></li>
+						<li><strong>Verifikasi tertua {formatTimestamp(reconciliation.oldestVerifiedAt)}</strong><span>{formatCount(String(reconciliation.verifiedLastHour))} tiket dalam pemantauan terverifikasi pada satu jam terakhir</span></li>
+						{#if reconciliation.enabled && reconciliation.seedComplete && reconciliation.due > 0 && reconciliation.verifiedLastHour > 0}
+							<li><strong>Proyeksi antrean {formatReconciliationEstimate(reconciliation.due / reconciliation.verifiedLastHour)}</strong><span>Perkiraan untuk antrean saat ini jika laju satu jam terakhir bertahan</span></li>
+						{/if}
+						{#each reconciliation.deferred as item (item.reason)}
+							<li><strong>{reconciliationReason(item.reason)}</strong><span>{formatCount(String(item.count))} tiket menunggu pemeriksaan ulang</span></li>
+						{/each}
+					</ul>
+					{#if reconciliation.enabled && !reconciliation.seedComplete}<p>Worker sedang mendaftarkan tiket yang sudah ada.</p>{/if}
+					{#if reconciliation.gaps.length}
+						<h3>Pemulihan rentang perubahan</h3>
+						<ul>
+							{#each reconciliation.gaps as gap (`${gap.stream}-${gap.endAt}`)}
+								<li><strong>{gap.stream === 'open' ? 'Open' : 'Closed'} · {formatTimestamp(gap.startAt)} – {formatTimestamp(gap.endAt)}</strong>
+									<span>{Date.parse(gap.cursorAt) < Date.parse(gap.endAt) ? `Posisi pindai ${formatTimestamp(gap.cursorAt)}` : 'Pemindaian selesai'} · {gap.unresolved} subrentang perlu verifikasi</span></li>
+							{/each}
+						</ul>
+					{/if}
+				</div>
+				<form class="alert-settings-form" onsubmit={toggleReconciliation}>
+					<label>Konfirmasi password superadmin<input type="password" autocomplete="current-password" bind:value={reconciliationPassword} required maxlength="1024" /></label>
+					<button class="primary-button" type="submit" disabled={reconciliationBusy || !reconciliationPassword}>{reconciliation.enabled ? 'Jeda rekonsiliasi' : 'Aktifkan rekonsiliasi'}</button>
+				</form>
+			{/if}
+			{#if reconciliationMessage}<p role="status">{reconciliationMessage}</p>{/if}
+		</section>
+
 		<section class="panel alert-panel" aria-labelledby="alert-heading">
 			<div class="panel-heading"><div><h2 id="alert-heading">Monitoring dan alert Telegram</h2><p>Watchdog pada proses API tetap memeriksa worker saat proses worker berhenti. Pemeriksaan berjalan setiap 30 detik.</p></div><span class:run-success={alertSettings.enabled && telegramConfigured} class:run-warning={!alertSettings.enabled || !telegramConfigured} class="run-state">{alertSettings.enabled && telegramConfigured ? 'Alert aktif' : 'Belum aktif'}</span></div>
 			{#if alertMessage}<p class:message-error={alertTone === 'error'} class:message-success={alertTone === 'success'} class="message" role={alertTone === 'error' ? 'alert' : 'status'}>{alertMessage}</p>{/if}
-			<div class="alert-config-state"><span>Token bot</span><strong>{telegramConfigured ? 'Tersedia di environment API' : 'Belum dikonfigurasi di environment API'}</strong><small>Token tidak disimpan di database dan tidak ditampilkan di browser. Gunakan bot DOMPIS yang sama dengan V2.</small></div>
-			<form class="alert-settings-form" onsubmit={saveAlertSettings}>
+			<div class="alert-config-state"><span>Token bot</span><strong>{tokenLabel}</strong><small>Token tidak disimpan di database dan tidak ditampilkan di browser. Gunakan bot DOMPIS yang sama dengan V2.</small></div>
+			<form class="alert-settings-form" oninput={() => { editingAlerts = true; }} onsubmit={saveAlertSettings}>
 				<label class="toggle-row"><input type="checkbox" bind:checked={alertSettings.enabled} /><span><strong>Aktifkan notifikasi Telegram</strong><small>Alert baru, pengingat berkala, dan notifikasi saat kondisi pulih.</small></span></label>
 				<div class="alert-fields">
 					<label for="alert-chat">Chat ID Telegram<input id="alert-chat" bind:value={alertSettings.telegramChatId} maxlength="128" autocomplete="off" placeholder="Contoh: -100… atau ID pengguna" /></label>
@@ -361,7 +460,7 @@
 				<label for="alert-password">Konfirmasi password superadmin<input id="alert-password" bind:value={alertPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label>
 				<div class="form-actions"><button class="primary-button" type="submit" disabled={alertBusy || !alertPassword}>{alertBusy ? 'Menyimpan…' : 'Simpan pengaturan alert'}</button><button class="secondary-button" type="button" onclick={sendTestAlert} disabled={alertBusy || !telegramConfigured || !alertSettings.telegramChatId}>Kirim pesan uji</button></div>
 			</form>
-			<div class="alert-history"><h3>Status setiap kondisi</h3><ul>{#each ['worker_missing', 'auth_paused', 'open_stale', 'closed_stale'] as key (key)}{@const item = alertState(key)}<li><strong>{alertLabel(key)} · {item?.active ? 'Aktif' : 'Normal'}</strong><span>{item?.active ? `Sejak ${formatTimestamp(item.firstDetectedAt)}` : 'Tidak ada kondisi alarm aktif'} · delivery terakhir {formatTimestamp(item?.lastNotifiedAt ?? null)}</span>{#if item?.lastDeliveryErrorCode}<small>Delivery terakhir gagal: {item.lastDeliveryErrorCode}</small>{/if}</li>{/each}</ul></div>
+			<div class="alert-history"><h3>Status setiap kondisi</h3><ul>{#each ['worker_missing', 'auth_paused', 'open_stale', 'closed_stale', 'reconciliation_stale'] as key (key)}{@const item = alertState(key)}<li><strong>{alertLabel(key)} · {item?.active ? 'Aktif' : 'Normal'}</strong><span>{item?.active ? `Sejak ${formatTimestamp(item.firstDetectedAt)}` : 'Tidak ada kondisi alarm aktif'} · delivery terakhir {formatTimestamp(item?.lastNotifiedAt ?? null)}</span>{#if item?.lastDeliveryErrorCode}<small>Delivery terakhir gagal: {item.lastDeliveryErrorCode}</small>{/if}</li>{/each}</ul></div>
 			{#if alertStates.some((item) => item.alertKey === 'auth_paused' && item.active)}
 				<form class="recover-form" onsubmit={(event) => { event.preventDefault(); void recoverAuthGate(); }}><p>Gate menahan request karena provider mengembalikan 401. Pastikan credential NOSSA sudah diperbaiki pada environment worker sebelum membuka gate.</p><label for="recover-password">Password superadmin untuk membuka gate<input id="recover-password" bind:value={recoverPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label><button class="danger-button" type="submit" disabled={alertBusy || !recoverPassword}>{alertBusy ? 'Memulihkan…' : 'Buka kembali gate NOSSA'}</button></form>
 			{/if}

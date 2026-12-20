@@ -8,7 +8,7 @@ import { getVerifiedTestDatabaseUrl } from './test-database-guard';
 test('maps unique active workzones and leaves ambiguous or inactive codes outside ticket scope', async () => {
 	const database = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
 	const key = `MAP-${randomUUID().slice(0, 8).toUpperCase()}`;
-	const incidents = [`${key}-UNIQUE`, `${key}-NEW`, `${key}-AMBIGUOUS`, `${key}-INACTIVE`];
+	const incidents = [`${key}-UNIQUE`, `${key}-NEW`, `${key}-AMBIGUOUS`, `${key}-INACTIVE`] as const;
 	const catalog = createSourceVlookupResolver([]);
 	const [revisionBefore] = await database`SELECT revision FROM sync_revision WHERE singleton=true`;
 	let runId: string | undefined;
@@ -166,7 +166,7 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 		const [revision] = await database`SELECT revision FROM sync_revision WHERE singleton=true`;
 		const [runCounts] = await database`SELECT pages,fetched,inserted,updated,unchanged FROM sync_runs WHERE id=${runId}::uuid`;
 		expect(eventCount.count).toBe(2);
-		expect(Number(revision.revision)).toBe(2);
+		expect(Number(revision.revision)).toBe(Number(revisionBefore?.revision ?? 0) + 2);
 		expect(runCounts).toMatchObject({ pages: 3, fetched: '3', inserted: '1', updated: '1', unchanged: '1' });
 	} finally {
 		try {

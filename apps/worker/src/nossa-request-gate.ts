@@ -221,6 +221,7 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 				if (!locallyPaused) emitGateEvent({ type: 'request_gate_auth_paused' });
 				locallyPaused = true;
 			}
+			if (response.status !== 401) locallyPaused = false;
 			if (response.status >= 500) locallyCircuitOpen = true;
 			else locallyCircuitOpen = false;
 			return response;
