@@ -298,6 +298,46 @@ test('superadmin can reset credentials and change user status without weakening 
 			}));
 			expect(duplicateProfile.status).toBe(409);
 
+			const sendRoleChange = (targetId: string, roleCode: string, password = actorPassword) => app.handle(new Request(
+				`http://localhost/api/admin/users/${targetId}/role`, {
+					method: 'PATCH', headers: { ...authHeaders, 'content-type': 'application/json' },
+					body: JSON.stringify({ roleCode, currentPassword: password })
+				}
+			));
+			const roleSessionToken = randomBytes(32).toString('base64url');
+			await createSession(tx, userId, hashSessionToken(roleSessionToken), new Date(Date.now() + 60 * 60 * 1000));
+			expect((await sendRoleChange(userId, 'team_leader', 'wrong-password')).status).toBe(403);
+			expect((await sendRoleChange(actor.id, 'officer')).status).toBe(409);
+			const roleChange = await sendRoleChange(userId, 'team_leader');
+			expect(roleChange.status).toBe(200);
+			expect(await roleChange.json()).toEqual({ status: 'updated', revokedSessionCount: 1 });
+			const [changedRole] = await tx.select({ roleCode: schema.roles.code, globalScope: schema.users.globalScope,
+				scopeVersion: schema.users.scopeVersion }).from(schema.users)
+				.innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id)).where(eq(schema.users.id, userId)).limit(1);
+			expect(changedRole).toEqual({ roleCode: 'team_leader', globalScope: false, scopeVersion: 3 });
+			const preservedScope = await tx.select({ id: schema.userScopes.id }).from(schema.userScopes).where(eq(schema.userScopes.userId, userId));
+			expect(preservedScope).toHaveLength(1);
+			const [revokedRoleSession] = await tx.select({ revokedAt: schema.sessions.revokedAt }).from(schema.sessions)
+				.where(eq(schema.sessions.tokenHash, hashSessionToken(roleSessionToken))).limit(1);
+			expect(revokedRoleSession?.revokedAt).toBeInstanceOf(Date);
+
+			const promote = await sendRoleChange(userId, 'superadmin');
+			expect(promote.status).toBe(200);
+			const [promotedRole] = await tx.select({ roleCode: schema.roles.code, globalScope: schema.users.globalScope,
+				scopeVersion: schema.users.scopeVersion }).from(schema.users)
+				.innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id)).where(eq(schema.users.id, userId)).limit(1);
+			expect(promotedRole).toEqual({ roleCode: 'superadmin', globalScope: true, scopeVersion: 4 });
+			expect(await tx.select({ id: schema.userScopes.id }).from(schema.userScopes).where(eq(schema.userScopes.userId, userId))).toHaveLength(0);
+			const demote = await sendRoleChange(userId, 'officer');
+			expect(demote.status).toBe(200);
+			const [demotedRole] = await tx.select({ roleCode: schema.roles.code, globalScope: schema.users.globalScope,
+				scopeVersion: schema.users.scopeVersion }).from(schema.users)
+				.innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id)).where(eq(schema.users.id, userId)).limit(1);
+			expect(demotedRole).toEqual({ roleCode: 'officer', globalScope: false, scopeVersion: 5 });
+			const roleAudits = await tx.select({ metadata: schema.auditEvents.metadata }).from(schema.auditEvents)
+				.where(and(eq(schema.auditEvents.targetId, userId), eq(schema.auditEvents.action, 'user.role_updated')));
+			expect(roleAudits).toHaveLength(3);
+
 			const selfDeactivation = await app.handle(new Request(`http://localhost/api/admin/users/${actor.id}/status`, {
 				method: 'PATCH', headers: { ...authHeaders, 'content-type': 'application/json' }, body: JSON.stringify({ active: false })
 			}));

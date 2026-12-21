@@ -375,6 +375,106 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 				400: apiError, 401: apiError, 403: apiError, 404: apiError, 409: apiError, 503: apiError, 422: invalidRequest, 500: apiError
 			}
 		})
+		.patch('/api/admin/users/:id/role', async ({ authorization, body, cookie, params, request, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			const mutationSecurity = validateMutationSecurity(request, cookie[CSRF_COOKIE]?.value, appOrigin);
+			if (mutationSecurity !== 'allowed') {
+				set.status = 403;
+				return { error: mutationSecurity === 'origin_rejected' ? 'request_origin_rejected' as const : 'csrf_rejected' as const };
+			}
+			if (!authorization.globalScope) {
+				set.status = 403;
+				return { error: 'global_scope_required' as const };
+			}
+			if (!database) {
+				set.status = 503;
+				return { error: 'user_management_unavailable' as const };
+			}
+			if (params.id === authorization.userId) {
+				set.status = 409;
+				return { error: 'self_role_change_forbidden' as const };
+			}
+
+			const requestIdValue = requestId(set.headers['x-request-id']);
+			try {
+				const changed = await database.transaction(async (tx) => {
+					await lockUserAdministration(tx);
+					if (!(await verifyGlobalAdministrator(tx, authorization.userId))) throw new Error('admin_authorization_changed');
+					if (!(await verifyReauthentication(tx, authorization.userId, body.currentPassword))) throw new Error('reauthentication_required');
+					const [target] = await tx.select({ id: schema.users.id, roleId: schema.users.roleId,
+						globalScope: schema.users.globalScope, active: schema.users.active })
+						.from(schema.users).where(eq(schema.users.id, params.id)).for('update').limit(1);
+					if (!target) throw new Error('user_not_found');
+					const [currentRole] = await tx.select({ code: schema.roles.code }).from(schema.roles)
+						.where(eq(schema.roles.id, target.roleId)).limit(1);
+					const [nextRole] = await tx.select({ id: schema.roles.id, code: schema.roles.code }).from(schema.roles)
+						.where(and(eq(schema.roles.code, body.roleCode), eq(schema.roles.active, true))).limit(1);
+					if (!currentRole || !nextRole) throw new Error('role_unavailable');
+					if (currentRole.code === nextRole.code) return { status: 'unchanged' as const, revokedSessionCount: 0 };
+
+					if (target.active && target.globalScope && currentRole.code === 'superadmin' && nextRole.code !== 'superadmin') {
+						const globalAdmins = await tx.select({ id: schema.users.id }).from(schema.users)
+							.innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id))
+							.where(and(eq(schema.roles.code, 'superadmin'), eq(schema.roles.active, true),
+								eq(schema.users.globalScope, true), eq(schema.users.active, true)))
+							.for('update');
+						if (globalAdmins.length <= 1) throw new Error('last_global_superadmin');
+					}
+
+					const promotedToSuperadmin = nextRole.code === 'superadmin';
+					if (promotedToSuperadmin) {
+						await tx.delete(schema.userScopes).where(eq(schema.userScopes.userId, target.id));
+					}
+					await tx.update(schema.users).set({
+						roleId: nextRole.id,
+						globalScope: promotedToSuperadmin,
+						scopeVersion: sql`${schema.users.scopeVersion} + 1`,
+						updatedAt: new Date()
+					}).where(eq(schema.users.id, target.id));
+					const revokedSessions = await tx.update(schema.sessions).set({ revokedAt: new Date() })
+						.where(and(eq(schema.sessions.userId, target.id), isNull(schema.sessions.revokedAt), gt(schema.sessions.expiresAt, new Date())))
+						.returning({ id: schema.sessions.id });
+					await appendAuditEvent(tx, {
+						actorId: authorization.userId, action: 'user.role_updated', targetId: target.id, requestId: requestIdValue,
+						metadata: { fromRole: currentRole.code, toRole: nextRole.code, globalScope: promotedToSuperadmin,
+							clearedScopes: promotedToSuperadmin, revokedSessionCount: revokedSessions.length }
+					});
+					return { status: 'updated' as const, revokedSessionCount: revokedSessions.length };
+				});
+				return changed;
+			} catch (error: unknown) {
+				if (error instanceof Error && error.message === 'user_not_found') {
+					set.status = 404;
+					return { error: 'user_not_found' as const };
+				}
+				if (error instanceof Error && error.message === 'reauthentication_required') {
+					set.status = 403;
+					return { error: 'reauthentication_required' as const };
+				}
+				if (error instanceof Error && error.message === 'admin_authorization_changed') {
+					set.status = 403;
+					return { error: 'forbidden' as const };
+				}
+				if (error instanceof Error && error.message === 'role_unavailable') {
+					set.status = 400;
+					return { error: 'role_unavailable' as const };
+				}
+				if (error instanceof Error && error.message === 'last_global_superadmin') {
+					set.status = 409;
+					return { error: 'last_global_superadmin' as const };
+				}
+				throw error;
+			}
+		}, {
+			params: t.Object({ id: t.String({ format: 'uuid' }) }),
+			body: t.Object({ roleCode: t.Union(ROLE_CODES.map((code) => t.Literal(code))), currentPassword: t.String({ minLength: 1, maxLength: 1024 }) }),
+			cookie: t.Cookie({ [CSRF_COOKIE]: t.Optional(t.String()) }),
+			requirePermission: 'users.manage',
+			response: {
+				200: t.Object({ status: t.Union([t.Literal('updated'), t.Literal('unchanged')]), revokedSessionCount: t.Number() }),
+				400: apiError, 401: apiError, 403: apiError, 404: apiError, 409: apiError, 503: apiError, 422: invalidRequest, 500: apiError
+			}
+		})
 		.post('/api/admin/users/:id/reset-password', async ({ authorization, body, cookie, params, request, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			const mutationSecurity = validateMutationSecurity(request, cookie[CSRF_COOKIE]?.value, appOrigin);

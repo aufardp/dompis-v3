@@ -68,6 +68,7 @@
 	let editScopes = $state<ScopeGrant[]>([]);
 	let editUsername = $state('');
 	let editDisplayName = $state('');
+	let editRole = $state<RoleCode>('officer');
 	let createGlobal = $state(false);
 	let editGlobal = $state(false);
 	let grantLevel = $state<ScopeLevel>('area');
@@ -194,6 +195,7 @@
 			editScopes = selectedUser.scopes.map(toScopeGrant);
 			editUsername = selectedUser.username;
 			editDisplayName = selectedUser.displayName;
+			editRole = selectedUser.roleCode;
 			currentPassword = '';
 			showDeactivateConfirm = false;
 		} catch {
@@ -416,6 +418,34 @@
 		} finally { mutationLoading = false; }
 	}
 
+	async function saveRole(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		if (!selectedUser || mutationLoading) return;
+		mutationLoading = true;
+		try {
+			const token = await csrfToken();
+			const result = await request<{ status: 'updated' | 'unchanged'; revokedSessionCount: number }>(`/api/admin/users/${selectedUser.id}/role`, {
+				method: 'PATCH', headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+				body: JSON.stringify({ roleCode: editRole, currentPassword })
+			});
+			currentPassword = '';
+			await loadUsers(currentCursor);
+			const refreshed = users.find((user) => user.id === selectedUser?.id);
+			if (refreshed) await selectUser(refreshed);
+			updateNotice('success', result.status === 'unchanged'
+				? 'Role pengguna tidak berubah.'
+				: `Role diperbarui. ${result.revokedSessionCount} sesi dicabut; pengguna harus login kembali.`);
+		} catch (error: unknown) {
+			updateNotice('error', error instanceof Error && error.message === 'reauthentication_required'
+				? 'Password konfirmasi superadmin tidak cocok.'
+				: error instanceof Error && error.message === 'last_global_superadmin'
+					? 'Role tidak dapat diturunkan karena ini Superadmin global aktif terakhir.'
+					: error instanceof Error && error.message === 'self_role_change_forbidden'
+						? 'Role akun Anda sendiri tidak dapat diubah dari halaman ini.'
+						: 'Role belum dapat diperbarui. Periksa pilihan role dan coba lagi.');
+		} finally { mutationLoading = false; }
+	}
+
 	async function saveScopes(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
 		if (!selectedUser || mutationLoading) return;
@@ -595,6 +625,21 @@
 							</div>
 							<label class="reauth-label">Konfirmasi password superadmin<input bind:value={currentPassword} type="password" autocomplete="current-password" required /></label>
 							<button class="primary-button" type="submit" disabled={mutationLoading}>{mutationLoading ? 'Menyimpan…' : 'Simpan profil'}</button>
+						</form>
+						<form class="scope-editor" onsubmit={saveRole}>
+							<div class="builder-heading"><div><h3>Role dan hak akses</h3><p>Perubahan role akan mengakhiri semua sesi pengguna.</p></div></div>
+							<label>Role pengguna<select bind:value={editRole} disabled={selectedUser.id === currentUserId}>
+								{#each roles as role}<option value={role.code}>{role.label}</option>{/each}
+							</select></label>
+							{#if editRole === 'superadmin' && selectedUser.roleCode !== 'superadmin'}
+								<p class="inline-warning">Role ini memberi akses global dan menghapus cakupan wilayah yang tersimpan.</p>
+							{:else if selectedUser.globalScope && editRole !== 'superadmin'}
+								<p class="inline-warning">Akses global akan dicabut. Cakupan wilayah tersimpan tetap berlaku; tanpa cakupan, akun tidak dapat melihat tiket.</p>
+							{:else}
+								<p class="scope-help">Cakupan wilayah tetap seperti sekarang. Hak menu mengikuti role yang dipilih.</p>
+							{/if}
+							<label class="reauth-label">Konfirmasi password superadmin<input bind:value={currentPassword} type="password" autocomplete="current-password" required /></label>
+							<button class="primary-button" type="submit" disabled={mutationLoading || selectedUser.id === currentUserId}>{mutationLoading ? 'Menyimpan…' : 'Simpan role'}</button>
 						</form>
 						<form class="scope-editor" onsubmit={saveScopes}>
 							<div class="builder-heading"><div><h3>Cakupan ticket</h3><p>Unit induk mencakup turunannya. Perubahan mencabut sesi aktif.</p></div></div>
