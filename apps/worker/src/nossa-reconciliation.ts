@@ -7,13 +7,13 @@ import type { NossaSyncRunResult } from './nossa-sync-run';
 type Run = (request: ReviewRequest, origin: 'incident_review' | 'weekly_review' | 'reconciliation') => Promise<NossaSyncRunResult | undefined>;
 
 export async function readNossaBackgroundState(database: SQL) {
-	const [state] = await database`SELECT r.enabled,
+	const [state] = await database`SELECT r.enabled,r.seed_complete,
 		COALESCE(NOT g.auth_paused AND COALESCE(g.circuit_until, '-infinity') <= now()
-		AND g.next_allowed_at <= now(), false) AS admitted
+		AND g.next_allowed_at <= now() AND COALESCE(g.lease_until, '-infinity') <= now(), false) AS admitted
 		,g.next_allowed_at
 		FROM public.nossa_reconciliation r LEFT JOIN public.sync_request_gate g ON g.gate_key='nossa'
 		WHERE r.singleton=true`;
-	return { enabled: state?.enabled === true, admitted: state?.admitted === true,
+	return { enabled: state?.enabled === true, seedComplete: state?.seed_complete === true, admitted: state?.admitted === true,
 		nextAllowedAt: state?.next_allowed_at instanceof Date ? state.next_allowed_at.getTime() : Date.now() };
 }
 
@@ -40,47 +40,56 @@ export async function seedNossaTicketWatch(database: SQL) {
 	});
 }
 
-export async function reviewNossaWatchedTicket(database: SQL, now: number, run: Run): Promise<boolean> {
+const closedPending = 'closed_lookup_pending';
+const closedTimeout = 'closed_lookup_timeout';
+
+export async function reviewNossaWatchedTicket(
+	database: SQL, now: number, run: Run,
+	{ allowClosed = true, preferUnverified = false }: { allowClosed?: boolean; preferUnverified?: boolean } = {}
+): Promise<boolean> {
 	const token = randomUUID();
-	const [item] = await database<{ ticket_id: string; incident: string; failures: number }[]>`WITH candidate AS (
-		SELECT w.ticket_id, t.incident FROM public.nossa_ticket_watch w JOIN public.tickets t ON t.id=w.ticket_id
+	const [item] = await database<{ ticket_id: string; incident: string; failures: number; reason: string | null }[]>`WITH ready AS MATERIALIZED (
+		SELECT w.ticket_id, w.due_at, w.verified_at
+		FROM public.nossa_ticket_watch w JOIN public.tickets t ON t.id=w.ticket_id
 		WHERE w.completed_at IS NULL AND w.due_at <= statement_timestamp()
 		AND (w.lease_until IS NULL OR w.lease_until <= statement_timestamp())
+		AND (${allowClosed} OR COALESCE(w.reason, '') NOT IN (${closedPending}, ${closedTimeout}))
 		AND t.incident ~ '^[A-Z0-9_-]{1,32}$'
-		ORDER BY w.due_at, w.ticket_id FOR UPDATE OF w SKIP LOCKED LIMIT 1
+		ORDER BY w.due_at, w.ticket_id FOR UPDATE OF w SKIP LOCKED LIMIT 64
+	), candidate AS (
+		SELECT ticket_id FROM ready
+		ORDER BY (${preferUnverified} AND verified_at IS NULL) DESC, due_at, ticket_id LIMIT 1
 	)
 	UPDATE public.nossa_ticket_watch w SET lease_token=${token}::uuid, lease_until=clock_timestamp()+interval '5 minutes'
-	FROM candidate c WHERE w.ticket_id=c.ticket_id RETURNING w.ticket_id,c.incident,w.failures`;
+	FROM candidate c, public.tickets t WHERE w.ticket_id=c.ticket_id AND t.id=c.ticket_id
+	RETURNING w.ticket_id,t.incident,w.failures,w.reason`;
 	if (!item) return false;
+	const resource = item.reason === closedPending || item.reason === closedTimeout ? 'nossa_closed' : 'nossa';
 	const bound = formatNossaWibSecond(Math.floor(now / 1000));
-	let reason = 'not_found';
-	let attempts = 0;
-	for (const resource of ['nossa','nossa_closed'] as const) {
-		const result = await run({ resource, incident: item.incident, limit: 1000, dateFrom: bound, dateTo: bound }, 'reconciliation');
-		attempts += result?.telemetry.upstreamAttempts ?? 0;
-		if (result?.scanState !== 'observed_end' || result.rejected > 0) {
-			reason = result?.failureReason ?? 'sync_run_failed';
-			break;
-		}
-		if (result.observations.some(row => row.incident === item.incident)) {
-			// A valid but stale or undated observation might not be accepted by the writer.
-			const [pending] = await database`SELECT reason FROM public.nossa_ticket_watch
-				WHERE ticket_id=${item.ticket_id}::uuid AND lease_token=${token}::uuid AND due_at <= clock_timestamp()`;
-			if (!pending) break;
-			reason = typeof pending.reason === 'string' ? pending.reason : 'unconfirmed_observation';
-		}
-	}
-	const delays: Readonly<Record<string, number>> = { not_found: 3600, unconfirmed_observation: 900,
-		stale_status_date: 900, conflicting_status_date: 900, missing_status_date: 900,
-		stale_source_update: 900, observation_conflict: 900, circuit_open: 30, unauthorized: 60 };
-	const delay = delays[reason] ??
-		Math.min(900, Math.round(60 * 2 ** Math.min(item.failures, 4) * (0.8 + Math.random() * 0.4)));
-	// The writer moves due_at into the future in its own commit. An expired lease
-	// or a newer observation cannot be overwritten by an older attempt.
+	const result = await run({ resource, incident: item.incident, limit: 1000, dateFrom: bound, dateTo: bound, onePage: true }, 'reconciliation');
+	const attempts = result?.telemetry.upstreamAttempts ?? 0;
+	const observed = result?.scanState === 'observed_end' && result.rejected === 0;
+	const matched = observed && result.observations.some(row => row.incident === item.incident);
+	const reason = observed
+		? resource === 'nossa' ? closedPending : matched ? 'unconfirmed_observation' : 'closed_no_confirmation'
+		: resource === 'nossa_closed' && result?.failureReason === 'transport_timeout' && attempts > 0
+			? closedTimeout
+			: result?.failureReason ?? (attempts === 0 && !result ? 'waiting_for_poll_slot' : 'sync_run_failed');
+	// A zero-request deferral keeps the Closed stage across restarts and gate contention.
+	const nextReason = resource === 'nossa_closed' && attempts === 0 ? item.reason : reason;
+	const retryDelay = Math.min(900, Math.round(60 * 2 ** Math.min(item.failures, 4) * (0.8 + Math.random() * 0.4)));
+	const delay = observed && resource === 'nossa' ? 0
+		: observed ? (matched ? 900 : 3600)
+			: attempts === 0 ? 30 : retryDelay;
+	// A writer-confirmed observation has already moved due_at. Preserve its state.
 	await database`UPDATE public.nossa_ticket_watch SET lease_token=NULL,lease_until=NULL,attempts=attempts+${attempts},
-		reason=CASE WHEN due_at <= clock_timestamp() THEN ${reason} ELSE reason END,
-		failures=CASE WHEN due_at <= clock_timestamp() AND ${attempts} > 0 THEN failures+1 ELSE failures END,
-		due_at=GREATEST(due_at,clock_timestamp()+${delay}::integer*interval '1 second')
+		reason=CASE WHEN due_at <= clock_timestamp() THEN
+			CASE WHEN ${matched} AND ${resource} = 'nossa_closed' THEN COALESCE(NULLIF(reason, ${item.reason}), ${nextReason}) ELSE ${nextReason} END
+			ELSE reason END,
+		failures=CASE WHEN due_at <= clock_timestamp() AND ${attempts} > 0 AND NOT ${observed}
+			THEN failures+1 ELSE failures END,
+		due_at=CASE WHEN due_at <= clock_timestamp() AND ${delay} > 0
+			THEN clock_timestamp()+${delay}::integer*interval '1 second' ELSE due_at END
 		WHERE ticket_id=${item.ticket_id}::uuid AND lease_token=${token}::uuid`;
 	return true;
 }
@@ -121,7 +130,7 @@ export async function reviewNossaRecoveryWindow(database: SQL, now: number, run:
 		SELECT id,stream,cursor_at,end_at,width_seconds FROM public.nossa_recovery_windows
 		WHERE cursor_at < end_at AND (retry_at IS NULL OR retry_at <= clock_timestamp())
 		AND (state <> 'running' OR updated_at < clock_timestamp()-interval '5 minutes')
-		ORDER BY retry_at NULLS FIRST, cursor_at, id LIMIT 1`;
+		ORDER BY end_at DESC, cursor_at, id LIMIT 1`;
 	if (!gap) return false;
 	await database`UPDATE public.nossa_recovery_windows SET state='running',updated_at=clock_timestamp()
 		WHERE id=${gap.id}::uuid AND cursor_at=${gap.cursor_at}`;

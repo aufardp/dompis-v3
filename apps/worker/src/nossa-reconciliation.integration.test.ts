@@ -46,8 +46,16 @@ test('leases and retries open tickets until a fresh CLOSED observation; a newer 
 		expect(await watch()).toMatchObject({ attempts: 0, reason: 'circuit_open', lease_token: null });
 		await db`UPDATE nossa_ticket_watch SET due_at=now() WHERE ticket_id=${ticket.id}`;
 		await reviewNossaWatchedTicket(db, Date.now(), verifyEmpty);
+		expect(calls).toEqual(['nossa']);
+		expect(await watch()).toMatchObject({ attempts: 1, reason: 'closed_lookup_pending', lease_token: null });
+		expect(await reviewNossaWatchedTicket(db, Date.now(), verifyEmpty, { allowClosed: false })).toBe(false);
+		expect(calls).toEqual(['nossa']);
+		await reviewNossaWatchedTicket(db, Date.now(), async () => undefined);
+		expect(await watch()).toMatchObject({ attempts: 1, reason: 'closed_lookup_pending', lease_token: null });
+		await db`UPDATE nossa_ticket_watch SET due_at=now() WHERE ticket_id=${ticket.id}`;
+		await reviewNossaWatchedTicket(db, Date.now(), verifyEmpty);
 		expect(calls).toEqual(['nossa','nossa_closed']);
-		expect(await watch()).toMatchObject({ attempts: 2, reason: 'not_found' });
+		expect(await watch()).toMatchObject({ attempts: 2, reason: 'closed_no_confirmation' });
 		await write('BACKEND', '2026-12-20T00:00:00Z');
 		expect(await watch()).toMatchObject({ reason: null, verified_at: expect.any(Date) });
 		expect(await write('BACKEND', '2026-12-20T00:00:00Z')).toMatchObject({ unchanged: 1, revisionAdvanced: false });
@@ -77,7 +85,7 @@ test('leases and retries open tickets until a fresh CLOSED observation; a newer 
 
 test('enrolls a newly observed non-CLOSED ticket even when lifecycle is closed after initial seed', async () => {
 	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
-	const incident = `TEST-NOSSA-CLOSED-LIFECYCLE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+	const incident = `TEST-NOSSA-CLOSED-LC-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 	const catalog = createSourceVlookupResolver([]);
 	const [reconciliationBefore] = await db`SELECT enabled,seed_complete,seed_after FROM nossa_reconciliation WHERE singleton=true`;
 	let runId: string | null = null;
@@ -135,6 +143,17 @@ test('persists and deduplicates outages, splits dense ranges and retains unresol
 		const [advanced] = await db`SELECT * FROM nossa_recovery_windows WHERE id=${gap.id}`;
 		expect(advanced.cursor_at.getTime() - gap.cursor_at.getTime()).toBe(1_000);
 		expect(advanced.unresolved).toHaveLength(1);
+		const [newer] = await db`INSERT INTO nossa_recovery_windows(stream,start_at,end_at,cursor_at)
+			VALUES('closed',date_trunc('second',now())-interval '1 hour',date_trunc('second',now()),date_trunc('second',now())-interval '1 hour')
+			RETURNING id`;
+		await reviewNossaRecoveryWindow(db, Date.now(), async (request) => {
+			expect(request).toMatchObject({ resource: 'nossa_closed', onePage: true });
+			expect(request.incident).toBeUndefined();
+			return empty;
+		});
+		const [finished] = await db`SELECT state,cursor_at,end_at FROM nossa_recovery_windows WHERE id=${newer.id}`;
+		expect(finished.state).toBe('observed');
+		expect(finished.cursor_at).toEqual(finished.end_at);
 	} finally {
 		await db`DELETE FROM nossa_recovery_windows`;
 		await db`DELETE FROM sync_runs WHERE id=ANY(${runs}::uuid[])`;

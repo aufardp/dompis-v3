@@ -212,3 +212,25 @@ test('emits sanitized events when the circuit opens and recovers', async () => {
 		{ type: 'recovered' }
 	]);
 });
+
+test('reserves time for polling and uses a short slot after an overrun', () => {
+	expect(pollScheduler.catchUpRequestTimeoutMs(10_000, 20)).toBe(8000);
+	expect(pollScheduler.catchUpRequestTimeoutMs(6_999, 20)).toBeNull();
+	expect(pollScheduler.catchUpRequestTimeoutMs(10_000, 5)).toBeNull();
+	expect(pollScheduler.catchUpRequestTimeoutMs(60_000, 20)).toBe(15_000);
+});
+
+test('backs off exact Closed after three physical timeouts and retries a single probe', () => {
+	const timeout = { failureReason: 'transport_timeout',
+		telemetry: { upstreamAttempts: 1, httpNetworkErrors: 1 } } as NossaSyncRunResult;
+	const record = pollScheduler.recordClosedLookupOutcome;
+	const first = record({ timeouts: 0, retryAt: 0 }, timeout, 1000);
+	const second = record(first, timeout, 2000);
+	expect(second).toEqual({ timeouts: 2, retryAt: 0 });
+	expect(record(second, undefined, 2500)).toEqual(second);
+	const opened = record(second, timeout, 3000);
+	expect(opened).toEqual({ timeouts: 3, retryAt: 123_000 });
+	expect(record(opened, timeout, 123_000).retryAt).toBe(243_000);
+	const success = { telemetry: { upstreamAttempts: 1, httpNetworkErrors: 0 } } as NossaSyncRunResult;
+	expect(record(opened, success, 123_000)).toEqual({ timeouts: 0, retryAt: 0 });
+});

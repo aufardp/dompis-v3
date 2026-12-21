@@ -7202,3 +7202,11 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Akar `invalid_cursor`: `createReportRoutes` membuat HMAC secret acak pada setiap instans route, sedangkan cursor drilldown perlu diverifikasi oleh instans API mana pun. Ticket Management sudah memakai `TICKET_CURSOR_SECRET` bersama; route report belum menerima secret tersebut.
 - `createApp` kini mengirim secret cursor yang sama ke report dan ticket routes. Test auth menambahkan paging drilldown halaman pertama/berikutnya melalui dua instance route dengan secret bersama.
 - Typecheck API lulus. Test integrasi auth belum bisa dijalankan: Bun mendapat connection refused saat mengakses database test lokal. Tidak ada perubahan database atau deploy. Setelah deploy API, restart seluruh proses API agar semua memakai wiring baru.
+
+## 2026-12-21 — Prioritaskan polling saat mengejar backlog NOSSA
+
+- Scheduler tunggal menjalankan polling yang jatuh tempo sebelum catch-up. Gap dan exact lookup memakai satu request per giliran dengan timeout sesuai slot, cadangan dua detik sebelum polling, dan gate PostgreSQL yang sama.
+- Recovery memberi giliran pada gap terbaru yang masih punya rentang, memecah halaman padat, dan melanjutkan cursor persisten. Kontrak filter memakai Status_Date. Watch tetap menangani tiket lama di luar gap.
+- Fallback exact ke NOSSA Closed disimpan di antrean. Tiga timeout HTTP Closed memicu jeda lokal dua menit dan satu probe sesudahnya. Panel Sinkronisasi menerjemahkan alasan baru. Cooldown dimulai ulang saat worker restart, sementara tahap lookup dan posisi gap tetap tersimpan.
+- Verifikasi: 37 unit dan integration tests NOSSA lulus dengan PostgreSQL 18 disposable dan transport sintetis. Typecheck web/API/worker, build web/API, dan git diff --check lulus. Fixture orphan lama memakai incident melebihi batas 32 karakter dan telah diperpendek agar menguji kasus yang dimaksud.
+- Deploy worker dan build web mengikuti prosedur yang ada. Perubahan ini tidak memerlukan migrasi baru. Rekam p95 jarak polling, exact per jam, backlog belum diverifikasi, timeout Closed, dan 429 sebelum dan setelah aktivasi. Dampak terhadap throughput produksi belum diukur.

@@ -58,7 +58,11 @@ test('polls open and closed before reviewing a watched incident through the dura
 					expect(Date.parse(`${to?.replace(' ', 'T')}+07:00`) -
 						Date.parse(`${from?.replace(' ', 'T')}+07:00`)).toBe(86_400_000);
 				}
-				if (physicalRequests === 5) controller.abort();
+				if (physicalRequests >= 4) {
+					expect(requestedIncident).toBe(incident);
+					expect(resource).toBe(physicalRequests === 4 ? 'nossa' : 'nossa_closed');
+				}
+				if (physicalRequests >= 5) controller.abort();
 				return Response.json({ ok: true, resource,
 					filters: requestedIncident === null ? [] : { incident: requestedIncident }, generated_at: 'synthetic',
 					meta: { count: 0, limit: Number(url.searchParams.get('limit')), offset: Number(url.searchParams.get('offset')) }, data: [] });
@@ -75,7 +79,7 @@ test('polls open and closed before reviewing a watched incident through the dura
 		expect(runs).toHaveLength(4);
 		expect(runs.map(({ stream }) => stream).sort()).toEqual(['closed', 'closed', 'open', 'open']);
 		expect(runs.map(({ origin }) => origin).sort()).toEqual([
-			'incident_review', 'incident_review', 'scheduled_poll', 'scheduled_poll'
+			'reconciliation', 'reconciliation', 'scheduled_poll', 'scheduled_poll'
 		]);
 		for (const run of runs) {
 			expect(run).toMatchObject({ status: 'partial', error_code: 'coverage_unproven' });
@@ -93,7 +97,7 @@ test('polls open and closed before reviewing a watched incident through the dura
 		expect(gate).toEqual({ lease_clear: true, spacing_reserved: true });
 		expect(physicalRequests).toBe(5);
 		const [watch] = await database`SELECT w.reason,w.attempts FROM nossa_ticket_watch w JOIN tickets t ON t.id=w.ticket_id WHERE t.incident=${incident}`;
-		expect(watch).toEqual({ reason: 'not_found', attempts: 2 });
+		expect(watch).toEqual({ reason: 'closed_no_confirmation', attempts: 2 });
 
 	} finally {
 		await database`DELETE FROM public.ticket_status_events WHERE ticket_id IN (SELECT id FROM public.tickets WHERE incident IN (${incident},${discovered}))`;
