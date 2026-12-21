@@ -177,7 +177,7 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 					id: schema.workzones.id,
 					code: schema.workzones.code,
 					name: schema.workzones.name,
-					pathLabel: sql<string>`concat_ws(' / ', ${schema.areas.code}, ${schema.regions.code}, ${schema.branches.code}, ${schema.serviceAreas.code})`
+					pathLabel: sql<string>`concat_ws(' / ', ${schema.areas.name}, ${schema.regions.name}, ${schema.branches.name}, ${schema.serviceAreas.name})`
 				})
 					.from(schema.workzones).innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
 					.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))

@@ -7234,5 +7234,13 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Ringkasan UI dipendekkan. Picker memberi pesan saat tidak ada Area aktif yang dapat menjadi grant.
 - Verifikasi read-only database lokal `dompis_v3`: Area `DOMPIS-DEMO` (`Area Demo`) nonaktif tetapi grantable; `LEGACY-STRUCTURAL` (`Area 3`) aktif tetapi structural/non-grantable. Karena itu Area Demo tidak muncul pada opsi aktif, dan Area 3 hanya dapat dipakai untuk menavigasi ke Region, bukan diberi grant langsung. Ini mengikuti kebijakan `Organization-Scope.md`.
-- Perubahan UI hanya copy dan penjelasan keadaan kosong; aturan grant backend tidak diubah. Verifikasi typecheck/build masih berjalan.
+- Perubahan UI hanya copy dan penjelasan keadaan kosong; aturan grant backend tidak diubah. Verifikasi `bun run typecheck:web`, `bun run build:web`, dan `git diff --check` lulus.
 - File: `apps/web/src/routes/admin/users/+page.svelte` dan Handover ini.
+
+
+## 2026-12-21 — Gunakan nama unit pada pilihan cakupan
+
+- Selector Area, Region, Branch, Service Area, dan Workzone di User Management kini hanya menampilkan nama, tanpa kode legacy. Path parent Workzone juga memakai nama unit. Ringkasan/pratinjau grant tersimpan memakai nama hierarki yang sama.
+- Pencarian tetap bisa mencocokkan kode maupun nama di server; kode tidak ditampilkan pada pilihan. Ini menjaga lookup tetap fleksibel sambil mengurangi noise di UI.
+- Verifikasi `bun run typecheck` lulus untuk web/API/worker; `bun run build:web`, `bun run build:api`, dan `git diff --check` lulus.
+- File: `apps/api/src/users.ts`, `apps/web/src/routes/admin/users/+page.svelte`, dan Handover ini.
