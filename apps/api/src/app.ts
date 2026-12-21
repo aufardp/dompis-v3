@@ -12,6 +12,7 @@ import { createOrganizationMoveRoutes } from './organization-move';
 import { createOrganizationAdminRoutes } from './organization-admin';
 import { createSyncControlRoutes } from './sync-control';
 import { createSyncAlertRoutes } from './sync-alerts';
+import { createGamasRoutes } from './gamas';
 import { createReportRoutes } from './reports';
 import { createNossaIncidentBatchRoutes } from './nossa-incident-batches';
 import { parseTicketCursorSecret } from './ticket-cursor';
@@ -113,6 +114,7 @@ export function createApp() {
 		.use(createAuthRoutes(database, appOrigin))
 		.use(createTicketRoutes(database, ticketCursorSecret))
 		.use(createReportRoutes(database, ticketCursorSecret))
+		.use(createGamasRoutes(database))
 		.use(createTicketRevisionEventRoutes(database))
 		.use(createUserRoutes(database, appOrigin))
 		.use(createOrganizationImpactRoutes(database, appOrigin))

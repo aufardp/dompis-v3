@@ -45,6 +45,7 @@
 		resolvedAt: string | null;
 		closedAt: string | null;
 		lastUpdatedWorkLog: string | null;
+		hasGamasRelation: boolean;
 	};
 	type CountdownState = 'safe' | 'near' | 'over' | null;
 	type TicketListResponse = { items: TicketListItem[]; nextCursor: string | null };
@@ -185,6 +186,8 @@
 			canManageUsers = permissions.includes('users.manage') && session.globalScope === true;
 			canManageSqmUpdate = permissions.includes('tickets.sqm_update');
 			readFiltersFromUrl();
+			const detailIncident = new URLSearchParams(window.location.search).get('detail');
+			if (detailIncident && /^[A-Z0-9_-]{1,100}$/.test(detailIncident)) void openTicket(detailIncident);
 			await loadSelectedScopeOptions();
 			await loadTickets(undefined);
 			await loadTicketSyncHealth();
@@ -991,6 +994,9 @@
 				</div>
 				{#if activeDetailTab === 'overview'}
 					<div id="ticket-panel-overview">
+						{#if selectedTicket.jenisTiket1 === 'GAMAS' || selectedTicket.hasGamasRelation}
+							<a href={'/monitoring-gamas?incident=' + encodeURIComponent(selectedTicket.incident)}>Lihat di Monitoring GAMAS</a>
+						{/if}
 						<section class="detail-section"><h3>Klasifikasi ticket</h3><dl>
 							<div><dt>Bucket operasional</dt><dd>{bucketLabel(selectedTicket.operationalBucket)}</dd></div>
 							<div><dt>Jenis ticket 1</dt><dd>{selectedTicket.jenisTiket1 ?? '—'}</dd></div>

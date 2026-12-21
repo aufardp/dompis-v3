@@ -7244,3 +7244,19 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Pencarian tetap bisa mencocokkan kode maupun nama di server; kode tidak ditampilkan pada pilihan. Ini menjaga lookup tetap fleksibel sambil mengurangi noise di UI.
 - Verifikasi `bun run typecheck` lulus untuk web/API/worker; `bun run build:web`, `bun run build:api`, dan `git diff --check` lulus.
 - File: `apps/api/src/users.ts`, `apps/web/src/routes/admin/users/+page.svelte`, dan Handover ini.
+
+## Rancangan tampilan GAMAS
+
+- Rancangan [Monitoring GAMAS](Monitoring-GAMAS.md) mencatat pengelompokan induk dan anak, cakupan pengguna, paginasi, dan rekomendasi penempatan di Ticket Management. Implementasi perlu memvalidasi aturan bucket dan dampak KPI.
+
+- Pemilik memilih Monitoring GAMAS sebagai menu utama. Rancangan mencakup tren gangguan, durasi pemulihan, dampak wilayah, dan daftar induk–anak. Definisi durasi GAMAS dan aturan klasifikasi bucket perlu divalidasi sebelum implementasi.
+- Pemilik mengonfirmasi bahwa waktu resolve tiket induk GAMAS mewakili waktu pemulihan. Rancangan memakai durasi antara waktu laporan dan waktu resolve induk. Audit kelengkapan dan validitas timestamp serta aturan bucket masih diperlukan.
+
+- Rancangan Monitoring GAMAS diperdalam hingga alur UI, filter per populasi, kontrak API, pembatasan cakupan, penggunaan data NOSSA, dan urutan rollout. Classifier saat ini belum punya bucket GAMAS. Audit historis belum dijalankan karena PostgreSQL lokal tidak merespons pada socket yang diperiksa. Definisi pemulihan telah dikonfirmasi oleh pemilik. Perubahan pada tahap ini berupa dokumentasi.
+
+## Implementasi dashboard Monitoring GAMAS
+
+- Menu utama `/monitoring-gamas` menampilkan Aktif saat ini, Riwayat, Perlu verifikasi, tren laporan WIB, median dan P90 pemulihan, serta dampak wilayah. Filter nama wilayah memakai pilihan organisasi dalam cakupan akun. Detail tiket dan dashboard terhubung melalui pencarian incident.
+- API `/api/gamas/dashboard` membaca ringkasan dan halaman grup dalam satu snapshot SQL. Endpoint anak memakai filter dan aturan akses yang sama, dengan 25 baris per halaman. Relasi memakai referensi kanonis yang dinormalisasi berdasarkan bentuk incident ASCII. Data induk hanya dikembalikan saat tiket induknya dapat dibaca.
+- Validasi lokal memakai PostgreSQL 18 disposable dengan migrasi repo dan fixture sintetis. `bun test packages/db/src/gamas.test.ts` lulus dengan 20 assertions untuk akses, pengelompokan, periode WIB, wilayah, durasi, pencarian, dan cursor. `bun run typecheck`, build API/web, dan `git diff --check` lulus.
+- Verifikasi visual browser dan pengukuran pada volume produksi belum dilakukan. Dashboard memakai jenis GAMAS kanonis. Bucket operasional dan backfill menunggu audit historis serta persetujuan aturan klasifikasi. Tidak ada perubahan migrasi atau deploy produksi dalam pekerjaan ini.

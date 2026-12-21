@@ -37,6 +37,7 @@ import download from '@iconify-icons/lucide/download';
 
 	const primaryLinks = [
 		{ href: '/ticket-management', label: 'Ticket Management', icon: layoutDashboard },
+		{ href: '/monitoring-gamas', label: 'Monitoring GAMAS', icon: network },
 		{ href: '/reports?view=semesta', view: 'semesta', label: 'Semesta', icon: chartNoAxesCombined },
 		{ href: '/reports?view=rekap', view: 'rekap', label: 'Rekap Workorder', icon: tableProperties },
 		{ href: '/reports?view=detail', view: 'detail', label: 'Detail WO HI', icon: fileChartColumn }
@@ -53,6 +54,7 @@ import download from '@iconify-icons/lucide/download';
 
 	function linkIsActive(link: (typeof primaryLinks)[number]): boolean {
 		if (link.href === '/ticket-management') return currentPath === link.href || currentPath.startsWith(`${link.href}/`);
+		if (link.href === '/monitoring-gamas') return currentPath === link.href;
 		if (currentPath !== '/reports') return false;
 		const selectedView = page.url.searchParams.get('view') ?? 'semesta';
 		return 'view' in link && selectedView === link.view;

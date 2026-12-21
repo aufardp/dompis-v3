@@ -1,0 +1,142 @@
+import { sql } from 'drizzle-orm';
+import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
+import { selectAuthorizedWorkzoneIds, type TicketAuthorizationContext } from './authorization';
+import * as schema from './schema';
+
+type Reader = Pick<BunSQLDatabase<typeof schema>, 'execute'>;
+import type { GamasChild, GamasLevel, GamasOverview } from '../../contracts/src/gamas';
+
+export type { GamasLevel } from '../../contracts/src/gamas';
+export interface GamasFilters {
+	view: 'active' | 'history' | 'review';
+	from: Date;
+	before: Date;
+	incident?: string;
+	kind?: string;
+	lifecycle?: string;
+	level: GamasLevel;
+	region?: string;
+	branch?: string;
+	service_area?: string;
+	workzone?: string;
+	granularity: 'day' | 'week';
+}
+
+function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilters) {
+	const levels: GamasLevel[] = ['region', 'branch', 'service_area', 'workzone'];
+	const geographic = sql.join(levels.flatMap((level) => {
+		const id = filters[level];
+		return id ? [sql`AND ${sql.identifier(level + '_id')} = ${id}::uuid`] : [];
+	}), sql` `);
+	const locationSelected = levels.some((level) => filters[level]);
+	const reference = sql`upper(btrim(t.gamas_incident))`;
+	const validParentReference = sql`(
+		btrim(t.gamas_incident) ~ '^[A-Za-z0-9_-]{1,100}$'
+		AND ${reference} <> t.incident
+		AND ${reference} NOT IN ('-', '--', 'NULL', 'UNDEFINED', 'NA', 'NONE')
+	)`;
+	const population = filters.incident ? sql`TRUE` : {
+		active: sql`p.lifecycle = 'open'`,
+		history: sql`p.reported_at >= ${filters.from.toISOString()}::timestamptz
+			AND p.reported_at < ${filters.before.toISOString()}::timestamptz`,
+		review: sql`(p.id IS NULL OR p.lifecycle IS NULL OR p.lifecycle NOT IN ('open', 'closed'))`
+	}[filters.view];
+	return sql`
+		WITH allowed AS MATERIALIZED (${selectAuthorizedWorkzoneIds(context, 'tickets.read')}),
+		zones AS MATERIALIZED (
+			SELECT w.id AS workzone_id, w.name AS workzone_name, sa.id AS service_area_id, sa.name AS service_area_name,
+				b.id AS branch_id, b.name AS branch_name, r.id AS region_id, r.name AS region_name
+			FROM allowed JOIN public.workzones w USING (id)
+			JOIN public.service_areas sa ON sa.id = w.service_area_id
+			JOIN public.branches b ON b.id = sa.branch_id
+			JOIN public.regions r ON r.id = b.region_id
+		), matching_zones AS (SELECT * FROM zones WHERE TRUE ${geographic}),
+		parents AS MATERIALIZED (
+			SELECT t.id, t.incident, t.jenis_tiket_2 AS kind, t.status, t.lifecycle,
+				t.workzone_id, t.reported_at,
+				CASE WHEN t.lifecycle = 'closed' AND t.resolved_at >= t.reported_at
+					THEN extract(epoch FROM t.resolved_at - t.reported_at)::float8 END AS recovery
+			FROM public.tickets t JOIN zones USING (workzone_id)
+			WHERE t.jenis_tiket_1 = 'GAMAS' AND ${validParentReference} IS NOT TRUE
+		), children AS MATERIALIZED (
+			SELECT t.id, t.incident, t.status, ${reference} AS parent_ref, z.*
+			FROM public.tickets t JOIN matching_zones z USING (workzone_id)
+			WHERE ${validParentReference}
+		), child_groups AS (
+			SELECT parent_ref, min(id::text)::uuid AS anchor, count(*)::int AS children
+			FROM children GROUP BY parent_ref
+		), matched AS MATERIALIZED (
+			SELECT coalesce(p.incident, cg.parent_ref) AS group_ref, coalesce(p.id, cg.anchor) AS id,
+				p.incident, p.kind, p.status, p.lifecycle, p.reported_at, p.recovery,
+				coalesce(cg.children, 0) AS children
+			FROM parents p FULL JOIN child_groups cg ON cg.parent_ref = p.incident
+			WHERE (${population})
+				${filters.kind ? sql`AND p.kind = ${filters.kind}` : sql.empty()}
+				${filters.lifecycle ? sql`AND p.lifecycle = ${filters.lifecycle}` : sql.empty()}
+				${locationSelected ? sql`AND (cg.anchor IS NOT NULL OR p.workzone_id IN (SELECT workzone_id FROM matching_zones))` : sql.empty()}
+				${filters.incident ? sql`AND (p.incident = ${filters.incident} OR EXISTS (
+					SELECT 1 FROM children c WHERE c.parent_ref = cg.parent_ref AND c.incident = ${filters.incident}
+				))` : sql.empty()}
+		)`;
+}
+
+export async function readGamasDashboard(db: Reader, context: TicketAuthorizationContext, filters: GamasFilters, after?: string) {
+	const direction = filters.view === 'active' ? sql`ASC` : sql`DESC`;
+	const comparison = filters.view === 'active' ? sql`>` : sql`<`;
+	const orderedDate = filters.view === 'active'
+		? sql`coalesce(reported_at, 'infinity'::timestamptz)` : sql`coalesce(reported_at, '-infinity'::timestamptz)`;
+	const impactId = sql.identifier(filters.level + '_id');
+	const impactName = sql.identifier(filters.level + '_name');
+	const [result] = await db.execute<{ payload: GamasOverview }>(sql`
+		${gamasSelection(context, filters)},
+		ordered AS (SELECT *, ${orderedDate} AS sort_at FROM matched),
+		page AS (
+			SELECT id, incident, kind, status, lifecycle, reported_at AS "reportedAt",
+				recovery AS "recoverySeconds", children, sort_at
+			FROM ordered
+			${after ? sql`WHERE (sort_at, id) ${comparison} (SELECT sort_at, id FROM ordered WHERE id = ${after}::uuid)` : sql.empty()}
+			ORDER BY sort_at ${direction}, id ${direction} LIMIT 26
+		), trend AS (
+			SELECT date_trunc(${filters.granularity}, reported_at AT TIME ZONE 'Asia/Jakarta')::date AS date, count(*)::int AS total
+			FROM matched WHERE reported_at IS NOT NULL GROUP BY 1 ORDER BY 1
+		), impact AS (
+			SELECT ${impactId} AS id, ${impactName} AS name, count(DISTINCT c.parent_ref)::int AS groups, count(*)::int AS children
+			FROM children c JOIN matched m ON m.group_ref = c.parent_ref
+			GROUP BY 1, 2 ORDER BY children DESC, name, id LIMIT 20
+		)
+		SELECT jsonb_build_object(
+			'asOf', statement_timestamp(), 'total', count(*)::int,
+			'active', count(*) FILTER (WHERE lifecycle = 'open')::int,
+			'children', coalesce(sum(children), 0), 'sample', count(recovery)::int,
+			'missingDuration', count(*) FILTER (WHERE lifecycle = 'closed' AND recovery IS NULL)::int,
+			'median', percentile_cont(0.5) WITHIN GROUP (ORDER BY recovery),
+			'p90', percentile_cont(0.9) WITHIN GROUP (ORDER BY recovery),
+			'kinds', coalesce((SELECT jsonb_agg(DISTINCT kind ORDER BY kind) FROM parents WHERE kind IS NOT NULL AND kind <> ''), '[]'),
+			'trend', CASE WHEN ${filters.view === 'history' && !filters.incident}
+				THEN coalesce((SELECT jsonb_agg(trend ORDER BY date) FROM trend), '[]') ELSE '[]' END,
+			'impact', coalesce((SELECT jsonb_agg(impact ORDER BY children DESC, name, id) FROM impact), '[]'),
+			'groups', coalesce((SELECT jsonb_agg(to_jsonb(page) - 'sort_at' ORDER BY sort_at ${direction}, id ${direction}) FROM page), '[]')
+		) AS payload FROM matched`);
+	if (!result) throw new Error('gamas_dashboard_missing');
+	const { groups, ...overview } = result.payload;
+	return { ...overview, groups: groups.slice(0, 25), next: groups.length > 25 ? groups[24]?.id ?? null : null };
+}
+
+export async function readGamasChildren(db: Reader, context: TicketAuthorizationContext, filters: GamasFilters, anchor: string, after?: string) {
+	const rank = sql`(c.incident IS DISTINCT FROM ${filters.incident ?? null}::text)`;
+	const [result] = await db.execute<{ children: GamasChild[] }>(sql`
+		${gamasSelection(context, filters)}
+		SELECT coalesce((
+			SELECT jsonb_agg(to_jsonb(child) - 'search_rank' ORDER BY child.search_rank, child.id) FROM (
+				SELECT c.id, c.incident, c.status, c.workzone_name AS workzone, ${rank} AS search_rank
+				FROM children c WHERE c.parent_ref = m.group_ref
+				${after ? sql`AND (${rank}, c.id) > (
+					SELECT (position.incident IS DISTINCT FROM ${filters.incident ?? null}::text), position.id
+					FROM children position WHERE position.id = ${after}::uuid AND position.parent_ref = m.group_ref
+				)` : sql.empty()}
+				ORDER BY search_rank, c.id LIMIT 26
+			) child
+		), '[]') AS children FROM matched m WHERE m.id = ${anchor}::uuid`);
+	if (!result) return null;
+	return { children: result.children.slice(0, 25), next: result.children.length > 25 ? result.children[24]?.id ?? null : null };
+}

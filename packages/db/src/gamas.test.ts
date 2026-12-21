@@ -1,0 +1,90 @@
+import { expect, test } from 'bun:test';
+import { SQL } from 'bun';
+import { drizzle } from 'drizzle-orm/bun-sql';
+import { getVerifiedTestDatabaseUrl } from './test-database-guard';
+import { readGamasChildren, readGamasDashboard, type GamasFilters } from './gamas';
+import * as schema from './schema';
+
+test('GAMAS uses one population for scoped groups, children, recovery, and geography', async () => {
+	const client = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
+	const db = drizzle({ client, schema });
+	const rollback = new Error('rollback_synthetic_gamas');
+	try {
+		await db.transaction(async (tx) => {
+			const [area] = await tx.insert(schema.areas).values({ code: 'SYN-A', name: 'Synthetic area' }).returning();
+			const [region] = await tx.insert(schema.regions).values({ areaId: area!.id, code: 'SYN-R', name: 'Synthetic region' }).returning();
+			const [branch] = await tx.insert(schema.branches).values({ regionId: region!.id, code: 'SYN-B', name: 'Synthetic branch' }).returning();
+			const [service] = await tx.insert(schema.serviceAreas).values({ branchId: branch!.id, code: 'SYN-S', name: 'Synthetic service' }).returning();
+			const [allowed, denied] = await tx.insert(schema.workzones).values([
+				{ serviceAreaId: service!.id, code: 'SYN-W1', name: 'Synthetic west' },
+				{ serviceAreaId: service!.id, code: 'SYN-W2', name: 'Synthetic east' }
+			]).returning();
+			const [role] = await tx.insert(schema.roles).values({ code: 'synthetic-gamas', name: 'Synthetic' }).returning();
+			const [user] = await tx.insert(schema.users).values({
+				roleId: role!.id, username: 'synthetic-gamas', displayName: 'Synthetic', passwordHash: 'synthetic'
+			}).returning();
+			await tx.insert(schema.userScopes).values({ userId: user!.id, workzoneId: allowed!.id });
+			const context = { userId: user!.id, globalScope: false, permissions: new Set(['tickets.read']) };
+			const filters = {
+				view: 'history', from: new Date('2026-12-19T17:00:00Z'), before: new Date('2026-12-20T17:00:00Z'),
+				level: 'workzone', granularity: 'day'
+			} satisfies GamasFilters;
+			const row = { dataOrigin: 'legacy', migratedAt: new Date(), lifecycle: 'closed', status: 'CLOSED',
+				operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'synthetic',
+				workzoneId: allowed!.id, reportedAt: new Date('2026-12-19T18:00:00Z') } as const;
+			await tx.insert(schema.tickets).values([
+				{ ...row, incident: 'SYN-GAMAS-P1', jenisTiket1: 'GAMAS', jenisTiket2: 'GAMAS ODP',
+					resolvedAt: new Date('2026-12-19T19:00:00Z') },
+				{ ...row, incident: 'SYN-GAMAS-P2', jenisTiket1: 'GAMAS', workzoneId: denied!.id, lifecycle: 'open' },
+				{ ...row, incident: 'SYN-GAMAS-C1', gamasIncident: 'SYN-GAMAS-P1', operationalBucket: 'kpi_customer' },
+				{ ...row, incident: 'SYN-GAMAS-C2', gamasIncident: 'SYN-GAMAS-P1', workzoneId: denied!.id },
+				{ ...row, incident: 'SYN-GAMAS-C3', jenisTiket1: 'GAMAS', gamasIncident: ' syn-gamas-p2 ' }
+			]);
+
+			const history = await readGamasDashboard(tx, context, filters);
+			expect(history).toMatchObject({ total: 1, children: 1, sample: 1, median: 3600, p90: 3600,
+				trend: [{ date: '2026-12-20', total: 1 }] });
+			expect(history.groups[0]).toMatchObject({ incident: 'SYN-GAMAS-P1', children: 1 });
+			expect(await readGamasChildren(tx, context, filters, history.groups[0]!.id))
+				.toMatchObject({ children: [{ incident: 'SYN-GAMAS-C1' }], next: null });
+			expect(await readGamasDashboard(tx, context, { ...filters, workzone: denied!.id })).toMatchObject({ total: 0 });
+			expect(await readGamasDashboard(tx, { ...context, globalScope: true }, { ...filters, view: 'active', from: new Date('2027-01-01Z') })).toMatchObject({ total: 1, children: 1 });
+			const review = await readGamasDashboard(tx, context, { ...filters, view: 'review' });
+			expect(review.groups).toMatchObject([{ incident: null, status: null, children: 1 }]);
+			expect(JSON.stringify(review)).not.toContain('SYN-GAMAS-P2');
+			expect(await readGamasDashboard(tx, context, { ...filters, incident: 'SYN-GAMAS-P2' })).toMatchObject({ total: 0 });
+			expect(await readGamasDashboard(tx, context, { ...filters, incident: 'SYN-GAMAS-C3' })).toMatchObject({ total: 1 });
+			const global = await readGamasDashboard(tx, { ...context, globalScope: true }, filters);
+			expect(global).toMatchObject({ total: 2, children: 3, sample: 1, missingDuration: 0 });
+			expect(global.impact).toHaveLength(2);
+			expect((await readGamasDashboard(tx, { ...context, globalScope: true },
+				{ ...filters, workzone: denied!.id })).children).toBe(1);
+
+			await tx.insert(schema.tickets).values(Array.from({ length: 27 }, (_, i) => ({
+				...row, incident: 'SYN-GAMAS-C-PAGE-' + i, gamasIncident: 'SYN-GAMAS-P1'
+			})));
+			const searched = { ...filters, incident: 'SYN-GAMAS-C-PAGE-26' };
+			const searchPage = await readGamasChildren(tx, context, searched, history.groups[0]!.id);
+			expect(searchPage?.children[0]?.incident).toBe(searched.incident);
+			expect((await readGamasChildren(tx, context, searched, history.groups[0]!.id, searchPage!.next!))?.children).toHaveLength(3);
+			const page = await readGamasChildren(tx, context, filters, history.groups[0]!.id);
+			expect(page?.children).toHaveLength(25);
+			const next = await readGamasChildren(tx, context, filters, history.groups[0]!.id, page!.next!);
+			expect(next?.children).toHaveLength(3);
+			expect(new Set([...page!.children, ...next!.children].map(({ id }) => id)).size).toBe(28);
+			await tx.insert(schema.tickets).values(Array.from({ length: 26 }, (_, i) => ({
+				...row, incident: 'SYN-GAMAS-P-PAGE-' + i, jenisTiket1: 'GAMAS'
+			})));
+			const firstGroups = await readGamasDashboard(tx, context, filters);
+			const nextGroups = await readGamasDashboard(tx, context, filters, firstGroups.next!);
+			expect(firstGroups.groups).toHaveLength(25);
+			expect(nextGroups.groups).toHaveLength(2);
+			expect(new Set([...firstGroups.groups, ...nextGroups.groups].map(({ id }) => id)).size).toBe(27);
+			throw rollback;
+		});
+	} catch (error) {
+		if (error !== rollback) throw error;
+	} finally {
+		await client.close();
+	}
+});
