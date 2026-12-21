@@ -51,10 +51,10 @@
 	type AlertResponse = { settings: AlertSettings; telegramConfigured: boolean; tokenStatus?: 'missing' | 'invalid' | 'configured'; states: AlertState[] };
 
 	type Reconciliation = {
-		enabled: boolean; seedComplete: boolean; due: number; unverified: number;
-		oldestVerifiedAt: string | null; verifiedLastHour: number;
+		enabled: boolean; seedComplete: boolean; due: number; unverified: number; completed: number;
+		oldestVerifiedAt: string | null; verifiedLastHour: number; reconciledLastHour: number; completedLastHour: number;
 		deferred: { reason: string; count: number }[];
-		gaps: { stream: string; startAt: string; endAt: string; cursorAt: string; unresolved: number }[];
+		gaps: { stream: string; startAt: string; endAt: string; cursorAt: string; unresolved: number; state: string; lastRunId: string | null }[];
 	};
 	let reconciliation = $state<Reconciliation | null>(null);
 	let reconciliationMessage = $state('');
@@ -102,9 +102,18 @@
 			not_found: 'Belum ditemukan di kedua endpoint', unconfirmed_observation: 'Observasi perlu verifikasi ulang',
 			circuit_open: 'Circuit terbuka', unauthorized: 'Autentikasi ditolak', rate_limited: 'Dibatasi upstream',
 			transport_timeout: 'Request melewati batas waktu', transport_exhausted: 'Gangguan upstream',
-			sync_run_failed: 'Pemeriksaan gagal'
+			sync_run_failed: 'Pemeriksaan gagal',
+			stale_status_date: 'Status sumber lebih lama dari data lokal',
+			conflicting_status_date: 'Status berbeda pada waktu sumber yang sama',
+			missing_status_date: 'Status sumber berubah tanpa Status_Date',
+			stale_source_update: 'Pembaruan sumber lebih lama dari data lokal',
+			observation_conflict: 'Observasi konflik, menunggu pemeriksaan ulang'
 		};
 		return labels[reason] ?? reason;
+	}
+
+	function recoveryState(state: string): string {
+		return ({ pending: 'Menunggu', running: 'Berjalan', retryable: 'Menunggu retry', observed: 'Selesai dipindai', incomplete: 'Perlu tindak lanjut' } as Record<string, string>)[state] ?? state;
 	}
 
 	function hasMonitoringContract(payload: unknown): payload is SyncControlResponse {
@@ -354,6 +363,7 @@
 		if (origin === 'open_inventory') return 'Inventory open';
 		if (origin === 'weekly_review') return 'Review mingguan';
 		if (origin === 'incident_review') return 'Review tiket';
+		if (origin === 'reconciliation') return 'Rekonsiliasi targeted';
 		if (origin === 'scheduled_poll') return 'Polling rutin';
 		return origin ?? '—';
 	}
@@ -417,9 +427,10 @@
 				<div class="alert-history">
 					<ul>
 						<li><strong>{formatCount(String(reconciliation.due))} tiket jatuh tempo</strong><span>{formatCount(String(reconciliation.unverified))} tiket belum pernah diverifikasi dalam antrean ini</span></li>
-						<li><strong>Verifikasi tertua {formatTimestamp(reconciliation.oldestVerifiedAt)}</strong><span>{formatCount(String(reconciliation.verifiedLastHour))} tiket dalam pemantauan terverifikasi pada satu jam terakhir</span></li>
-						{#if reconciliation.enabled && reconciliation.seedComplete && reconciliation.due > 0 && reconciliation.verifiedLastHour > 0}
-							<li><strong>Proyeksi antrean {formatReconciliationEstimate(reconciliation.due / reconciliation.verifiedLastHour)}</strong><span>Perkiraan untuk antrean saat ini jika laju satu jam terakhir bertahan</span></li>
+						<li><strong>Verifikasi tertua {formatTimestamp(reconciliation.oldestVerifiedAt)}</strong><span>{formatCount(String(reconciliation.verifiedLastHour))} tiket aktif tersentuh polling atau rekonsiliasi dalam satu jam terakhir</span></li>
+						<li><strong>Rekonsiliasi targeted {formatCount(String(reconciliation.reconciledLastHour))} tiket/jam</strong><span>{formatCount(String(reconciliation.completedLastHour))} tiket terkonfirmasi CLOSED dalam satu jam · {formatCount(String(reconciliation.completed))} selesai total</span></li>
+						{#if reconciliation.enabled && reconciliation.seedComplete && reconciliation.due > 0 && reconciliation.reconciledLastHour > 0}
+							<li><strong>Proyeksi antrean {formatReconciliationEstimate(reconciliation.due / reconciliation.reconciledLastHour)}</strong><span>Estimasi dari exact lookup satu jam terakhir; polling rutin juga dapat mengurangi antrean</span></li>
 						{/if}
 						{#each reconciliation.deferred as item (item.reason)}
 							<li><strong>{reconciliationReason(item.reason)}</strong><span>{formatCount(String(item.count))} tiket menunggu pemeriksaan ulang</span></li>
@@ -431,7 +442,7 @@
 						<ul>
 							{#each reconciliation.gaps as gap (`${gap.stream}-${gap.endAt}`)}
 								<li><strong>{gap.stream === 'open' ? 'Open' : 'Closed'} · {formatTimestamp(gap.startAt)} – {formatTimestamp(gap.endAt)}</strong>
-									<span>{Date.parse(gap.cursorAt) < Date.parse(gap.endAt) ? `Posisi pindai ${formatTimestamp(gap.cursorAt)}` : 'Pemindaian selesai'} · {gap.unresolved} subrentang perlu verifikasi</span></li>
+									<span>{recoveryState(gap.state)} · {Date.parse(gap.cursorAt) < Date.parse(gap.endAt) ? `Posisi pindai ${formatTimestamp(gap.cursorAt)}` : 'Pemindaian selesai'} · {gap.unresolved} subrentang perlu verifikasi{gap.lastRunId ? ` · run ${gap.lastRunId}` : ''}</span></li>
 							{/each}
 						</ul>
 					{/if}

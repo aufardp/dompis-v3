@@ -7125,7 +7125,7 @@ API membedakan token kosong dan format tidak valid setelah trim. Halaman Sinkron
 
 ## 2026-12-20 — Rancangan pemantauan tiket sampai status CLOSED
 
-Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali superadmin dan uji penerimaan dicatat di [Sync-Reconciliation.md](synchronization/Sync-Reconciliation.md) dan dirujuk dari Sync-Engine.md. Tahap berikutnya adalah menguji perilaku worker terhadap kriteria tersebut sebelum rollout. Perubahan pada entri ini hanya dokumentasi.
+Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali superadmin dan uji penerimaan dicatat di [Sync-Reconciliation.md](synchronization/Sync-Reconciliation.md) dan dirujuk dari Sync-Engine.md. Implementasi dan status rollout dicatat pada entri 2026-12-21 berikutnya.
 
 ## 2026-12-21 — Implementasi rekonsiliasi NOSSA sampai CLOSED
 
@@ -7134,3 +7134,12 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Migrasi 0032–0033 menambah antrean dan state gap, memasang grant terpisah, dan menyediakan kondisi Telegram untuk verifikasi terlambat. Panel Admin → Sinkronisasi memiliki metrik, progres gap, serta kontrol aktif/jeda dengan password superadmin dan audit. Fitur pemeriksaan tambahan dijeda pada pemasangan awal.
 - Verifikasi lokal memakai PostgreSQL 18 disposable dan fixture sintetis. Suite NOSSA, gate, writer, dan akses superadmin lulus 80 tes. Uji ulang versi akhir dan klasifikasi lifecycle lulus 30 tes. Typecheck API/web/worker, build API/web, pemeriksaan schema Drizzle, dan git diff --check lulus. Pada 100.000 tiket sintetis yang belum jatuh tempo, EXPLAIN ANALYZE memakai index due dengan 3 shared buffer hits dan eksekusi 0,029 ms.
 - Deploy perlu menerapkan kedua migrasi sebelum restart API/worker dan aktivasi dari panel. Cakupan gap tetap observasional, dengan subrentang ambigu disimpan untuk verifikasi. Laju pemulihan produksi dan pengiriman Telegram nyata belum diukur. Tidak menjalankan request NOSSA live, mengubah database kerja, atau deploy.
+
+## 2026-12-21 — Percepat backlog rekonsiliasi dan perjelas progres
+
+- Peningkatan antrean: worker memproses hingga empat tiket watch per giliran idle, dengan pengecekan ulang gate/circuit dan jarak minimum 35 detik dari polling berikutnya sebelum tiap tiket. Tidak menambah rate limit provider atau menjalankan request paralel.
+- Metrik: migration 0034 menambah `reconciled_at` dan `completed_at`. Writer menyimpan waktu exact lookup serta mempertahankan riwayat CLOSED; status dibuka kembali mengosongkan `completed_at`. API dan panel menghitung due/unverified hanya untuk watch aktif, menampilkan exact lookup/jam dan CLOSED/jam, serta memakai laju exact lookup untuk ETA. Angka per jam berasal dari rekaman watch, bukan poling biasa.
+- Diagnosis: observasi yang ditahan writer menyimpan sebab terklasifikasi (`stale_status_date`, `conflicting_status_date`, `missing_status_date`, `stale_source_update`, atau `observation_conflict`) sehingga panel memberi alasan operasional yang lebih jelas.
+- Gap: migration 0034 menambah status window, `last_run_id`, dan waktu update. Window running yang tertinggal lebih dari lima menit dapat diulang; unresolved item menyimpan interval, run ID, dan sebab. Posisi gap tetap dikomit setelah writer, bukan dalam transaksi yang sama. Jika proses mati pada batas itu, retry at-least-once melewati writer idempoten; desain dan dokumentasi menyebut batas transaksi ini secara eksplisit.
+- Dokumentasi rancangan diperbarui dari status “rancangan” menjadi status implementasi. Syarat CLOSED tanpa `Status_Date` tetap dipertahankan sesuai instruksi pemilik dan tidak diubah pada pekerjaan ini.
+- Belum mengubah atau menjalankan migrasi di database lokal/produksi. Deploy memerlukan migration 0034 dan 0035, API, web, dan worker matching. Metrik throughput/ETA baru akan valid setelah versi ini berjalan cukup lama; belum ada hasil produksi untuk dibuktikan.

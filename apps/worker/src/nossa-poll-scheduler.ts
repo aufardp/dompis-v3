@@ -22,6 +22,7 @@ const closedReconciliationIntervalMs = 60 * 60_000;
 const minimumPollGapMs = 10_000;
 const pageLimit = 1000;
 export const nossaReviewIntervalMs = 10_000;
+const maxWatchedTicketsPerBackgroundTurn = 4;
 
 type EnabledNossaRuntimeConfig = Extract<NossaRuntimeConfigResult, { readonly ok: true; readonly enabled: true }>;
 type FetchFunction = NonNullable<NossaPageFetchOptions['fetchImpl']>;
@@ -345,7 +346,13 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 					}
 					if (!processed && background.enabled) {
 						await seedNossaTicketWatch(options.database);
-						await reviewNossaWatchedTicket(options.database, currentTime, (request, origin) => run(request, origin, 1, true));
+						for (let reviewed = 0; reviewed < maxWatchedTicketsPerBackgroundTurn; reviewed += 1) {
+							if (Math.min(nextOpenAt, nextClosedAt) - now() < 35_000 || fetchImpl.isCircuitOpen()) break;
+							const gate = await readNossaBackgroundState(options.database);
+							if (!gate.enabled || (!gate.admitted && gate.nextAllowedAt - now() >= Math.min(nextOpenAt, nextClosedAt) - now() - 35_000)) break;
+							const found = await reviewNossaWatchedTicket(options.database, now(), (request, origin) => run(request, origin, 1, true));
+							if (!found) break;
+						}
 					}
 				}
 				nextReviewAt = now() + (background.enabled ? 1_000 : nossaReviewIntervalMs);

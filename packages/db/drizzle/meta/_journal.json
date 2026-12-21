@@ -239,6 +239,20 @@
       "when": 1797786423016,
       "tag": "0033_typical_electro",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797818904294,
+      "tag": "0034_supreme_maria_hill",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797819100072,
+      "tag": "0035_solid_moira_mactaggert",
+      "breakpoints": true
     }
   ]
 }

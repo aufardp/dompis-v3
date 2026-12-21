@@ -22,7 +22,7 @@ test('leases and retries open tickets until a fresh CLOSED observation; a newer 
 	let runId: string | null = null;
 	const [revisionBefore] = await db`SELECT revision FROM sync_revision WHERE singleton=true`;
 	try {
-		const [run] = await db`INSERT INTO sync_runs(stream,status) VALUES('open','running') RETURNING id`;
+		const [run] = await db`INSERT INTO sync_runs(stream,origin,status) VALUES('open','reconciliation','running') RETURNING id`;
 		runId = String(run.id);
 		const write = (status: string, statusAt: string) => writeNossaTicketBatch(db, {
 			runId: runId!, stream: 'open', sourceEndpoint: 'nossa', observations: [{ incident, status, fields: { status, statusAt } }],
@@ -54,13 +54,14 @@ test('leases and retries open tickets until a fresh CLOSED observation; a newer 
 		await write('RESOLVED', '2026-12-20T01:00:00Z');
 		expect(await watch()).toBeDefined();
 		expect(await write('CLOSED', '2026-12-20T00:30:00Z')).toMatchObject({ unchanged: 1 });
-		expect(await watch()).toBeDefined();
+		expect(await watch()).toMatchObject({ reason: 'stale_status_date', completed_at: null });
 		await write('CLOSED', '2026-12-20T02:00:00Z');
-		expect(await watch()).toBeUndefined();
+		expect(await watch()).toMatchObject({ completed_at: expect.any(Date), reconciled_at: expect.any(Date), reason: null });
+		expect(await reviewNossaWatchedTicket(db, Date.now(), async () => { throw new Error('completed_ticket_was_reviewed'); })).toBe(false);
 		await write('BACKEND', '2026-12-20T01:59:59Z');
-		expect(await watch()).toBeUndefined();
+		expect(await watch()).toMatchObject({ completed_at: expect.any(Date) });
 		await write('BACKEND', '2026-12-20T02:00:01Z');
-		expect(await watch()).toMatchObject({ verified_at: expect.any(Date) });
+		expect(await watch()).toMatchObject({ verified_at: expect.any(Date), completed_at: null });
 		const [reopened] = await db`SELECT id,status FROM tickets WHERE incident=${incident}`;
 		expect(reopened).toEqual({ id: ticket.id, status: 'BACKEND' });
 	} finally {
@@ -93,6 +94,7 @@ test('persists and deduplicates outages, splits dense ranges and retains unresol
 		const [split] = await db`SELECT * FROM nossa_recovery_windows WHERE id=${gap.id}`;
 		expect(split.cursor_at).toEqual(gap.cursor_at);
 		expect(split.width_seconds).toBe(1800);
+		expect(split.state).toBe('pending');
 		await db`UPDATE nossa_recovery_windows SET width_seconds=1 WHERE id=${gap.id}`;
 		await reviewNossaRecoveryWindow(db, Date.now(), dense);
 		const [advanced] = await db`SELECT * FROM nossa_recovery_windows WHERE id=${gap.id}`;

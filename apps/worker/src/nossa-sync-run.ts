@@ -20,7 +20,7 @@ export interface NossaSyncRunResult extends NossaSyncCycleResult {
 	readonly telemetry: NossaRunTelemetrySnapshot;
 }
 
-export type NossaSyncRunOrigin = 'scheduled_poll' | 'weekly_review' | 'incident_review' | 'open_inventory';
+export type NossaSyncRunOrigin = 'scheduled_poll' | 'weekly_review' | 'incident_review' | 'open_inventory' | 'reconciliation';
 
 /** A short scan is only an observed end. No current driver result proves full upstream coverage. */
 export function getNossaSyncRunCompletion(scan: NossaWindowDriverResult): NossaSyncRunCompletion {

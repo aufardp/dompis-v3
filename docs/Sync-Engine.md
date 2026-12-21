@@ -227,4 +227,4 @@ ORDER BY started_at DESC;
 
 Di Ticket Management, commit perubahan memicu event SSE. Daftar, detail yang sedang dibuka, dan status sync diperbarui bersamaan melalui API sesuai scope akun. Waktu tampil tetap bergantung pada koneksi SSE dan waktu respons query.
 
-Rancangan pemantauan tiket lama, pemulihan gap, dan syarat berhenti pada status sumber CLOSED tersimpan di [Rekonsiliasi dan backfill](synchronization/Sync-Reconciliation.md#rancangan-20-desember-2026--pantau-tiket-sampai-status-closed).
+Rancangan dan perilaku implementasi untuk memantau tiket sampai status sumber CLOSED, memulihkan gap, serta melihat throughput rekonsiliasi tersimpan di [Rekonsiliasi dan backfill](synchronization/Sync-Reconciliation.md#rancangan-20-desember-2026--pantau-tiket-sampai-status-closed).

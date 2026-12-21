@@ -161,6 +161,20 @@ export function acceptNossaWatchedStatus(previous: Readonly<Record<string, unkno
 	return before === null || incoming > before;
 }
 
+function watchedObservationRejection(previous: Readonly<Record<string, unknown>>, observation: NossaTicketWriteObservation): string {
+	const before = statusClock(previous.statusAt);
+	const incoming = statusClock(observation.fields.statusAt);
+	if (incoming !== null && before !== null && incoming < before) return 'stale_status_date';
+	if (incoming !== null && before !== null && incoming === before && previous.status !== observation.status) return 'conflicting_status_date';
+	if (previous.status !== observation.status && (previous.status === 'CLOSED' || observation.status === 'CLOSED') && incoming === null)
+		return 'missing_status_date';
+	const savedUpdate = statusClock(previous.sourceUpdatedAt);
+	const sourceUpdate = statusClock(observation.fields.sourceUpdatedAt);
+	if (previous.status === observation.status && savedUpdate !== null && sourceUpdate !== null && sourceUpdate < savedUpdate)
+		return 'stale_source_update';
+	return 'observation_conflict';
+}
+
 /** Apply a bounded canonical batch under the migration/sync writer lock. This function never advances coverage. */
 export async function writeNossaTicketBatch(
 	database: SQL,
@@ -170,7 +184,7 @@ export async function writeNossaTicketBatch(
 	return database.begin(async (transaction) => {
 		const [lock] = await transaction`SELECT pg_try_advisory_xact_lock(hashtextextended('dompis-ticket-writer',0)) AS acquired`;
 		if (!lock?.acquired) throw new Error('ticket_writer_busy');
-		const [run] = await transaction`SELECT id FROM public.sync_runs WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' FOR UPDATE`;
+		const [run] = await transaction`SELECT id,origin FROM public.sync_runs WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' FOR UPDATE`;
 		if (!run) throw new Error('nossa_sync_run_not_running');
 		const existingRows = await transaction`SELECT to_jsonb(t) AS ticket_state, w.ticket_id IS NOT NULL AS watched FROM public.tickets t LEFT JOIN public.nossa_ticket_watch w ON w.ticket_id=t.id WHERE t.incident = ANY(${incidents}::text[]) FOR UPDATE OF t`;
 		const existingByIncident = new Map<string, Readonly<Record<string, unknown>>>();
@@ -190,6 +204,14 @@ export async function writeNossaTicketBatch(
 				previous?.lifecycle === 'unknown' || previous?.status === 'CLOSED';
 			return !inScope || acceptNossaWatchedStatus(previous, observation);
 		});
+		const rejectedWatched = input.observations.filter(observation => {
+			const previous = existingByIncident.get(observation.incident);
+			return watched.has(observation.incident) && previous !== undefined && !acceptNossaWatchedStatus(previous, observation);
+		}).map(observation => ({ incident: observation.incident,
+			reason: watchedObservationRejection(existingByIncident.get(observation.incident)!, observation) }));
+		if (rejectedWatched.length > 0) await transaction.unsafe(`UPDATE public.nossa_ticket_watch w SET reason=v.reason
+			FROM jsonb_to_recordset($1::jsonb) AS v(incident text,reason text)
+			JOIN public.tickets t ON t.incident=v.incident WHERE w.ticket_id=t.id`, [rejectedWatched]);
 		if (accepted.length === 0) {
 			await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},
 				fetched=fetched+${incidents.length},unchanged=unchanged+${incidents.length} WHERE id=${input.runId}::uuid`;
@@ -251,24 +273,26 @@ export async function writeNossaTicketBatch(
 		const verified = accepted.map(observation => ({
 			incident: observation.incident,
 			terminal: observation.status === 'CLOSED' && statusClock(observation.fields.statusAt) !== null,
-			confirmable: observation.status !== 'CLOSED' || statusClock(observation.fields.statusAt) !== null
+			confirmable: observation.status !== 'CLOSED' || statusClock(observation.fields.statusAt) !== null,
+			reconciliation: run.origin === 'reconciliation'
 		}));
 		// Verification metadata is independent of content version and SSE notifications.
 		await transaction.unsafe(`WITH verified AS MATERIALIZED (
-			SELECT t.id, t.lifecycle, v.terminal, v.confirmable
-			FROM jsonb_to_recordset($1::jsonb) AS v(incident text,terminal boolean,confirmable boolean)
+			SELECT t.id, t.lifecycle, v.terminal, v.confirmable, v.reconciliation
+			FROM jsonb_to_recordset($1::jsonb) AS v(incident text,terminal boolean,confirmable boolean,reconciliation boolean)
 			JOIN public.tickets t ON t.incident=v.incident
 			WHERE t.incident ~ '^[A-Z0-9_-]{1,32}$'
-		), closed AS (
-			DELETE FROM public.nossa_ticket_watch w USING verified v
-			WHERE w.ticket_id=v.id AND v.terminal
 		)
-		INSERT INTO public.nossa_ticket_watch (ticket_id,due_at,verified_at)
-		SELECT v.id, transaction_timestamp()+interval '1 day', transaction_timestamp()
+		INSERT INTO public.nossa_ticket_watch (ticket_id,due_at,verified_at,reconciled_at,completed_at)
+		SELECT v.id, transaction_timestamp()+interval '1 day', transaction_timestamp(),
+			CASE WHEN v.reconciliation THEN transaction_timestamp() ELSE NULL END,
+			CASE WHEN v.terminal THEN transaction_timestamp() ELSE NULL END
 		FROM verified v LEFT JOIN public.nossa_ticket_watch w ON w.ticket_id=v.id
-		WHERE NOT v.terminal AND v.confirmable AND (v.lifecycle IN ('open','unknown') OR w.ticket_id IS NOT NULL)
+		WHERE v.confirmable AND ((v.terminal AND w.ticket_id IS NOT NULL) OR
+			(NOT v.terminal AND (v.lifecycle IN ('open','unknown') OR w.ticket_id IS NOT NULL)))
 		ON CONFLICT (ticket_id) DO UPDATE SET due_at=EXCLUDED.due_at,verified_at=EXCLUDED.verified_at,
-			failures=0,reason=NULL`, [verified]);
+			reconciled_at=COALESCE(EXCLUDED.reconciled_at,public.nossa_ticket_watch.reconciled_at),
+			completed_at=EXCLUDED.completed_at,failures=0,reason=NULL`, [verified]);
 		if (returned.length > 0) {
 			const events = returned.flatMap((row) => {
 				const previous = existingByIncident.get(String(row.incident));

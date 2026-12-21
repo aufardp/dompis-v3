@@ -10,9 +10,10 @@ type WatchdogDb = Pick<Db, 'select' | 'insert' | 'update'>;
 const errorSchema = t.Object({ error: t.String() });
 const reconciliationSchema = t.Object({
 	enabled: t.Boolean(), seedComplete: t.Boolean(), due: t.Number(), unverified: t.Number(),
-	oldestVerifiedAt: t.Nullable(t.Date()), verifiedLastHour: t.Number(),
+	completed: t.Number(), oldestVerifiedAt: t.Nullable(t.Date()), verifiedLastHour: t.Number(),
+	reconciledLastHour: t.Number(), completedLastHour: t.Number(),
 	deferred: t.Array(t.Object({ reason: t.String(), count: t.Number() })),
-	gaps: t.Array(t.Object({ stream: t.String(), startAt: t.Date(), endAt: t.Date(), cursorAt: t.Date(), unresolved: t.Number() }))
+	gaps: t.Array(t.Object({ stream: t.String(), startAt: t.Date(), endAt: t.Date(), cursorAt: t.Date(), unresolved: t.Number(), state: t.String(), lastRunId: t.Nullable(t.String()) }))
 });
 const telegramEndpoint = 'https://api.telegram.org/bot';
 
@@ -54,17 +55,22 @@ async function readReconciliation(db: Pick<Db, 'select'>) {
 	const watch = schema.nossaTicketWatch;
 	const [counts, deferred, gaps] = await Promise.all([
 		db.select({
-			due: sql<number>`count(*) FILTER (WHERE ${watch.dueAt} <= now())::int`,
-			unverified: sql<number>`count(*) FILTER (WHERE ${watch.verifiedAt} IS NULL)::int`,
-			oldestVerifiedAt: sql<Date | null>`min(${watch.verifiedAt})`.mapWith(watch.verifiedAt),
-			verifiedLastHour: sql<number>`count(*) FILTER (WHERE ${watch.verifiedAt} >= now()-interval '1 hour')::int`
+			due: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} IS NULL AND ${watch.dueAt} <= now())::int`,
+			unverified: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} IS NULL AND ${watch.verifiedAt} IS NULL)::int`,
+			completed: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} IS NOT NULL)::int`,
+			oldestVerifiedAt: sql<Date | null>`min(${watch.verifiedAt}) FILTER (WHERE ${watch.completedAt} IS NULL)`.mapWith(watch.verifiedAt),
+			verifiedLastHour: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} IS NULL AND ${watch.verifiedAt} >= now()-interval '1 hour')::int`,
+			reconciledLastHour: sql<number>`count(*) FILTER (WHERE ${watch.reconciledAt} >= now()-interval '1 hour')::int`,
+			completedLastHour: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} >= now()-interval '1 hour')::int`
 		}).from(watch),
 		db.select({ reason: sql<string>`${watch.reason}`, count: sql<number>`count(*)::int` }).from(watch)
-			.where(sql`${watch.reason} IS NOT NULL`).groupBy(watch.reason),
+			.where(sql`${watch.reason} IS NOT NULL AND ${watch.completedAt} IS NULL`).groupBy(watch.reason),
 		db.select({
 			stream: schema.nossaRecoveryWindows.stream, startAt: schema.nossaRecoveryWindows.startAt,
 			endAt: schema.nossaRecoveryWindows.endAt, cursorAt: schema.nossaRecoveryWindows.cursorAt,
-			unresolved: sql<number>`jsonb_array_length(${schema.nossaRecoveryWindows.unresolved})`
+			unresolved: sql<number>`jsonb_array_length(${schema.nossaRecoveryWindows.unresolved})`,
+			state: schema.nossaRecoveryWindows.state,
+			lastRunId: schema.nossaRecoveryWindows.lastRunId
 		}).from(schema.nossaRecoveryWindows).orderBy(desc(schema.nossaRecoveryWindows.endAt)).limit(20)
 	]);
 	return { enabled: control.enabled, seedComplete: control.seedComplete, ...counts[0]!, deferred, gaps };
@@ -114,7 +120,7 @@ async function processSyncWatchdogTick(db: WatchdogDb): Promise<void> {
 		const [control] = await db.select({ enabled: schema.nossaReconciliation.enabled }).from(schema.nossaReconciliation);
 		if (control?.enabled) {
 			const [overdue] = await db.select({ dueAt: schema.nossaTicketWatch.dueAt }).from(schema.nossaTicketWatch)
-				.where(sql`${schema.nossaTicketWatch.dueAt} <= now()-interval '1 day'`).limit(1);
+				.where(sql`${schema.nossaTicketWatch.completedAt} IS NULL AND ${schema.nossaTicketWatch.dueAt} <= now()-interval '1 day'`).limit(1);
 			if (overdue) conditions.set('reconciliation_stale', 'Ada tiket yang melewati jadwal verifikasi lebih dari 24 jam. Periksa antrean rekonsiliasi.');
 		}
 	}

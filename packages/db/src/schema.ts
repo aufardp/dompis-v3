@@ -347,7 +347,7 @@ export const syncRuns = pgTable('sync_runs', {
 	discoverySummary: jsonb('discovery_summary').$type<Record<string, unknown> | null>().default(null)
 }, (table) => [
 	check('sync_runs_stream_check', sql`${table.stream} IN ('open','closed','backfill','lookup','legacy_migration')`),
-	check('sync_runs_origin_check', sql`${table.origin} IS NULL OR ${table.origin} IN ('scheduled_poll','weekly_review','incident_review','open_inventory')`),
+	check('sync_runs_origin_check', sql`${table.origin} IS NULL OR ${table.origin} IN ('scheduled_poll','weekly_review','incident_review','open_inventory','reconciliation')`),
 	check('sync_runs_status_check', sql`${table.status} IN ('running','succeeded','partial','failed')`),
 	check('sync_runs_window_check', sql`${table.windowTo} IS NULL OR ${table.windowFrom}<${table.windowTo}`),
 	index('sync_runs_stream_started').on(table.stream, table.startedAt.desc())
@@ -637,6 +637,8 @@ export const nossaTicketWatch = pgTable('nossa_ticket_watch', {
 	ticketId: uuid('ticket_id').primaryKey().references(() => tickets.id, { onDelete: 'cascade' }),
 	dueAt: timestamptz('due_at').notNull().defaultNow(),
 	verifiedAt: timestamptz('verified_at'),
+	reconciledAt: timestamptz('reconciled_at'),
+	completedAt: timestamptz('completed_at'),
 	attempts: integer('attempts').notNull().default(0),
 	failures: integer('failures').notNull().default(0),
 	reason: text('reason'),
@@ -652,8 +654,12 @@ export const nossaRecoveryWindows = pgTable('nossa_recovery_windows', {
 	cursorAt: timestamptz('cursor_at').notNull(),
 	widthSeconds: integer('width_seconds').notNull().default(3600),
 	retryAt: timestamptz('retry_at'),
-	unresolved: jsonb('unresolved').notNull().default(sql`'[]'::jsonb`)
+	unresolved: jsonb('unresolved').notNull().default(sql`'[]'::jsonb`),
+	state: text('state').notNull().default('pending'),
+	lastRunId: uuid('last_run_id').references(() => syncRuns.id),
+	updatedAt: timestamptz('updated_at').notNull().defaultNow()
 }, (table) => [
 	uniqueIndex('nossa_recovery_window_stream_end_idx').on(table.stream, table.endAt),
-	check('nossa_recovery_window_stream_check', sql`${table.stream} IN ('open','closed')`)
+	check('nossa_recovery_window_stream_check', sql`${table.stream} IN ('open','closed')`),
+	check('nossa_recovery_window_state_check', sql`${table.state} IN ('pending','running','retryable','observed','incomplete')`)
 ]);
