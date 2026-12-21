@@ -16,9 +16,22 @@ interface TicketRevisionEvent {
 	readonly data: { readonly revision: number };
 }
 
+interface TicketRevisionHeartbeatEvent {
+	readonly event: 'heartbeat';
+	readonly data: '';
+}
+
+type TicketRevisionStreamEvent = TicketRevisionEvent | TicketRevisionHeartbeatEvent;
+type MailboxResult =
+	| { readonly type: 'revision'; readonly revision: number }
+	| { readonly type: 'heartbeat' }
+	| { readonly type: 'closed' };
+
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 25_000;
+
 class RevisionMailbox {
 	private pendingRevision: number | null = null;
-	private wake: ((revision: number | null) => void) | null = null;
+	private wake: ((result: MailboxResult) => void) | null = null;
 
 	offer(revision: number): void {
 		if (!Number.isSafeInteger(revision) || revision < 0 ||
@@ -29,24 +42,29 @@ class RevisionMailbox {
 			this.wake = null;
 			const pendingRevision = this.pendingRevision;
 			this.pendingRevision = null;
-			wake(pendingRevision);
+			wake({ type: 'revision', revision: pendingRevision });
 		}
 	}
 
-	take(signal: AbortSignal): Promise<number | null> {
+	take(signal: AbortSignal, heartbeatIntervalMs: number): Promise<MailboxResult> {
 		if (this.pendingRevision !== null) {
 			const revision = this.pendingRevision;
 			this.pendingRevision = null;
-			return Promise.resolve(revision);
+			return Promise.resolve({ type: 'revision', revision });
 		}
-		if (signal.aborted) return Promise.resolve(null);
+		if (signal.aborted) return Promise.resolve({ type: 'closed' });
 		return new Promise((resolve) => {
-			const finish = (revision: number | null) => {
+			let settled = false;
+			const timer = setTimeout(() => finish({ type: 'heartbeat' }), heartbeatIntervalMs);
+			const finish = (result: MailboxResult) => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
 				signal.removeEventListener('abort', abort);
 				this.wake = null;
-				resolve(revision);
+				resolve(result);
 			};
-			const abort = () => finish(null);
+			const abort = () => finish({ type: 'closed' });
 			this.wake = finish;
 			signal.addEventListener('abort', abort, { once: true });
 		});
@@ -62,8 +80,12 @@ function parseRevision(payload: string): number | null {
 /** Stream compact revision invalidations only; ticket data is always fetched through scoped APIs. */
 export async function* createTicketRevisionEvents(
 	signal: AbortSignal,
-	dependencies: TicketRevisionStreamDependencies
-): AsyncGenerator<TicketRevisionEvent> {
+	dependencies: TicketRevisionStreamDependencies,
+	heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS
+): AsyncGenerator<TicketRevisionStreamEvent> {
+	if (!Number.isSafeInteger(heartbeatIntervalMs) || heartbeatIntervalMs < 1) {
+		throw new RangeError('ticket_revision_heartbeat_interval_invalid');
+	}
 	if (signal.aborted) return;
 	const mailbox = new RevisionMailbox();
 	let lastRevision = -1;
@@ -81,8 +103,13 @@ export async function* createTicketRevisionEvents(
 		});
 		mailbox.offer(await dependencies.readCurrentRevision());
 		while (!signal.aborted) {
-			const revision = await mailbox.take(signal);
-			if (revision === null) return;
+			const result = await mailbox.take(signal, heartbeatIntervalMs);
+			if (result.type === 'closed') return;
+			if (result.type === 'heartbeat') {
+				yield { event: 'heartbeat', data: '' };
+				continue;
+			}
+			const revision = result.revision;
 			if (revision <= lastRevision) continue;
 			lastRevision = revision;
 			yield { event: 'tickets_changed', id: String(revision), data: { revision } };

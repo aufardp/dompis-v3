@@ -1,5 +1,14 @@
 # Handover — chronological append-only agent log
 
+## 2026-12-21 — Jaga koneksi Ticket Management SSE tetap aktif
+
+- Temuan: reverse proxy sudah mematikan buffering dan memberi `proxy_read_timeout 3600s` pada `/api/tickets/events`, jadi timeout idle Nginx satu menit bukan penyebabnya. API systemd tidak restart pada bukti produksi yang diberikan. Implementasi stream menunggu notifikasi tanpa heartbeat, bertentangan dengan Architecture.md yang menetapkan heartbeat 25 detik; ini dapat membuat koneksi SSE idle terputus di salah satu hop.
+- Perubahan lokal: stream SSE kini mengirim event `heartbeat` tanpa data tiap 25 detik selama tidak ada revisi. Heartbeat tidak membaca ulang database, tidak membawa tiket/PII, dan tidak memicu refresh UI karena UI hanya menangani event `tickets_changed`. Timer dibatalkan ketika ada revisi atau stream ditutup; listener PostgreSQL tetap dilepas lewat cleanup generator.
+- Tes: ditambahkan coverage heartbeat saat idle, pengiriman revisi sesudah heartbeat, cleanup setelah abort, dan interval invalid.
+- Verifikasi aktual: `bun test apps/api/src/ticket-revision-stream.test.ts` lulus (5 tes, 15 assertions); `bun run typecheck:api`, `bun run build:api`, dan `git diff --check` lulus. Tidak menjalankan test integrasi DB atau browser; tidak menjalankan/mengubah production.
+- Batas/rollout: perubahan hanya lokal dan belum deploy. Heartbeat menangani hipotesis putusnya SSE saat idle; belum membuktikan seluruh site timeout berasal dari SSE. Setelah deploy API, pantau request SSE tetap terbuka dan periksa apakah error `upstream prematurely closed connection` baru berhenti. Nginx dan listener port 9020 tidak diubah.
+- File: `apps/api/src/ticket-revision-stream.ts`, `apps/api/src/ticket-revision-stream.test.ts`, dan Handover ini.
+
 ## 2026-12-20 — Watchdog sinkronisasi dan alert Telegram superadmin
 
 - Permintaan: monitoring proaktif karena polling NOSSA berhenti lama tanpa alert; gunakan bot Telegram DOMPIS V2 dan kelola pengaturan dari web superadmin.

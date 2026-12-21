@@ -63,3 +63,27 @@ test('catches up after listener reconnect and releases the subscription when abo
 	expect((await events.next()).done).toBe(true);
 	expect(fake.unlistenCalls).toBe(1);
 });
+
+test('sends a payload-free heartbeat while idle and still delivers ticket revisions', async () => {
+	const fake = createDependencies(7);
+	const controller = new AbortController();
+	const events = createTicketRevisionEvents(controller.signal, fake.dependencies, 5);
+	expect((await events.next()).value).toEqual({
+		event: 'tickets_changed', id: '7', data: { revision: 7 }
+	});
+	expect((await events.next()).value).toEqual({ event: 'heartbeat', data: '' });
+	fake.notify('8');
+	expect((await events.next()).value).toEqual({
+		event: 'tickets_changed', id: '8', data: { revision: 8 }
+	});
+	controller.abort();
+	expect((await events.next()).done).toBe(true);
+	expect(fake.unlistenCalls).toBe(1);
+});
+
+test('rejects an invalid heartbeat interval before subscribing', async () => {
+	const fake = createDependencies();
+	const events = createTicketRevisionEvents(new AbortController().signal, fake.dependencies, 0);
+	await expect(events.next()).rejects.toThrow('ticket_revision_heartbeat_interval_invalid');
+	expect(fake.unlistenCalls).toBe(0);
+});
