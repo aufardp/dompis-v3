@@ -298,6 +298,21 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(workzoneCell.total).toBe(2);
 			expect(workzoneCell.items).toHaveLength(workzoneCell.total);
 			expect(workzoneCell.items.find((item) => item.incident === allowedIncident)?.actualSolution).toBe('Synthetic repair completed');
+			const sharedReportCursorSecret = new Uint8Array(32).fill(19);
+			const firstReportProcess = new Elysia().use(createReportRoutes(tx, sharedReportCursorSecret));
+			const secondReportProcess = new Elysia().use(createReportRoutes(tx, sharedReportCursorSecret));
+			const firstReportPageResponse = await firstReportProcess.handle(new Request(
+				`http://localhost/reports/rekap-workorder/drilldown?workzoneId=${allowedWorkzone.id}&bucket=kpi_customer&lifecycle=open&limit=1`,
+				{ headers: { cookie: `__Host-dompis_session=${token}` } }
+			));
+			expect(firstReportPageResponse.status).toBe(200);
+			const firstReportPage = await firstReportPageResponse.json() as { nextCursor: string | null };
+			expect(firstReportPage.nextCursor).not.toBeNull();
+			const secondReportPageResponse = await secondReportProcess.handle(new Request(
+				`http://localhost/reports/rekap-workorder/drilldown?workzoneId=${allowedWorkzone.id}&bucket=kpi_customer&lifecycle=open&limit=1&cursor=${encodeURIComponent(firstReportPage.nextCursor!)}`,
+				{ headers: { cookie: `__Host-dompis_session=${token}` } }
+			));
+			expect(secondReportPageResponse.status).toBe(200);
 			const regionCellResponse = await reportApp.handle(new Request(`http://localhost/reports/rekap-workorder/drilldown?scopeLevel=region&scopeId=${region.id}&bucket=kpi_customer&lifecycle=open`, {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));

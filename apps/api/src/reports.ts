@@ -153,8 +153,8 @@ function decodeStoredExportFilters(value: unknown): SemestaExportFilters | null 
 	return filters;
 }
 
-export function createReportRoutes(database: ReportDatabase | undefined) {
-	const cursorCodec = createTicketCursorCodec(randomBytes(32));
+export function createReportRoutes(database: ReportDatabase | undefined, cursorSecret: Uint8Array = randomBytes(32)) {
+	const cursorCodec = createTicketCursorCodec(cursorSecret);
 	return new Elysia({ name: 'dompis-report-routes' })
 		.use(createPermissionGuard(database))
 		.get('/reports/semesta', async ({ authorization, query, set }) => {

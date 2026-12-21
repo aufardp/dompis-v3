@@ -112,7 +112,7 @@ export function createApp() {
 		})
 		.use(createAuthRoutes(database, appOrigin))
 		.use(createTicketRoutes(database, ticketCursorSecret))
-		.use(createReportRoutes(database))
+		.use(createReportRoutes(database, ticketCursorSecret))
 		.use(createTicketRevisionEventRoutes(database))
 		.use(createUserRoutes(database, appOrigin))
 		.use(createOrganizationImpactRoutes(database, appOrigin))

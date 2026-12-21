@@ -7149,3 +7149,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Bukti dari pemilik: polling open memakai 54 page/request dan selesai sekitar 162 detik, sementara watch memiliki 69.459 tiket jatuh tempo dan 69.459 belum diverifikasi. Worker tunggal, gate tidak auth-paused dan tidak circuit-open. Ini menunjukkan kerja yang hanya dijalankan pada jeda idle 35 detik tidak punya slot konsisten.
 - Worker sekarang menjalankan pemeriksaan watch dalam loop terpisah setelah polling open/closed pertama, satu tiket pada satu waktu. Exact request memakai gate database yang sama dan dibatasi tambahan 20 request/menit lokal. Telemetri run polling dan latar dipisah dan semua run latar diserialkan agar metrik tidak tercampur.
 - Tidak mengubah migrasi atau data. Typecheck worker dan 10 scheduler unit tests lulus. Belum menjalankan integration test concurrency khusus atau request NOSSA live. Risiko: latar menggunakan sebagian kapasitas gate bersama sehingga scan polling dapat makin lama saat backlog besar; bandingkan jarak poll, throughput verifikasi, dan 429 setelah deploy.
+
+## 2026-12-21 — Stabilkan cursor drilldown laporan lintas proses API
+
+- Akar `invalid_cursor`: `createReportRoutes` membuat HMAC secret acak pada setiap instans route, sedangkan cursor drilldown perlu diverifikasi oleh instans API mana pun. Ticket Management sudah memakai `TICKET_CURSOR_SECRET` bersama; route report belum menerima secret tersebut.
+- `createApp` kini mengirim secret cursor yang sama ke report dan ticket routes. Test auth menambahkan paging drilldown halaman pertama/berikutnya melalui dua instance route dengan secret bersama.
+- Typecheck API lulus. Test integrasi auth belum bisa dijalankan: Bun mendapat connection refused saat mengakses database test lokal. Tidak ada perubahan database atau deploy. Setelah deploy API, restart seluruh proses API agar semua memakai wiring baru.
