@@ -4,13 +4,13 @@ import { authenticatedDestination, buildUserListSearchParams } from '../src/lib/
 test('builds a trimmed user search query with its cursor', () => {
 	const parameters = buildUserListSearchParams('  Alice Smith  ', 'user-cursor');
 
-	expect(parameters.toString()).toBe('limit=50&search=Alice+Smith&after=user-cursor');
+	expect(parameters.toString()).toBe('limit=10&search=Alice+Smith&after=user-cursor');
 });
 
 test('omits an empty search and absent cursor', () => {
 	const parameters = buildUserListSearchParams('   ', null);
 
-	expect(parameters.toString()).toBe('limit=50');
+	expect(parameters.toString()).toBe('limit=10');
 });
 
 test('routes users who must change password before protected pages', () => {

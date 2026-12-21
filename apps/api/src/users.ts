@@ -217,7 +217,7 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 				set.status = 503;
 				return { error: 'user_management_unavailable' as const };
 			}
-			const limit = query.limit ?? 50;
+			const limit = query.limit ?? 10;
 			const searchPattern = query.search?.trim() ? escapeLikeContains(query.search.trim()) : undefined;
 			const rows = await database.select({
 				id: schema.users.id,
@@ -302,6 +302,78 @@ export function createUserRoutes(database: UserAdminDatabase | undefined, appOri
 					workzoneId: t.Nullable(t.String()), workzoneCode: t.Nullable(t.String()), workzoneName: t.Nullable(t.String())
 				}))
 			}), 401: apiError, 403: apiError, 404: apiError, 503: apiError, 422: invalidRequest, 500: apiError }
+		})
+		.patch('/api/admin/users/:id/profile', async ({ authorization, body, cookie, params, request, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			const mutationSecurity = validateMutationSecurity(request, cookie[CSRF_COOKIE]?.value, appOrigin);
+			if (mutationSecurity !== 'allowed') {
+				set.status = 403;
+				return { error: mutationSecurity === 'origin_rejected' ? 'request_origin_rejected' as const : 'csrf_rejected' as const };
+			}
+			if (!authorization.globalScope) {
+				set.status = 403;
+				return { error: 'global_scope_required' as const };
+			}
+			if (!database) {
+				set.status = 503;
+				return { error: 'user_management_unavailable' as const };
+			}
+			const username = body.username.trim().toLowerCase();
+			const displayName = body.displayName.trim();
+			if (!/^[a-z0-9._]{4,50}$/.test(username) || displayName.length < 2 || displayName.length > 120) {
+				set.status = 400;
+				return { error: 'invalid_user_input' as const };
+			}
+			const requestIdValue = requestId(set.headers['x-request-id']);
+			try {
+				const changed = await database.transaction(async (tx) => {
+					await lockUserAdministration(tx);
+					if (!(await verifyGlobalAdministrator(tx, authorization.userId))) throw new Error('admin_authorization_changed');
+					if (!(await verifyReauthentication(tx, authorization.userId, body.currentPassword))) throw new Error('reauthentication_required');
+					const [target] = await tx.select({ id: schema.users.id, username: schema.users.username, displayName: schema.users.displayName })
+						.from(schema.users).where(eq(schema.users.id, params.id)).for('update').limit(1);
+					if (!target) throw new Error('user_not_found');
+					const usernameChanged = target.username !== username;
+					const displayNameChanged = target.displayName !== displayName;
+					if (usernameChanged || displayNameChanged) {
+						const now = new Date();
+						await tx.update(schema.users).set({ username, displayName, updatedAt: now }).where(eq(schema.users.id, target.id));
+						await appendAuditEvent(tx, {
+							actorId: authorization.userId, action: 'user.profile_updated', targetId: target.id, requestId: requestIdValue,
+							metadata: { usernameChanged, displayNameChanged }
+						});
+					}
+					return { usernameChanged, displayNameChanged };
+				});
+				return { status: 'profile_updated' as const, ...changed };
+			} catch (error: unknown) {
+				if (databaseConstraint(error) === 'users_username_unique') {
+					set.status = 409;
+					return { error: 'username_already_exists' as const };
+				}
+				if (error instanceof Error && error.message === 'user_not_found') {
+					set.status = 404;
+					return { error: 'user_not_found' as const };
+				}
+				if (error instanceof Error && error.message === 'reauthentication_required') {
+					set.status = 403;
+					return { error: 'reauthentication_required' as const };
+				}
+				if (error instanceof Error && error.message === 'admin_authorization_changed') {
+					set.status = 403;
+					return { error: 'forbidden' as const };
+				}
+				throw error;
+			}
+		}, {
+			params: t.Object({ id: t.String({ format: 'uuid' }) }),
+			body: t.Object({ username: t.String({ minLength: 4, maxLength: 50 }), displayName: t.String({ minLength: 2, maxLength: 120 }), currentPassword: t.String({ minLength: 1, maxLength: 1024 }) }),
+			cookie: t.Cookie({ [CSRF_COOKIE]: t.Optional(t.String()) }),
+			requirePermission: 'users.manage',
+			response: {
+				200: t.Object({ status: t.Literal('profile_updated'), usernameChanged: t.Boolean(), displayNameChanged: t.Boolean() }),
+				400: apiError, 401: apiError, 403: apiError, 404: apiError, 409: apiError, 503: apiError, 422: invalidRequest, 500: apiError
+			}
 		})
 		.post('/api/admin/users/:id/reset-password', async ({ authorization, body, cookie, params, request, set }) => {
 			set.headers['cache-control'] = 'private, no-store';

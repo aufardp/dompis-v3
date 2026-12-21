@@ -283,6 +283,21 @@ test('superadmin can reset credentials and change user status without weakening 
 				'user.created', 'user.password_reset', 'user.scope_updated', 'user.deactivated', 'user.password_reset', 'user.activated'
 			]);
 
+			const updateProfile = await app.handle(new Request(`http://localhost/api/admin/users/${userId}/profile`, {
+				method: 'PATCH', headers: { ...authHeaders, 'content-type': 'application/json' },
+				body: JSON.stringify({ username: `${username}_edited`, displayName: 'Updated Synthetic User', currentPassword: actorPassword })
+			}));
+			expect(updateProfile.status).toBe(200);
+			expect(await updateProfile.json()).toEqual({ status: 'profile_updated', usernameChanged: true, displayNameChanged: true });
+			const [profileUser] = await tx.select({ username: schema.users.username, displayName: schema.users.displayName }).from(schema.users)
+				.where(eq(schema.users.id, userId)).limit(1);
+			expect(profileUser).toEqual({ username: `${username}_edited`, displayName: 'Updated Synthetic User' });
+			const duplicateProfile = await app.handle(new Request(`http://localhost/api/admin/users/${userId}/profile`, {
+				method: 'PATCH', headers: { ...authHeaders, 'content-type': 'application/json' },
+				body: JSON.stringify({ username: `${username}_second`, displayName: 'Updated Synthetic User', currentPassword: actorPassword })
+			}));
+			expect(duplicateProfile.status).toBe(409);
+
 			const selfDeactivation = await app.handle(new Request(`http://localhost/api/admin/users/${actor.id}/status`, {
 				method: 'PATCH', headers: { ...authHeaders, 'content-type': 'application/json' }, body: JSON.stringify({ active: false })
 			}));

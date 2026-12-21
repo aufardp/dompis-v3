@@ -66,6 +66,8 @@
 	let createGlobalPassword = $state('');
 	let createScopes = $state<ScopeGrant[]>([]);
 	let editScopes = $state<ScopeGrant[]>([]);
+	let editUsername = $state('');
+	let editDisplayName = $state('');
 	let createGlobal = $state(false);
 	let editGlobal = $state(false);
 	let grantLevel = $state<ScopeLevel>('area');
@@ -190,6 +192,8 @@
 			selectedUser = await request<UserDetail>(`/api/admin/users/${user.id}`);
 			editGlobal = selectedUser.globalScope;
 			editScopes = selectedUser.scopes.map(toScopeGrant);
+			editUsername = selectedUser.username;
+			editDisplayName = selectedUser.displayName;
 			currentPassword = '';
 			showDeactivateConfirm = false;
 		} catch {
@@ -360,6 +364,32 @@
 		} finally { mutationLoading = false; }
 	}
 
+	async function saveProfile(event: SubmitEvent): Promise<void> {
+		event.preventDefault();
+		if (!selectedUser || mutationLoading) return;
+		mutationLoading = true;
+		try {
+			const token = await csrfToken();
+			const result = await request<{ usernameChanged: boolean; displayNameChanged: boolean }>(`/api/admin/users/${selectedUser.id}/profile`, {
+				method: 'PATCH', headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+				body: JSON.stringify({ username: editUsername, displayName: editDisplayName, currentPassword })
+			});
+			currentPassword = '';
+			const updatedUser = { ...selectedUser, username: editUsername.trim().toLowerCase(), displayName: editDisplayName.trim() };
+			await loadUsers(currentCursor);
+			await selectUser(users.find((user) => user.id === updatedUser.id) ?? updatedUser);
+			updateNotice('success', result.usernameChanged
+				? 'Username diperbarui. Gunakan username baru pada login berikutnya.'
+				: result.displayNameChanged ? 'Nama tampilan berhasil diperbarui.' : 'Tidak ada perubahan profil.');
+		} catch (error: unknown) {
+			updateNotice('error', error instanceof Error && error.message === 'username_already_exists'
+				? 'Username sudah digunakan akun lain.'
+				: error instanceof Error && error.message === 'reauthentication_required'
+					? 'Password konfirmasi superadmin tidak cocok.'
+					: 'Profil belum dapat diperbarui. Periksa username dan nama tampilan.');
+		} finally { mutationLoading = false; }
+	}
+
 	async function saveScopes(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
 		if (!selectedUser || mutationLoading) return;
@@ -505,7 +535,7 @@
 
 			<div class="admin-grid">
 				<section class="panel user-list-panel" aria-labelledby="users-title">
-					<div class="panel-heading"><div><p class="section-kicker">AKSES APLIKASI</p><h2 id="users-title">Daftar pengguna</h2></div><span class="panel-note">Maks. 50 per halaman</span></div>
+					<div class="panel-heading"><div><p class="section-kicker">AKSES APLIKASI</p><h2 id="users-title">Daftar pengguna</h2></div><span class="panel-note">10 pengguna per halaman</span></div>
 					<form class="user-search" onsubmit={searchUsers}>
 						<label>Cari username atau nama<input bind:value={userSearch} maxlength="80" autocomplete="off" placeholder="Ketik username atau nama" /></label>
 						<button class="secondary-button" type="submit" disabled={listLoading}>{listLoading ? 'Mencari…' : 'Cari'}</button>
@@ -531,6 +561,15 @@
 					{:else}
 						<div class="panel-heading detail-heading"><div><p class="section-kicker">RINCIAN AKUN</p><h2 id="detail-title">{selectedUser.displayName}</h2><p class="identity-line">@{selectedUser.username} · {roleName(selectedUser.roleCode)}</p></div><span class:status-inactive={!selectedUser.active} class="status-pill">{selectedUser.active ? 'Aktif' : 'Nonaktif'}</span></div>
 						<div class="account-facts"><div><span>Status</span><strong>{selectedUser.active ? 'Bisa masuk' : 'Tidak dapat masuk'}</strong></div><div><span>Cakupan</span><strong>{selectedUser.globalScope ? 'Seluruh aplikasi' : `${editScopes.length} scope`}</strong></div><div><span>Dibuat</span><strong>{formatDate(selectedUser.createdAt)}</strong></div></div>
+						<form class="scope-editor" onsubmit={saveProfile}>
+							<div class="builder-heading"><div><h3>Edit profil pengguna</h3><p>Ubah username untuk proses masuk dan nama yang tampil di aplikasi.</p></div></div>
+							<div class="scope-path profile-fields">
+								<label>Username<input bind:value={editUsername} minlength="4" maxlength="50" autocomplete="username" required /></label>
+								<label>Nama tampilan<input bind:value={editDisplayName} minlength="2" maxlength="120" autocomplete="name" required /></label>
+							</div>
+							<label class="reauth-label">Konfirmasi password superadmin<input bind:value={currentPassword} type="password" autocomplete="current-password" required /></label>
+							<button class="primary-button" type="submit" disabled={mutationLoading}>{mutationLoading ? 'Menyimpan…' : 'Simpan profil'}</button>
+						</form>
 						<form class="scope-editor" onsubmit={saveScopes}>
 							<div class="builder-heading"><div><h3>Atur cakupan data</h3><p>Perubahan mencabut sesi aktif pengguna.</p></div></div>
 							{#if selectedUser.id === currentUserId}<p class="inline-warning">Cakupan akun Anda sendiri tidak dapat diubah dari halaman ini.</p>
@@ -666,6 +705,7 @@
 	.global-toggle { display:flex; grid-template-columns:none; align-items:center; gap:8px; margin:12px 0; }
 	.global-toggle input { width:18px; min-height:18px; accent-color:var(--primary); }
 	.reauth-label { max-width:360px; margin:14px 0; }
+	.profile-fields { margin-top:14px; }
 	.inline-warning,.empty-scopes { padding:10px 12px; border:1px solid var(--line); border-radius:7px; color:var(--muted); background:var(--canvas); font-size:13px; }
 	.danger-zone { display:flex; justify-content:space-between; align-items:center; gap:14px; margin-top:22px; padding-top:18px; border-top:1px solid var(--raised); }
 	.danger-zone div:first-child { display:grid; gap:2px; }

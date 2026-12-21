@@ -1,5 +1,5 @@
 export function buildUserListSearchParams(search: string, after: string | null): URLSearchParams {
-	const parameters = new URLSearchParams({ limit: '50' });
+	const parameters = new URLSearchParams({ limit: '10' });
 	const normalizedSearch = search.trim();
 	if (normalizedSearch) parameters.set('search', normalizedSearch);
 	if (after) parameters.set('after', after);

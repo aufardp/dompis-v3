@@ -7210,3 +7210,12 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Fallback exact ke NOSSA Closed disimpan di antrean. Tiga timeout HTTP Closed memicu jeda lokal dua menit dan satu probe sesudahnya. Panel Sinkronisasi menerjemahkan alasan baru. Cooldown dimulai ulang saat worker restart, sementara tahap lookup dan posisi gap tetap tersimpan.
 - Verifikasi: 37 unit dan integration tests NOSSA lulus dengan PostgreSQL 18 disposable dan transport sintetis. Typecheck web/API/worker, build web/API, dan git diff --check lulus. Fixture orphan lama memakai incident melebihi batas 32 karakter dan telah diperpendek agar menguji kasus yang dimaksud.
 - Deploy worker dan build web mengikuti prosedur yang ada. Perubahan ini tidak memerlukan migrasi baru. Rekam p95 jarak polling, exact per jam, backlog belum diverifikasi, timeout Closed, dan 429 sebelum dan setelah aktivasi. Dampak terhadap throughput produksi belum diukur.
+
+## 2026-12-21 — Edit profil pengguna dan ringkas halaman daftar user
+
+- Permintaan: fokus pada fitur edit user dan kurangi jumlah akun yang tampil per halaman; tidak menambahkan hapus permanen.
+- User Management kini menampilkan 10 pengguna per halaman (sebelumnya 50), termasuk default endpoint list, dan mempertahankan pagination cursor.
+- Tambah edit profil untuk username dan nama tampilan. API menerima PATCH dengan validasi format username/nama, pemeriksaan permission + global scope, Origin/CSRF, lock administrasi, verifikasi superadmin ulang di transaksi, dan konfirmasi password admin. Username unik ditangani dengan respons konflik. Perubahan dicatat di audit tanpa menulis nilai profil ke metadata; sesi aktif tetap berlaku karena role dan cakupan tidak berubah. Role dan cakupan tetap dikelola di bagian masing-masing.
+- Tambah regression integration coverage untuk update username/nama dan username duplikat; helper query list diperbarui untuk limit 10.
+- Verifikasi: `bun run typecheck` lulus untuk web/API/worker; `bun run build:web` dan `bun run build:api` lulus; helper UI test lulus (3 tests); `git diff --check` lulus. API integration test tidak berjalan karena tidak ada `DATABASE_URL` dan `DOMPIS_TEST_DATABASE_NAME` yang secara eksplisit menunjuk database disposable; guard menolak menjalankannya.
+- File: `apps/api/src/users.ts`, `apps/api/src/users.test.ts`, `apps/web/src/routes/admin/users/+page.svelte`, `apps/web/src/lib/components/admin/user-management.ts`, `apps/web/tests/user-management.test.ts`.
