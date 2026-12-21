@@ -7219,3 +7219,20 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Tambah regression integration coverage untuk update username/nama dan username duplikat; helper query list diperbarui untuk limit 10.
 - Verifikasi: `bun run typecheck` lulus untuk web/API/worker; `bun run build:web` dan `bun run build:api` lulus; helper UI test lulus (3 tests); `git diff --check` lulus. API integration test tidak berjalan karena tidak ada `DATABASE_URL` dan `DOMPIS_TEST_DATABASE_NAME` yang secara eksplisit menunjuk database disposable; guard menolak menjalankannya.
 - File: `apps/api/src/users.ts`, `apps/api/src/users.test.ts`, `apps/web/src/routes/admin/users/+page.svelte`, `apps/web/src/lib/components/admin/user-management.ts`, `apps/web/tests/user-management.test.ts`.
+
+
+## 2026-12-21 — Perjelas pengaturan cakupan user
+
+- Pengaturan cakupan pada detail user kini menjelaskan hubungan parent/child dan union grant sebelum pilihan dibuat. Level ditampilkan sebagai “Akses mulai dari”; setelah unit dipilih, preview menunjukkan path wilayah dan dampak turunannya sebelum ditambahkan.
+- Daftar cakupan yang akan disimpan tampil sebagai entri terpisah dengan keterangan data yang tercakup dan tombol Hapus. Akses global dipisahkan menjadi opsi eksplisit dengan penjelasan bahwa pilihan cakupan akan dikosongkan. Empty state menyebutkan akibat belum adanya cakupan.
+- Path grant tersimpan sekarang menampilkan Area/Region/Branch/Service Area hingga targetnya, dan lookup langsung Workzone tetap menunjukkan path dari sumber opsi Workzone.
+- Verifikasi: `bun run typecheck:web`, `bun run build:web`, dan `git diff --check` lulus. Browser screenshot QA belum dijalankan.
+- File: `apps/web/src/routes/admin/users/+page.svelte` dan Handover ini.
+
+
+## 2026-12-21 — Ringkas instruksi cakupan dan jelaskan Area yang tidak tersedia
+
+- Ringkasan UI dipendekkan. Picker memberi pesan saat tidak ada Area aktif yang dapat menjadi grant.
+- Verifikasi read-only database lokal `dompis_v3`: Area `DOMPIS-DEMO` (`Area Demo`) nonaktif tetapi grantable; `LEGACY-STRUCTURAL` (`Area 3`) aktif tetapi structural/non-grantable. Karena itu Area Demo tidak muncul pada opsi aktif, dan Area 3 hanya dapat dipakai untuk menavigasi ke Region, bukan diberi grant langsung. Ini mengikuti kebijakan `Organization-Scope.md`.
+- Perubahan UI hanya copy dan penjelasan keadaan kosong; aturan grant backend tidak diubah. Verifikasi typecheck/build masih berjalan.
+- File: `apps/web/src/routes/admin/users/+page.svelte` dan Handover ini.

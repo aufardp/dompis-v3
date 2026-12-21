@@ -210,10 +210,24 @@
 			{ level: 'service_area', id: scope.serviceAreaId, code: scope.serviceAreaCode, name: scope.serviceAreaName },
 			{ level: 'workzone', id: scope.workzoneId, code: scope.workzoneCode, name: scope.workzoneName }
 		];
-		const found = candidates.find((candidate) => candidate.id !== null);
+		const foundIndex = candidates.findIndex((candidate) => candidate.id !== null);
+		const found = candidates[foundIndex];
 		if (!found?.id) throw new Error('invalid_scope_response');
-		const label = `${levels.find((item) => item.code === found.level)?.label ?? found.level}: ${found.code ?? ''} ${found.name ?? ''}`.trim();
+		const label = candidates.slice(0, foundIndex + 1).filter((candidate) => candidate.id !== null)
+			.map((candidate) => `${levels.find((item) => item.code === candidate.level)?.label ?? candidate.level}: ${candidate.code ?? ''} ${candidate.name ?? ''}`.trim())
+			.join(' / ');
 		return { level: found.level, targetId: found.id, label };
+	}
+
+	function scopeCoverage(level: ScopeLevel): string {
+		const descriptions: Record<ScopeLevel, string> = {
+			area: 'Seluruh Region, Branch, Service Area, dan Workzone di bawah Area ini.',
+			region: 'Seluruh Branch, Service Area, dan Workzone di bawah Region ini.',
+			branch: 'Seluruh Service Area dan Workzone di bawah Branch ini.',
+			service_area: 'Seluruh Workzone di bawah Service Area ini.',
+			workzone: 'Hanya Workzone yang dipilih.'
+		};
+		return descriptions[level];
 	}
 
 	function resetDescendants(from: ScopeLevel): void {
@@ -307,8 +321,20 @@
 		};
 		const selected = byLevel[grantLevel];
 		if (!selected.id || !selected.option || selected.option.grantable === false) return null;
-		const hierarchyLabel = selected.option.pathLabel ? ` · ${selected.option.pathLabel}` : '';
-		return { level: grantLevel, targetId: selected.id, label: `${levels.find((item) => item.code === grantLevel)?.label}: ${selected.option.code} ${selected.option.name}${hierarchyLabel}` };
+		const path = [
+			areas.find((item) => item.id === areaId),
+			...(levelDepth[grantLevel] >= 1 ? [regions.find((item) => item.id === regionId)] : []),
+			...(levelDepth[grantLevel] >= 2 ? [branches.find((item) => item.id === branchId)] : []),
+			...(levelDepth[grantLevel] >= 3 ? [serviceAreas.find((item) => item.id === serviceAreaId)] : [])
+		].filter((item): item is Option => item !== undefined);
+		const parentLabel = path.map((item) => `${item.code} ${item.name}`).join(' / ');
+		const hierarchyLabel = selected.option.pathLabel ? ` / ${selected.option.pathLabel}` : '';
+		const label = grantLevel === 'workzone'
+			? `${selected.option.code} ${selected.option.name}${hierarchyLabel}`
+			: parentLabel && grantLevel !== 'area'
+				? `${parentLabel} / ${selected.option.code} ${selected.option.name}`
+				: `${selected.option.code} ${selected.option.name}`;
+		return { level: grantLevel, targetId: selected.id, label };
 	}
 
 	function addScope(target: 'create' | 'edit'): void {
@@ -518,7 +544,7 @@
 									{#if workzoneNextCursor}<button class="quiet-button" type="button" onclick={() => void loadMoreWorkzoneOptions()}>Muat Workzone berikutnya</button>{/if}
 								{:else}
 									<div class="scope-path">
-										<label>Area<select value={areaId} onchange={(event) => void onAreaChange(event.currentTarget.value)}><option value="">Pilih area</option>{#each areas as item}<option value={item.id} disabled={grantLevel === 'area' && item.grantable === false}>{item.code} · {item.name}{item.grantable === false ? ' (navigasi saja)' : ''}</option>{/each}</select></label>
+										<label>Area<select value={areaId} onchange={(event) => void onAreaChange(event.currentTarget.value)}><option value="">Pilih area</option>{#each areas as item}<option value={item.id} disabled={grantLevel === 'area' && item.grantable === false}>{item.code} · {item.name}{item.grantable === false ? ' (induk navigasi)' : ''}</option>{/each}</select></label>
 										{#if levelDepth[grantLevel] >= 1}<label>Region<select value={regionId} disabled={!areaId} onchange={(event) => void onRegionChange(event.currentTarget.value)}><option value="">Pilih region</option>{#each regions as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
 										{#if levelDepth[grantLevel] >= 2}<label>Branch<select value={branchId} disabled={!regionId} onchange={(event) => void onBranchChange(event.currentTarget.value)}><option value="">Pilih branch</option>{#each branches as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
 										{#if levelDepth[grantLevel] >= 3}<label>Service Area<select value={serviceAreaId} disabled={!branchId} onchange={(event) => void onServiceAreaChange(event.currentTarget.value)}><option value="">Pilih Service Area</option>{#each serviceAreas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
@@ -571,22 +597,26 @@
 							<button class="primary-button" type="submit" disabled={mutationLoading}>{mutationLoading ? 'Menyimpan…' : 'Simpan profil'}</button>
 						</form>
 						<form class="scope-editor" onsubmit={saveScopes}>
-							<div class="builder-heading"><div><h3>Atur cakupan data</h3><p>Perubahan mencabut sesi aktif pengguna.</p></div></div>
+							<div class="builder-heading"><div><h3>Cakupan ticket</h3><p>Unit induk mencakup turunannya. Perubahan mencabut sesi aktif.</p></div></div>
 							{#if selectedUser.id === currentUserId}<p class="inline-warning">Cakupan akun Anda sendiri tidak dapat diubah dari halaman ini.</p>
 							{:else}
-								<label class="global-toggle"><input type="checkbox" bind:checked={editGlobal} onchange={() => { if (editGlobal) editScopes = []; }} /> Beri cakupan data global</label>
+								<label class="global-toggle"><input type="checkbox" bind:checked={editGlobal} onchange={() => { if (editGlobal) editScopes = []; }} />
+									<span><strong>Akses semua wilayah</strong><small>Mencakup semua Area; daftar cakupan dikosongkan.</small></span>
+								</label>
 								{#if !editGlobal}
+									<div class="scope-help"><p>Grant pada unit induk mencakup turunannya. Beberapa grant digabungkan.</p></div>
 									<div class="scope-controls">
-										<label>Level scope<select value={grantLevel} onchange={(event) => void onGrantLevelChange(event.currentTarget.value as ScopeLevel)}>{#each levels as level}<option value={level.code}>{level.label}</option>{/each}</select></label>
+										<label>Akses mulai dari<select value={grantLevel} onchange={(event) => void onGrantLevelChange(event.currentTarget.value as ScopeLevel)}>{#each levels as level}<option value={level.code}>{level.label}</option>{/each}</select></label>
 										<label class="search-field">{grantLevel === 'workzone' ? 'Cari Workzone langsung' : 'Cari kode/nama'}<input bind:value={scopeSearch} oninput={() => { if (grantLevel === 'workzone') workzoneId = ''; }} maxlength="80" placeholder={grantLevel === 'workzone' ? 'Ketik awalan kode atau nama Workzone' : 'Ketik awalan kode atau nama'} /></label>
 										<button class="secondary-button" type="button" onclick={() => void refreshScopeOptions()} disabled={grantLevel === 'workzone' && !scopeSearch.trim()}>Terapkan pencarian</button>
 									</div>
+									<p class="scope-step-hint">{grantLevel === 'workzone' ? 'Cari Workzone lalu pilih hasil dengan jalur yang sesuai.' : 'Pilih unit dari jalur yang ditampilkan.'}</p>
 									{#if grantLevel === 'workzone'}
-										<p class="inline-warning">Cari Workzone tanpa memilih Area, Region, Branch, atau Service Area. Yang disimpan sebagai akses hanya Workzone yang ditambahkan.</p>
 										<div class="scope-path"><label>Workzone<select bind:value={workzoneId}><option value="">Pilih Workzone</option>{#each workzones as item (item.id)}<option value={item.id}>{item.code} · {item.name} — {item.pathLabel}</option>{/each}</select></label></div>
 										{#if scopeSearch.trim() && workzones.length === 0}<p class="empty-scopes">Workzone tidak ditemukan. Coba kode atau nama lain.</p>{/if}
 										{#if workzoneNextCursor}<button class="quiet-button" type="button" onclick={() => void loadMoreWorkzoneOptions()}>Muat Workzone berikutnya</button>{/if}
 									{:else}
+										{#if grantLevel === 'area' && !areas.some((item) => item.grantable !== false)}<p class="inline-warning">Tidak ada Area aktif yang bisa dipilih. Aktifkan Area bisnis di Pengelolaan Organisasi.</p>{/if}
 										<div class="scope-path">
 											<label>Area<select value={areaId} onchange={(event) => void onAreaChange(event.currentTarget.value)}><option value="">Pilih area</option>{#each areas as item}<option value={item.id} disabled={grantLevel === 'area' && item.grantable === false}>{item.code} · {item.name}{item.grantable === false ? ' (navigasi saja)' : ''}</option>{/each}</select></label>
 											{#if levelDepth[grantLevel] >= 1}<label>Region<select value={regionId} disabled={!areaId} onchange={(event) => void onRegionChange(event.currentTarget.value)}><option value="">Pilih region</option>{#each regions as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
@@ -594,8 +624,12 @@
 											{#if levelDepth[grantLevel] >= 3}<label>Service Area<select value={serviceAreaId} disabled={!branchId} onchange={(event) => void onServiceAreaChange(event.currentTarget.value)}><option value="">Pilih Service Area</option>{#each serviceAreas as item}<option value={item.id}>{item.code} · {item.name}</option>{/each}</select></label>{/if}
 										</div>
 									{/if}
+									{#if selectedGrant()}
+										<div class="scope-preview"><span>Pratinjau akses</span><strong>{selectedGrant()?.label}</strong><p>{scopeCoverage(grantLevel)}</p></div>
+									{/if}
 									<button class="secondary-button" type="button" onclick={() => addScope('edit')} disabled={!selectedGrant()}>Tambahkan cakupan</button>
-									{#if editScopes.length}<ul class="scope-chips">{#each editScopes as grant}<li>{grant.label}<button type="button" aria-label={`Hapus ${grant.label}`} onclick={() => removeScope('edit', grant)}>×</button></li>{/each}</ul>{:else}<p class="empty-scopes">Belum ada scope. Akun ini belum dapat membaca data ticket.</p>{/if}
+									<div class="selected-scopes-heading"><h4>Cakupan yang akan disimpan</h4><span>{editScopes.length} pilihan</span></div>
+									{#if editScopes.length}<ul class="scope-chips">{#each editScopes as grant}<li><div><strong>{grant.label}</strong><span>{scopeCoverage(grant.level)}</span></div><button type="button" aria-label={`Hapus cakupan ${grant.label}`} onclick={() => removeScope('edit', grant)}>Hapus</button></li>{/each}</ul>{:else}<p class="empty-scopes">Belum ada cakupan. User ini belum bisa membuka ticket.</p>{/if}
 								{/if}
 								<label class="reauth-label">Konfirmasi password superadmin<input bind:value={currentPassword} type="password" autocomplete="current-password" required /></label>
 								<button class="primary-button" type="submit" disabled={mutationLoading || !selectedUser.active}>{mutationLoading ? 'Menyimpan…' : 'Simpan cakupan'}</button>
@@ -668,9 +702,12 @@
 	.scope-controls { display:grid; grid-template-columns:minmax(150px,.7fr) minmax(220px,1.3fr) auto; align-items:end; gap:12px; margin:12px 0; }
 	.scope-path { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin:12px 0; }
 	.form-actions { display:flex; justify-content:flex-end; margin-top:18px; }
-	.scope-chips { display:flex; flex-wrap:wrap; gap:8px; list-style:none; margin:12px 0 0; padding:0; }
-	.scope-chips li { display:flex; align-items:center; gap:8px; padding:6px 8px 6px 10px; border:1px solid var(--raised); border-radius:6px; color:var(--text); background:var(--canvas); font-size:12px; }
-	.scope-chips button { width:24px; height:24px; border:0; border-radius:4px; color:var(--text); background:var(--raised); cursor:pointer; font-size:18px; line-height:1; }
+	.scope-chips { display:grid; gap:8px; list-style:none; margin:12px 0 0; padding:0; }
+	.scope-chips li { display:flex; width:100%; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--raised); border-radius:6px; color:var(--text); background:var(--canvas); font-size:12px; }
+	.scope-chips li div { display:grid; gap:3px; min-width:0; }
+	.scope-chips strong { overflow-wrap:anywhere; }
+	.scope-chips li span { color:var(--muted); font-size:11px; }
+	.scope-chips button { flex:0 0 auto; min-height:32px; padding:4px 9px; border:1px solid var(--raised); border-radius:5px; color:var(--text); background:var(--surface); cursor:pointer; }
 	.admin-grid { display:grid; grid-template-columns:minmax(300px,.82fr) minmax(460px,1.18fr); align-items:start; gap:18px; }
 	.user-list-panel,.detail-panel { min-height:360px; padding:20px; }
 	.user-list-panel .panel-heading { align-items:center; margin-bottom:12px; }
@@ -702,8 +739,17 @@
 	.account-facts div { display:grid; gap:3px; }
 	.account-facts span { color:var(--muted); font-size:11px; }
 	.account-facts strong { font-size:12px; }
-	.global-toggle { display:flex; grid-template-columns:none; align-items:center; gap:8px; margin:12px 0; }
-	.global-toggle input { width:18px; min-height:18px; accent-color:var(--primary); }
+	.global-toggle { display:flex; grid-template-columns:none; align-items:flex-start; gap:10px; margin:12px 0 16px; padding:12px; border:1px solid var(--raised); border-radius:7px; background:var(--canvas); }
+	.global-toggle input { flex:0 0 18px; width:18px; min-height:18px; margin-top:2px; accent-color:var(--primary); }
+	.global-toggle span { display:grid; gap:2px; }
+	.global-toggle small { color:var(--muted); font-size:12px; font-weight:400; }
+	.scope-help { padding:12px 14px; border:1px solid var(--line); border-radius:7px; background:var(--canvas); }
+	.scope-help p,.scope-preview p { margin:3px 0 0; color:var(--muted); font-size:12px; }
+	.scope-step-hint { margin:0 0 10px; color:var(--muted); font-size:12px; }
+	.scope-preview { display:grid; gap:2px; margin:12px 0; padding:12px; border:1px solid var(--line); border-radius:7px; background:var(--canvas); }
+	.scope-preview>span,.selected-scopes-heading span { color:var(--muted); font-size:11px; }
+	.selected-scopes-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:20px; }
+	.selected-scopes-heading h4 { margin:0; font-size:13px; }
 	.reauth-label { max-width:360px; margin:14px 0; }
 	.profile-fields { margin-top:14px; }
 	.inline-warning,.empty-scopes { padding:10px 12px; border:1px solid var(--line); border-radius:7px; color:var(--muted); background:var(--canvas); font-size:13px; }
