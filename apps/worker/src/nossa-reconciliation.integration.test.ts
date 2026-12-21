@@ -29,7 +29,7 @@ test('leases and retries open tickets until a fresh CLOSED observation; a newer 
 			derive: state => deriveNossaTicketFields(state, catalog)
 		});
 		await db`INSERT INTO tickets(incident,status,lifecycle,data_origin,migrated_at,operational_bucket,kpi_seg,rule_version)
-			VALUES (${incident},'BACKEND','closed','legacy',now(),'unknown','unknown','test')`;
+			VALUES (${incident},'SALAMSIM','closed','legacy',now(),'unknown','unknown','test')`;
 		await db`UPDATE nossa_reconciliation SET enabled=true,seed_complete=false,seed_after=NULL`;
 		await seedNossaTicketWatch(db);
 		const [ticket] = await db`SELECT id FROM tickets WHERE incident=${incident}`;

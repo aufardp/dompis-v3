@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type { SQL } from 'bun';
-import { OPEN_TICKET_STATUSES } from '@dompis/contracts';
 import { formatNossaWibSecond } from './nossa-adaptive-window';
 import type { ReviewRequest } from './nossa-review';
 import type { NossaSyncRunResult } from './nossa-sync-run';
@@ -24,13 +23,13 @@ export async function seedNossaTicketWatch(database: SQL) {
 		const [lock] = await tx`SELECT pg_try_advisory_xact_lock(hashtextextended('dompis-ticket-writer',0)) AS acquired`;
 		if (!lock?.acquired) return;
 		const [page] = await tx`WITH page AS MATERIALIZED (
-			SELECT id, incident, lifecycle, status FROM public.tickets
+			SELECT id, incident, status FROM public.tickets
 			WHERE id > COALESCE(${control.seed_after ?? null}::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
 			ORDER BY id LIMIT 10000
 		), enrolled AS (
 			INSERT INTO public.nossa_ticket_watch (ticket_id)
 			SELECT id FROM page WHERE incident ~ '^[A-Z0-9_-]{1,32}$'
-				AND (lifecycle IN ('open','unknown') OR status = ANY(${[...OPEN_TICKET_STATUSES]}::text[]))
+				AND upper(btrim(coalesce(status, ''))) <> 'CLOSED'
 			ON CONFLICT DO NOTHING
 		)
 		SELECT (SELECT id FROM page ORDER BY id DESC LIMIT 1) AS after, count(*) < 10000 AS complete FROM page`;
