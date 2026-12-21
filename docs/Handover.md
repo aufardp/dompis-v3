@@ -1,5 +1,43 @@
 # Handover — chronological append-only agent log
 
+## 2026-12-21 — Daftarkan setiap observasi non-CLOSED ke antrean rekonsiliasi
+
+- Snapshot produksi (cohort reported sejak 2026-01-01): seed selesai; 103.697 status non-CLOSED, 103.696 watch aktif, 61.208 belum pernah diverifikasi, 61.207 jatuh tempo, exact aktif/jam 0. Rekonsiliasi dijeda (`enabled=false`), jadi laju exact nol memang sesuai keadaan. Status CLOSED 1 jam sebanyak 2.433 berasal dari sumber polling lain dan bukan bukti backlog exact telah terkuras.
+- Satu tiket status `MEDIACARE`, lifecycle `closed` valid format, tidak memiliki watch. Akar masalah lokal: writer hanya mendaftarkan status non-CLOSED pada lifecycle open/unknown atau jika watch sudah ada. Setelah seed awal selesai, observasi baru non-CLOSED dengan lifecycle closed dapat terlewat.
+- Perbaikan lokal: writer sekarang mendaftarkan setiap observasi valid non-CLOSED tanpa bergantung pada lifecycle; status CLOSED tidak membuat watch baru, tetapi menyelesaikan watch yang sudah ada. Ditambah unit policy test dan regression integration test untuk MEDIACARE setelah seed selesai. Dokumen rekonsiliasi diperbarui.
+- Verifikasi: unit test policy 3 lulus (7 assertions); `bun run typecheck` lulus untuk web/API/worker; `bun run build:api` dan `git diff --check` lulus. Integration suite dicoba pada DB disposable `dompis_v3_test_dase_api`, tetapi PostgreSQL socket `/private/tmp/dompis-v3-dase-api-bench/socket` menolak koneksi; integration test tidak terverifikasi.
+- Kondisi rollout: produksi masih dijeda dan belum menerima perbaikan writer. Setelah deploy, tiket yang sudah terlewat perlu dimasukkan ke watch sekali (atau seed diulang secara bounded) sebelum resume agar baris yang tak lagi muncul di polling tidak tertinggal. Recovery window open/closed sudah cursor=end dengan unresolved=0; label `pending` stale dan tidak memiliki rentang yang bisa dipindai.
+- File: `packages/db/src/nossa-ticket-writer.ts`, `packages/db/src/nossa-ticket-watch.ts`, tes policy dan integration, `docs/synchronization/Sync-Reconciliation.md`, dan Handover ini.
+
+## 2026-12-21 — Sajikan root Rekap sebagai SPA setelah redirect relatif
+
+- Bukti terbaru pemilik: sesudah `absolute_redirect off`, URL publik tidak lagi membuka origin `:9020`, tetapi `/reports/?view=rekap` mendapat `404` dengan body `not_found`. Ini karena `location ^~ /reports/` mem-proxy `/reports/` ke API; endpoint API valid berada di bawah path seperti `/reports/rekap-workorder`, bukan root `/reports/`.
+- Panduan deployment kini menambahkan exact Nginx location untuk `/reports` dan `/reports/` yang melakukan internal rewrite ke `/200.html`. Exact match akan menang sebelum prefix `^~ /reports/`; request report API tetap melewati proxy.
+- Belum diterapkan/diuji pada server produksi. Pemilik perlu menambahkan dua block, `nginx -t`, reload, lalu memeriksa `/reports?view=rekap` dan `/reports/?view=rekap` sama-sama menyajikan SPA (200), sementara `/reports/rekap-workorder` tetap memberi respons API.
+- Verifikasi lokal: dokumentasi ditinjau; belum ada Nginx runtime/test fixture lokal. `git diff --check` lulus.
+
+## 2026-12-21 — Koreksi diagnosis redirect origin setelah uji perubahan `try_files`
+
+- Pemilik sudah menghapus `$uri/` dari `try_files` dan me-reload Nginx. Tes lokal tetap menghasilkan `301 Location: http://dops.telkomakses-area3.id:9020/reports/?view=rekap`; `nginx -T` mengonfirmasi konfigurasi baru aktif. Jadi penghapusan `$uri/` saja tidak mencegah redirect karena kandidat `$uri` sendiri masih dapat cocok dengan direktori.
+- Koreksi: tambahkan `absolute_redirect off;` pada server block vhost `dops`. Ini mengubah redirect otomatis Nginx menjadi relatif (`Location: /reports/?view=rekap`), sehingga browser mempertahankan origin HTTPS publik. Kode frontend/API dan port listener tidak perlu diubah untuk mengatasi URL bocor ini.
+- Panduan lokal `Deployment-aaPanel-Proxmox.md` kini meminta directive tersebut dan menjelaskan bahwa hasil `301` masih dapat muncul, tetapi harus relatif, bukan `http://...:9020`.
+- Belum diterapkan ke production. Setelah directive ditambah dan Nginx direload, cek origin `127.0.0.1:9020` dan HTTPS publik; penerimaan: origin mengirim `Location` relatif dan URL browser tetap HTTPS.
+- Verifikasi lokal: `git diff --check` lulus; perubahan hanya dokumentasi.
+
+## 2026-12-21 — Verifikasi redirect rekap tetap pada origin HTTPS
+
+- Pemilik menambahkan `absolute_redirect off;` pada vhost aaPanel `dops`, menjalankan `nginx -t` dan reload. Origin kini memberi `301 Location: /reports/?view=rekap`; request publik melalui Cloudflare juga memberi `HTTP/2 301 Location: /reports/?view=rekap` tanpa `http://` atau port 9020.
+- Hasil: browser mengikuti redirect relatif pada origin HTTPS yang sama, sehingga tidak lagi diarahkan ke alamat origin HTTP. Jalur publik sudah diverifikasi dengan `curl`; browser aktual belum dikonfirmasi.
+- Perubahan repo hanya dokumentasi panduan dan handover; tidak ada perubahan produksi dari agent. `git diff --check` lulus.
+
+## 2026-12-21 — Hindari redirect SPA ke HTTP origin port 9020
+
+- Bukti produksi dari pemilik: HTTPS `/reports?view=rekap` mengembalikan `HTTP/2 301` dengan `Location: http://dops.telkomakses-area3.id:9020/reports/?view=rekap`. Request langsung ke Nginx origin `127.0.0.1:9020` menghasilkan header `Location` yang sama. Ini memastikan URL berpindah karena redirect direktori Nginx, bukan SSE atau browser refresh.
+- Akar masalah: fallback `try_files $uri $uri/ /200.html` mencoba direktori `$uri/`; Nginx menambahkan slash dan membentuk URL absolut dari origin HTTP port 9020. Cloudflare meneruskan redirect itu ke browser.
+- Perubahan lokal: panduan deployment mengubah fallback SPA menjadi `try_files $uri /200.html;` dan menjelaskan mengapa `$uri/` tidak boleh dipakai pada origin port 9020.
+- Verifikasi lokal: hanya tinjauan dokumentasi; belum mengubah server produksi. Perlu pemilik mengganti satu baris pada vhost aaPanel, menjalankan `nginx -t`, reload, dan memverifikasi request publik menjadi `200` tanpa header `Location`.
+- File: `docs/Deployment-aaPanel-Proxmox.md` dan Handover ini.
+
 ## 2026-12-21 — Jaga koneksi Ticket Management SSE tetap aktif
 
 - Temuan: reverse proxy sudah mematikan buffering dan memberi `proxy_read_timeout 3600s` pada `/api/tickets/events`, jadi timeout idle Nginx satu menit bukan penyebabnya. API systemd tidak restart pada bukti produksi yang diberikan. Implementasi stream menunggu notifikasi tanpa heartbeat, bertentangan dengan Architecture.md yang menetapkan heartbeat 25 detik; ini dapat membuat koneksi SSE idle terputus di salah satu hop.

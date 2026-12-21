@@ -124,6 +124,8 @@ Tambahkan website `dops.telkomakses-area3.id` di aaPanel dan aktifkan HTTPS. Per
 
 Set document root website ke `/www/wwwroot/dompis-v3/apps/web/build`. Di konfigurasi Nginx website aaPanel, tambahkan lokasi API berikut di dalam `server` block yang sudah dibuat aaPanel. Jangan membuat `server` block kedua dengan port yang sama.
 
+Di level `server`, tambahkan `absolute_redirect off;`. Origin aplikasi menerima HTTP pada port 9020; saat Nginx membuat redirect direktori seperti `/reports` → `/reports/`, redirect relatif menjaga browser pada HTTPS publik dan tidak membocorkan alamat origin.
+
 ```nginx
 location = /api/tickets/events {
     proxy_pass http://127.0.0.1:3000;
@@ -148,6 +150,15 @@ location ^~ /api/ {
     proxy_read_timeout 3600s;
 }
 
+# SPA route root; exact matches must win over the /reports/ API prefix.
+location = /reports {
+    rewrite ^ /200.html last;
+}
+
+location = /reports/ {
+    rewrite ^ /200.html last;
+}
+
 location ~ ^/(auth|tickets|reports|health)(/|$) {
     proxy_pass http://127.0.0.1:3000;
     proxy_http_version 1.1;
@@ -159,11 +170,11 @@ location ~ ^/(auth|tickets|reports|health)(/|$) {
 }
 
 location / {
-    try_files $uri $uri/ /200.html;
+    try_files $uri /200.html;
 }
 ```
 
-Urutan ini menjaga `/api/...`, `/tickets`, dan `/reports` (termasuk unduhan Semesta) dari fallback frontend. Endpoint events memakai SSE, jadi proxy buffering harus mati. Setelah mengubah konfigurasi, gunakan tombol Test/Reload Nginx aaPanel dan pastikan syntax valid. Dokumentasi aaPanel mencakup pengelolaan website dan reverse proxy: [Website](https://www.aapanel.com/docs/SubaaPanel/Website.html), [Proxy Project](https://www.aapanel.com/docs/Function/proxy.html).
+Exact `/reports` dan `/reports/` diarahkan internal ke shell SPA; tanpa exact match, request `/reports/` jatuh ke prefix proxy `^~ /reports/` dan API membalas `not_found`. Request API seperti `/reports/rekap-workorder` tetap diproxy ke API. `absolute_redirect off;` menjaga redirect direktori lain tetap relatif karena origin memakai HTTP port 9020. Endpoint events memakai SSE, jadi proxy buffering harus mati. Setelah mengubah konfigurasi, gunakan tombol Test/Reload Nginx aaPanel dan pastikan syntax valid. Dokumentasi aaPanel mencakup pengelolaan website dan reverse proxy: [Website](https://www.aapanel.com/docs/SubaaPanel/Website.html), [Proxy Project](https://www.aapanel.com/docs/Function/proxy.html).
 
 ## 6. Role database, akun awal, dan worker
 

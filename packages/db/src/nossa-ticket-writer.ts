@@ -9,6 +9,7 @@ import {
 	normalizeNossaWorkzoneCode, normalizedNossaWorkzoneSql, nossaWorkzoneHierarchyActiveSql,
 	nossaWorkzoneHierarchySql, nossaWorkzoneRuleVersion, unmappedNossaWorkzoneFlag
 } from './nossa-workzone-sql';
+import { shouldKeepNossaTicketWatched } from './nossa-ticket-watch';
 import { tickets } from './schema';
 
 type TicketInsert = typeof tickets.$inferInsert;
@@ -274,12 +275,13 @@ export async function writeNossaTicketBatch(
 			incident: observation.incident,
 			terminal: observation.status === 'CLOSED' && statusClock(observation.fields.statusAt) !== null,
 			confirmable: observation.status !== 'CLOSED' || statusClock(observation.fields.statusAt) !== null,
+			watch: shouldKeepNossaTicketWatched(observation.status, watched.has(observation.incident)),
 			reconciliation: run.origin === 'reconciliation'
 		}));
 		// Verification metadata is independent of content version and SSE notifications.
 		await transaction.unsafe(`WITH verified AS MATERIALIZED (
-			SELECT t.id, t.lifecycle, v.terminal, v.confirmable, v.reconciliation
-			FROM jsonb_to_recordset($1::jsonb) AS v(incident text,terminal boolean,confirmable boolean,reconciliation boolean)
+			SELECT t.id, v.terminal, v.confirmable, v.watch, v.reconciliation
+			FROM jsonb_to_recordset($1::jsonb) AS v(incident text,terminal boolean,confirmable boolean,watch boolean,reconciliation boolean)
 			JOIN public.tickets t ON t.incident=v.incident
 			WHERE t.incident ~ '^[A-Z0-9_-]{1,32}$'
 		)
@@ -288,8 +290,7 @@ export async function writeNossaTicketBatch(
 			CASE WHEN v.reconciliation THEN transaction_timestamp() ELSE NULL END,
 			CASE WHEN v.terminal THEN transaction_timestamp() ELSE NULL END
 		FROM verified v LEFT JOIN public.nossa_ticket_watch w ON w.ticket_id=v.id
-		WHERE v.confirmable AND ((v.terminal AND w.ticket_id IS NOT NULL) OR
-			(NOT v.terminal AND (v.lifecycle IN ('open','unknown') OR w.ticket_id IS NOT NULL)))
+		WHERE v.confirmable AND v.watch
 		ON CONFLICT (ticket_id) DO UPDATE SET due_at=EXCLUDED.due_at,verified_at=EXCLUDED.verified_at,
 			reconciled_at=COALESCE(EXCLUDED.reconciled_at,public.nossa_ticket_watch.reconciled_at),
 			completed_at=EXCLUDED.completed_at,failures=0,reason=NULL`, [verified]);

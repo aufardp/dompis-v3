@@ -75,6 +75,41 @@ test('leases and retries open tickets until a fresh CLOSED observation; a newer 
 	}
 });
 
+test('enrolls a newly observed non-CLOSED ticket even when lifecycle is closed after initial seed', async () => {
+	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
+	const incident = `TEST-NOSSA-CLOSED-LIFECYCLE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+	const catalog = createSourceVlookupResolver([]);
+	const [reconciliationBefore] = await db`SELECT enabled,seed_complete,seed_after FROM nossa_reconciliation WHERE singleton=true`;
+	let runId: string | null = null;
+	const [revisionBefore] = await db`SELECT revision FROM sync_revision WHERE singleton=true`;
+	try {
+		const [run] = await db`INSERT INTO sync_runs(stream,origin,status) VALUES('closed','scheduled_poll','running') RETURNING id`;
+		runId = String(run.id);
+		await db`UPDATE nossa_reconciliation SET enabled=true,seed_complete=true`;
+		await db`INSERT INTO tickets(incident,status,lifecycle,data_origin,migrated_at,operational_bucket,kpi_seg,rule_version)
+			VALUES (${incident},'RESOLVED','closed','legacy',now(),'unknown','unknown','test')`;
+		const result = await writeNossaTicketBatch(db, {
+			runId, stream: 'closed', sourceEndpoint: 'nossa_closed',
+			observations: [{ incident, status: 'MEDIACARE', fields: { status: 'MEDIACARE', statusAt: '2026-12-21T00:00:00Z' } }],
+			derive: state => deriveNossaTicketFields(state, catalog)
+		});
+		expect(result).toMatchObject({ updated: 1, inserted: 0 });
+		const [watch] = await db`SELECT verified_at,completed_at FROM nossa_ticket_watch
+			WHERE ticket_id=(SELECT id FROM tickets WHERE incident=${incident})`;
+		expect(watch).toMatchObject({ verified_at: expect.any(Date), completed_at: null });
+	} finally {
+		await db`DELETE FROM ticket_status_events WHERE ticket_id IN (SELECT id FROM tickets WHERE incident=${incident})`;
+		await db`DELETE FROM nossa_ticket_watch WHERE ticket_id IN (SELECT id FROM tickets WHERE incident=${incident})`;
+		await db`DELETE FROM tickets WHERE incident=${incident}`;
+		if (runId) await db`DELETE FROM sync_runs WHERE id=${runId}::uuid`;
+		if (revisionBefore) await db`UPDATE sync_revision SET revision=${revisionBefore.revision} WHERE singleton=true`;
+		else await db`DELETE FROM sync_revision WHERE singleton=true`;
+		if (reconciliationBefore) await db`UPDATE nossa_reconciliation SET enabled=${reconciliationBefore.enabled},
+			seed_complete=${reconciliationBefore.seed_complete},seed_after=${reconciliationBefore.seed_after}::uuid WHERE singleton=true`;
+		await db.close();
+	}
+});
+
 test('persists and deduplicates outages, splits dense ranges and retains unresolved seconds', async () => {
 	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
 	const runs: string[] = [];
