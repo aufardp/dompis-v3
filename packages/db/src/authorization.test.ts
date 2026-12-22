@@ -17,6 +17,23 @@ function firstInserted<T>(rows: readonly T[], label: string): T {
 	return row;
 }
 
+test('senior leader has ticket and report read permission without admin permissions', async () => {
+	const [seniorLeader] = await db.select({ id: schema.roles.id }).from(schema.roles)
+		.where(eq(schema.roles.code, 'senior_leader')).limit(1);
+	expect(seniorLeader).toBeDefined();
+	if (!seniorLeader) return;
+	const permissionRows = await db.select({ code: schema.permissions.code })
+		.from(schema.rolePermissions)
+		.innerJoin(schema.permissions, eq(schema.rolePermissions.permissionId, schema.permissions.id))
+		.where(eq(schema.rolePermissions.roleId, seniorLeader.id));
+	const permissions = new Set(permissionRows.map((permission) => permission.code));
+	expect(permissions.has('tickets.read')).toBe(true);
+	expect(permissions.has('users.read')).toBe(false);
+	expect(permissions.has('users.manage')).toBe(false);
+	expect(permissions.has('sync.manage')).toBe(false);
+	expect(permissions.has('organization.manage')).toBe(false);
+});
+
 test('ticket access requires permission and active hierarchy scope', async () => {
 	try {
 		await db.transaction(async (tx) => {

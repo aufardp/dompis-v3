@@ -7274,3 +7274,10 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Tidak perlu migrasi karena provisioning grant saat ini memberi `dompis_api` UPDATE pada `users` dan INSERT/DELETE pada `user_scopes`. Permission grants tidak diubah.
 - Menambahkan integration coverage untuk password salah, self-role protection, perpindahan role biasa, pencabutan sesi, promosi/demosi, scope, scope version, dan audit. `bun run typecheck`, `bun run build:web`, `bun run build:api`, `git diff --check`, serta `bun test apps/api/src/users.test.ts` lulus. Integration test lulus dengan 1 test dan 79 assertions pada database disposable `dompis_v3_test_user_role_20261221`, yang kemudian dihapus. Tidak menjalankan test terhadap database aplikasi `dompis_v3`.
 - File: `apps/api/src/users.ts`, `apps/api/src/users.test.ts`, `apps/web/src/routes/admin/users/+page.svelte`, `docs/Security.md`, dan Handover ini. Tidak mengubah database atau melakukan deploy.
+
+## 2026-12-22 — Beri Senior Leader akses baca operasional
+
+- Sesuai permintaan pemilik, migration `0036_senior_leader_ticket_read.sql` memberi role `senior_leader` permission `tickets.read`. Permission ini membuka Ticket Management, Monitoring GAMAS, Semesta, Rekap Workorder, dan Detail WO HI karena seluruh menu/API terkait memakai permission tersebut.
+- Cakupan data tetap mengikuti grant user. Tidak memberi permission administrasi, sinkronisasi, atau pengelolaan organisasi. Tidak mengubah grant role lain.
+- Test authorization ditambah untuk memeriksa permission `tickets.read` dan memastikan hak admin tetap tidak ada. Migrasi lulus pada database disposable `dompis_v3_test_senior_leader_20261222`; test lulus (2 tests, 30 assertions). `bun run typecheck`, `bun run build:web`, `bun run build:api`, dan `git diff --check` lulus. Database disposable dihapus setelah test; database aplikasi tidak disentuh.
+- File: migration `0036_senior_leader_ticket_read.sql`, journal Drizzle, `packages/db/src/authorization.test.ts`, `docs/PRD.md`, `docs/Security.md`, dan Handover ini. Tidak mengubah database aplikasi atau melakukan deploy.
