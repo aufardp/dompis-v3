@@ -699,7 +699,7 @@
 		{#if (view === 'detail' || (view === 'semesta' && semesta)) && !loading}
 			<section class="panel detail-panel"><div class="panel-heading"><div><h2>{view === 'semesta' ? 'Daftar tiket' : 'Detail WO HI hari ini'}</h2><p class="panel-note">{view === 'semesta' ? `Reported Date ${dateRangeLabel(reportedDateFrom, reportedDateTo)}. Data dan halaman berikutnya memakai scope yang sama.` : page?.total !== undefined ? `${page.total.toLocaleString('id-ID')} tiket` : 'Data dan halaman berikutnya memakai scope yang sama.'}</p></div></div>
 				<div class="table-scroll"><table class="semesta-ticket-table"><thead><tr><th>Incident</th><th>Status</th><th>Workzone</th><th>Jenis</th><th>Technician</th><th>Usia</th><th>Reported Date</th><th>Booking</th><th>Resolved</th><th>Closed</th><th>Max TTR</th><th>Worklog</th><th>Actual Solution</th></tr></thead><tbody>
-					{#each items as item}<tr><td title={item.incident}><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td title={item.status}>{item.status}</td><td title={item.workzone.name}>{item.workzone.name}</td><td title={item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td title={item.assignTo ?? ''}>{item.assignTo ? `${item.assignTo}${item.technicianName ? ` · ${item.technicianName}` : ''}` : '—'}</td><td>{formatAge(item)}</td><td>{formatDate(item.reportedAt)}</td><td>{formatDate(item.bookingAt)}</td><td>{formatDate(item.resolvedAt)}</td><td>{formatDate(item.closedAt)}</td><td>{formatDate(item.displayedMaxTtrAt)}</td><td class="long-text-cell" title={item.lastUpdatedWorkLog ?? ''}>{item.lastUpdatedWorkLog?.trim() || '—'}</td><td class="long-text-cell" title={item.actualSolution ?? ''}>{item.actualSolution?.trim() || '—'}</td></tr>{/each}
+					{#each items as item}<tr><td title={item.incident}><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td title={item.status}>{item.status}</td><td title={item.workzone.name}>{item.workzone.name}</td><td title={item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td class="technician-cell" title={item.technicianName ?? item.assignTo ?? ''}>{#if item.assignTo}<span class="technician-id">{item.assignTo}</span>{#if item.technicianName}<span class="technician-name" title={item.technicianName}>{item.technicianName}</span>{/if}{:else}—{/if}</td><td>{formatAge(item)}</td><td>{formatDate(item.reportedAt)}</td><td>{formatDate(item.bookingAt)}</td><td>{formatDate(item.resolvedAt)}</td><td>{formatDate(item.closedAt)}</td><td>{formatDate(item.displayedMaxTtrAt)}</td><td class="long-text-cell" title={item.lastUpdatedWorkLog ?? ''}>{item.lastUpdatedWorkLog?.trim() || '—'}</td><td class="long-text-cell" title={item.actualSolution ?? ''}>{item.actualSolution?.trim() || '—'}</td></tr>{/each}
 					{#if items.length === 0}<tr><td colspan="13" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}
 				</tbody></table></div>
 				{#if page?.nextCursor}<div class="table-footer"><span>Menampilkan {items.length.toLocaleString('id-ID')} baris</span><button class="primary" onclick={loadMore} disabled={pageLoading}>{pageLoading ? 'Memuat…' : 'Muat berikutnya'}</button></div>{/if}
@@ -816,7 +816,7 @@
 	.semesta-ticket-table th:nth-child(2), .semesta-ticket-table td:nth-child(2) { width: 100px; }
 	.semesta-ticket-table th:nth-child(3), .semesta-ticket-table td:nth-child(3) { width: 165px; }
 	.semesta-ticket-table th:nth-child(4), .semesta-ticket-table td:nth-child(4) { width: 125px; }
-	.semesta-ticket-table th:nth-child(5), .semesta-ticket-table td:nth-child(5) { width: 170px; }
+	.semesta-ticket-table th:nth-child(5), .semesta-ticket-table td:nth-child(5) { width: 135px; }
 	.semesta-ticket-table th:nth-child(6), .semesta-ticket-table td:nth-child(6) { width: 75px; }
 	.semesta-ticket-table th:nth-child(7), .semesta-ticket-table td:nth-child(7),
 	.semesta-ticket-table th:nth-child(8), .semesta-ticket-table td:nth-child(8),
@@ -829,6 +829,9 @@
 	.semesta-ticket-table td:nth-child(3), .semesta-ticket-table td:nth-child(4),
 	.semesta-ticket-table td:nth-child(5) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.semesta-ticket-table .long-text-cell { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; vertical-align: top; }
+	.semesta-ticket-table .technician-cell { overflow: hidden; white-space: normal; }
+	.semesta-ticket-table .technician-id, .semesta-ticket-table .technician-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.semesta-ticket-table .technician-name { margin-top: 2px; color: var(--muted); font-size: 11px; }
 	.cell-button { min-height: 32px; border: 0; border-radius: 5px; padding: 5px 8px; color: var(--primary); background: var(--surface-soft); font: inherit; font-weight: 700; cursor: pointer; }
 	.empty { padding: 22px 12px; color: var(--muted); text-align: center; }
 	.panel-heading,.table-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; }

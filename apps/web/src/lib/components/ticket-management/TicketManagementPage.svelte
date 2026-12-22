@@ -1123,7 +1123,9 @@
 									<td><span class="status-pill" class:status-open={ticket.lifecycle === 'open'} class:status-closed={ticket.lifecycle === 'closed'} class:status-unknown={ticket.lifecycle === 'unknown'}><i></i>{ticket.status || lifecycleLabel(ticket.lifecycle)}</span></td>
 									<td><span class={`bucket-mark bucket-${ticket.operationalBucket}`}></span>{bucketLabel(ticket.operationalBucket)}</td>
 									<td><span>{ticket.jenisTiket1 ?? '—'}</span>{#if ticket.jenisTiket2}<small class="cell-subtitle">{ticket.jenisTiket2}</small>{/if}</td>
-									<td title={ticket.assignTo ?? ''}>{ticket.assignTo ? `${ticket.assignTo}${ticket.technicianName ? ` · ${ticket.technicianName}` : ''}` : '—'}</td>
+									<td class="technician-cell" title={ticket.technicianName ?? ticket.assignTo ?? ''}>
+										{#if ticket.assignTo}<span class="technician-id">{ticket.assignTo}</span>{#if ticket.technicianName}<small class="technician-name" title={ticket.technicianName}>{ticket.technicianName}</small>{/if}{:else}—{/if}
+									</td>
 										<td><span>{ticket.workzone.code || '—'}</span><small class="cell-subtitle">{ticketWorkzoneServiceAreaLabel(ticket.workzone.serviceArea)}</small></td>
 									<td>{formatDate(ticket.reportedAt)}</td>
 									<td>{formatDate(ticket.displayedMaxTtrAt)}<small class="cell-subtitle">{maxTtrSourceLabel(ticket.displayedMaxTtrSource)}</small></td>
@@ -1379,6 +1381,9 @@
 	.warning-text { color: var(--warning); }
 	.danger-text { color: var(--danger-text); }
 	.age-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.technician-cell { width: 138px; max-width: 138px; overflow: hidden; }
+	.technician-id { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.technician-name { display: block; max-width: 100%; margin-top: 2px; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 	.table-footer { min-height: 55px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 13px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
 	.pagination { display: flex; align-items: center; gap: 9px; }
 	.pagination .secondary-button { min-height: 32px; padding: 0 10px; font-size: 10px; }
