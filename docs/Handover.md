@@ -7446,3 +7446,17 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Verifikasi akhir: 74 tes unit (253 assertion) dan 5 tes integrasi (98 assertion) lulus. Integrasi memakai PostgreSQL 18 disposable, migrasi lengkap, dan route menggunakan role dompis_api. Chrome lokal lulus urutan keyboard, mulai, jeda, muat ulang, lanjutkan, serta panel pada viewport 390 px dengan API sintetis. Typecheck dan build web/API lulus. Warning CSS login `.caption-rule` sudah ada. Drizzle generate tidak menghasilkan drift dan `git diff --check` lulus.
 - File utama: `apps/worker/src/nossa-historical-scan.ts`, `apps/api/src/nossa-historical-scan.ts`, `apps/web/src/routes/admin/sync/HistoricalScanPanel.svelte`, `packages/db/drizzle/0040_nossa_historical_scan.sql`, serta kontrak, writer, dan tes terkait.
 - Belum deploy atau migrasi database operasional. Langkah berikut: terapkan 0040 saat rollout, pilot satu bulan laporan memakai anggaran NOSSA yang disetujui, dan bandingkan p95 jarak polling dan 429. Gunakan Jeda pemeriksaan bila pilot perlu dihentikan; checkpoint dipertahankan.
+
+## 2026-12-22 — Rancang peningkatan Monitoring GAMAS
+
+- Desain dan rencana implementasi mencakup urutan induk terbaru, pembaruan daftar melalui SSE, detail penyebab dan dampak, audit data lama, pembatasan akses, serta target performa pilot.
+- Audit kode menemukan daftar aktif saat ini memakai urutan laporan terlama dan refresh setiap 60 detik. Rencana memanfaatkan writer NOSSA dan kanal revisi tiket yang tersedia.
+- Dokumen: `docs/Monitoring-GAMAS.md` dan `docs/superpowers/plans/2026-12-22-monitoring-gamas-operasional.md`. Perubahan hanya dokumentasi. Implementasi, probe produksi, dan tes aplikasi belum dijalankan.
+
+## 2026-12-22 — Tingkatkan Monitoring GAMAS
+
+- Daftar aktif menerapkan waktu laporan terbaru di server dengan UUID sebagai pemecah seri. Cursor terkait dengan filter dan urutan. SSE revisi menyegarkan halaman pertama dan memberi akses kembali ke hasil teratas saat pengguna membaca halaman lanjutan. Refresh 60 detik menjadi cadangan saat koneksi SSE terputus.
+- Panel detail induk menampilkan waktu, perangkat ODC/ODP beserta sumber, dampak dan rincian layanan, penyebab serta tindakan pemulihan. Relasi anak memakai cakupan pengguna. Total anak dari NOSSA hanya tampil pada akses global tanpa filter wilayah.
+- Proyeksi data tambahan memakai JSON `display_details` dan writer yang ada. Tiket lama akan mendapat rincian baru setelah observasi NOSSA diterima lagi. Tidak ada migrasi schema atau tambahan request NOSSA dalam perubahan ini.
+- Verifikasi: 155 tes kontrak lulus. Dua tes integrasi database dan worker lulus pada PostgreSQL 18 disposable. Typecheck dan build lulus, dengan peringatan CSS lama pada login. Chrome headless dengan fixture membuktikan pembaruan baris pertama dari SSE, panel detail desktop dan 390 px, tombol Escape, dan fokus kembali ke baris. `git diff --check` lulus.
+- Benchmark lokal sebelum/sesudah penyempitan agregasi anak memakai 100.000 tiket sintetis (10.000 induk dan 50.000 anak), akun global, 12 pembacaan per kueri. p95 daftar aktif 756 → 452 ms dan detail 2.214 → 440 ms. Ini waktu kueri dari runner lokal, di luar HTTP. Pilot produksi dan sasaran p95 API serta commit-ke-tampilan masih perlu diukur. Belum ada deployment, probe NOSSA, atau pengayaan historis. File utama ada di `apps/web/src/routes/monitoring-gamas`, `apps/api/src/gamas.ts`, `packages/db/src/gamas.ts`, dan `packages/contracts/src/gamas-impact.ts`.

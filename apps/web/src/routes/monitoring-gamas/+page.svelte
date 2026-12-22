@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { replaceState, goto } from '$app/navigation';
+	import GamasDetailPanel from './GamasDetailPanel.svelte';
 	import { onMount } from 'svelte';
-	import { classifyTicketLifecycle, type GamasOverview, type GamasChild, type GamasGroup, type GamasLevel } from '@dompis/contracts';
+	import { classifyTicketLifecycle, type GamasOverview, type GamasGroupDetail, type GamasChild, type GamasGroup, type GamasLevel } from '@dompis/contracts';
 
 	type View = 'active' | 'history' | 'review';
-	type Dashboard = GamasOverview & { next: string | null };
+	type Dashboard = GamasOverview & { next: string | null; head: string | null };
 	type Children = { children: GamasChild[]; next: string | null };
 	type ZoneOptions = { options: { id: string; name: string }[]; next: string | null };
 	type Health = { resources: Record<string, { freshness: string; lastSuccessfulAt: string | null }> };
@@ -22,6 +23,15 @@
 	let from = $state(defaultFrom(today));
 	let to = $state(today);
 	let view = $state<View>('active');
+	let sort = $state<'newest' | 'oldest'>('newest');
+	let firstHead: string | null = null;
+	let newHead = $state(false);
+	let selected = $state<{ id: string; incident: string } | null>(null);
+	let detail = $state<GamasGroupDetail | null>(null);
+	let detailLoading = $state(false);
+	let detailError = $state('');
+	let detailController: AbortController | undefined;
+	let detailTrigger: HTMLButtonElement | undefined;
 	let level = $state<GamasLevel>('region');
 	let geographic = $state<{ level: GamasLevel; id: string; name: string } | null>(null);
 	let zoneOptions = $state<ZoneOptions | null>(null);
@@ -96,6 +106,7 @@
 		const params = page.url.searchParams;
 		const storedView = views.find((item) => item.id === params.get('view'));
 		view = storedView?.id ?? 'active';
+		sort = params.get('sort') === 'oldest' ? 'oldest' : 'newest';
 		const storedLevel = levels.find((item) => item.id === params.get('level'));
 		level = storedLevel?.id ?? 'region';
 		from = params.get('from') ?? defaultFrom(today);
@@ -113,7 +124,7 @@
 		}
 	}
 	function currentFilters() {
-		const params = new URLSearchParams({ view, level });
+		const params = new URLSearchParams({ view, level, sort });
 		if (view === 'history' && !incident.trim()) {
 			params.set('from', from);
 			params.set('to', to);
@@ -125,7 +136,7 @@
 		if (geographic) params.set(geographic.level, geographic.id);
 		return params;
 	}
-	async function load(after: string | null, refresh = false) {
+	async function load(after: string | null, refresh = false): Promise<boolean> {
 		requestController?.abort();
 		const controller = new AbortController();
 		requestController = controller;
@@ -141,10 +152,16 @@
 		if (after) params.set('after', after);
 		try {
 			const response = await fetch(`/api/gamas/dashboard?${params}`, { signal: controller.signal });
+			if (response.status === 409 && after && !controller.signal.aborted) {
+				cursors = [null];
+				return load(null, true);
+			}
 			if (!response.ok) throw new Error(String(response.status));
 			const next: Dashboard = await response.json();
 			if (controller.signal.aborted) return false;
 			data = next;
+			if (after) newHead = applied.get('sort') !== 'oldest' && next.head !== firstHead && next.head !== null;
+			else { firstHead = next.head; newHead = false; }
 			if (refresh && activeGroup && !next.groups.some((group) => group.id === activeGroup)) {
 				childController?.abort();
 				activeGroup = null;
@@ -159,6 +176,7 @@
 			const code = cause instanceof Error ? cause.message : '';
 			if (code === '401' || code === '403') {
 				data = null;
+				closeDetail();
 				children = null;
 				childController?.abort();
 			}
@@ -207,6 +225,8 @@
 		apply();
 	}
 	function apply() {
+		closeDetail();
+		newHead = false;
 		applied = currentFilters();
 		const url = new URL(page.url.href);
 		url.search = applied.toString();
@@ -234,21 +254,25 @@
 	async function paginate(next: boolean) {
 		const cursor = next ? data?.next : cursors.at(-2);
 		if (cursor === undefined || (next && cursor === null)) return;
-		if (await load(cursor)) cursors = next ? [...cursors, cursor] : cursors.slice(0, -1);
+		const previous = cursors;
+		if (await load(cursor) && cursors === previous) cursors = next ? [...cursors, cursor] : cursors.slice(0, -1);
 	}
-	async function loadChildren(id: string, after?: string) {
+	async function loadChildren(id: string, after?: string, refresh = false) {
 		childController?.abort();
 		const controller = new AbortController();
 		childController = controller;
 		activeGroup = id;
-		if (!after) children = null;
+		if (!after && !refresh) children = null;
 		childError = '';
 		childLoading = true;
 		const params = new URLSearchParams(applied);
 		if (after) params.set('after', after);
 		try {
 			const response = await fetch(`/api/gamas/groups/${id}/children?${params}`, { signal: controller.signal });
-			if (!response.ok) throw new Error('children_unavailable');
+			if (!response.ok) {
+				if ([401, 403, 404].includes(response.status) && !controller.signal.aborted) children = null;
+				throw new Error('children_unavailable');
+			}
 			const batch: Children = await response.json();
 			if (!controller.signal.aborted) children = { ...batch, children: [...(after ? children?.children ?? [] : []), ...batch.children] };
 		} catch {
@@ -269,6 +293,43 @@
 		to = end < selectedTo ? end : selectedTo;
 		apply();
 	}
+	function closeDetail() {
+		detailController?.abort();
+		selected = null;
+		detail = null;
+		detailError = '';
+		const trigger = detailTrigger;
+		detailTrigger = undefined;
+		if (trigger?.isConnected) trigger.focus();
+	}
+	async function loadDetail() {
+		const group = selected;
+		if (!group) return;
+		detailController?.abort();
+		const controller = new AbortController();
+		detailController = controller;
+		detailLoading = true;
+		detailError = '';
+		try {
+			const response = await fetch(`/api/gamas/groups/${group.id}?${applied}`, { signal: controller.signal });
+			if ([401, 403, 404].includes(response.status) && !controller.signal.aborted) detail = null;
+			if (!response.ok) throw new Error(String(response.status));
+			const result: GamasGroupDetail = await response.json();
+			if (!controller.signal.aborted) detail = result;
+		} catch {
+			if (!controller.signal.aborted) detailError = 'Rincian gangguan tidak dapat dimuat.';
+		} finally { if (!controller.signal.aborted) detailLoading = false; }
+	}
+	function openGroup(group: GamasGroup, event: MouseEvent) {
+		if (!group.incident) return;
+		detailTrigger = event.currentTarget as HTMLButtonElement;
+		selected = { id: group.id, incident: group.incident };
+		void loadDetail();
+	}
+	function returnToLatest() {
+		cursors = [null];
+		void load(null);
+	}
 	function openTicket(ticket: string) {
 		void goto('/ticket-management?search=' + encodeURIComponent(ticket) + '&detail=' + encodeURIComponent(ticket));
 	}
@@ -279,13 +340,54 @@
 		void load(null);
 		const healthController = new AbortController();
 		void refreshHealth(healthController.signal);
+		let timer: number | undefined;
+		let revision = -1;
+		let refreshing = false;
+		let pending = false;
+		let disposed = false;
+		const schedule = () => {
+			if (disposed || document.visibilityState !== 'visible') return;
+			pending = true;
+			if (timer !== undefined || refreshing) return;
+			timer = window.setTimeout(async () => {
+				timer = undefined;
+				if (document.visibilityState !== 'visible') return;
+				if (loading) { schedule(); return; }
+				refreshing = true;
+				pending = false;
+				try {
+					const [updated] = await Promise.all([load(cursors.at(-1) ?? null, true), loadDetail()]);
+					if (updated && activeGroup && !childLoading && (children?.children.length ?? 0) <= 25) {
+						await loadChildren(activeGroup, undefined, true);
+					}
+				} finally {
+					refreshing = false;
+					if (pending) schedule();
+				}
+			}, 1000);
+		};
+		const feed = typeof EventSource === 'undefined' ? null : new EventSource('/api/tickets/events');
+		feed?.addEventListener('open', schedule);
+		feed?.addEventListener('tickets_changed', (event: MessageEvent<string>) => {
+			try {
+				const next = JSON.parse(event.data)?.revision;
+				if (Number.isSafeInteger(next) && next > revision) { revision = next; schedule(); }
+			} catch { /* Ignore malformed notices. */ }
+		});
 		const interval = window.setInterval(() => {
-			if (document.visibilityState !== 'visible' || loading) return;
-			void load(cursors.at(-1) ?? null, true);
+			if (document.visibilityState !== 'visible') return;
+			if (!feed || feed.readyState !== EventSource.OPEN) schedule();
 			void refreshHealth(healthController.signal);
 		}, 60_000);
+		document.addEventListener('visibilitychange', schedule);
 		return () => {
+			disposed = true;
+			pending = false;
+			window.clearTimeout(timer);
 			window.clearInterval(interval);
+			feed?.close();
+			document.removeEventListener('visibilitychange', schedule);
+			detailController?.abort();
 			requestController?.abort();
 			childController?.abort();
 			zoneController?.abort();
@@ -368,12 +470,16 @@
 			{/if}
 		</div>
 
-		<div class="workspace">
+		<div class="workspace" class:active-workspace={view === 'active'}>
 			<section class="panel ledger" aria-labelledby="groups-heading" aria-busy={loading}>
 				<header class="section-heading">
 					<div><h2 id="groups-heading">Daftar gangguan</h2><p>{searching ? `Pencarian ${applied.get('incident')}` : `${number.format(data.total)} gangguan · ${views.find((item) => item.id === view)?.label}`}</p></div>
-					{#if loading}<span class="quiet" role="status">Memperbarui…</span>{/if}
+					<label class="order">Urutan
+						<select bind:value={sort} onchange={apply}><option value="newest">Terbaru</option><option value="oldest">Terlama</option></select>
+					</label>
 				</header>
+				<p class="as-of quiet">Dimuat {dateTime.format(new Date(data.asOf))} WIB</p>
+				{#if newHead}<button class="latest" type="button" onclick={returnToLatest}>Lihat gangguan terbaru</button>{/if}
 				{#if data.groups.length}
 					<div class="group-table" role="table" aria-label="Tiket utama dan anak">
 						<div class="table-head" role="rowgroup"><div role="row"><span role="columnheader">Tiket utama</span><span role="columnheader">Status</span><span role="columnheader">Waktu laporan (WIB)</span><span role="columnheader">Tiket anak</span></div></div>
@@ -381,8 +487,9 @@
 						{#each data.groups as group (group.id)}
 							<div role="row" class="parent-row" class:expanded={activeGroup === group.id}>
 								<div role="rowheader">
-									{#if group.incident}<button class="ticket-link" type="button" onclick={() => openTicket(group.incident!)}>{group.incident}</button>{:else}<strong>Tiket utama belum tersedia</strong>{/if}
+									{#if group.incident}<button class="ticket-link" type="button" onclick={(event) => openGroup(group, event)}>{group.incident}</button>{:else}<strong>Tiket utama belum tersedia</strong>{/if}
 									<span class="cell-detail">{group.incident ? kindLabel(group.kind) : 'Tiket anak tetap dapat dibuka'}</span>
+									{#if group.workzone}<small class="cell-detail">{group.workzone}</small>{/if}
 								</div>
 								<div role="cell" class="parent-status">
 									<span class="status" data-status={group.lifecycle ?? 'unknown'}>{statusLabel(group.lifecycle)}</span>
@@ -477,7 +584,18 @@
 	{/if}
 </main>
 
+{#if selected}
+	<GamasDetailPanel incident={selected.incident} {detail} loading={detailLoading} error={detailError}
+		close={closeDetail} retry={loadDetail} openTicket={() => selected && openTicket(selected.incident)}
+		showChildren={() => { const id = selected?.id; closeDetail(); if (id) void loadChildren(id); }} />
+{/if}
+
 <style>
+	.active-workspace { grid-template-columns: minmax(0, 1fr); }
+	.order { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+	.latest { margin: 0 16px 12px; }
+	.as-of { margin: 0 16px 10px; font-size: 11px; }
+
 	.dashboard {
 		max-width: 1520px;
 		inline-size: 100%;
@@ -552,7 +670,7 @@
 	.breakdown > p { margin-top: 5px; font-size: 12px; }
 	.ledger { overflow: hidden; }
 	.section-heading { padding: 15px 16px 13px; }
-	.section-heading p, .section-heading span { font-size: 12px; }
+	.section-heading p { font-size: 12px; }
 	.group-table { --ticket-columns: minmax(115px, 1fr) minmax(94px, .75fr) minmax(138px, 1fr) minmax(120px, .75fr); }
 	.table-head > div, .parent-row { display: grid; grid-template-columns: var(--ticket-columns); }
 	.table-head { color: var(--muted); background: var(--gamas-hover); font-size: 11px; }

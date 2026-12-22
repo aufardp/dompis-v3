@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
 import { drizzle } from 'drizzle-orm/bun-sql';
 import { getVerifiedTestDatabaseUrl } from './test-database-guard';
-import { readGamasChildren, readGamasDashboard, type GamasFilters } from './gamas';
+import { readGamasChildren, readGamasDashboard, readGamasGroupDetail, type GamasFilters } from './gamas';
 import * as schema from './schema';
 
 test('GAMAS uses one population for scoped groups, children, recovery, and geography', async () => {
@@ -80,6 +80,28 @@ test('GAMAS uses one population for scoped groups, children, recovery, and geogr
 			expect(firstGroups.groups).toHaveLength(25);
 			expect(nextGroups.groups).toHaveLength(2);
 			expect(new Set([...firstGroups.groups, ...nextGroups.groups].map(({ id }) => id)).size).toBe(27);
+			const [newest, older] = await tx.insert(schema.tickets).values([
+				{ ...row, incident: 'SYN-GAMAS-NEWEST', jenisTiket1: 'GAMAS', lifecycle: 'open',
+					reportedAt: new Date('2026-12-21T00:00Z'), status: 'BACKEND', summary: '[ODC-SYN-ABC]' },
+				{ ...row, incident: 'SYN-GAMAS-OLDER-IMPORT', jenisTiket1: 'GAMAS', lifecycle: 'open',
+					reportedAt: new Date('2026-12-18T00:00Z'), status: 'BACKEND' },
+				{ ...row, incident: 'SYN-GAMAS-UNKNOWN-DATE', jenisTiket1: 'GAMAS', lifecycle: 'open',
+					reportedAt: null, status: 'BACKEND' },
+				{ ...row, incident: 'SYN-GAMAS-OUTSIDE', jenisTiket1: 'GAMAS', lifecycle: 'open',
+					reportedAt: new Date('2026-12-22T00:00Z'), workzoneId: denied!.id, status: 'BACKEND' }
+			]).returning();
+			const active = { ...filters, view: 'active' } as const;
+			const live = await readGamasDashboard(tx, context, active);
+			expect(live.groups.map((group) => group.incident)).toEqual([
+				'SYN-GAMAS-NEWEST', 'SYN-GAMAS-OLDER-IMPORT', 'SYN-GAMAS-UNKNOWN-DATE'
+			]);
+			expect(live.head).toBe(newest!.id);
+			expect((await readGamasDashboard(tx, context, { ...active, sort: 'oldest' })).head).toBe(older!.id);
+			expect((await readGamasDashboard(tx, context, { ...active, incident: 'SYN-GAMAS-NEWEST' }, older!.id)).cursorExpired).toBe(true);
+			expect(await readGamasGroupDetail(tx, context, active, newest!.id)).toMatchObject({
+				incident: 'SYN-GAMAS-NEWEST', impact: { devices: [{ name: 'ODC-SYN-ABC', sources: ['Ringkasan'] }] }
+			});
+			expect(await readGamasGroupDetail(tx, context, active, global.groups.find((group) => group.incident === 'SYN-GAMAS-P2')!.id)).toBeNull();
 			throw rollback;
 		});
 	} catch (error) {

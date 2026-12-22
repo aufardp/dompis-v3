@@ -4,11 +4,14 @@ import { selectAuthorizedWorkzoneIds, type TicketAuthorizationContext } from './
 import * as schema from './schema';
 
 type Reader = Pick<BunSQLDatabase<typeof schema>, 'execute'>;
-import type { GamasChild, GamasLevel, GamasOverview } from '../../contracts/src/gamas';
+import { projectGamasImpactDetails } from '../../contracts/src/gamas-impact';
+import type { NossaTicketDisplayDetails } from '../../contracts/src/nossa-ticket-projection';
+import type { GamasChild, GamasGroup, GamasGroupDetail, GamasLevel, GamasOverview } from '../../contracts/src/gamas';
 
 export type { GamasLevel } from '../../contracts/src/gamas';
 export interface GamasFilters {
 	view: 'active' | 'history' | 'review';
+	sort?: 'newest' | 'oldest';
 	from: Date;
 	before: Date;
 	incident?: string;
@@ -22,7 +25,7 @@ export interface GamasFilters {
 	granularity: 'day' | 'week';
 }
 
-function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilters) {
+function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilters, parentAnchor?: string) {
 	const levels: GamasLevel[] = ['region', 'branch', 'service_area', 'workzone'];
 	const geographic = sql.join(levels.flatMap((level) => {
 		const id = filters[level];
@@ -41,6 +44,12 @@ function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilte
 			AND p.reported_at < ${filters.before.toISOString()}::timestamptz`,
 		review: sql`(p.id IS NULL OR p.lifecycle IS NULL OR p.lifecycle NOT IN ('open', 'closed'))`
 	}[filters.view];
+	// Active and history views require a visible parent. Limit child aggregation to those parents early.
+	const parentDriven = Boolean(parentAnchor) || (!filters.incident && filters.view !== 'review');
+	const parentPopulation = filters.incident || filters.view === 'review' ? sql.empty()
+		: filters.view === 'active' ? sql`AND t.lifecycle = 'open'` : sql`
+			AND t.reported_at >= ${filters.from.toISOString()}::timestamptz
+			AND t.reported_at < ${filters.before.toISOString()}::timestamptz`;
 	return sql`
 		WITH allowed AS MATERIALIZED (${selectAuthorizedWorkzoneIds(context, 'tickets.read')}),
 		zones AS MATERIALIZED (
@@ -53,21 +62,24 @@ function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilte
 		), matching_zones AS (SELECT * FROM zones WHERE TRUE ${geographic}),
 		parents AS MATERIALIZED (
 			SELECT t.id, t.incident, t.jenis_tiket_2 AS kind, t.status, t.lifecycle,
-				t.workzone_id, t.reported_at,
+				t.workzone_id, zones.workzone_name, t.reported_at,
 				CASE WHEN t.lifecycle = 'closed' AND t.resolved_at >= t.reported_at
 					THEN extract(epoch FROM t.resolved_at - t.reported_at)::float8 END AS recovery
 			FROM public.tickets t JOIN zones USING (workzone_id)
 			WHERE t.jenis_tiket_1 = 'GAMAS' AND ${validParentReference} IS NOT TRUE
+				${parentPopulation}
+				${parentAnchor ? sql`AND t.id = ${parentAnchor}::uuid` : sql.empty()}
 		), children AS MATERIALIZED (
 			SELECT t.id, t.incident, t.status, ${reference} AS parent_ref, z.*
 			FROM public.tickets t JOIN matching_zones z USING (workzone_id)
+			${parentDriven ? sql`JOIN parents p ON p.incident = ${reference}` : sql.empty()}
 			WHERE ${validParentReference}
 		), child_groups AS (
 			SELECT parent_ref, min(id::text)::uuid AS anchor, count(*)::int AS children
 			FROM children GROUP BY parent_ref
 		), matched AS MATERIALIZED (
 			SELECT coalesce(p.incident, cg.parent_ref) AS group_ref, coalesce(p.id, cg.anchor) AS id,
-				p.incident, p.kind, p.status, p.lifecycle, p.reported_at, p.recovery,
+				p.incident, p.kind, p.status, p.lifecycle, p.reported_at, p.recovery, p.workzone_name AS parent_workzone_name,
 				coalesce(cg.children, 0) AS children
 			FROM parents p FULL JOIN child_groups cg ON cg.parent_ref = p.incident
 			WHERE (${population})
@@ -81,18 +93,19 @@ function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilte
 }
 
 export async function readGamasDashboard(db: Reader, context: TicketAuthorizationContext, filters: GamasFilters, after?: string) {
-	const direction = filters.view === 'active' ? sql`ASC` : sql`DESC`;
-	const comparison = filters.view === 'active' ? sql`>` : sql`<`;
-	const orderedDate = filters.view === 'active'
+	const oldest = filters.sort === 'oldest';
+	const direction = oldest ? sql`ASC` : sql`DESC`;
+	const comparison = oldest ? sql`>` : sql`<`;
+	const orderedDate = oldest
 		? sql`coalesce(reported_at, 'infinity'::timestamptz)` : sql`coalesce(reported_at, '-infinity'::timestamptz)`;
 	const impactId = sql.identifier(filters.level + '_id');
 	const impactName = sql.identifier(filters.level + '_name');
-	const [result] = await db.execute<{ payload: GamasOverview }>(sql`
+	const [result] = await db.execute<{ payload: GamasOverview & { head: string | null; cursorExpired: boolean } }>(sql`
 		${gamasSelection(context, filters)},
 		ordered AS (SELECT *, ${orderedDate} AS sort_at FROM matched),
 		page AS (
 			SELECT id, incident, kind, status, lifecycle, reported_at AS "reportedAt",
-				recovery AS "recoverySeconds", children, sort_at
+				recovery AS "recoverySeconds", parent_workzone_name AS workzone, children, sort_at
 			FROM ordered
 			${after ? sql`WHERE (sort_at, id) ${comparison} (SELECT sort_at, id FROM ordered WHERE id = ${after}::uuid)` : sql.empty()}
 			ORDER BY sort_at ${direction}, id ${direction} LIMIT 26
@@ -106,6 +119,8 @@ export async function readGamasDashboard(db: Reader, context: TicketAuthorizatio
 		)
 		SELECT jsonb_build_object(
 			'asOf', statement_timestamp(), 'total', count(*)::int,
+			'head', (SELECT id FROM ordered ORDER BY sort_at ${direction}, id ${direction} LIMIT 1),
+			'cursorExpired', ${after ? sql`NOT EXISTS (SELECT 1 FROM ordered WHERE id = ${after}::uuid)` : sql`FALSE`},
 			'active', count(*) FILTER (WHERE lifecycle = 'open')::int,
 			'children', coalesce(sum(children), 0), 'sample', count(recovery)::int,
 			'missingDuration', count(*) FILTER (WHERE lifecycle = 'closed' AND recovery IS NULL)::int,
@@ -118,7 +133,7 @@ export async function readGamasDashboard(db: Reader, context: TicketAuthorizatio
 			'groups', coalesce((SELECT jsonb_agg(to_jsonb(page) - 'sort_at' ORDER BY sort_at ${direction}, id ${direction}) FROM page), '[]')
 		) AS payload FROM matched`);
 	if (!result) throw new Error('gamas_dashboard_missing');
-	const { groups, ...overview } = result.payload;
+	const { groups, ...overview } = result.payload as GamasOverview & { head: string | null; cursorExpired: boolean };
 	return { ...overview, groups: groups.slice(0, 25), next: groups.length > 25 ? groups[24]?.id ?? null : null };
 }
 
@@ -139,4 +154,30 @@ export async function readGamasChildren(db: Reader, context: TicketAuthorization
 		), '[]') AS children FROM matched m WHERE m.id = ${anchor}::uuid`);
 	if (!result) return null;
 	return { children: result.children.slice(0, 25), next: result.children.length > 25 ? result.children[24]?.id ?? null : null };
+}
+
+
+export async function readGamasGroupDetail(
+	db: Reader, context: TicketAuthorizationContext, filters: GamasFilters, anchor: string
+): Promise<GamasGroupDetail | null> {
+	const [row] = await db.execute<{ [Key in keyof GamasGroup]: GamasGroup[Key] } & {
+		resolvedAt: string | null; closedAt: string | null;
+		summary: string | null; details: NossaTicketDisplayDetails | null;
+		solution: string | null; worklog: string | null;
+	}>(sql`
+		${gamasSelection(context, filters, anchor)}
+		SELECT m.id, m.incident, m.kind, m.status, m.lifecycle, m.reported_at AS "reportedAt",
+			m.recovery AS "recoverySeconds", m.parent_workzone_name AS workzone, m.children,
+			t.resolved_at AS "resolvedAt", t.closed_at AS "closedAt", t.summary,
+			t.display_details AS details, t.actual_solution AS solution, t.last_updated_work_log AS worklog
+		FROM matched m JOIN public.tickets t ON t.incident = m.incident
+		WHERE m.id = ${anchor}::uuid
+	`);
+	if (!row) return null;
+	const { summary, details, solution, worklog, id, incident, kind, status, lifecycle, reportedAt, recoverySeconds, workzone, children, resolvedAt, closedAt } = row;
+	const includeReportedChildren = context.globalScope && !filters.region && !filters.branch && !filters.service_area && !filters.workzone;
+	return {
+		id, incident, kind, status, lifecycle, reportedAt, recoverySeconds, workzone, children, resolvedAt, closedAt,
+		impact: projectGamasImpactDetails({ summary, details, solution, worklog }, includeReportedChildren)
+	};
 }

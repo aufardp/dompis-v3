@@ -175,3 +175,9 @@ This mapping is for upstream only. Legacy MySQL field mapping is separate in Leg
 
 ## v1.3 geographic resolution
 `Regional` + `witel` + `Workzone` are source attributes; prefer verified direct Workzone matching; fallback to normalized exact tuple in `workzone_source_aliases` if needed. `C_AREA_TIF`, `C_DISTRICT_TIF`, `C_REGIONAL_TIF` are alternative source organizational facts, not direct parent FK. No fuzzy name match or auto-create masters/grants. Alias table explicitly approved after resolving region/branch/SA/workzone mapping. Unknown remains NULL + quality flag and privileged review; preserve source values. Resolve mapping for whole batch (single bounded query or loaded small master snapshot with version invalidation), not N+1. Never clear a known mapping because a partial payload omits an alias component; conflicting new complete mapping needs approved resolution.
+
+## Rincian induk GAMAS
+
+Rute detail induk melalui Monitoring GAMAS memakai izin `tickets.read` dan scope yang sama dengan daftar grup. Rute membaca Summary, kategori, RCA, solusi dan worklog dari proyeksi tiket yang telah ada untuk induk yang boleh dilihat. Daftar dan SSE tidak membawa rincian itu. Perangkat dari Summary dan TKNODE ditampilkan bersama asal informasinya tanpa mengasumsikan hubungan topologi.
+
+`tickets.display_details.gamas` menyimpan proyeksi angka layanan, angka anak dan ID Ibooster dari NOSSA. Hitungan menggunakan bilangan bulat nonnegatif. Field yang tidak dikirim mempertahankan nilai sebelumnya. Nol eksplisit tetap nol dan nilai tidak valid menjadi kosong. Hitungan anak sumber hanya muncul untuk akses global tanpa filter wilayah. Endpoint detail tiket biasa mengecualikan objek tambahan tersebut. Tiket lama yang belum memiliki proyeksi baru dapat menampilkan rincian yang sudah tersedia.

@@ -181,7 +181,7 @@ export async function findTicketDetail(
 			flaggingManja: schema.tickets.flaggingManja,
 			classificationFlag: schema.tickets.classificationFlag,
 			lastUpdatedWorkLog: schema.tickets.lastUpdatedWorkLog,
-			displayDetails: schema.tickets.displayDetails,
+			displayDetails: sql<Omit<NonNullable<typeof schema.tickets.$inferSelect.displayDetails>, 'gamas'> | null>`${schema.tickets.displayDetails} - 'gamas'`,
 			summary: schema.tickets.summary,
 			sourceTicket: schema.tickets.sourceTicket,
 			serviceNo: schema.tickets.serviceNo,

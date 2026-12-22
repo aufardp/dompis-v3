@@ -1,3 +1,4 @@
+import { gamasServiceFields, readGamasCount, type GamasSourceCounts } from './gamas-impact';
 import { normalizeIncident } from './incident';
 import { readNossaRowAliases } from './nossa-row-aliases';
 import { parseSourceTimestamp } from './source-timestamp';
@@ -15,6 +16,7 @@ export type NossaTicketSourceFields = Partial<Record<TicketSourceField, string |
 
 /** Detail-only operational source fields; never copied from the unfiltered source payload. */
 export interface NossaTicketDisplayDetails {
+	readonly gamas?: { counts: GamasSourceCounts; alertId?: string | null };
 	readonly incidentDomain: string | null;
 	readonly deviceName: string | null;
 	readonly rkInformation: string | null;
@@ -83,9 +85,13 @@ const detailTextKeys = {
 	slgNcx: 'C_SLG_NCX', datek: 'Datek', dcType: 'C_DC_TYPE', oltHostname: 'C_HOSTNAME_OLT', gaul: 'GAUL'
 } as const;
 
+const gamasFields = { ...gamasServiceFields, total: 'TOTAL_ALL_SERVICE',
+		impact: 'SERVICE_IMPACT_GAMAS', reportedChildren: 'JML_TIKET_ANAK_GAMAS' } as const;
+
 const approvedSourceKeys = [
 	...Object.keys(textFields), ...Object.keys(smallintFields), ...Object.keys(timestampFields), ...Object.keys(numericFields),
-	'ISOBSOLETE', 'last_updated_work_log', ...Object.values(detailTextKeys)
+	'ISOBSOLETE', 'last_updated_work_log', ...Object.values(detailTextKeys),
+	...Object.values(gamasFields).filter((key) => key !== 'SERVICE_IMPACT_GAMAS'), 'C_IBOOSTER_ALERT_ID'
 ];
 
 function projectDisplayDetails(source: Readonly<Record<string, unknown>>): NossaTicketDisplayDetails {
@@ -93,12 +99,25 @@ function projectDisplayDetails(source: Readonly<Record<string, unknown>>): Nossa
 	for (const [property, sourceKey] of Object.entries(detailTextKeys)) {
 		const value = source[sourceKey];
 		if (value !== undefined && value !== null && typeof value !== 'string' &&
-			!(property === 'gaul' && typeof value === 'number' && Number.isFinite(value))) {
+			!((property === 'gaul' || property === 'serviceImpactGamas') && typeof value === 'number' && Number.isFinite(value))) {
+			if (property === 'serviceImpactGamas') { details[property] = null; continue; }
 			throw new Error(`invalid_detail_source_field:${sourceKey}`);
 		}
 		details[property] = typeof value === 'number' ? String(value) : typeof value === 'string' && value.trim() !== '' ? value : null;
 	}
-	return details as unknown as NossaTicketDisplayDetails;
+	if (typeof source.Source === 'string' && source.Source.trim().toUpperCase() !== 'GAMAS') {
+		return details as unknown as NossaTicketDisplayDetails;
+	}
+	const counts: GamasSourceCounts = {};
+	for (const key of Object.keys(gamasFields) as (keyof typeof gamasFields)[]) {
+		if (Object.hasOwn(source, gamasFields[key])) counts[key] = readGamasCount(source[gamasFields[key]]);
+	}
+	const alert = source.C_IBOOSTER_ALERT_ID;
+	const gamas = Object.keys(counts).length || Object.hasOwn(source, 'C_IBOOSTER_ALERT_ID')
+		? { gamas: { counts, ...(Object.hasOwn(source, 'C_IBOOSTER_ALERT_ID')
+			? { alertId: typeof alert === 'string' ? alert.trim().slice(0, 200) || null : null } : {}) } }
+		: {};
+	return { ...details, ...gamas } as unknown as NossaTicketDisplayDetails;
 }
 
 export const TECH_CLOSED_VALIDATION_REASON = 'last_updated_work_log_contains_tech_closed';

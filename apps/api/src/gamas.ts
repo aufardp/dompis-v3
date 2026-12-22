@@ -1,11 +1,12 @@
+import { createHash } from 'node:crypto';
 import { Elysia, status, t } from 'elysia';
-import { database, listScopedSemestaOrganizationOptions, readGamasChildren, readGamasDashboard, type GamasFilters } from '@dompis/db';
+import { database, listScopedSemestaOrganizationOptions, readGamasChildren, readGamasDashboard, readGamasGroupDetail, type GamasFilters } from '@dompis/db';
 import { createPermissionGuard } from './permission-guard';
 import { resolveSemestaDateRange, resolveSemestaWindow } from './report-time';
 
 const uuid = t.String({ format: 'uuid' });
 const geographyLevel = t.Union([t.Literal('region'), t.Literal('branch'), t.Literal('service_area'), t.Literal('workzone')]);
-const querySchema = t.Object({
+const filterFields = {
 	view: t.Optional(t.Union([t.Literal('active'), t.Literal('history'), t.Literal('review')])),
 	from: t.Optional(t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })),
 	to: t.Optional(t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })),
@@ -18,8 +19,10 @@ const querySchema = t.Object({
 	branch: t.Optional(uuid),
 	service_area: t.Optional(uuid),
 	workzone: t.Optional(uuid),
-	after: t.Optional(uuid)
-});
+	sort: t.Optional(t.Union([t.Literal('newest'), t.Literal('oldest')]))
+};
+const querySchema = t.Object({ ...filterFields, after: t.Optional(uuid) });
+const dashboardQuery = t.Object({ ...filterFields, after: t.Optional(t.String({ pattern: '^[0-9a-f-]{36}\\.[0-9a-f]{24}$' })) });
 
 function resolveFilters(query: typeof querySchema.static): GamasFilters | null {
 	try {
@@ -38,17 +41,36 @@ function resolveFilters(query: typeof querySchema.static): GamasFilters | null {
 export function createGamasRoutes(db: typeof database) {
 	return new Elysia({ name: 'dompis-gamas', prefix: '/api/gamas' })
 		.use(createPermissionGuard(db))
-		.get('/dashboard', async ({ query, authorization }) => {
+		.get('/dashboard', async ({ query, authorization, set }) => {
 			if (!db) return status(503, { error: 'gamas_unavailable' });
 			const filters = resolveFilters(query);
 			if (!filters) return status(400, { error: 'invalid_gamas_period' });
-			return readGamasDashboard(db, authorization, filters, query.after);
-		}, { query: querySchema, requirePermission: 'tickets.read' })
+			set.headers['cache-control'] = 'private, no-store';
+			const { after, ...selection } = query;
+			const fingerprint = createHash('sha256').update(JSON.stringify(
+				Object.entries(selection).filter(([, value]) => value !== undefined).sort(([left], [right]) => left.localeCompare(right))
+			)).digest('hex').slice(0, 24);
+			const [anchor, bound] = after?.split('.') ?? [];
+			if (anchor && (bound !== fingerprint || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(anchor))) {
+				return status(409, { error: 'gamas_cursor_expired' });
+			}
+			const result = await readGamasDashboard(db, authorization, filters, anchor);
+			if (result.cursorExpired) return status(409, { error: 'gamas_cursor_expired' });
+			return { ...result, next: result.next ? `${result.next}.${fingerprint}` : null };
+		}, { query: dashboardQuery, requirePermission: 'tickets.read' })
 		.get('/organization', async ({ query, authorization }) => {
 			if (!db) return status(503, { error: 'gamas_unavailable' });
 			const result = await listScopedSemestaOrganizationOptions(db, authorization, query.level, undefined, query.after, 50);
 			return { options: result.options.map(({ id, name }) => ({ id, name })), next: result.nextCursor };
 		}, { query: t.Object({ level: geographyLevel, after: t.Optional(uuid) }), requirePermission: 'tickets.read' })
+		.get('/groups/:anchorId', async ({ query, params, authorization, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (!db) return status(503, { error: 'gamas_unavailable' });
+			const filters = resolveFilters(query);
+			if (!filters) return status(400, { error: 'invalid_gamas_period' });
+			return await readGamasGroupDetail(db, authorization, filters, params.anchorId)
+				?? status(404, { error: 'not_found' });
+		}, { query: t.Object(filterFields), params: t.Object({ anchorId: uuid }), requirePermission: 'tickets.read' })
 		.get('/groups/:anchorId/children', async ({ query, params, authorization }) => {
 			if (!db) return status(503, { error: 'gamas_unavailable' });
 			const filters = resolveFilters(query);

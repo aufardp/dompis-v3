@@ -86,3 +86,28 @@ Status: dashboard dan navigasi telah diimplementasikan. Audit data historis dibu
 - Untuk relasi langsung, tiket dengan referensi valid ke incident lain ditampilkan sebagai anak, termasuk tiket berjenis GAMAS. Calon induk berjenis GAMAS tanpa referensi tersebut menjadi baris induk. Referensi berantai atau melingkar tidak ditelusuri. Ketika tidak ada induk yang dapat ditampilkan, grup masuk Perlu verifikasi.
 - Akses mengikuti aturan tiket yang ada. Tiket tanpa Workzone dalam jalur organisasi aktif tidak dapat masuk ringkasan atau daftar pada rilis ini.
 - Dashboard memperbarui data setiap 60 detik saat tab browser terlihat. Riwayat menunjukkan status terakhir untuk cohort menurut tanggal laporan induk. Audit populasi nyata dan pengukuran beban diperlukan sebelum rollout dan keputusan indeks.
+
+## Rancangan generasi berikutnya
+
+Bagian ini menggantikan urutan default dan interval refresh versi awal. Detail pelaksanaan ada di [Rencana implementasi Monitoring GAMAS](superpowers/plans/2026-12-22-monitoring-gamas-operasional.md).
+
+### Layar operator
+
+- Buka tab **Aktif saat ini** dengan filter wilayah dan jenis yang mudah dijangkau. Ringkasan menampilkan jumlah gangguan aktif dan tiket anak yang terlihat. Baris pertama adalah induk aktif dengan waktu laporan NOSSA terbaru dalam hasil. Tampilkan incident, jenis, status NOSSA, waktu laporan WIB, usia, wilayah induk, dan jumlah anak yang terlihat. Jam kosong berada di akhir. Sediakan pilihan **Terlama** untuk triase gangguan yang belum pulih.
+- Pada halaman pertama dengan urutan default, data baru langsung memperbarui urutan. Pertahankan fokus pada baris atau panel yang sedang dibaca. Pada halaman lanjutan tampilkan tombol **Lihat gangguan terbaru** ketika hasil teratas yang boleh dilihat berubah. Tombol mengembalikan pengguna ke halaman pertama. Induk yang langsung masuk dalam status closed muncul pada **Riwayat** menurut waktu laporan dan periode yang dipilih.
+- Gunakan panel detail yang dibuka dari incident induk. Isi panel dengan **Penyebab dan pemulihan**, **Perangkat terdampak**, **Dampak layanan**, dan **Tiket anak**. Di ponsel gunakan panel layar penuh. Muat isi detail saat dibuka, dengan penanda waktu data dan tombol coba lagi.
+- Riwayat memuat tren, median/P90, dan dampak per wilayah. Tab **Perlu verifikasi** memuat grup dengan induk yang tidak tersedia atau status tidak diketahui sesuai cakupan. Tampilkan waktu data dimuat dan kesehatan polling sebagai dua indikator berbeda.
+
+### Makna data
+
+| Informasi | Rancangan |
+| --- | --- |
+| Status dan waktu | Status NOSSA pada induk. Durasi pemulihan berasal dari `C_RESOLVE_DATE − Reported_Date` untuk induk closed dengan waktu valid. Waktu penutupan ditampilkan terpisah bila tersedia. |
+| Penyebab | Tampilkan kategori dari `INCIDENT_DOMAIN` dan teks RCA dari `RCA`, `ROOTCAUSE` atau `C_CTS_CAUSE` dengan label sumber masing-masing. Summary dan worklog memberi konteks yang dibaca operator. |
+| Pemulihan | Tampilkan `Actual_Solution`, keterangan solusi dan worklog terakhir sebagai informasi dari NOSSA. |
+| ODC dan ODP | Ambil token ODC/ODP yang bentuknya dikenali dari Summary dan `TKNODE`. Normalisasi, hilangkan duplikat, dan simpan label sumber untuk setiap token. Tampilkan daftar ODC dan ODP. Hubungan perangkat membutuhkan data topologi yang tervalidasi. |
+| Dampak layanan | Tampilkan `SERVICE_IMPACT_GAMAS` dan gunakan `TOTAL_ALL_SERVICE` sebagai cadangan berlabel saat angka pertama tidak tersedia. Saat keduanya tersedia dan berbeda, tampilkan perbedaan. Tampilkan hitungan per layanan sesuai nama field. Angka LIS ditampilkan sebagai metrik tersendiri sesuai label sumber. Nilai kosong atau tidak valid ditampilkan sebagai **Belum tersedia**. Nol eksplisit tetap nol. |
+| Tiket anak | Jumlah utama berasal dari relasi anak dalam cakupan pengguna dan filter. Angka `JML_TIKET_ANAK_GAMAS` dari NOSSA adalah total sumber terpisah dan hanya tersedia bagi akun dengan akses global saat filter wilayah tidak aktif. |
+| Referensi | `C_IBOOSTER_ALERT_ID` ditampilkan sebagai ID referensi pada detail induk yang berhak dibaca. Nilai `is_induk=false` pada hasil exact match tetap dapat menyertai baris induk. Gunakan jenis kanonis dan relasi anak sebagai dasar pengelompokan. |
+
+Contoh yang diberikan memuat 5 ODC di Summary, 17 ODP unik di TKNODE, dan 3 ODP di Summary yang juga muncul di TKNODE. Angka dampak 894 dan jumlah aritmetis tujuh field layanan 889 ditampilkan sebagai angka sumber. Makna selisih 5 memerlukan konfirmasi hubungan dan cakupan kategori layanan. Grafik dampak lintas gangguan memakai hitungan grup atau hitungan tiket anak dalam cakupan. Jumlah dampak layanan beberapa gangguan tidak bisa dipakai sebagai jumlah pelanggan unik tanpa identitas dan aturan deduplikasi.

@@ -145,4 +145,4 @@ export {
 export { schema };
 export type { NewSourceVlookup, SourceVlookup, SemestaExportFilters } from './schema';
 
-export { readGamasDashboard, readGamasChildren, type GamasFilters, type GamasLevel } from './gamas';
+export { readGamasDashboard, readGamasChildren, readGamasGroupDetail, type GamasFilters, type GamasLevel } from './gamas';

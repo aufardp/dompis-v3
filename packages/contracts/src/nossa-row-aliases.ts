@@ -35,6 +35,12 @@ export function readNossaRowAliases(row: Readonly<Record<string, unknown>>): Nos
 
 		const canonicalValue = row[canonical];
 		const aliasValue = row[alias];
+		if (canonical === 'JML_TIKET_ANAK_GAMAS' && canonicalPresent !== aliasPresent &&
+			!isSourceValue(canonicalPresent ? canonicalValue : aliasValue, kind)) {
+			// A malformed optional count does not invalidate the ticket observation.
+			fields[canonical] = null;
+			continue;
+		}
 		if ((canonicalPresent && !isSourceValue(canonicalValue, kind)) ||
 			(aliasPresent && !isSourceValue(aliasValue, kind))) {
 			return { ok: false, reason: 'invalid_alias_value', field: canonical };

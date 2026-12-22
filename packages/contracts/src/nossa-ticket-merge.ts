@@ -21,10 +21,16 @@ export function mergeNossaTicketObservation<Derived extends object>(
 	if (observation.fields.status !== observation.status) {
 		throw new Error('nossa_ticket_status_mismatch');
 	}
+	const previousDetails = previous?.displayDetails as NossaTicketDisplayDetails | null | undefined;
+	const incoming = observation.displayDetails;
+	const gamas = incoming?.gamas || previousDetails?.gamas ? {
+		...previousDetails?.gamas, ...incoming?.gamas,
+		counts: { ...previousDetails?.gamas?.counts, ...incoming?.gamas?.counts }
+	} : undefined;
 	const effectiveSourceState: Readonly<Record<string, unknown>> = {
 		...(previous ?? {}),
 		...observation.fields,
-		...(observation.displayDetails === undefined ? {} : { displayDetails: observation.displayDetails }),
+		...(observation.displayDetails === undefined ? {} : { displayDetails: { ...incoming, ...(gamas ? { gamas } : {}) } }),
 		...(observation.sourcePayload === undefined ? {} : { sourcePayload: observation.sourcePayload }),
 		incident: observation.incident,
 		status: observation.status
