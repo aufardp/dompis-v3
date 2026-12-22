@@ -203,6 +203,15 @@ test('manual batch defers blocked requests without spending attempts and resumes
 		expect(checkpoint).toEqual({ lookup_endpoint: 'nossa_closed', status: 'processing' });
 		await db`UPDATE sync_ingestion_batch_items SET lease_until=now() WHERE batch_id=${resumeBatch.id}`;
 		calls.length = 0;
+		await processOneNossaIncidentBatchItem(db, worker, Date.now(), async ({ resource }) => {
+			calls.push(resource);
+			return null;
+		});
+		expect(calls).toEqual(['nossa_closed']);
+		const [deferred] = await db`SELECT lookup_endpoint,status,attempts,error_code FROM sync_ingestion_batch_items WHERE batch_id=${resumeBatch.id}`;
+		expect(deferred).toEqual({ lookup_endpoint: 'nossa_closed', status: 'processing', attempts: 2, error_code: 'waiting_for_poll_slot' });
+		await db`UPDATE sync_ingestion_batch_items SET lease_until=now() WHERE batch_id=${resumeBatch.id}`;
+		calls.length = 0;
 		await processOneNossaIncidentBatchItem(db, crypto.randomUUID(), Date.now(), async ({ resource }) => {
 			calls.push(resource);
 			return empty;

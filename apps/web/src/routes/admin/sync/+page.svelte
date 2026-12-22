@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { effectiveNossaRequestLimit, nossaBackgroundRequestLimit, nossaManagedRequestLimit } from '@dompis/contracts';
 	import { onDestroy, onMount } from 'svelte';
 
 	type LatestRun = {
@@ -42,7 +43,7 @@
 		asOf: string;
 		latestRuns: { open: LatestRun | null; closed: LatestRun | null };
 		recentRuns: (LatestRun & { stream: string })[];
-		summary24h: { runs: number; partialRuns: number; failedRuns: number; inserted: string; updated: string; rejected: string; upstreamAttempts: number; http429: number; httpNetworkErrors: number; httpServerErrors: number; gateWaitMs: string; gateDatabaseMs: string; httpResponseMs: string };
+		summary24h: { pollingAttempts?: number; backgroundAttempts?: number; runs: number; partialRuns: number; failedRuns: number; inserted: string; updated: string; rejected: string; upstreamAttempts: number; http429: number; httpNetworkErrors: number; httpServerErrors: number; gateWaitMs: string; gateDatabaseMs: string; httpResponseMs: string };
 		inventory: { startSeconds: number | null; endSeconds: number | null; widthSeconds: number | null; cycleStartedAt: number | null; windowsCompleted: number | null; unresolvedWindows: number | null; lastCycleUnresolvedWindows: number | null; lastCycleWindowsCompleted: number | null; nextCycleAt: number | null; retryAfter: number | null } | null;
 	};
 	type ApiError = { error?: string };
@@ -209,7 +210,7 @@
 			const response = await requestJson<unknown>('/api/admin/sync-control');
 			if (!hasMonitoringContract(response)) throw new Error('sync_api_version_mismatch');
 			status = response;
-			requestedRate = String(status.control.requestsPerMinute);
+			requestedRate = String(effectiveNossaRequestLimit(status.control.requestsPerMinute));
 		} catch (cause) {
 			if (cause instanceof Error && cause.message === 'forbidden') {
 				hasPermission = false;
@@ -355,9 +356,9 @@
 	async function saveRate(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
 		const parsedRate = Number(requestedRate);
-		if (!Number.isInteger(parsedRate) || parsedRate < 1 || parsedRate > 50) {
+		if (!Number.isInteger(parsedRate) || parsedRate < 1 || parsedRate > nossaManagedRequestLimit) {
 			messageTone = 'error';
-			pageMessage = 'Masukkan batas antara 1 dan 50 request per menit.';
+			pageMessage = 'Masukkan batas antara 1 dan 40 request per menit.';
 			return;
 		}
 		await saveControl({ requestsPerMinute: parsedRate });
@@ -584,8 +585,20 @@
 				<div class="panel-heading"><div><h2 id="rate-heading">Batas request</h2><p>Batas bersama untuk request ke provider NOSSA.</p></div></div>
 				<form class="rate-form" onsubmit={saveRate}>
 					<label for="request-rate">Request per menit</label>
-					<div class="rate-input-row"><input id="request-rate" bind:value={requestedRate} type="number" min="1" max="50" step="1" inputmode="numeric" required /><span>request/menit</span><button class="secondary-button" type="submit" disabled={isSaving || Number(requestedRate) === status.control.requestsPerMinute}>{isSaving ? 'Menyimpan…' : 'Simpan'}</button></div>
-					<p class="fine-print">Nilai yang diizinkan 1–50. Batas default 20 request per menit.</p>
+					<div class="rate-input-row"><input id="request-rate" bind:value={requestedRate} type="number" min="1" max={nossaManagedRequestLimit} step="1" inputmode="numeric" required /><span>request/menit</span><button class="secondary-button" type="submit" disabled={isSaving || Number(requestedRate) === status.control.requestsPerMinute}>{isSaving ? 'Menyimpan…' : 'Simpan'}</button></div>
+					<p class="fine-print">Batas efektif {effectiveNossaRequestLimit(status.control.requestsPerMinute)} request/menit. Polling Open dan Closed didahulukan. Pekerjaan latar memakai slot tersisa, maksimal {nossaBackgroundRequestLimit} request/menit.</p>
+					{#if status.summary24h.pollingAttempts !== undefined && status.summary24h.backgroundAttempts !== undefined}
+						<p class="fine-print">24 jam terakhir · {formatCount(String(status.summary24h.pollingAttempts))} request polling · {formatCount(String(status.summary24h.backgroundAttempts))} request latar.</p>
+					{/if}
+					{#if authGatePaused === true}
+						<p class="fine-print">Request ditahan sampai gate autentikasi dibuka.</p>
+					{:else if !status.control.pollingEnabled}
+						<p class="fine-print">Polling dan request latar sedang dijeda.</p>
+					{:else if status.latestRuns.open?.status === 'running' || status.latestRuns.closed?.status === 'running'}
+						<p class="fine-print">Pekerjaan latar menunggu polling yang sedang berjalan.</p>
+					{:else if [status.latestRuns.open, status.latestRuns.closed].some((run) => run?.errorCode === 'rate_limited' || run?.errorCode === 'circuit_open')}
+						<p class="fine-print">Polling terakhir tertahan oleh pembatas provider atau circuit breaker. Pekerjaan latar menunggu polling sehat kembali.</p>
+					{/if}
 				</form>
 			</section>
 		</div>

@@ -1,3 +1,4 @@
+import { nossaManagedRequestLimit } from '@dompis/contracts';
 import { and, desc, eq, gte, gt, sql } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
 import { appendAuditEvent, database, readSyncControl, readSyncWorkerHeartbeat, schema, updateSyncControlRow } from '@dompis/db';
@@ -53,7 +54,7 @@ const recentRunSchema = t.Array(t.Object({
 }));
 const runtimeSummarySchema = t.Object({
 	runs: t.Number(), partialRuns: t.Number(), failedRuns: t.Number(), inserted: t.String(), updated: t.String(), rejected: t.String(),
-	upstreamAttempts: t.Number(), http429: t.Number(), httpNetworkErrors: t.Number(), httpServerErrors: t.Number(),
+	upstreamAttempts: t.Number(), pollingAttempts: t.Number(), backgroundAttempts: t.Number(), http429: t.Number(), httpNetworkErrors: t.Number(), httpServerErrors: t.Number(),
 	gateWaitMs: t.String(), gateDatabaseMs: t.String(), httpResponseMs: t.String()
 });
 const inventorySchema = t.Nullable(t.Object({
@@ -156,6 +157,9 @@ async function loadRuntimeSummary(databaseConnection: SyncControlDatabase, asOf:
 		updated: sql<string>`COALESCE(sum(${schema.syncRuns.updated}),0)::text`,
 		rejected: sql<string>`COALESCE(sum(${schema.syncRuns.rejected}),0)::text`,
 		upstreamAttempts: sql<number>`COALESCE(sum(${schema.syncRuns.upstreamAttempts}),0)::int`,
+		pollingAttempts: sql<number>`COALESCE(sum(${schema.syncRuns.upstreamAttempts}) FILTER (WHERE ${schema.syncRuns.origin}='scheduled_poll'),0)::int`,
+		backgroundAttempts: sql<number>`COALESCE(sum(${schema.syncRuns.upstreamAttempts}) FILTER (
+			WHERE ${schema.syncRuns.origin} IN ('reconciliation','incident_review','weekly_review','open_inventory')),0)::int`,
 		http429: sql<number>`COALESCE(sum(${schema.syncRuns.http429}),0)::int`,
 		httpNetworkErrors: sql<number>`COALESCE(sum(${schema.syncRuns.httpNetworkErrors}),0)::int`,
 		httpServerErrors: sql<number>`COALESCE(sum(${schema.syncRuns.httpServerErrors}),0)::int`,
@@ -164,7 +168,7 @@ async function loadRuntimeSummary(databaseConnection: SyncControlDatabase, asOf:
 		httpResponseMs: sql<string>`COALESCE(sum(${schema.syncRuns.httpResponseMs}),0)::text`
 	}).from(schema.syncRuns).where(gte(schema.syncRuns.startedAt, new Date(asOf.getTime() - 24 * 60 * 60 * 1000)));
 	return summary ?? { runs: 0, partialRuns: 0, failedRuns: 0, inserted: '0', updated: '0', rejected: '0',
-		upstreamAttempts: 0, http429: 0, httpNetworkErrors: 0, httpServerErrors: 0, gateWaitMs: '0', gateDatabaseMs: '0', httpResponseMs: '0' };
+		upstreamAttempts: 0, pollingAttempts: 0, backgroundAttempts: 0, http429: 0, httpNetworkErrors: 0, httpServerErrors: 0, gateWaitMs: '0', gateDatabaseMs: '0', httpResponseMs: '0' };
 }
 
 async function isCurrentSyncManager(databaseConnection: SyncControlReader, actorId: string): Promise<boolean> {
@@ -250,7 +254,7 @@ export function createSyncControlRoutes(databaseConnection: SyncControlDatabase 
 			if (!databaseConnection) { set.status = 503; return { error: 'sync_control_unavailable' as const }; }
 			if (!authorization.globalScope) { set.status = 403; return { error: 'global_scope_required' as const }; }
 			if (body.pollingEnabled === undefined && body.requestsPerMinute === undefined) { set.status = 400; return { error: 'sync_control_patch_empty' as const }; }
-			if (body.requestsPerMinute !== undefined && (!Number.isSafeInteger(body.requestsPerMinute) || body.requestsPerMinute < 1 || body.requestsPerMinute > 50)) {
+			if (body.requestsPerMinute !== undefined && (!Number.isSafeInteger(body.requestsPerMinute) || body.requestsPerMinute < 1 || body.requestsPerMinute > nossaManagedRequestLimit)) {
 				set.status = 400; return { error: 'sync_control_rate_invalid' as const };
 			}
 			if (body.pollingEnabled === true) {
@@ -292,7 +296,7 @@ export function createSyncControlRoutes(databaseConnection: SyncControlDatabase 
 				throw error;
 			}
 		}, {
-			body: t.Object({ pollingEnabled: t.Optional(t.Boolean()), requestsPerMinute: t.Optional(t.Numeric({ minimum: 1, maximum: 50, multipleOf: 1 })), currentPassword: t.Optional(t.String({ minLength: 1, maxLength: 1024 })) }),
+			body: t.Object({ pollingEnabled: t.Optional(t.Boolean()), requestsPerMinute: t.Optional(t.Numeric({ minimum: 1, maximum: nossaManagedRequestLimit, multipleOf: 1 })), currentPassword: t.Optional(t.String({ minLength: 1, maxLength: 1024 })) }),
 			cookie: t.Cookie({ [csrfCookieName]: t.Optional(t.String()) }),
 			requirePermission: 'sync.manage',
 			response: {

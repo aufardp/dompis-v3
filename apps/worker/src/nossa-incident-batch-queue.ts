@@ -4,7 +4,7 @@ import type { NossaSyncRunResult } from './nossa-sync-run';
 const leaseMilliseconds = 5 * 60_000;
 const terminalRetentionMilliseconds = 24 * 60 * 60_000;
 type ExactRun = NossaSyncRunResult;
-type ExactLookup = (input: { readonly resource: 'nossa' | 'nossa_closed'; readonly incident: string }) => Promise<ExactRun | undefined>;
+type ExactLookup = (input: { readonly resource: 'nossa' | 'nossa_closed'; readonly incident: string }) => Promise<ExactRun | null | undefined>;
 
 interface ClaimedItem {
 	readonly id: string;
@@ -44,6 +44,11 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 	for (const endpoint of endpoints) {
 		try {
 			const result = await lookup({ resource: endpoint, incident: item.incident });
+			if (result === null) {
+				bothEndpointsConfirmedMiss = false;
+				failureCode = 'waiting_for_poll_slot';
+				break;
+			}
 			attempts += result?.telemetry.upstreamAttempts ?? 0;
 			if (!result || result.scanState !== 'observed_end' || result.rejected > 0) {
 				bothEndpointsConfirmedMiss = false;
@@ -51,7 +56,7 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 				break;
 			}
 			if (result.observations.length > 0) {
-				if (result.projected < 1) { failureCode = 'incident_projection_rejected'; break; }
+				if (result.projected < 1) { bothEndpointsConfirmedMiss = false; failureCode = 'incident_projection_rejected'; break; }
 				selected = { result, endpoint };
 				break;
 			}
@@ -72,11 +77,11 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 		const outcome = selected.result.inserted > 0 ? 'inserted' : selected.result.updated > 0 ? 'updated' : 'unchanged';
 		await finishItem(database, workerId, item, attempts, { status: 'succeeded', endpoint: selected.endpoint, runId: selected.result.runId, outcome, errorCode: null });
 	} else if (!bothEndpointsConfirmedMiss) {
-		const gated = ['circuit_open', 'unauthorized', 'http_429', 'rate_limited', 'request_gate_unavailable'].includes(failureCode);
+		const gated = ['waiting_for_poll_slot', 'circuit_open', 'unauthorized', 'http_429', 'rate_limited', 'request_gate_unavailable'].includes(failureCode);
 		const retryable = ['transport_timeout', 'transport_exhausted', 'transport_dns', 'transport_connection', 'transport_tls'].includes(failureCode);
 		if (gated || (retryable && attempts > 0 && item.attempts + attempts < 3) || !(await isPollingEnabled(database))) {
 			await database`UPDATE public.sync_ingestion_batch_items
-				SET attempts=attempts+${attempts},lease_until=clock_timestamp()+interval '1 minute',error_code=${failureCode}
+				SET attempts=attempts+${attempts},lease_until=clock_timestamp()+CASE WHEN ${failureCode === 'waiting_for_poll_slot'} THEN interval '8 seconds' ELSE interval '1 minute' END,error_code=${failureCode}
 				WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid`;
 			return true;
 		}

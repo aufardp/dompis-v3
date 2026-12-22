@@ -157,7 +157,7 @@ The final table had 1,100,000 rows. All 14 changed rows advanced their version o
 
 ### Local reconciliation after the fast polls
 
-The local worker alternates one old-incident review and one weekly slice, waiting at least 15 seconds between background turns. Due fast polls take priority at turn boundaries. All HTTP attempts use the same rate limiter. The weekly cursor pins a seven-day interval and now starts with slices up to one day (legacy one-hour cursors upgrade once); a full page halves the range, while sparse successful slices grow back toward one day. At one second the existing offset ceiling applies. Transport, invalid-sequence, and unresolved-page failures retain their position with backoff. If a bounded window reaches its observed end but contains rejected rows, valid observations are already written and rejected rows are quarantined; the cursor logs the partial window and continues so one malformed source row cannot block later windows or the other resource. The rolling seven-day cycle revisits that window on its next pass. Neither advancing this review cursor nor an observed end proves provider coverage; the durable coverage checkpoint remains unchanged. A continuously saturated second can delay later weekly slices.
+The worker rotates background tasks under the shared quota described in the priority section below. The weekly cursor pins a seven-day interval and now starts with slices up to one day (legacy one-hour cursors upgrade once); a full page halves the range, while sparse successful slices grow back toward one day. A dense one-second window is reported as unresolved when it exceeds the background page budget. Transport, invalid-sequence, and unresolved-page failures retain their position with backoff. If a bounded window reaches its observed end but contains rejected rows, valid observations are already written and rejected rows are quarantined; the cursor logs the partial window and continues so one malformed source row cannot block later windows or the other resource. The rolling seven-day cycle revisits that window on its next pass. Neither advancing this review cursor nor an observed end proves provider coverage; the durable coverage checkpoint remains unchanged. A continuously saturated second can delay later weekly slices.
 
 The incident cursor walks locally open tickets by incident key where Status_Date is older than seven days or missing and the key meets the bridge lookup contract. It restarts from the beginning after each pass. The first endpoint is /nossa. On a validated miss the worker tries /nossa-closed. Valid observations use their Status on either endpoint. Missing incidents and failed attempts come around again on the next pass. A GAMAS response can update children while the parent remains unconfirmed.
 
@@ -228,3 +228,34 @@ ORDER BY started_at DESC;
 Di Ticket Management, commit perubahan memicu event SSE. Daftar, detail yang sedang dibuka, dan status sync diperbarui bersamaan melalui API sesuai scope akun. Waktu tampil tetap bergantung pada koneksi SSE dan waktu respons query.
 
 Rancangan dan perilaku implementasi untuk memantau tiket sampai status sumber CLOSED, memulihkan gap, serta melihat throughput rekonsiliasi tersimpan di [Rekonsiliasi dan backfill](synchronization/Sync-Reconciliation.md#rancangan-20-desember-2026--pantau-tiket-sampai-status-closed).
+
+## Prioritas request dan kuota NOSSA
+
+NOSSA membatasi 50 request per menit per API key. Worker DOMPIS memakai nilai
+`sync_control.requests_per_minute` dengan batas efektif 40. Deploy mempertahankan
+setelan yang lebih rendah. Angka 40 menyisakan 10 request untuk variasi jendela
+kuota, dan pemakaian API key yang sama di luar DOMPIS perlu diperhitungkan terpisah.
+
+Polling Open dan Closed yang sudah jatuh tempo dikerjakan lebih dahulu. Rekonsiliasi,
+recovery, review mingguan, inventory, dan batch incident berbagi batas latar delapan
+request per menit, satu halaman atau lookup per giliran. Worker menahan pekerjaan
+latar hingga kedua stream polling kembali sehat setelah gangguan. Polling yang
+terlambat juga memicu jeda minimal satu menit. Jika gate belum siap, request latar
+ditunda. Deadline request latar menyisakan waktu untuk giliran polling berikutnya.
+Batch incident menyimpan hasil Open yang kosong sebelum mengantrekan pemeriksaan Closed.
+Respons GAMAS yang masih memiliki halaman lanjutan ditandai hasil parsial.
+Observasi valid dari halaman pertama tetap diproses, dan batch tersebut tidak mengklaim hasil lengkap atau tiket tidak ditemukan.
+Timeout, kegagalan validasi, dan penundaan mempertahankan kebutuhan verifikasi.
+
+HTTP 429 menghentikan run tersebut. Gate menyimpan `Retry-After` di PostgreSQL,
+atau 60 detik jika provider tidak memberi durasi yang dapat dipakai. Gate menyimpan
+jeda 401 seperti sebelumnya. Timeout fisik beruntun di polling memicu circuit breaker.
+Kegagalan jaringan lookup latar ditangani di jalur latar sendiri.
+
+Setelah deploy, amati p95 jarak polling, request latar, 429, network error,
+dan perubahan jumlah tiket jatuh tempo. Ukur ETA dari jumlah tiket yang benar-benar
+terverifikasi per jam. Delapan request per menit adalah batas atas, dan satu tiket
+dapat memerlukan dua endpoint. Pastikan satu proses NOSSA Scheduler per database
+dan koordinasikan seluruh konsumen API key. Jika perlu rollback, jeda polling,
+hentikan worker, kembalikan versi sebelumnya, lalu lanjutkan polling dan verifikasi
+angka sebelum mengaktifkan rekonsiliasi.

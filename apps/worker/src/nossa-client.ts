@@ -13,7 +13,7 @@ import type {
 
 export type NossaPageFetchFailureReason = 'invalid_config' | 'unauthorized' | 'upstream_rejected' |
 	'invalid_json' | 'circuit_open' | 'request_gate_unavailable' | 'transport_exhausted' | 'transport_timeout' | 'transport_dns' |
-	'transport_connection' | 'transport_tls' | 'review_page_budget' |
+	'transport_connection' | 'transport_tls' | 'review_page_budget' | 'waiting_for_poll_slot' |
 	NossaWindowPageResponseError | `exact_${NossaExactIncidentResponseError}`;
 
 export type NossaPageFetchResult =
@@ -28,6 +28,7 @@ export interface NossaPageFetchInput extends NossaWindowPageRequestTargetInput {
 
 type NossaFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 const circuitOpenMarker = Symbol('nossa_circuit_open');
+const backgroundDeferred = new WeakSet<Response>();
 const requestGateFailureMarker = Symbol('nossa_request_gate_failure');
 type MarkedCircuitResponse = Response & { readonly [circuitOpenMarker]?: true };
 type MarkedRequestGateResponse = Response & { readonly [requestGateFailureMarker]?: true };
@@ -52,7 +53,14 @@ export function createNossaRequestGateFailureResponse(): Response {
 	return response;
 }
 
+export function createNossaBackgroundDeferredResponse(): Response {
+	const response = new Response(null, { status: 503 });
+	backgroundDeferred.add(response);
+	return response;
+}
+
 export interface NossaPageFetchOptions {
+	readonly retryRateLimited?: boolean;
 	readonly fetchImpl?: NossaFetch;
 	readonly headers?: HeadersInit;
 	readonly discoveryHead?: boolean;
@@ -180,6 +188,7 @@ export async function fetchNossaWindowPage(
 			continue;
 		}
 
+		if (backgroundDeferred.has(response)) return { ok: false, reason: 'waiting_for_poll_slot' };
 		if ((response as MarkedCircuitResponse)[circuitOpenMarker] === true) {
 			return { ok: false, reason: 'circuit_open' };
 		}
@@ -189,7 +198,7 @@ export async function fetchNossaWindowPage(
 		if (response.status === 401) return { ok: false, reason: 'unauthorized' };
 		if (response.status === 429) {
 			const retryAfter = retryAfterMilliseconds(response.headers.get('retry-after'), now());
-			if (attempt === maxAttempts) return { ok: false, reason: 'rate_limited', retryAfterMs: retryAfter };
+			if (attempt === maxAttempts || options.retryRateLimited === false) return { ok: false, reason: 'rate_limited', retryAfterMs: retryAfter };
 			if (retryAfter !== null) {
 				if (retryAfter > 300_000) return { ok: false, reason: 'rate_limited', retryAfterMs: retryAfter };
 				await wait(retryAfter);

@@ -574,3 +574,37 @@ test('admits only one shared recovery probe and reopens after that probe fails',
 		await resetGate();
 	}
 });
+
+test('caps managed spacing at 40, defers background, and shares a 429 cooldown without a header', async () => {
+	await resetGate();
+	const admin = new SQL(databaseUrl, { max: 1 });
+	const worker = await connectAsWorker();
+	let requests = 0;
+	try {
+		await admin`UPDATE sync_control SET polling_enabled=true, requests_per_minute=50 WHERE singleton`;
+		const gate = createNossaRequestGate(worker, {
+			requestsPerMinute: 50, managedControl: true,
+			fetchImpl: async () => new Response(null, { status: ++requests === 1 ? 200 : 429 })
+		});
+		const url = 'https://fixture.invalid';
+		expect((await gate(url)).status).toBe(200);
+		const [reservation] = await admin`SELECT extract(epoch FROM next_allowed_at - updated_at)::float8 AS seconds
+			FROM sync_request_gate WHERE gate_key='nossa'`;
+		// Completion updates updated_at, so the remaining spacing can only decrease.
+		expect(reservation.seconds).toBeGreaterThan(1.2);
+		expect((await gate.tryBackground(url, undefined, () => true)).status).toBe(503);
+		expect(requests).toBe(1);
+		expect((await gate(url)).status).toBe(429);
+		const [cooldown] = await admin`SELECT next_allowed_at >= clock_timestamp() + interval '55 seconds' AS active
+			FROM sync_request_gate WHERE gate_key='nossa'`;
+		expect(cooldown.active).toBe(true);
+		expect((await gate(url)).status).toBe(429);
+		expect((await gate.tryBackground(url, undefined, () => true)).status).toBe(503);
+		expect(requests).toBe(2);
+	} finally {
+		await admin`UPDATE sync_control SET polling_enabled=false, requests_per_minute=20 WHERE singleton`;
+		await admin.close();
+		await worker.close();
+		await resetGate();
+	}
+}, 10_000);

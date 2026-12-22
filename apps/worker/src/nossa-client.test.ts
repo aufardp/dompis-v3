@@ -168,6 +168,23 @@ describe('fetchNossaWindowPage', () => {
 		expect(attempts).toBe(2);
 	});
 
+	test('returns 429 to the scheduler without retrying inside the request slot', async () => {
+		let requests = 0;
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, {
+			retryRateLimited: false,
+			fetchImpl: async () => {
+				requests++;
+				return new Response(null, { status: 429, headers: { 'retry-after': '15' } });
+			},
+			wait: async () => { throw new Error('the scheduler owns this delay'); }
+		});
+		expect(result).toEqual({ ok: false, reason: 'rate_limited', retryAfterMs: 15000 });
+		expect(requests).toBe(1);
+	});
+
 	test('honors a valid Retry-After delay', async () => {
 		let attempts = 0;
 		const delays: number[] = [];

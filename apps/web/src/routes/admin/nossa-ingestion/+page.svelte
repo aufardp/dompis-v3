@@ -136,6 +136,7 @@
 	function lookupStage(item: BatchItem): string {
 		if (item.status !== 'processing') return '—';
 		const endpoint = item.lookupEndpoint === 'nossa_closed' ? 'NOSSA Closed' : 'NOSSA Open';
+		if (item.errorCode === 'waiting_for_poll_slot') return `Menunggu jeda polling · ${endpoint}`;
 		return item.errorCode ? `Menunggu retry · ${endpoint}` : `Memeriksa ${endpoint}`;
 	}
 
@@ -187,7 +188,7 @@
 				<p class="hint">Polling rutin didahulukan. Incident yang belum ditemukan di NOSSA Open diteruskan ke NOSSA Closed. Jika request timeout, retry melanjutkan dari endpoint yang belum terkonfirmasi. Timeout tidak dihitung sebagai “tidak ditemukan”.</p>
 				{#if batch.failedItems > 0}<button type="button" class="secondary" onclick={() => void retryFailed()} disabled={submitting}>Coba ulang yang gagal ({batch.failedItems})</button>{/if}
 				<div class="table-wrap"><table><thead><tr><th>Incident</th><th>Status</th><th>Tahap pemeriksaan</th><th>Sumber</th><th>Hasil</th><th>Percobaan</th></tr></thead>
-					<tbody>{#each batch.items as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{lookupStage(item)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{item.outcome ?? item.errorCode ?? '—'}</td><td>{item.attempts}</td></tr>{/each}</tbody>
+					<tbody>{#each batch.items as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{lookupStage(item)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{item.errorCode === 'review_page_budget' ? 'Hasil sebagian · masih ada halaman lanjutan' : item.outcome ?? item.errorCode ?? '—'}</td><td>{item.attempts}</td></tr>{/each}</tbody>
 				</table></div>
 			</section>
 		{/if}

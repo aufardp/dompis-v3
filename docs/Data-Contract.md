@@ -18,7 +18,7 @@ Base URL `https://qosmic.solusee.id/api/metabase-bridge`; server-side Bearer API
 | offset | max 5000 |
 | closed date window | default 7 days, max 31 days without incident |
 | closed history floor | 2026-01-01 for non-incident scans; earlier date clamped, wholly earlier range 422 |
-| rate | documented 50/min/key, configurable; local start 20/min, increase only after approval and measurement |
+| rate | provider 50/min per API key, excess returns 429. DOMPIS applies a configurable effective limit up to 40/min |
 
 `ORDER BY Status_Date DESC` is not a total order when timestamps tie. No server cursor or secondary sort documented. `meta.count` is interpreted as page count, observed as 100 in the 100-row sample; do not assume it is a total. Resource evidence differs by supplied artifact: the 100-row `/nossa` sample contains `resource=nossa` even for rows whose status is closed, while the owner's incident lookup on `/nossa-closed` returns `resource=nossa_closed`. Preserve the endpoint requested and observed resource as provenance; do not derive lifecycle from either label. No other resource alias is verified. `filters` is an object in the owner incident samples and OAS, while a no-filter sample used `[]`; accept only those documented shapes and validate according to request mode. `is_induk`, `matched_by`, and `induk_gamas` are optional; validate when present. `generated_at` is envelope time, never row version.
 
