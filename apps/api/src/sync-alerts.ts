@@ -201,10 +201,15 @@ export function createSyncAlertRoutes(db: Db | undefined, appOrigin: string | un
 			if (!db) { set.status = 503; return { error: 'sync_alerts_unavailable' as const }; }
 			if (!authorization.globalScope) { set.status = 403; return { error: 'global_scope_required' as const }; }
 			try {
-				const [settings, states] = await Promise.all([readSettings(db), db.select().from(schema.syncAlertStates)]);
-				return { settings: { enabled: settings.enabled, telegramChatId: settings.telegramChatId ?? '', openStaleMinutes: settings.openStaleMinutes, closedStaleMinutes: settings.closedStaleMinutes, workerStaleSeconds: settings.workerStaleSeconds, repeatMinutes: settings.repeatMinutes, updatedAt: settings.updatedAt }, telegramConfigured: telegramConfigured(), tokenStatus: telegramTokenStatus(), states };
+				const [settings, states, gateRows] = await Promise.all([
+					readSettings(db),
+					db.select().from(schema.syncAlertStates),
+					db.select({ authPaused: schema.syncRequestGate.authPaused }).from(schema.syncRequestGate)
+						.where(eq(schema.syncRequestGate.gateKey, 'nossa')).limit(1)
+				]);
+				return { settings: { enabled: settings.enabled, telegramChatId: settings.telegramChatId ?? '', openStaleMinutes: settings.openStaleMinutes, closedStaleMinutes: settings.closedStaleMinutes, workerStaleSeconds: settings.workerStaleSeconds, repeatMinutes: settings.repeatMinutes, updatedAt: settings.updatedAt }, telegramConfigured: telegramConfigured(), tokenStatus: telegramTokenStatus(), states, authGatePaused: gateRows[0]?.authPaused ?? false };
 			} catch { set.status = 503; return { error: 'sync_alerts_unavailable' as const }; }
-		}, { requirePermission: 'sync.manage', response: { 200: t.Object({ settings: t.Object({ enabled: t.Boolean(), telegramChatId: t.String(), openStaleMinutes: t.Number(), closedStaleMinutes: t.Number(), workerStaleSeconds: t.Number(), repeatMinutes: t.Number(), updatedAt: t.Date() }), telegramConfigured: t.Boolean(), tokenStatus: t.String(), states: t.Array(t.Object({ alertKey: t.String(), active: t.Boolean(), firstDetectedAt: t.Nullable(t.Date()), lastNotifiedAt: t.Nullable(t.Date()), lastAttemptAt: t.Nullable(t.Date()), lastDeliveryErrorCode: t.Nullable(t.String()), updatedAt: t.Date() })) }), 403: errorSchema, 503: errorSchema } })
+		}, { requirePermission: 'sync.manage', response: { 200: t.Object({ settings: t.Object({ enabled: t.Boolean(), telegramChatId: t.String(), openStaleMinutes: t.Number(), closedStaleMinutes: t.Number(), workerStaleSeconds: t.Number(), repeatMinutes: t.Number(), updatedAt: t.Date() }), telegramConfigured: t.Boolean(), tokenStatus: t.String(), authGatePaused: t.Boolean(), states: t.Array(t.Object({ alertKey: t.String(), active: t.Boolean(), firstDetectedAt: t.Nullable(t.Date()), lastNotifiedAt: t.Nullable(t.Date()), lastAttemptAt: t.Nullable(t.Date()), lastDeliveryErrorCode: t.Nullable(t.String()), updatedAt: t.Date() })) }), 403: errorSchema, 503: errorSchema } })
 		.patch('/api/admin/sync-alerts', async ({ authorization, body, cookie, request, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			const security = validateMutationSecurity(request, cookie['__Host-dompis_csrf']?.value, appOrigin);

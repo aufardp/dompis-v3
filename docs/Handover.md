@@ -7281,3 +7281,11 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Cakupan data tetap mengikuti grant user. Tidak memberi permission administrasi, sinkronisasi, atau pengelolaan organisasi. Tidak mengubah grant role lain.
 - Test authorization ditambah untuk memeriksa permission `tickets.read` dan memastikan hak admin tetap tidak ada. Migrasi lulus pada database disposable `dompis_v3_test_senior_leader_20261222`; test lulus (2 tests, 30 assertions). `bun run typecheck`, `bun run build:web`, `bun run build:api`, dan `git diff --check` lulus. Database disposable dihapus setelah test; database aplikasi tidak disentuh.
 - File: migration `0036_senior_leader_ticket_read.sql`, journal Drizzle, `packages/db/src/authorization.test.ts`, `docs/PRD.md`, `docs/Security.md`, dan Handover ini. Tidak mengubah database aplikasi atau melakukan deploy.
+
+## 2026-12-22 — Tampilkan aksi pemulihan gate saat polling dijeda
+
+- Tombol pemulihan gate sebelumnya hanya muncul jika alert `auth_paused` aktif. Watchdog sengaja menonaktifkan alert stale/auth saat polling dijeda, sehingga gate yang masih terkunci tidak punya tombol di UI.
+- `GET /api/admin/sync-alerts` sekarang mengembalikan status `authGatePaused` secara terpisah dari status alert. Halaman Sinkronisasi menampilkan form pemulihan berdasarkan status gate aktual. Copy UI menjelaskan bahwa membuka gate tidak mengaktifkan polling.
+- Tidak mengubah status gate atau polling di database dan tidak melakukan deploy. Perlu deploy API dan frontend sebelum tombol muncul di server.
+- Verifikasi: typecheck/build belum dijalankan pada sesi ini.
+- File: `apps/api/src/sync-alerts.ts`, `apps/web/src/routes/admin/sync/+page.svelte`, dan Handover ini.

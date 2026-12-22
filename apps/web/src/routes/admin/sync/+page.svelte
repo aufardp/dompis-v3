@@ -48,7 +48,7 @@
 	type ApiError = { error?: string };
 	type AlertState = { alertKey: string; active: boolean; firstDetectedAt: string | null; lastNotifiedAt: string | null; lastAttemptAt: string | null; lastDeliveryErrorCode: string | null };
 	type AlertSettings = { enabled: boolean; telegramChatId: string; openStaleMinutes: number; closedStaleMinutes: number; workerStaleSeconds: number; repeatMinutes: number; updatedAt: string };
-	type AlertResponse = { settings: AlertSettings; telegramConfigured: boolean; tokenStatus?: 'missing' | 'invalid' | 'configured'; states: AlertState[] };
+	type AlertResponse = { settings: AlertSettings; telegramConfigured: boolean; tokenStatus?: 'missing' | 'invalid' | 'configured'; authGatePaused: boolean; states: AlertState[] };
 
 	type Reconciliation = {
 		enabled: boolean; seedComplete: boolean; due: number; unverified: number; completed: number;
@@ -140,6 +140,7 @@
 	let currentPassword = $state('');
 	let alertSettings = $state<AlertSettings>({ enabled: false, telegramChatId: '', openStaleMinutes: 10, closedStaleMinutes: 15, workerStaleSeconds: 90, repeatMinutes: 30, updatedAt: '' });
 	let alertStates = $state<AlertState[]>([]);
+	let authGatePaused = $state(false);
 	let telegramConfigured = $state(false);
 	let tokenLabel = $state('Menunggu respons API');
 	let editingAlerts = $state(false);
@@ -222,6 +223,7 @@
 			if (!editingAlerts) alertSettings = response.settings;
 			tokenLabel = response.telegramConfigured ? 'Tersedia di environment API' : response.tokenStatus === 'invalid' ? 'Token terbaca, tetapi formatnya tidak valid' : response.tokenStatus === 'missing' ? 'Proses API belum membaca token' : 'Token belum terdeteksi atau formatnya tidak valid';
 			alertStates = response.states;
+			authGatePaused = response.authGatePaused;
 			telegramConfigured = response.telegramConfigured;
 		} catch {
 			tokenLabel = 'Status token belum dapat diperiksa';
@@ -476,8 +478,8 @@
 				<div class="form-actions"><button class="primary-button" type="submit" disabled={alertBusy || !alertPassword}>{alertBusy ? 'Menyimpan…' : 'Simpan pengaturan alert'}</button><button class="secondary-button" type="button" onclick={sendTestAlert} disabled={alertBusy || !telegramConfigured || !alertSettings.telegramChatId}>Kirim pesan uji</button></div>
 			</form>
 			<div class="alert-history"><h3>Status setiap kondisi</h3><ul>{#each ['worker_missing', 'auth_paused', 'open_stale', 'closed_stale', 'reconciliation_stale'] as key (key)}{@const item = alertState(key)}<li><strong>{alertLabel(key)} · {item?.active ? 'Aktif' : 'Normal'}</strong><span>{item?.active ? `Sejak ${formatTimestamp(item.firstDetectedAt)}` : 'Tidak ada kondisi alarm aktif'} · delivery terakhir {formatTimestamp(item?.lastNotifiedAt ?? null)}</span>{#if item?.lastDeliveryErrorCode}<small>Delivery terakhir gagal: {item.lastDeliveryErrorCode}</small>{/if}</li>{/each}</ul></div>
-			{#if alertStates.some((item) => item.alertKey === 'auth_paused' && item.active)}
-				<form class="recover-form" onsubmit={(event) => { event.preventDefault(); void recoverAuthGate(); }}><p>Gate menahan request karena provider mengembalikan 401. Pastikan credential NOSSA sudah diperbaiki pada environment worker sebelum membuka gate.</p><label for="recover-password">Password superadmin untuk membuka gate<input id="recover-password" bind:value={recoverPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label><button class="danger-button" type="submit" disabled={alertBusy || !recoverPassword}>{alertBusy ? 'Memulihkan…' : 'Buka kembali gate NOSSA'}</button></form>
+			{#if authGatePaused}
+				<form class="recover-form" onsubmit={(event) => { event.preventDefault(); void recoverAuthGate(); }}><p>Gate autentikasi sedang terkunci setelah provider menolak request. Pastikan credential NOSSA pada environment worker sudah benar. Membuka gate tidak mengaktifkan polling.</p><label for="recover-password">Password superadmin untuk membuka gate<input id="recover-password" bind:value={recoverPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label><button class="danger-button" type="submit" disabled={alertBusy || !recoverPassword}>{alertBusy ? 'Memulihkan…' : 'Buka kembali gate NOSSA'}</button></form>
 			{/if}
 			<p class="fine-print">Alert stale hanya berlaku ketika polling diaktifkan. Saat polling dijeda, ketiadaan request bukan gangguan. Jika API/server ikut mati, diperlukan monitor eksternal.</p>
 		</section>
