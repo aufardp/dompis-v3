@@ -7373,3 +7373,10 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Worklog dan Actual Solution dapat berisi teks sensitif operasional; tabel membatasi lebar tampilan dan menampilkan nilai penuh melalui tooltip. Tidak ada akses raw `source_payload`, endpoint baru, atau migration.
 - Verifikasi: `bun run typecheck` dan `bun run build` lulus; terdapat warning CSS `.caption-rule` yang sudah ada pada halaman login. `git diff --check` lulus. Belum menjalankan regression browser atau test DB.
 - File: `apps/web/src/lib/components/ticket-management/TicketManagementPage.svelte`, `apps/web/src/routes/reports/+page.svelte`, `apps/api/src/reports.ts`, `packages/db/src/tickets.ts`, `docs/Field-Mapping.md`, `docs/Security.md`, dan Handover ini.
+
+## 2026-12-22 — Ringkas daftar workzone Semesta
+
+- Daftar panjang diganti grafik batang horizontal untuk 15 workzone dengan tiket terbanyak. Memilih batang menerapkan filter Workzone dan memuat ulang daftar tiket Semesta.
+- Daftar seluruh hasil kini menyediakan pencarian nama, jumlah tiket, tombol lihat tiket, serta pagination lokal 20 baris. Kode tidak ditampilkan karena pada data ini sama dengan nama workzone. Pilihan tetap memakai `workzoneId` internal dan API Semesta yang sudah menerapkan `tickets.read` serta scope pengguna.
+- Tidak ada endpoint, query DB, migration, atau dependency baru. `bun run typecheck:web`, `bun run build:web`, dan `git diff --check` lulus; warning CSS `.caption-rule` di halaman login tetap ada dan tidak terkait.
+- File: `apps/web/src/routes/reports/+page.svelte`, `apps/web/src/lib/components/SemestaChart.svelte`, dan Handover ini.

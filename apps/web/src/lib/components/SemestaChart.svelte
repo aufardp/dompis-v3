@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import type { ECharts, EChartsOption } from 'echarts';
 
-	let { option, height = 300, label }: { option: EChartsOption; height?: number; label: string } = $props();
+	let { option, height = 300, label, onSelect }: { option: EChartsOption; height?: number; label: string; onSelect?: (index: number) => void } = $props();
 	let host: HTMLDivElement;
 	let chart: ECharts | undefined;
 
@@ -20,6 +20,9 @@
 			]);
 			chart = core.init(host, undefined, { renderer: 'svg' });
 			chart.setOption(option);
+			if (onSelect) chart.on('click', (params) => {
+				if ('dataIndex' in params && typeof params.dataIndex === 'number') onSelect(params.dataIndex);
+			});
 			resizeObserver = new ResizeObserver(() => chart?.resize());
 			resizeObserver.observe(host);
 		});
@@ -36,8 +39,9 @@
 	});
 </script>
 
-<div bind:this={host} class="chart" style={`height:${height}px`} role="img" aria-label={label}></div>
+<div bind:this={host} class="chart" class:selectable={onSelect !== undefined} style={`height:${height}px`} role="img" aria-label={label}></div>
 
 <style>
 	.chart { width: 100%; min-width: 0; }
+	.chart.selectable { cursor: pointer; }
 </style>

@@ -62,6 +62,8 @@
 	let areaId = $state(''); let regionId = $state(''); let branchId = $state(''); let serviceAreaId = $state(''); let workzoneId = $state('');
 	let classifications = $state<string[]>([]); let classificationFlag = $state('');
 	let semesta = $state<SemestaResponse | null>(null);
+	let workzoneSearch = $state('');
+	let workzonePage = $state(1);
 	let rekap = $state<RekapResponse | null>(null);
 	let page = $state<PagedResponse | null>(null);
 	let items = $state<ReportTicket[]>([]);
@@ -147,6 +149,7 @@
 	}
 	async function loadView(next: View = view) {
 		const generation = ++loadGeneration;
+		workzonePage = 1;
 		loadedRouteView = next;
 		view = next;
 		selectedCell = null;
@@ -484,16 +487,31 @@
 			series: segments.map((segment) => ({ name: segment, type: 'line', smooth: true, showSymbol: dates.length < 32, emphasis: { focus: 'series' }, data: dates.map((date) => rows.find((row) => row.date === date && row.segment === segment)?.count ?? 0) }))
 		};
 	});
+	let topWorkzones = $derived([...(semesta?.byWorkzone ?? [])].sort((a, b) => b.count - a.count || a.workzoneName.localeCompare(b.workzoneName, 'id')).slice(0, 15));
 	let workzoneChartOption = $derived.by((): EChartsOption => {
-		const rows = [...(semesta?.byWorkzone ?? [])].sort((a, b) => b.count - a.count).slice(0, 12).reverse();
+		const rows = [...topWorkzones].reverse();
 		return {
 			aria: { enabled: true }, tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-				grid: { left: 115, right: 22, top: 12, bottom: 20, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
+				grid: { left: 130, right: 42, top: 12, bottom: 20, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
 			xAxis: { type: 'value', axisLabel: { color: chartText() }, splitLine: { lineStyle: { color: theme === 'light' ? '#e4e8ed' : '#303b48' } } },
-			yAxis: { type: 'category', data: rows.map((row) => row.workzoneCode || row.workzoneName), axisLabel: { color: chartText(), width: 100, overflow: 'truncate' } },
+			yAxis: { type: 'category', data: rows.map((row) => row.workzoneName), axisLabel: { color: chartText(), width: 112, overflow: 'truncate' } },
 			series: [{ type: 'bar', data: rows.map((row) => row.count), barMaxWidth: 22, itemStyle: { color: '#4776d0', borderRadius: [0, 4, 4, 0] }, label: { show: true, position: 'right', color: chartText(), formatter: (params: { value: unknown }) => Number(params.value).toLocaleString('id-ID') } }]
 		};
 	});
+	const workzonePageSize = 20;
+	let filteredWorkzones = $derived.by(() => {
+		const query = workzoneSearch.trim().toLocaleLowerCase('id');
+		return [...(semesta?.byWorkzone ?? [])]
+			.filter((row) => !query || row.workzoneName.toLocaleLowerCase('id').includes(query))
+			.sort((a, b) => b.count - a.count || a.workzoneName.localeCompare(b.workzoneName, 'id'));
+	});
+	let visibleWorkzones = $derived(filteredWorkzones.slice((workzonePage - 1) * workzonePageSize, workzonePage * workzonePageSize));
+	let workzonePageCount = $derived(Math.max(1, Math.ceil(filteredWorkzones.length / workzonePageSize)));
+	async function chooseWorkzone(id: string | null): Promise<void> {
+		workzoneId = id ?? '';
+		workzonePage = 1;
+		await loadView('semesta');
+	}
 	function formatAge(item: ReportTicket): string {
 		const ageMilliseconds = ticketAgeMilliseconds(item.reportedAt, item.lifecycle, item.resolvedAt, Date.parse(page?.asOf ?? ''));
 		if (ageMilliseconds === null) return '—';
@@ -652,13 +670,19 @@
 					</tbody></table></div></details>
 				{:else}<p class="empty">Tidak ada data pada rentang ini.</p>{/if}
 			</section>
-			<section class="panel"><h2>12 workzone dengan tiket terbanyak</h2>
-				{#if semesta.byWorkzone.length}<SemestaChart option={workzoneChartOption} height={Math.max(260, Math.min(440, Math.min(semesta.byWorkzone.length, 12) * 34 + 40))} label="Grafik peringkat 12 workzone dengan tiket terbanyak" />{:else}<p class="empty">Tidak ada data pada rentang ini.</p>{/if}
+			<section class="panel"><h2>15 workzone dengan tiket terbanyak</h2>
+				{#if semesta.byWorkzone.length}<SemestaChart option={workzoneChartOption} height={Math.max(300, Math.min(560, Math.min(semesta.byWorkzone.length, 15) * 34 + 40))} label="Grafik peringkat 15 workzone dengan tiket terbanyak. Pilih batang untuk melihat tiket." onSelect={(index) => { const row = topWorkzones[topWorkzones.length - 1 - index]; if (row) void chooseWorkzone(row.workzoneId); }} />{:else}<p class="empty">Tidak ada data pada rentang ini.</p>{/if}
 			</section>
-			<section class="panel"><h2>Semua workzone</h2><div class="table-scroll"><table><thead><tr><th>Kode</th><th>Workzone</th><th>Jumlah</th></tr></thead><tbody>
-				{#each semesta.byWorkzone as row}<tr><td>{row.workzoneCode}</td><td>{row.workzoneName}</td><td>{row.count.toLocaleString('id-ID')}</td></tr>{/each}
-				{#if semesta.byWorkzone.length === 0}<tr><td colspan="3" class="empty">Tidak ada data pada rentang ini.</td></tr>{/if}
-			</tbody></table></div></section>
+			<section class="panel workzone-list-panel">
+				<div class="workzone-list-heading"><div><h2>Daftar workzone</h2><p class="panel-note">{filteredWorkzones.length.toLocaleString('id-ID')} workzone dalam hasil. Cari nama untuk melihat tiketnya.</p></div>
+					{#if workzoneId}<button type="button" class="workzone-reset" onclick={() => chooseWorkzone(null)}>Tampilkan semua</button>{/if}</div>
+				<label class="workzone-search">Cari workzone<input type="search" bind:value={workzoneSearch} oninput={() => { workzonePage = 1; }} placeholder="Ketik nama workzone" /></label>
+				<div class="table-scroll"><table class="workzone-list-table"><thead><tr><th>Workzone</th><th>Jumlah tiket</th><th></th></tr></thead><tbody>
+					{#each visibleWorkzones as row}<tr><td>{row.workzoneName}</td><td>{row.count.toLocaleString('id-ID')}</td><td><button type="button" class="workzone-select" aria-label={`Tampilkan tiket workzone ${row.workzoneName}`} onclick={() => chooseWorkzone(row.workzoneId)}>{workzoneId === row.workzoneId ? 'Terpilih' : 'Lihat tiket'}</button></td></tr>{/each}
+					{#if visibleWorkzones.length === 0}<tr><td colspan="3" class="empty">Workzone tidak ditemukan.</td></tr>{/if}
+				</tbody></table></div>
+				{#if filteredWorkzones.length > workzonePageSize}<div class="workzone-pagination"><span>Halaman {workzonePage} dari {workzonePageCount}</span><div><button type="button" class="workzone-page-button" disabled={workzonePage <= 1} onclick={() => workzonePage -= 1}>Sebelumnya</button><button type="button" class="workzone-page-button" disabled={workzonePage >= workzonePageCount} onclick={() => workzonePage += 1}>Berikutnya</button></div></div>{/if}
+			</section>
 		{/if}
 		{#if rekap && view === 'rekap'}
 			<section class="summary-grid my-4 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Ringkasan Rekap Workorder">
@@ -739,6 +763,19 @@
 	.panel { padding: 17px 19px; margin-bottom: 12px; overflow: hidden; }
 	.panel h2 { margin: 0 0 14px; color: var(--text); font-size: 15px; letter-spacing: -.015em; }
 	.panel-note { margin: -7px 0 12px; }
+	.workzone-list-heading, .workzone-pagination, .workzone-pagination > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+	.workzone-list-heading { margin-bottom: 12px; }
+	.workzone-list-heading h2 { margin-bottom: 8px; }
+	.workzone-list-heading .panel-note { margin: 0; }
+	.workzone-search { display: grid; gap: 6px; max-width: 420px; margin-bottom: 12px; color: var(--muted); font-size: 12px; }
+	.workzone-search input { min-height: 40px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; color: var(--text); background: var(--canvas); font: inherit; }
+	.workzone-list-table th:nth-child(2), .workzone-list-table td:nth-child(2) { width: 140px; text-align: right; font-variant-numeric: tabular-nums; }
+	.workzone-list-table th:last-child, .workzone-list-table td:last-child { width: 130px; text-align: right; }
+	.workzone-select, .workzone-reset, .workzone-page-button { min-height: 34px; border: 1px solid var(--line); border-radius: 6px; padding: 0 10px; color: var(--text); background: var(--canvas); font: inherit; font-size: 12px; cursor: pointer; }
+	.workzone-select { color: var(--primary); font-weight: 650; }
+	.workzone-select:hover, .workzone-reset:hover, .workzone-page-button:hover:not(:disabled) { background: var(--raised); }
+	.workzone-pagination { padding-top: 12px; color: var(--muted); font-size: 12px; }
+	.workzone-page-button:disabled { opacity: .5; cursor: not-allowed; }
 	.drilldown-dialog { position: fixed; inset-block-start: 50%; inset-inline-start: 50%; transform: translate(-50%, -50%); margin: 0; width: min(1180px, calc(100vw - 32px)); max-width: 1180px; max-height: min(86vh, 900px); padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: 0 24px 80px #0008; }
 	.drilldown-dialog::backdrop { background: #06101bb8; backdrop-filter: blur(3px); }
 	.drilldown-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 22px 16px; border-bottom: 1px solid var(--line); background: var(--raised); }
@@ -825,5 +862,5 @@
 	@media (max-width: 900px) { .filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 	@media (max-width: 1100px) { .reports-main { padding-right: 22px; padding-left: 22px; } }
 	@media (max-width: 760px) { .reports-main { padding-right: 14px; padding-left: 14px; } }
-	@media (max-width: 600px) { .summary-grid { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); }.section-grid { grid-template-columns: 1fr; }.filter-grid { grid-template-columns: 1fr; }.filter-actions { align-items: stretch; }.filter-actions > button { flex: 1; }.export-actions { display: grid; grid-template-columns: 1fr; }.export-job { align-items: flex-start; }.export-job-actions .cell-button { white-space: nowrap; }.drilldown-dialog { width: calc(100vw - 16px); max-height: 92vh; }.drilldown-header { padding: 16px; }.drilldown-meta,.drilldown-footer { align-items: flex-start; flex-direction: column; padding: 10px 16px; }.drilldown-table table { min-width: 1000px; }.drilldown-table .incident-column { width: 115px; max-width: 115px; }.drilldown-table .status-column { width: 75px; max-width: 75px; }.drilldown-table .workzone-column { width: 125px; max-width: 125px; text-align: center; }.drilldown-table .type-column { width: 115px; max-width: 115px; }.drilldown-table .date-column { width: 120px; max-width: 120px; }.drilldown-table .solution-column { width: 190px; max-width: 190px; } }
+	@media (max-width: 600px) { .summary-grid { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); }.section-grid { grid-template-columns: 1fr; }.filter-grid { grid-template-columns: 1fr; }.filter-actions { align-items: stretch; }.filter-actions > button { flex: 1; }.export-actions { display: grid; grid-template-columns: 1fr; }.export-job { align-items: flex-start; }.export-job-actions .cell-button { white-space: nowrap; }.workzone-list-heading,.workzone-pagination { align-items: flex-start; flex-direction: column; }.workzone-pagination > div { width: 100%; }.workzone-pagination > div > button { flex: 1; }.drilldown-dialog { width: calc(100vw - 16px); max-height: 92vh; }.drilldown-header { padding: 16px; }.drilldown-meta,.drilldown-footer { align-items: flex-start; flex-direction: column; padding: 10px 16px; }.drilldown-table table { min-width: 1000px; }.drilldown-table .incident-column { width: 115px; max-width: 115px; }.drilldown-table .status-column { width: 75px; max-width: 75px; }.drilldown-table .workzone-column { width: 125px; max-width: 125px; text-align: center; }.drilldown-table .type-column { width: 115px; max-width: 115px; }.drilldown-table .date-column { width: 120px; max-width: 120px; }.drilldown-table .solution-column { width: 190px; max-width: 190px; } }
 </style>
