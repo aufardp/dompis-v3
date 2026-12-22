@@ -351,7 +351,7 @@ export const syncRuns = pgTable('sync_runs', {
 	discoverySummary: jsonb('discovery_summary').$type<Record<string, unknown> | null>().default(null)
 }, (table) => [
 	check('sync_runs_stream_check', sql`${table.stream} IN ('open','closed','backfill','lookup','legacy_migration')`),
-	check('sync_runs_origin_check', sql`${table.origin} IS NULL OR ${table.origin} IN ('scheduled_poll','weekly_review','incident_review','open_inventory','reconciliation')`),
+	check('sync_runs_origin_check', sql`${table.origin} IS NULL OR ${table.origin} IN ('scheduled_poll','weekly_review','incident_review','open_inventory','reconciliation','historical_review')`),
 	check('sync_runs_status_check', sql`${table.status} IN ('running','succeeded','partial','failed')`),
 	check('sync_runs_window_check', sql`${table.windowTo} IS NULL OR ${table.windowFrom}<${table.windowTo}`),
 	index('sync_runs_stream_started').on(table.stream, table.startedAt.desc())
@@ -669,4 +669,58 @@ export const nossaRecoveryWindows = pgTable('nossa_recovery_windows', {
 	uniqueIndex('nossa_recovery_window_stream_end_idx').on(table.stream, table.endAt),
 	check('nossa_recovery_window_stream_check', sql`${table.stream} IN ('open','closed')`),
 	check('nossa_recovery_window_state_check', sql`${table.state} IN ('pending','running','retryable','observed','incomplete')`)
+]);
+
+export const nossaHistoricalScans = pgTable('nossa_historical_scans', {
+	id: id(),
+	createdBy: uuid('created_by').notNull().references(() => users.id),
+	createdAt: timestamptz('created_at').notNull().defaultNow(),
+	fromMonth: text('from_month').notNull(),
+	toMonth: text('to_month').notNull(),
+	reportFrom: timestamptz('report_from').notNull(),
+	reportUntil: timestamptz('report_until').notNull(),
+	cutoffAt: timestamptz('cutoff_at').notNull(),
+	status: text('status').notNull().default('queued'),
+	seedComplete: boolean('seed_complete').notNull().default(false),
+	seedAfterAt: timestamptz('seed_after_at'),
+	seedAfterId: uuid('seed_after_id'),
+	nextRequestAt: timestamptz('next_request_at'),
+	lastRequestAt: timestamptz('last_request_at'),
+	leaseToken: uuid('lease_token'),
+	leaseUntil: timestamptz('lease_until')
+}, table => [
+	check('nossa_historical_scans_status', sql`${table.status} IN ('queued','running','paused','finished','partial')`),
+	check('nossa_historical_scans_range', sql`${table.reportFrom} < ${table.reportUntil} AND ${table.reportUntil} <= ${table.cutoffAt}`),
+	uniqueIndex('nossa_historical_single_active').on(sql`(true)`).where(sql`${table.status} IN ('queued','running','paused')`)
+]);
+
+export const nossaHistoricalCandidates = pgTable('nossa_historical_candidates', {
+	scanId: uuid('scan_id').notNull().references(() => nossaHistoricalScans.id),
+	ticketId: uuid('ticket_id').notNull().references(() => tickets.id),
+	result: text('result').notNull().default('unseen')
+}, table => [
+	primaryKey({ columns: [table.scanId, table.ticketId] }),
+	check('nossa_historical_candidates_result', sql`${table.result} IN ('unseen','closed','active','review')`)
+]);
+
+export const nossaHistoricalWindows = pgTable('nossa_historical_windows', {
+	id: id(),
+	scanId: uuid('scan_id').notNull().references(() => nossaHistoricalScans.id),
+	resource: text('resource').notNull(),
+	month: text('month').notNull(),
+	startAt: timestamptz('start_at').notNull(),
+	endAt: timestamptz('end_at').notNull(),
+	state: text('state').notNull().default('pending'),
+	offset: integer('page_offset').notNull().default(0),
+	pages: integer('pages').notNull().default(0),
+	failures: integer('failures').notNull().default(0),
+	depth: integer('depth').notNull().default(0),
+	reason: text('reason'),
+	retryAt: timestamptz('retry_at'),
+	pageHistory: jsonb('page_history').notNull().default(sql`'[]'::jsonb`)
+}, table => [
+	index('nossa_historical_windows_scan_start').on(table.scanId, table.startAt, table.depth, table.resource),
+	check('nossa_historical_windows_state', sql`${table.state} IN ('pending','observed','split','unresolved')`),
+	check('nossa_historical_windows_resource', sql`${table.resource} IN ('nossa','nossa_closed')`),
+	check('nossa_historical_windows_range', sql`${table.startAt} < ${table.endAt}`)
 ]);

@@ -281,6 +281,13 @@
       "when": 1797923515715,
       "tag": "0039_abnormal_night_thrasher",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797926481291,
+      "tag": "0040_nossa_historical_scan",
+      "breakpoints": true
     }
   ]
 }

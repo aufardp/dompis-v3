@@ -152,3 +152,17 @@ GRANT SELECT, UPDATE (enabled) ON public.nossa_reconciliation TO dompis_api;
 GRANT SELECT (due_at, verified_at, reason, lease_until) ON public.nossa_ticket_watch TO dompis_api;
 GRANT SELECT ON public.nossa_recovery_windows TO dompis_api;
 GRANT SELECT (lease_until) ON public.sync_request_gate TO dompis_api;
+
+-- Monthly NOSSA historical review. The API reads progress without candidate identifiers.
+GRANT SELECT ON public.nossa_historical_scans TO dompis_api;
+GRANT INSERT (created_by, from_month, to_month, report_from, report_until, cutoff_at) ON public.nossa_historical_scans TO dompis_api;
+GRANT UPDATE (status, lease_token, lease_until) ON public.nossa_historical_scans TO dompis_api;
+GRANT SELECT (scan_id, result) ON public.nossa_historical_candidates TO dompis_api;
+GRANT SELECT (scan_id, month, resource, state, pages, retry_at) ON public.nossa_historical_windows TO dompis_api;
+GRANT INSERT (scan_id, month, resource, start_at, end_at) ON public.nossa_historical_windows TO dompis_api;
+GRANT SELECT ON public.nossa_historical_scans TO dompis_worker;
+GRANT UPDATE (status, seed_complete, seed_after_at, seed_after_id, next_request_at, last_request_at, lease_token, lease_until)
+	ON public.nossa_historical_scans TO dompis_worker;
+GRANT SELECT, INSERT ON public.nossa_historical_candidates TO dompis_worker;
+GRANT UPDATE (result) ON public.nossa_historical_candidates TO dompis_worker;
+GRANT SELECT, INSERT, UPDATE ON public.nossa_historical_windows TO dompis_worker;

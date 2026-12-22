@@ -11,6 +11,7 @@ import type { NossaRuntimeConfigResult } from './nossa-runtime-config';
 import { createNossaRequestGate } from './nossa-request-gate';
 import { createNossaRunTelemetry } from './nossa-run-telemetry';
 import { readNossaSyncControl } from './nossa-sync-control';
+import { processNossaHistoricalSlot } from './nossa-historical-scan';
 import { maintainNossaIncidentBatchQueue, processOneNossaIncidentBatchItem } from './nossa-incident-batch-queue';
 
 const openPollIntervalMs = 2 * 60_000;
@@ -357,6 +358,31 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		return result;
 	};
 
+	const runHistoricalSlot = async (configuredRate: number) => {
+		const timeout = backgroundTimeout(configuredRate);
+		if (timeout === null || !backgroundReady()) return false;
+		const deadline = now() + timeout;
+		const canStart = () => !options.signal.aborted && backgroundReady() &&
+			now() < deadline && backgroundTimeout(configuredRate) !== null;
+		const telemetry = createNossaRunTelemetry();
+		activeTelemetry = telemetry;
+		try {
+			return await processNossaHistoricalSlot(options.database, {
+				canStart,
+				telemetry: telemetry.snapshot,
+				fetch: (request) => fetchNossaWindowPage({ ...request, baseUrl: options.config.baseUrl }, {
+					headers, maxAttempts: 1, retryRateLimited: false, timeoutMs: Math.max(1, Math.floor(deadline - now())),
+					fetchImpl: (input, init) => requestGate.tryBackground(input, init, canStart)
+				})
+			});
+		} finally {
+			activeTelemetry = null;
+			const snapshot = telemetry.snapshot();
+			if (snapshot.upstreamAttempts > 0) nextBackgroundRequestAt = now() + backgroundSpacingMs;
+			if (snapshot.httpServerErrors > 0) backgroundHeldUntil = Math.max(backgroundHeldUntil, now() + nossaRateLimitFallbackMs);
+		}
+	};
+
 	while (!options.signal.aborted) {
 		let control: Awaited<ReturnType<typeof readNossaSyncControl>>;
 		try {
@@ -423,8 +449,8 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				if (background.admitted && backgroundReady()) {
 					const runReview = async (request: ReviewRequest, origin: NossaSyncRunOrigin) =>
 						(await runBackground(request, origin, control.requestsPerMinute)) ?? undefined;
-					const turn = backgroundTurn++ % 4;
-					let processed = false;
+					const turn = backgroundTurn++ % 5;
+					let processed = turn === 4 && await runHistoricalSlot(control.requestsPerMinute);
 					if (turn === 2 && currentTime >= nextManualQueueAt) {
 						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
 							const bound = formatNossaWibSecond(Math.floor(now() / 1000));

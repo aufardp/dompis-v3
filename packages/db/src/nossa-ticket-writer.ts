@@ -1,9 +1,10 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import type { SQL } from 'bun';
+import type { SQL, TransactionSQL } from 'bun';
 import { getTableColumns } from 'drizzle-orm';
 import type { NossaTicketSourceFields } from '../../contracts/src/nossa-ticket-projection';
 import type { NossaTicketDisplayDetails } from '../../contracts/src/nossa-ticket-projection';
+import { parseSourceTimestamp } from '../../contracts/src/source-timestamp';
 import { normalizeIncident } from '../../contracts/src/incident';
 import { mergeNossaTicketObservation } from '../../contracts/src/nossa-ticket-merge';
 import {
@@ -35,6 +36,8 @@ export interface NossaTicketWriteBatchInput {
 	readonly observations: readonly NossaTicketWriteObservation[];
 	/** Set false when the caller records the actual provider-page count after a multi-page scan. */
 	readonly countPage?: boolean;
+	/** Historical scans may update only the ticket IDs enrolled before scanning. */
+	readonly historicalCandidates?: ReadonlyMap<string, string>;
 	/** Resolve all derived columns from merged state and the approved reference snapshot. */
 	readonly derive: (state: Readonly<Record<string, unknown>>) => TicketDerivedFields;
 }
@@ -45,6 +48,7 @@ export interface NossaTicketWriteBatchResult {
 	readonly unchanged: number;
 	readonly revision: number | null;
 	readonly revisionAdvanced: boolean;
+	readonly historicalAccepted?: readonly string[];
 }
 
 const maximumWriteBatchSize = 500;
@@ -181,10 +185,11 @@ function watchedObservationRejection(previous: Readonly<Record<string, unknown>>
 /** Apply a bounded canonical batch under the migration/sync writer lock. This function never advances coverage. */
 export async function writeNossaTicketBatch(
 	database: SQL,
-	input: NossaTicketWriteBatchInput
+	input: NossaTicketWriteBatchInput,
+	outerTransaction?: TransactionSQL
 ): Promise<NossaTicketWriteBatchResult> {
 	const incidents = validateBatch(input);
-	return database.begin(async (transaction) => {
+	const apply = async (transaction: TransactionSQL): Promise<NossaTicketWriteBatchResult> => {
 		const [lock] = await transaction`SELECT pg_try_advisory_xact_lock(hashtextextended('dompis-ticket-writer',0)) AS acquired`;
 		if (!lock?.acquired) throw new Error('ticket_writer_busy');
 		const [run] = await transaction`SELECT id,origin FROM public.sync_runs WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' FOR UPDATE`;
@@ -203,6 +208,18 @@ export async function writeNossaTicketBatch(
 		const observedAt = new Date();
 		const accepted = input.observations.filter((observation) => {
 			const previous = existingByIncident.get(observation.incident) ?? null;
+			if (input.historicalCandidates) {
+				if (!previous || previous.id !== input.historicalCandidates.get(observation.incident)) return false;
+				const incoming = parseSourceTimestamp(observation.fields.statusAt);
+				const storedStatus = parseSourceTimestamp(previous.statusAt);
+				const storedUpdate = parseSourceTimestamp(previous.sourceUpdatedAt);
+				const incomingUpdate = parseSourceTimestamp(observation.fields.sourceUpdatedAt);
+				if (!incoming.ok) return false;
+				if (!storedStatus.ok) return !storedUpdate.ok || incoming.utcTimestamp >= storedUpdate.utcTimestamp;
+				if (incoming.utcTimestamp !== storedStatus.utcTimestamp) return incoming.utcTimestamp > storedStatus.utcTimestamp;
+				return previous.status === observation.status &&
+					(!storedUpdate.ok || (incomingUpdate.ok && incomingUpdate.utcTimestamp >= storedUpdate.utcTimestamp));
+			}
 			const inScope = watched.has(observation.incident) || previous?.lifecycle === 'open' ||
 				previous?.lifecycle === 'unknown' || previous?.status === 'CLOSED';
 			return !inScope || acceptNossaWatchedStatus(previous, observation);
@@ -212,13 +229,13 @@ export async function writeNossaTicketBatch(
 			return watched.has(observation.incident) && previous !== undefined && !acceptNossaWatchedStatus(previous, observation);
 		}).map(observation => ({ incident: observation.incident,
 			reason: watchedObservationRejection(existingByIncident.get(observation.incident)!, observation) }));
-		if (rejectedWatched.length > 0) await transaction.unsafe(`UPDATE public.nossa_ticket_watch w SET reason=v.reason
+		if (!input.historicalCandidates && rejectedWatched.length > 0) await transaction.unsafe(`UPDATE public.nossa_ticket_watch w SET reason=v.reason
 			FROM jsonb_to_recordset($1::jsonb) AS v(incident text,reason text)
 			JOIN public.tickets t ON t.incident=v.incident WHERE w.ticket_id=t.id`, [rejectedWatched]);
 		if (accepted.length === 0) {
 			await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},
 				fetched=fetched+${incidents.length},unchanged=unchanged+${incidents.length} WHERE id=${input.runId}::uuid`;
-			return { inserted: 0, updated: 0, unchanged: incidents.length, revision: null, revisionAdvanced: false };
+			return { inserted: 0, updated: 0, unchanged: incidents.length, revision: null, revisionAdvanced: false, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
 		}
 		const mergedRows = accepted.map((observation) => {
 			const previous = existingByIncident.get(observation.incident) ?? null;
@@ -319,10 +336,11 @@ export async function writeNossaTicketBatch(
 			await transaction`SELECT pg_notify('tickets_changed',${String(revision.revision)})`;
 			const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${incidents.length},inserted=inserted+${inserted},updated=updated+${updated},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
 			if (updatedRun.length !== 1) throw new Error('nossa_sync_run_changed');
-			return { inserted, updated, unchanged, revision: Number(revision.revision), revisionAdvanced: true };
+			return { inserted, updated, unchanged, revision: Number(revision.revision), revisionAdvanced: true, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
 		}
 		const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${incidents.length},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
 		if (updatedRun.length !== 1) throw new Error('nossa_sync_run_changed');
-		return { inserted, updated, unchanged, revision: null, revisionAdvanced: false };
-	});
+		return { inserted, updated, unchanged, revision: null, revisionAdvanced: false, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
+	};
+	return outerTransaction ? apply(outerTransaction) : database.begin(apply);
 }

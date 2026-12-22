@@ -90,3 +90,4 @@ export type { NossaExactIncidentResponseError } from './nossa-incident-response'
 export type { GamasLevel, GamasGroup, GamasChild, GamasOverview } from './gamas';
 
 export { effectiveNossaRequestLimit, nossaBackgroundRequestLimit, nossaManagedRequestLimit, nossaRateLimitFallbackMs } from './nossa-request-policy';
+export * from './nossa-historical-scan';

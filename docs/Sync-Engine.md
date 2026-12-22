@@ -259,3 +259,13 @@ dapat memerlukan dua endpoint. Pastikan satu proses NOSSA Scheduler per database
 dan koordinasikan seluruh konsumen API key. Jika perlu rollback, jeda polling,
 hentikan worker, kembalikan versi sebelumnya, lalu lanjutkan polling dan verifikasi
 angka sebelum mengaktifkan rekonsiliasi.
+
+## Pemeriksaan status historis tiket Customer
+
+Superadmin global dengan `sync.manage` menggunakan Admin → Sinkronisasi → **Periksa tiket lama**. Pilih bulan laporan yang sudah berakhir dalam WIB, mulai Januari 2026. Worker mengumpulkan tiket lokal Customer dengan lifecycle open memakai cursor `(reported_at, id)`. Satu pekerjaan dapat aktif atau dijeda pada satu waktu. Mulai dan lanjutkan meminta konfirmasi password, dan setiap perubahan kontrol dicatat dalam audit.
+
+Worker membaca `/nossa` dan `/nossa-closed` per bulan **Status_Date**, berurutan sejak awal bulan laporan terawal sampai cutoff yang ditetapkan saat pekerjaan dibuat. Setiap halaman mencocokkan incident dengan ID kandidat lokal. Writer kanonis menjaga versi status di dalam transaksi yang juga menyimpan hasil dan checkpoint. Tiket tanpa observasi tetap memakai status lokal. Status selesai di panel berarti akhir pemindaian menurut respons yang diterima, dengan batas paginasi provider yang tetap berlaku. Jendela yang melampaui offset, mengulang incident, atau berubah urutan dapat dipecah. Subrentang yang tak bisa ditangani dicatat sebagai perlu diperiksa.
+
+Scheduler mendahulukan polling Open/Closed. Pemindaian historis mendapat satu giliran dalam rotasi pekerjaan latar dan maksimal satu request sumber per menit, memakai gate yang sama dan sisa waktu sebelum polling berikutnya. Bila tidak ada slot sehat, progres menunggu. Pause menghentikan penerapan halaman yang klaimnya dibatalkan. Setelah worker restart, klaim kedaluwarsa dapat diambil ulang dari checkpoint terakhir.
+
+Terapkan migrasi `0040_nossa_historical_scan.sql` sebelum memperbarui proses API dan worker. Fitur menunggu tindakan **Mulai pemeriksaan** dari admin. Jalankan pilot satu bulan dengan anggaran provider yang disetujui dan bandingkan p95 jarak polling per stream serta 429 sebelum memperluas pekerjaan. Untuk menghentikan pilot, gunakan **Jeda pemeriksaan** agar posisi dapat dilanjutkan. Aktivitas historis tercatat dengan origin `historical_review`.

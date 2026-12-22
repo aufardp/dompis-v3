@@ -7431,3 +7431,18 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Drawer detail tidak lagi menampilkan kode internal quality flag. Kode seperti `open_with_legacy_closed_at` dan `closed_before_reported` diganti penjelasan Indonesia yang menyebut kondisi data dan dampaknya, tanpa istilah `legacy`.
 - Flag umum mencakup status tidak dikenal, tanggal laporan/penyelesaian/penutupan tidak valid, tanggal berurutan terbalik, workzone kosong/tidak cocok, dan tanggal booking tidak valid. Flag yang belum dikenal memakai kalimat umum yang dapat dimengerti.
 - Verifikasi typecheck web dan pemeriksaan diff.
+
+## 2026-12-22 — Rancang pemeriksaan status historis NOSSA
+
+- Rencana mencakup pemilihan tiket Customer open berdasarkan bulan `reported_at` WIB; filter sumber `date_from/date_to` mengikuti `Status_Date` menurut kontrak repo. Perbedaan tanggal ini menentukan cara menemukan tiket lama yang ditutup berbulan kemudian.
+- Rencana meliputi API/UI superadmin, pencatatan kandidat dan checkpoint, penulisan kanonis dengan penjagaan versi, jatah historis awal satu request per menit, dan pilot untuk mengukur dampak terhadap polling. Implementasi dan probe NOSSA live belum dijalankan.
+- Baseline: 72 unit test lulus (242 assertion). Empat integration test scheduler/writer lulus (60 assertion) pada PostgreSQL disposable yang dimigrasikan, menggunakan fixture sintetis.
+- File: `docs/superpowers/plans/2026-12-22-nossa-historical-status-backfill.md` dan Handover ini.
+
+## 2026-12-22 — Implementasi pemeriksaan tiket Customer lama
+
+- Panel Admin → Sinkronisasi → Periksa tiket lama memilih cohort tanggal laporan WIB. Worker memindai Status_Date kedua endpoint dalam urutan bulanan, memakai batas laju yang sama dengan polling dan maksimal satu request historis per menit. Kandidat, lease, retry, halaman dan hasil tersimpan. Writer kanonis menolak versi lebih lama dan mengikat perubahan tiket dengan checkpoint dalam satu transaksi.
+- Penanganan tercakup: pencocokan tiket Agustus dari observasi CLOSED Desember, kandidat tanpa hasil, tiket di luar cohort, observasi basi, lease kedaluwarsa, dua klaim bersamaan, pause saat fetch, 429, batas offset, dan transaksi yang gagal memperoleh lock writer.
+- Verifikasi akhir: 74 tes unit (253 assertion) dan 5 tes integrasi (98 assertion) lulus. Integrasi memakai PostgreSQL 18 disposable, migrasi lengkap, dan route menggunakan role dompis_api. Chrome lokal lulus urutan keyboard, mulai, jeda, muat ulang, lanjutkan, serta panel pada viewport 390 px dengan API sintetis. Typecheck dan build web/API lulus. Warning CSS login `.caption-rule` sudah ada. Drizzle generate tidak menghasilkan drift dan `git diff --check` lulus.
+- File utama: `apps/worker/src/nossa-historical-scan.ts`, `apps/api/src/nossa-historical-scan.ts`, `apps/web/src/routes/admin/sync/HistoricalScanPanel.svelte`, `packages/db/drizzle/0040_nossa_historical_scan.sql`, serta kontrak, writer, dan tes terkait.
+- Belum deploy atau migrasi database operasional. Langkah berikut: terapkan 0040 saat rollout, pilot satu bulan laporan memakai anggaran NOSSA yang disetujui, dan bandingkan p95 jarak polling dan 429. Gunakan Jeda pemeriksaan bila pilot perlu dihentikan; checkpoint dipertahankan.

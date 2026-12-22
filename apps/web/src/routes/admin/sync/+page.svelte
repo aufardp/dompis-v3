@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { effectiveNossaRequestLimit, nossaBackgroundRequestLimit, nossaManagedRequestLimit } from '@dompis/contracts';
+	import type { HistoricalScanSnapshot } from '@dompis/contracts';
+	import HistoricalScanPanel from './HistoricalScanPanel.svelte';
 	import { onDestroy, onMount } from 'svelte';
 
 	type LatestRun = {
@@ -157,6 +159,45 @@
 	let alertBusy = $state(false);
 	let alertMessage = $state('');
 	let alertTone = $state<'success' | 'error' | 'neutral'>('neutral');
+	const historicalPath = '/api/admin/sync-control/historical-scans';
+	let historicalSnapshot = $state<HistoricalScanSnapshot | null>(null);
+	let historicalUnavailable = $state(false);
+	let historicalSaving = false;
+	let historicalRead = 0;
+
+	async function loadHistorical() {
+		if (historicalSaving) return;
+		const read = ++historicalRead;
+		try {
+			const snapshot = await requestJson<HistoricalScanSnapshot>(historicalPath);
+			if (historicalSaving || read !== historicalRead) return;
+			historicalSnapshot = snapshot;
+			historicalUnavailable = false;
+		} catch {
+			if (!historicalSaving && read === historicalRead) historicalUnavailable = true;
+		}
+	}
+
+	async function submitHistorical(action: 'start' | 'pause' | 'resume', form: {
+		id?: string; fromMonth?: string; toMonth?: string; currentPassword?: string;
+	}) {
+		historicalSaving = true;
+		historicalRead++;
+		try {
+			const token = await csrfToken();
+			await requestJson(action === 'start' ? historicalPath : historicalPath + '/' + encodeURIComponent(form.id ?? ''), {
+				method: action === 'start' ? 'POST' : 'PATCH',
+				headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+				body: JSON.stringify(action === 'start'
+					? { fromMonth: form.fromMonth, toMonth: form.toMonth, currentPassword: form.currentPassword }
+					: { action, ...(action === 'resume' ? { currentPassword: form.currentPassword } : {}) })
+			});
+		} finally {
+			historicalSaving = false;
+			await loadHistorical();
+		}
+	}
+
 	let refreshTimer: ReturnType<typeof setInterval> | undefined;
 
 	onMount(() => {
@@ -165,6 +206,7 @@
 			if (document.visibilityState === 'visible' && hasPermission && !isSaving) void loadControl();
 			if (document.visibilityState === 'visible' && hasPermission && !alertBusy) void loadAlerts();
 			if (document.visibilityState === 'visible' && hasPermission && !reconciliationBusy) void loadReconciliation();
+			if (document.visibilityState === 'visible' && hasPermission) void loadHistorical();
 		}, 15_000);
 	});
 
@@ -196,7 +238,7 @@
 				return;
 			}
 			await loadControl();
-			await Promise.all([loadAlerts(), loadReconciliation()]);
+			await Promise.all([loadAlerts(), loadReconciliation(), loadHistorical()]);
 		} catch {
 			pageMessage = 'Sesi tidak aktif atau status worker belum tersedia. Masuk kembali atau coba muat ulang.';
 			messageTone = 'error';
@@ -386,6 +428,7 @@
 	function originLabel(origin: string | null): string {
 		if (origin === 'open_inventory') return 'Inventory open';
 		if (origin === 'weekly_review') return 'Review mingguan';
+		if (origin === 'historical_review') return 'Pemeriksaan tiket lama';
 		if (origin === 'incident_review') return 'Review tiket';
 		if (origin === 'reconciliation') return 'Rekonsiliasi targeted';
 		if (origin === 'scheduled_poll') return 'Polling rutin';
@@ -411,7 +454,7 @@
 <main class="sync-page">
 	<section class="page-heading">
 		<div><h1>Sinkronisasi NOSSA</h1><p>Atur polling ticket dan pantau siklus sinkronisasi terbaru.</p></div>
-		<button class="refresh-button" type="button" onclick={() => void Promise.all([loadControl(), loadAlerts(), loadReconciliation()])} disabled={isLoading || isSaving} aria-label="Muat ulang status">Muat ulang</button>
+		<button class="refresh-button" type="button" onclick={() => void Promise.all([loadControl(), loadAlerts(), loadReconciliation(), loadHistorical()])} disabled={isLoading || isSaving} aria-label="Muat ulang status">Muat ulang</button>
 	</section>
 
 	{#if isLoading}
@@ -529,6 +572,7 @@
 			{#if reconciliationMessage}<p role="status">{reconciliationMessage}</p>{/if}
 		</section>
 
+		<HistoricalScanPanel snapshot={historicalSnapshot} unavailable={historicalUnavailable} submit={submitHistorical} />
 		<section class="panel alert-panel" aria-labelledby="alert-heading">
 			<div class="panel-heading"><div><h2 id="alert-heading">Monitoring dan alert Telegram</h2><p>Watchdog pada proses API tetap memeriksa worker saat proses worker berhenti. Pemeriksaan berjalan setiap 30 detik.</p></div><span class:run-success={alertSettings.enabled && telegramConfigured} class:run-warning={!alertSettings.enabled || !telegramConfigured} class="run-state">{alertSettings.enabled && telegramConfigured ? 'Alert aktif' : 'Belum aktif'}</span></div>
 			{#if alertMessage}<p class:message-error={alertTone === 'error'} class:message-success={alertTone === 'success'} class="message" role={alertTone === 'error' ? 'alert' : 'status'}>{alertMessage}</p>{/if}

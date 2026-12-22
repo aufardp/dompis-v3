@@ -159,7 +159,7 @@ async function loadRuntimeSummary(databaseConnection: SyncControlDatabase, asOf:
 		upstreamAttempts: sql<number>`COALESCE(sum(${schema.syncRuns.upstreamAttempts}),0)::int`,
 		pollingAttempts: sql<number>`COALESCE(sum(${schema.syncRuns.upstreamAttempts}) FILTER (WHERE ${schema.syncRuns.origin}='scheduled_poll'),0)::int`,
 		backgroundAttempts: sql<number>`COALESCE(sum(${schema.syncRuns.upstreamAttempts}) FILTER (
-			WHERE ${schema.syncRuns.origin} IN ('reconciliation','incident_review','weekly_review','open_inventory')),0)::int`,
+			WHERE ${schema.syncRuns.origin} IN ('reconciliation','incident_review','weekly_review','open_inventory','historical_review')),0)::int`,
 		http429: sql<number>`COALESCE(sum(${schema.syncRuns.http429}),0)::int`,
 		httpNetworkErrors: sql<number>`COALESCE(sum(${schema.syncRuns.httpNetworkErrors}),0)::int`,
 		httpServerErrors: sql<number>`COALESCE(sum(${schema.syncRuns.httpServerErrors}),0)::int`,
@@ -171,7 +171,7 @@ async function loadRuntimeSummary(databaseConnection: SyncControlDatabase, asOf:
 		upstreamAttempts: 0, pollingAttempts: 0, backgroundAttempts: 0, http429: 0, httpNetworkErrors: 0, httpServerErrors: 0, gateWaitMs: '0', gateDatabaseMs: '0', httpResponseMs: '0' };
 }
 
-async function isCurrentSyncManager(databaseConnection: SyncControlReader, actorId: string): Promise<boolean> {
+export async function isCurrentSyncManager(databaseConnection: SyncControlReader, actorId: string): Promise<boolean> {
 	const [actor] = await databaseConnection.select({
 		active: schema.users.active,
 		globalScope: schema.users.globalScope,
