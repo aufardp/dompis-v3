@@ -89,12 +89,18 @@
 	let closeOnly = $state(false);
 	let bucket = $state<TicketBucket | ''>('');
 	let status = $state('');
+	let statusOptions = $state<string[]>([]);
 	let jenisTiket1 = $state('');
 	let jenisTiket2 = $state('');
-	let classificationFlag = $state('');
+	let jenisTiket1Options = $state<string[]>([]);
+	let jenisTiket2Options = $state<string[]>([]);
+	let reportedDateFrom = $state('');
+	let reportedDateTo = $state('');
+	let hasBookingDate = $state(false);
+	let filterNotice = $state('');
+	let ticketTypeOptionsError = $state(false);
+	let ticketTypeOptionsRequested = false;
 	let ownerGroup = $state('');
-	let flaggingManja = $state('');
-	let flaggingDatin = $state('');
 	let workzone = $state('');
 	let selectedAreaId = $state('');
 	let selectedRegionId = $state('');
@@ -303,10 +309,10 @@
 		status = parameters.get('status') ?? '';
 		jenisTiket1 = parameters.get('jenisTiket1') ?? '';
 		jenisTiket2 = parameters.get('jenisTiket2') ?? '';
-		classificationFlag = parameters.get('classificationFlag') ?? '';
+		reportedDateFrom = parameters.get('reportedDateFrom') ?? '';
+		reportedDateTo = parameters.get('reportedDateTo') ?? '';
+		hasBookingDate = parameters.get('hasBookingDate') === 'true';
 		ownerGroup = parameters.get('ownerGroup') ?? '';
-		flaggingManja = parameters.get('flaggingManja') ?? '';
-		flaggingDatin = parameters.get('flaggingDatin') ?? '';
 		workzone = parameters.get('workzone') ?? '';
 		selectedAreaId = parameters.get('areaId') ?? '';
 		selectedRegionId = parameters.get('regionId') ?? '';
@@ -336,6 +342,23 @@
 		if (!response.ok) throw new Error('scope_options_unavailable');
 		const payload = await response.json() as { options: ScopeOption[] };
 		return payload.options;
+	}
+
+	async function loadTicketTypeFilterOptions(): Promise<void> {
+		if (ticketTypeOptionsRequested) return;
+		ticketTypeOptionsRequested = true;
+		ticketTypeOptionsError = false;
+		try {
+			const response = await fetch('/reports/semesta/filter-values', { credentials: 'same-origin', cache: 'no-store' });
+			if (!response.ok) throw new Error('ticket_type_options_unavailable');
+			const payload = await response.json() as { statuses: string[]; jenisTiket1: string[]; jenisTiket2: string[] };
+			statusOptions = payload.statuses;
+			jenisTiket1Options = payload.jenisTiket1;
+			jenisTiket2Options = payload.jenisTiket2;
+		} catch {
+			ticketTypeOptionsError = true;
+			ticketTypeOptionsRequested = false;
+		}
 	}
 
 	async function changeArea(): Promise<void> {
@@ -415,10 +438,10 @@
 		if (status.trim()) parameters.set('status', status.trim());
 		if (jenisTiket1.trim()) parameters.set('jenisTiket1', jenisTiket1.trim());
 		if (jenisTiket2.trim()) parameters.set('jenisTiket2', jenisTiket2.trim());
-		if (classificationFlag.trim()) parameters.set('classificationFlag', classificationFlag.trim());
+		if (reportedDateFrom) parameters.set('reportedDateFrom', reportedDateFrom);
+		if (reportedDateTo) parameters.set('reportedDateTo', reportedDateTo);
+		if (hasBookingDate) parameters.set('hasBookingDate', 'true');
 		if (ownerGroup.trim()) parameters.set('ownerGroup', ownerGroup.trim());
-		if (flaggingManja.trim()) parameters.set('flaggingManja', flaggingManja.trim());
-		if (flaggingDatin.trim()) parameters.set('flaggingDatin', flaggingDatin.trim());
 		if (workzone.trim()) parameters.set('workzone', workzone.trim());
 		if (selectedAreaId) parameters.set('areaId', selectedAreaId);
 		if (selectedRegionId) parameters.set('regionId', selectedRegionId);
@@ -438,6 +461,15 @@
 
 	async function applyFilters(event?: SubmitEvent): Promise<void> {
 		event?.preventDefault();
+		filterNotice = '';
+		if (Boolean(reportedDateFrom) !== Boolean(reportedDateTo)) {
+			filterNotice = 'Isi tanggal Reported Date dari dan sampai agar rentangnya lengkap.';
+			return;
+		}
+		if (reportedDateFrom && reportedDateTo && reportedDateFrom > reportedDateTo) {
+			filterNotice = 'Tanggal mulai harus sama dengan atau sebelum tanggal akhir.';
+			return;
+		}
 		paginationNotice = '';
 		currentCursor = undefined;
 		previousCursors = [];
@@ -804,29 +836,31 @@
 				</label>{/if}
 				<button class="primary-button" type="submit" disabled={loading}>Terapkan filter</button>
 			</form>
-			<details class="more-filters">
+			<details class="more-filters" ontoggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) void loadTicketTypeFilterOptions(); }}>
 				<summary>Filter tambahan <span aria-hidden="true">＋</span></summary>
 				<div class="more-filter-grid">
-					<label><span>Status NOSSA</span><input bind:value={status} maxlength="64" placeholder="Contoh: BACKEND" /></label>
-					<label><span>Jenis ticket 1</span><input bind:value={jenisTiket1} maxlength="50" placeholder="Cari jenis ticket" /></label>
-					<label><span>Jenis ticket 2</span><input bind:value={jenisTiket2} maxlength="50" placeholder="Cari subjenis" /></label>
-					<label><span>Flag klasifikasi</span><input bind:value={classificationFlag} maxlength="50" placeholder="Cari flag" /></label>
-					<label><span>Unit penanggung jawab</span><input bind:value={ownerGroup} maxlength="100" placeholder="Cari unit" /></label>
-					<label><span>Flag MANJA</span><input bind:value={flaggingManja} maxlength="20" placeholder="Nilai persis" /></label>
-					<label><span>Flag DATIN</span><input bind:value={flaggingDatin} maxlength="20" placeholder="Nilai persis" /></label>
+					<label><span>Status NOSSA</span><select bind:value={status}><option value="">Semua status</option>{#if status && !statusOptions.includes(status)}<option value={status}>{status}</option>{/if}{#each statusOptions as option (option)}<option value={option}>{option}</option>{/each}</select></label>
+					<label><span>Jenis ticket 1</span><select bind:value={jenisTiket1}><option value="">Semua jenis ticket</option>{#if jenisTiket1 && !jenisTiket1Options.includes(jenisTiket1)}<option value={jenisTiket1}>{jenisTiket1}</option>{/if}{#each jenisTiket1Options as option (option)}<option value={option}>{option}</option>{/each}</select></label>
+					<label><span>Jenis ticket 2</span><select bind:value={jenisTiket2}><option value="">Semua subjenis</option>{#if jenisTiket2 && !jenisTiket2Options.includes(jenisTiket2)}<option value={jenisTiket2}>{jenisTiket2}</option>{/if}{#each jenisTiket2Options as option (option)}<option value={option}>{option}</option>{/each}</select></label>
+					<label><span>Owner Group</span><input bind:value={ownerGroup} maxlength="100" placeholder="Cari owner group" /></label>
 					<label><span>Kode Workzone</span><input bind:value={workzone} maxlength="100" placeholder="Kode persis, tanpa parent" /></label>
-					<label><span>Area</span><select bind:value={selectedAreaId} onchange={() => void changeArea()}><option value="">Semua Area</option>{#each areaOptions as option (option.id)}<option value={option.id}>{option.code} · {option.name}</option>{/each}</select></label>
-					<label><span>Region</span><select bind:value={selectedRegionId} disabled={!selectedAreaId} onchange={() => void changeRegion()}><option value="">Semua Region</option>{#each regionOptions as option (option.id)}<option value={option.id}>{option.code} · {option.name}</option>{/each}</select></label>
-					<label><span>Branch</span><select bind:value={selectedBranchId} disabled={!selectedRegionId} onchange={() => void changeBranch()}><option value="">Semua Branch</option>{#each branchOptions as option (option.id)}<option value={option.id}>{option.code} · {option.name}</option>{/each}</select></label>
-					<label><span>Service Area</span><select bind:value={selectedServiceAreaId} disabled={!selectedBranchId}><option value="">Semua Service Area</option>{#each serviceAreaOptions as option (option.id)}<option value={option.id}>{option.code} · {option.name}</option>{/each}</select></label>
+					<label><span>Reported Date · dari</span><input type="date" bind:value={reportedDateFrom} max={reportedDateTo || undefined} /></label>
+					<label><span>Reported Date · sampai</span><input type="date" bind:value={reportedDateTo} min={reportedDateFrom || undefined} /></label>
+					<label class="booking-date-filter"><input type="checkbox" bind:checked={hasBookingDate} /><span>Hanya ticket yang memiliki Booking Date</span></label>
+					<label><span>Area</span><select bind:value={selectedAreaId} onchange={() => void changeArea()}><option value="">Semua Area</option>{#each areaOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}</select></label>
+					<label><span>Region</span><select bind:value={selectedRegionId} disabled={!selectedAreaId} onchange={() => void changeRegion()}><option value="">Semua Region</option>{#each regionOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}</select></label>
+					<label><span>Branch</span><select bind:value={selectedBranchId} disabled={!selectedRegionId} onchange={() => void changeBranch()}><option value="">Semua Branch</option>{#each branchOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}</select></label>
+					<label><span>Service Area</span><select bind:value={selectedServiceAreaId} disabled={!selectedBranchId}><option value="">Semua Service Area</option>{#each serviceAreaOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}</select></label>
 					{#if scopeOptionsError}<p class="scope-options-error" role="status">{scopeOptionsError}</p>{/if}
+					{#if ticketTypeOptionsError}<p class="scope-options-error" role="status">Daftar jenis ticket belum dapat dimuat; pilihan tersimpan dari URL tetap bisa digunakan.</p>{/if}
 					<button class="text-button" type="button" onclick={() => {
-						search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = '';
+						search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; reportedDateFrom = ''; reportedDateTo = ''; hasBookingDate = false; ownerGroup = ''; workzone = '';
 						selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = '';
 						void applyFilters();
 					}}>Hapus semua filter</button>
 				</div>
 			</details>
+			{#if filterNotice}<p class="filter-validation" role="status">{filterNotice}</p>{/if}
 		</section>
 
 		<div class="view-tabs" role="group" aria-label="Segmen dan lifecycle ticket">
@@ -904,7 +938,7 @@
 			<section class="state-card empty-state">
 				<span class="empty-mark" aria-hidden="true">—</span>
 				<div><h2>Belum ada ticket pada tampilan ini</h2><p>Ubah filter atau cari incident untuk memeriksa ticket lain dalam cakupan Anda.</p></div>
-				<button class="text-button" type="button" onclick={() => { search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; classificationFlag = ''; ownerGroup = ''; flaggingManja = ''; flaggingDatin = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
+				<button class="text-button" type="button" onclick={() => { search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; reportedDateFrom = ''; reportedDateTo = ''; hasBookingDate = false; ownerGroup = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
 			</section>
 		{:else}
 			<section class="table-panel" aria-label="Daftar ticket" aria-busy={loading}>
@@ -1095,6 +1129,10 @@
 	.more-filters summary { width: fit-content; display: flex; align-items: center; gap: 8px; padding: 12px 1px 0; color: var(--muted); cursor: pointer; font-size: 11px; }
 	.more-filters summary span { font-size: 14px; }
 	.more-filter-grid { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)) auto; align-items: end; gap: 10px; padding-top: 12px; }
+	.more-filter-grid .booking-date-filter { min-height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); }
+	.booking-date-filter input { width: 16px; min-height: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--primary); }
+	.booking-date-filter span { color: var(--text) !important; font-size: 12px !important; line-height: 1.35; }
+	.filter-validation { margin: 9px 0 0; color: var(--danger-text); font-size: 12px; }
 	.text-button { min-height: 36px; padding: 0 5px; border: 0; background: transparent; color: var(--primary); cursor: pointer; font-size: 11px; font-weight: 650; white-space: nowrap; }
 	.text-button:hover { text-decoration: underline; }
 	.view-tabs { display: flex; gap: 3px; overflow-x: auto; margin: 16px 0 11px; padding-bottom: 1px; border-bottom: 1px solid var(--line); }

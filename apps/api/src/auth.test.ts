@@ -102,6 +102,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 					lastUpdatedWorkLog: 'Tech Closed — synthetic test',
 					validationReason: 'last_updated_work_log_contains_tech_closed', needsValidation: true,
 					reportedAt: new Date('2026-11-26T10:00:00.122Z'),
+					bookingAt: new Date('2026-11-25T21:00:00Z'),
 					resolvedAt: new Date('2026-11-26T12:00:00Z'),
 					operationalBucket: 'kpi_customer', kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				},
@@ -411,6 +412,13 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			const validationList = await validationListResponse.json() as { items: Array<{ incident: string; lastUpdatedWorkLog?: string | null }> };
 			expect(validationList.items.map(({ incident }) => incident).sort()).toEqual([olderIncident, unknownDateIncident].sort());
 			expect(validationList.items.find(({ incident }) => incident === olderIncident)?.lastUpdatedWorkLog).toBe('Tech Closed — synthetic test');
+			const bookingDateListResponse = await ticketApp.handle(new Request(
+				'http://localhost/tickets?population=all&reportedDateFrom=2026-11-26&reportedDateTo=2026-11-26&hasBookingDate=true',
+				{ headers: { cookie: `__Host-dompis_session=${token}` } }
+			));
+			expect(bookingDateListResponse.status).toBe(200);
+			const bookingDateList = await bookingDateListResponse.json() as { items: Array<{ incident: string }> };
+			expect(bookingDateList.items.map(({ incident }) => incident)).toEqual([olderIncident]);
 			const overviewResponse = await ticketApp.handle(new Request('http://localhost/tickets/overview?population=all', {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));

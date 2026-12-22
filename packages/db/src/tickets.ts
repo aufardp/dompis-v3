@@ -12,6 +12,7 @@ export interface TicketListFilters {
 	readonly kpiSeg?: 'b2c' | 'b2b' | 'netral' | 'unknown';
 	readonly detailType?: string;
 	readonly needsValidation?: boolean;
+	readonly hasBookingDate?: boolean;
 	readonly status?: string;
 	readonly jenisTiket1?: string;
 	readonly jenisTiket2?: string;
@@ -100,6 +101,7 @@ function buildTicketPredicatesWithScope(
 	if (filters.kpiSeg) predicates.push(eq(schema.tickets.kpiSeg, filters.kpiSeg));
 	if (filters.detailType) predicates.push(eq(workorderDetailTypeExpression(), filters.detailType));
 	if (filters.needsValidation !== undefined) predicates.push(eq(schema.tickets.needsValidation, filters.needsValidation));
+	if (filters.hasBookingDate) predicates.push(isNotNull(schema.tickets.bookingAt));
 	if (filters.status) predicates.push(eq(schema.tickets.status, filters.status));
 	if (filters.jenisTiket1) predicates.push(eq(schema.tickets.jenisTiket1, filters.jenisTiket1));
 	if (filters.jenisTiket2) predicates.push(eq(schema.tickets.jenisTiket2, filters.jenisTiket2));

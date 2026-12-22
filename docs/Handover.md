@@ -7341,3 +7341,18 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Regression coverage diperbarui untuk membuktikan daftar umum menghilangkan worklog dan daftar Validasi scoped menyertakannya.
 - Verifikasi: `bun run typecheck` lulus; hanya ada warning CSS `.caption-rule` yang sudah ada di halaman login. `git diff --check` lulus. Test database `packages/db/src/ticket-detail-worklog.test.ts` tidak dapat dijalankan karena guard menolak target tanpa `DATABASE_URL` dan `DOMPIS_TEST_DATABASE_NAME` eksplisit. Build belum dijalankan.
 - File: `packages/db/src/tickets.ts`, `packages/db/src/ticket-detail-worklog.test.ts`, `apps/api/src/tickets.ts`, `apps/api/src/auth.test.ts`, `apps/web/src/lib/components/ticket-management/TicketManagementPage.svelte`, `docs/Field-Mapping.md`, `docs/Security.md`, dan Handover ini.
+
+## 2026-12-22 — Tambah filter tanggal laporan dan Booking Date
+
+- Filter tambahan Ticket Management kini menyediakan rentang Reported Date dari/sampai, checkbox hanya tiket yang memiliki Booking Date, serta dropdown Jenis Ticket 1 dan 2. Opsi dropdown memakai endpoint filter-values yang sudah membatasi hasil berdasarkan cakupan `tickets.read`; pemuatan opsi berjalan tanpa menunda daftar tiket awal.
+- API menyambungkan rentang tanggal inklusif WIB ke batas SQL half-open `reported_at >= from AND reported_at < day_after_to`. Filter Booking Date menerapkan `booking_at IS NOT NULL`. Filter yang sama diterapkan ke daftar, ringkasan, pagination cursor, dan URL sehingga refresh/navigasi mempertahankan state.
+- UI menolak rentang tanggal setengah lengkap atau tanggal mulai setelah tanggal akhir. Reset filter juga membersihkan kedua filter baru.
+- Regression test API ditambah untuk kombinasi tanggal WIB inklusif dan Booking Date. Belum dijalankan karena database disposable tidak dikonfigurasi pada sesi ini.
+- File: `apps/web/src/lib/components/ticket-management/TicketManagementPage.svelte`, `apps/api/src/tickets.ts`, `apps/api/src/auth.test.ts`, `packages/db/src/tickets.ts`, dan Handover ini. Tidak ada migration.
+
+## 2026-12-22 — Sederhanakan filter tambahan Ticket Management
+
+- Status NOSSA kini dropdown dari pilihan status berscope. Jenis Ticket 1/2 tetap dropdown. Filter Flag Klasifikasi, MANJA, dan DATIN dihapus dari UI serta tidak lagi ditambahkan ke URL oleh halaman ini.
+- Label `Unit penanggung jawab` diubah menjadi `Owner Group`. Pilihan Area, Region, Branch, dan Service Area menampilkan nama saja; ID tetap dipakai internal saat query.
+- Verifikasi: `bun run typecheck:web` lulus dengan satu warning CSS login yang sudah ada; `git diff --check` lulus. Build web belum dijalankan setelah perubahan ini.
+- File: `apps/web/src/lib/components/ticket-management/TicketManagementPage.svelte` dan Handover ini. Tidak mengubah kontrak API atau database.
