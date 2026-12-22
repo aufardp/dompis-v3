@@ -408,8 +408,9 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(validationListResponse.status).toBe(200);
-			const validationList = await validationListResponse.json() as { items: Array<{ incident: string }> };
+			const validationList = await validationListResponse.json() as { items: Array<{ incident: string; lastUpdatedWorkLog?: string | null }> };
 			expect(validationList.items.map(({ incident }) => incident).sort()).toEqual([olderIncident, unknownDateIncident].sort());
+			expect(validationList.items.find(({ incident }) => incident === olderIncident)?.lastUpdatedWorkLog).toBe('Tech Closed — synthetic test');
 			const overviewResponse = await ticketApp.handle(new Request('http://localhost/tickets/overview?population=all', {
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));

@@ -6,7 +6,7 @@ import { findTicketDetail, listTickets } from './tickets';
 import type { AuthorizationContext } from './authorization';
 import * as schema from './schema';
 
-test('scoped ticket detail returns the work log while list rows omit it', async () => {
+test('work log is returned in scoped detail and only in the scoped validation list', async () => {
 	const client = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
 	const db = drizzle({ client, schema });
 	const rollback = new Error('rollback_synthetic_ticket_detail_worklog');
@@ -27,7 +27,8 @@ test('scoped ticket detail returns the work log while list rows omit it', async 
 			const worklog = 'Synthetic restricted work log for detail test';
 			await tx.insert(schema.tickets).values({
 				incident, status: 'BACKEND', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(), workzoneId: workzone!.id,
-				operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'synthetic', lastUpdatedWorkLog: worklog
+				operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'synthetic', lastUpdatedWorkLog: worklog,
+				needsValidation: true
 			});
 			const context: AuthorizationContext = {
 				userId: user!.id, username: user!.username, displayName: user!.displayName,
@@ -40,6 +41,9 @@ test('scoped ticket detail returns the work log while list rows omit it', async 
 			const listRow = list.find((row) => row.incident === incident);
 			expect(listRow).toBeDefined();
 			expect(Object.hasOwn(listRow ?? {}, 'lastUpdatedWorkLog')).toBe(false);
+			const validationList = await listTickets(tx, context, { population: 'all', needsValidation: true }, 10);
+			const validationRow = validationList.find((row) => row.incident === incident);
+			expect(validationRow?.lastUpdatedWorkLog).toBe(worklog);
 			expect(await findTicketDetail(tx, {
 				...context, userId: crypto.randomUUID()
 			}, incident)).toBeUndefined();

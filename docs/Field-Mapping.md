@@ -28,9 +28,9 @@ The owner approved this minimal list for ticket row/detail DTOs on 2026-12-02. I
 | TTR view | `displayedMaxTtrAt`, `displayedMaxTtrSource`, `priorityCountdownAt`, `priorityCountdownNearThresholdMilliseconds`, `ttrComplianceStatus`, `manjaTtrComplianceStatus` |
 | Data quality | `qualityFlags` |
 | Workzone path | `workzone.code`, `workzone.name`, `workzone.serviceArea`, `workzone.branch`, `workzone.region`, `workzone.area` |
-| Detail only | `lastUpdatedWorkLog` (scope-checked detail endpoint only, per Security policy) |
+| Detail and Validasi list only | `lastUpdatedWorkLog` (scope-checked detail endpoint; scoped list projection only when `needsValidation=true`) |
 
-The DTO excludes `summary`, service number, customer name/contact, diagnostic/free text, internal ticket UUID, `workzone.id`, row-level `kpiSeg`, source-only workzone fallback, countdown bucket/state/remaining-value duplicates, and backend `version`. `lastUpdatedWorkLog` is the sole free-text exception and remains detail-only under `Security.md`; it is excluded from list, report, export, and SSE. The UI keys rows by `incident`, displays mapped workzone code, and omits the version line. `customerType` remains because the priority marker depends on its category and the drawer displays it.
+The DTO excludes `summary`, service number, customer name/contact, diagnostic/free text, internal ticket UUID, `workzone.id`, row-level `kpiSeg`, source-only workzone fallback, countdown bucket/state/remaining-value duplicates, and backend `version`. `lastUpdatedWorkLog` is the sole free-text exception: it is returned by the scoped detail endpoint and by the scoped ticket list only when the explicit Validasi filter is active. It remains excluded from other list views, reports, exports, and SSE. The UI keys rows by `incident`, displays mapped workzone code, and omits the version line. `customerType` remains because the priority marker depends on its category and the drawer displays it.
 
 The overview aggregate still returns its separately scoped `kpiSeg` counts. This approval concerns ticket-row and detail DTOs only. Synthetic regression assertions require exact keys for both DTOs and nested workzone.
 
@@ -42,7 +42,7 @@ The detail drawer groups these approved fields into Umum, SLA & usia, and Kronol
 | `Customer_Name` | — | retained only inside `source_payload`; restricted and not exposed in any DTO | 0 |
 | `summary` | `summary` | typed candidate; free-text output requires field-level review and explicit DTO allowlist | 100 |
 | `Last_Work_Log_Date` | `last_work_log_at` | nullable `timestamptz` typed column | 79 |
-| `last_updated_work_log` | `last_updated_work_log`, `validation_reason`, and `source_payload` | Nullable `text` typed column stores the full latest work-log text. Returned only in the scope-checked ticket detail API/UI; excluded from list/export/report/SSE DTOs. The marker `last_updated_work_log_contains_tech_closed` supports the Validasi rule. The full source object remains in `source_payload`. | 79 |
+| `last_updated_work_log` | `last_updated_work_log`, `validation_reason`, and `source_payload` | Nullable `text` typed column stores the full latest work-log text. Returned in the scope-checked ticket detail API/UI and in the scoped list only when the explicit Validasi filter is active; excluded from other list/export/report/SSE DTOs. The marker `last_updated_work_log_contains_tech_closed` supports the Validasi rule. The full source object remains in `source_payload`. | 79 |
 | `Source` | `source_ticket` | typed column | 100 |
 | `Segment` | `source_segment` | typed column | 100 |
 | `channel` | `channel` | typed column | 99 |

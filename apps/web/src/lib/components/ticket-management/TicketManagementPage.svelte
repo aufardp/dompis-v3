@@ -31,6 +31,7 @@
 		jenisTiket2: string | null;
 		customerType: string | null;
 		classificationFlag: string | null;
+		lastUpdatedWorkLog?: string | null;
 		displayedMaxTtrAt: string | null;
 		displayedMaxTtrSource: string | null;
 		priorityCountdownAt: string | null;
@@ -913,7 +914,7 @@
 							<th scope="col">Incident</th><th scope="col">Service No</th><th scope="col">Status</th><th scope="col">Bucket</th>
 							<th scope="col">Jenis ticket</th><th scope="col">Workzone / Service Area</th><th scope="col">Reported Date</th>
 							<th scope="col">Max TTR</th><th scope="col">Countdown</th><th scope="col">Compliance</th><th scope="col">Usia</th>
-							{#if canManageSqmUpdate}<th scope="col">Aksi</th>{/if}
+							{#if validationOnly}<th scope="col">Worklog terakhir</th>{:else if canManageSqmUpdate}<th scope="col">Aksi</th>{/if}
 							{#if validationOnly}<th scope="col">Keterangan</th>{/if}
 						</tr></thead>
 						<tbody>
@@ -930,7 +931,7 @@
 									<td><span class:warning-text={currentCountdownState(ticket) === 'near'} class:danger-text={currentCountdownState(ticket) === 'over'}>{countdownLabel(currentCountdownState(ticket))}</span>{#if ticket.priorityCountdownAt}<small class="cell-subtitle">{countdownRemainingLabel(ticket.priorityCountdownAt)}</small>{/if}</td>
 									<td><span class:warning-text={ticket.ttrComplianceStatus === 'not_comply'}>{ticketComplianceLabel(ticket.ttrComplianceStatus)}</span>{#if ticket.manjaTtrComplianceStatus}<small class="cell-subtitle">MANJA: {ticketComplianceLabel(ticket.manjaTtrComplianceStatus)}</small>{/if}</td>
 										<td class="age-cell">{formatTicketAge(ticket.reportedAt, ticket.lifecycle, ticket.resolvedAt, currentTimeMilliseconds)}{#if ticket.qualityFlags.length}<small class="cell-subtitle warning-text">Perlu pemeriksaan</small>{/if}</td>
-										{#if canManageSqmUpdate}<td class="sqm-action-cell">{#if ticket.lifecycle === 'open' && (ticket.operationalBucket === 'kpi_proactive' || ticket.operationalBucket === 'sqm_update')}<button class="sqm-action-button" class:sqm-clear-action={ticket.operationalBucket === 'sqm_update'} type="button" aria-label={`${ticket.operationalBucket === 'sqm_update' ? 'Batalkan' : 'Tandai'} SQM Update untuk ${ticket.incident}`} title={ticket.operationalBucket === 'sqm_update' ? 'Batalkan SQM Update' : 'Tandai SQM Update'} onclick={() => openSqmUpdateDialog(ticket)}>{#if ticket.operationalBucket === 'sqm_update'}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 8 8 8M16 8l-8 8" /></svg>{:else}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 11 3.8H4v7l9.6 9.6a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8Z" /><circle cx="7.5" cy="7.5" r="1" /></svg>{/if}</button>{:else}<span>—</span>{/if}</td>{/if}
+									{#if validationOnly}<td class="sqm-action-cell"><span class="validation-worklog" title={ticket.lastUpdatedWorkLog ?? undefined}>{ticket.lastUpdatedWorkLog?.trim() || 'Belum ada worklog dari NOSSA.'}</span></td>{:else if canManageSqmUpdate}<td class="sqm-action-cell">{#if ticket.lifecycle === 'open' && (ticket.operationalBucket === 'kpi_proactive' || ticket.operationalBucket === 'sqm_update')}<button class="sqm-action-button" class:sqm-clear-action={ticket.operationalBucket === 'sqm_update'} type="button" aria-label={`${ticket.operationalBucket === 'sqm_update' ? 'Batalkan' : 'Tandai'} SQM Update untuk ${ticket.incident}`} title={ticket.operationalBucket === 'sqm_update' ? 'Batalkan SQM Update' : 'Tandai SQM Update'} onclick={() => openSqmUpdateDialog(ticket)}>{#if ticket.operationalBucket === 'sqm_update'}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 8 8 8M16 8l-8 8" /></svg>{:else}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 11 3.8H4v7l9.6 9.6a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8Z" /><circle cx="7.5" cy="7.5" r="1" /></svg>{/if}</button>{:else}<span>—</span>{/if}</td>{/if}
 									{#if validationOnly}<td class="validation-note">Perlu pengecekan di Insera</td>{/if}
 								</tr>
 							{/each}
@@ -1170,6 +1171,7 @@
 	.sqm-dialog-error { color: var(--danger-text); font-size: 12px; }
 	.sqm-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 	.sqm-action-cell { white-space: nowrap; }
+	.validation-worklog { display: -webkit-box; max-width: 340px; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; color: var(--text); }
 	.sqm-action-button { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 6px; color: var(--accent-text); background: var(--surface-soft); cursor: pointer; }
 	.sqm-action-button:hover { border-color: var(--accent-text); background: color-mix(in srgb, var(--accent-text) 9%, var(--surface)); }
 	.sqm-action-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
