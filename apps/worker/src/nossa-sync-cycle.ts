@@ -94,6 +94,7 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 			observations.push({
 				incident: projected.incident, status: projected.status,
 				fields: projected.fields as NossaTicketSourceFields,
+				displayDetails: projected.displayDetails,
 				sourcePayload: observation.sourceRow
 			});
 		}

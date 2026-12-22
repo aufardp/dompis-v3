@@ -6,9 +6,9 @@ Pemilik mengizinkan agent lokal mengakses MySQL dan PostgreSQL, read dan write. 
 
 Each row is mapped explicitly. Separately, ADR-091 stores the complete parsed NOSSA `data[]` object in `tickets.source_payload`; a `—` below means “no typed canonical column,” not “discarded.” This sensitive snapshot stays out of normal DTOs and logs; only guarded full Semesta exports may access it. `detail.<key>` remains a possible allowlisted operational metadata key, not the source snapshot; no `detail.*` key is enabled by default. All fields default nullable unless DDL requires identity/status. Source field aliases are case-aware; conflicting aliases quarantine. Preserve leading zeros. Numeric fields accept a finite JSON number or a complete decimal string, parse strictly (never `parseFloat` on malformed input), and bind PostgreSQL `numeric` values as decimal strings.
 
-Scope reconciliation with PRD: `service_no` is a typed exact-search key because F01 explicitly requires exact incident/service-number search; resolve the result through the normal scope predicate and do not log the input. `GAUL` is not a typed live fact because Semesta recurring/GAUL is deferred. PII, internal actor references, and unclassified free text are retained only in `source_payload`, not copied into the hot `detail` JSONB object or returned to users.
+Scope reconciliation with PRD: `service_no` is a typed exact-search key because F01 explicitly requires exact incident/service-number search; resolve the result through the normal scope predicate and do not log the input. GAUL remains excluded from live KPI/classification; ADR-111 permits the raw value only in the exact-ticket detail view. PII, internal actor references, and unclassified free text are retained only in `source_payload`, not copied into the hot detail projection or returned to users.
 
-A typed storage candidate is not automatically API output approval. In particular, `summary`, `Symptom`, `Actual_Solution`, and solution/diagnostic text can contain incidental personal or infrastructure identifiers. Keep them out of ordinary list/report DTOs and logs; full Semesta export is separately owner-approved and globally gated. Do not copy raw values into `detail` as a workaround. The Semesta ticket table has a separately owner-requested exception for `lastUpdatedWorkLog` and `actualSolution`; its endpoint remains protected by `tickets.read` and the same server-side scope/filter predicates as the table. These fields must not be added to other ticket lists, reports, exports, or SSE without separate approval.
+A typed storage candidate is not automatically API output approval. In particular, `summary`, `Symptom`, `Actual_Solution`, and solution/diagnostic text can contain incidental personal or infrastructure identifiers. Keep them out of ordinary list/report DTOs and logs; full Semesta export is separately owner-approved and globally gated. ADR-111 separately approves a fixed `display_details` projection and selected canonical fields for the scope-checked exact-ticket detail endpoint only. It does not expose raw `source_payload`, and it does not authorize the fields in ordinary lists, reports, exports, or SSE. SN ONT, ONT type, RX Power, and LAPUL are not in the verified V3 field map and remain unavailable.
 
 ## Semesta export allowlist
 
@@ -29,6 +29,7 @@ The owner approved this minimal list for ticket row/detail DTOs on 2026-12-02. I
 | Data quality | `qualityFlags` |
 | Workzone path | `workzone.code`, `workzone.name`, `workzone.serviceArea`, `workzone.branch`, `workzone.region`, `workzone.area` |
 | Detail, Validasi list, and Semesta table | `lastUpdatedWorkLog` (scope-checked detail endpoint; scoped list projection only when `needsValidation=true`; scoped Semesta ticket-table projection) |
+| Exact-ticket detail only (ADR-111) | selected canonical detail fields plus typed `displayDetails` allowlist, returned only after incident and ticket scope checks |
 
 The ordinary ticket DTO excludes `summary`, service number, customer name/contact, diagnostic/free text, internal ticket UUID, `workzone.id`, row-level `kpiSeg`, source-only workzone fallback, countdown bucket/state/remaining-value duplicates, and backend `version`. `lastUpdatedWorkLog` is returned by the scoped detail endpoint, scoped ticket list only when explicit Validasi is active, and scoped Semesta table. `actualSolution` is returned only by the Semesta table and approved Rekap drilldown. Both Semesta fields use the ordinary ticket read scope and are not included in exports or SSE by this table change. The UI keys rows by `incident`, displays mapped workzone code, and omits the version line. `customerType` remains because the priority marker depends on its category and the drawer displays it.
 
@@ -52,8 +53,8 @@ The detail drawer groups these approved fields into Umum, SLA & usia, and Kronol
 | `service_type` | `service_type` | typed column | 96 |
 | `Top_Priority` | `detail.Top_Priority` | allowlist only if needed | 1 |
 | `Slg` | `detail.Slg` | allowlist only if needed | 3 |
-| `Datek` | — | restricted source detail; no initial PRD use | 2 |
-| `RK` | `detail.RK` | allowlist only if needed | 77 |
+| `Datek` | `tickets.display_details.datek` | fixed detail-only operational field; returned only by the scoped ticket detail API | 2 |
+| `RK` | `tickets.display_details.rkInformation` | fixed detail-only operational field; returned only by the scoped ticket detail API | 77 |
 | `Technology` | `technology` | typed column | 84 |
 | `Induk_gamas` | `gamas_incident` | typed column | 2 |
 | `Reported_Date` | `reported_at` | typed column | 100 |
@@ -81,20 +82,20 @@ The detail drawer groups these approved fields into Umum, SLA & usia, and Kronol
 | `AssignedOwnerGroup` | `detail.AssignedOwnerGroup` | allowlist only if needed | 100 |
 | `Customer_ID` | — | restricted identifier; no initial PRD use | 0 |
 | `Classificationid` | `classification_id` | typed column | 100 |
-| `Impacted_Site` | `detail.Impacted_Site` | allowlist only if needed | 1 |
-| `RCA` | `detail.RCA` | allowlist only if needed | 0 |
+| `Impacted_Site` | `tickets.display_details.impactedSite` | fixed detail-only operational field; returned only by the scoped ticket detail API | 1 |
+| `RCA` | `tickets.display_details.rca` | fixed detail-only operational field; returned only by the scoped ticket detail API | 0 |
 | `ReportedBy` | — | restricted reporter identity; no initial PRD use | 96 |
 | `Name` | — | restricted identity; no initial PRD use | 2 |
 | `Ttr_Pending` | `ttr_pending_raw` | typed column | 0 |
-| `INCIDENT_DOMAIN` | `detail.INCIDENT_DOMAIN` | allowlist only if needed | 15 |
+| `INCIDENT_DOMAIN` | `tickets.display_details.incidentDomain` | fixed detail-only operational field; returned only by the scoped ticket detail API | 15 |
 | `ASSIGN_TO` | `tickets.assign_to` | typed source identifier; shown as-is in Ticket Management and Semesta. If its trimmed, lowercase value exactly matches `users.username`, append that user's `display_name`; unmatched IDs remain unchanged. Display only; no assignment actions or workflow. | 62 |
-| `TKNODE` | `detail.TKNODE` | allowlist only if needed | 0 |
-| `HOSTNAME` | — | internal host identifier; no initial PRD use | 81 |
+| `TKNODE` | `tickets.display_details.tknode` | fixed detail-only operational field; returned only by the scoped ticket detail API | 0 |
+| `HOSTNAME` | `tickets.display_details.deviceName` | fixed detail-only operational field; returned only by the scoped ticket detail API | 81 |
 | `CUSTOMER_TYPE` | `customer_type` | typed column | 70 |
 | `EXTERNALSYSTEM_TICKETID` | — | external identifier; no initial PRD use | 90 |
-| `ROOTCAUSE` | `detail.ROOTCAUSE` | allowlist only if needed | 0 |
+| `ROOTCAUSE` | `tickets.display_details.rootCause` | fixed detail-only operational field; returned only by the scoped ticket detail API | 0 |
 | `RESOLUTION` | `detail.RESOLUTION` | allowlist only if needed | 0 |
-| `GAUL` | — | retained in `source_payload`; deferred feature, not a live typed fact | 100 |
+| `GAUL` | `tickets.display_details.gaul` | raw detail-only value; does not participate in KPI/classification | 100 |
 | `TICKET_DETAILS` | — | unclassified free text; no initial PRD use | 0 |
 | `C_PARENT_ID` | — | external identifier; relationship semantics not approved for local use | 100 |
 | `CONTACT_EMAIL` | — | PII; no initial PRD use | 0 |
@@ -104,15 +105,15 @@ The detail drawer groups these approved fields into Umum, SLA & usia, and Kronol
 | `C_DESCRIPTION_ASSIGMENT` | — | assignment metadata; technician assignment is out of scope | 59 |
 | `C_DESCRIPTION_SERVICEID` | `tickets.c_description_serviceid` | The validated NOSSA response observation captures this nullable source text; the canonical column stores it for the v2-compatible DATIN K1/K2/K3 tier rule. Historical MySQL ticket rows do not contain this field, so it remains NULL on legacy imports. The offline transactional batch writer is implemented, but the runtime endpoint-to-ticket sync is not wired or enabled. Keep it out of API/UI output. | 94 |
 | `TTR_END_TO_END` | `ttr_end_to_end_raw` | typed column | 76 |
-| `C_MYCX_RESULT` | — | diagnostic free text; no initial PRD use | 88 |
-| `C_HOSTNAME_OLT` | — | internal host identifier; no initial PRD use | 81 |
+| `C_MYCX_RESULT` | `tickets.display_details.mycxResult` | fixed detail-only operational field; returned only by the scoped ticket detail API | 88 |
+| `C_HOSTNAME_OLT` | `tickets.display_details.oltHostname` | fixed detail-only operational field; returned only by the scoped ticket detail API | 81 |
 | `C_GUARANTE_STATUS` | `guarantee_status` | typed column | 78 |
-| `C_SERVICE_CATEGORY` | `detail.C_SERVICE_CATEGORY` | allowlist only if needed | 0 |
-| `SERVICE_IMPACT_GAMAS` | `detail.SERVICE_IMPACT_GAMAS` | allowlist only if needed | 0 |
+| `C_SERVICE_CATEGORY` | `tickets.display_details.serviceCategory` | fixed detail-only operational field; returned only by the scoped ticket detail API | 0 |
+| `SERVICE_IMPACT_GAMAS` | `tickets.display_details.serviceImpactGamas` | fixed detail-only operational field; returned only by the scoped ticket detail API | 0 |
 | `C_BOOKING_DATE` | `booking_at` | typed column | 18 |
 | `C_SLG_TTR` | `ttr_slg_raw` | typed column | 3 |
 | `C_PRIORITY` | `detail.C_PRIORITY` | allowlist only if needed | 83 |
-| `C_WORKING_HOUR` | `detail.C_WORKING_HOUR` | allowlist only if needed | 98 |
+| `C_WORKING_HOUR` | `tickets.display_details.workingHour` | fixed detail-only operational field; returned only by the scoped ticket detail API | 98 |
 | `C_PACKAGE` | `detail.C_PACKAGE` | allowlist only if needed | 6 |
 | `C_REALM` | `realm` | typed column | 55 |
 | `C_IBOOSTER_ALERT_ID` | `detail.C_IBOOSTER_ALERT_ID` | allowlist only if needed | 7 |
@@ -126,21 +127,21 @@ The detail drawer groups these approved fields into Umum, SLA & usia, and Kronol
 | `TOTAL_SERVICE_VULA` | `detail.TOTAL_SERVICE_VULA` | allowlist only if needed | 100 |
 | `TOTAL_SERVICE_SDWAN` | `detail.TOTAL_SERVICE_SDWAN` | allowlist only if needed | 100 |
 | `TOTAL_SERVICE_WIFI` | `detail.TOTAL_SERVICE_WIFI` | allowlist only if needed | 100 |
-| `C_SOLUTION_DESCRIPTION` | `detail.C_SOLUTION_DESCRIPTION` | allowlist only if needed | 12 |
+| `C_SOLUTION_DESCRIPTION` | `tickets.display_details.solutionDescription` | fixed detail-only operational field; returned only by the scoped ticket detail API | 12 |
 | `C_AREA_TIF` | `detail.C_AREA_TIF` | allowlist only if needed | 99 |
 | `C_DISTRICT_TIF` | `source_district` | typed column | 99 |
 | `C_REGIONAL_TIF` | `source_tif_region` | typed column | 99 |
-| `C_TSC_RESULT` | `detail.C_TSC_RESULT` | allowlist only if needed | 10 |
-| `C_SCC_RESULT` | `detail.C_SCC_RESULT` | allowlist only if needed | 16 |
-| `C_TSC_RESULT_CATEGORY` | `detail.C_TSC_RESULT_CATEGORY` | allowlist only if needed | 6 |
-| `C_SLG_NCX` | `detail.C_SLG_NCX` | allowlist only if needed | 3 |
+| `C_TSC_RESULT` | `tickets.display_details.tscResult` | fixed detail-only operational field; returned only by the scoped ticket detail API | 10 |
+| `C_SCC_RESULT` | `tickets.display_details.sccResult` | fixed detail-only operational field; returned only by the scoped ticket detail API | 16 |
+| `C_TSC_RESULT_CATEGORY` | `tickets.display_details.tscResultCategory` | fixed detail-only operational field; returned only by the scoped ticket detail API | 6 |
+| `C_SLG_NCX` | `tickets.display_details.slgNcx` | fixed detail-only operational field; returned only by the scoped ticket detail API | 3 |
 | `inserted_date` | `source_inserted_at` | typed column | 100 |
-| `C_CTS_CAUSE` | `detail.C_CTS_CAUSE` | allowlist only if needed | 0 |
-| `C_CTS_RESOLUTION` | `detail.C_CTS_RESOLUTION` | allowlist only if needed | 0 |
+| `C_CTS_CAUSE` | `tickets.display_details.ctsCause` | fixed detail-only operational field; returned only by the scoped ticket detail API | 0 |
+| `C_CTS_RESOLUTION` | `tickets.display_details.ctsResolution` | fixed detail-only operational field; returned only by the scoped ticket detail API | 0 |
 | `JML_TIKET_ANAK_GAMAS` | `detail.JML_TIKET_ANAK_GAMAS` | allowlist only if needed | 100 |
 | `C_SOLUTION_CODE` | `solution_code` | typed column | 12 |
 | `TOTAL_INTERNET_INDIHOME` | `detail.TOTAL_INTERNET_INDIHOME` | allowlist only if needed | 0 |
-| `C_DC_TYPE` | `detail.C_DC_TYPE` | allowlist only if needed | 83 |
+| `C_DC_TYPE` | `tickets.display_details.dcType` | fixed detail-only operational field; returned only by the scoped ticket detail API | 83 |
 
 *Non-null counts are raw JSON non-null, including literal null strings; not population quality rates.
 

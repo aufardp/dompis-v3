@@ -44,6 +44,29 @@
 		workzone: { code: string; name: string; serviceArea: string; branch: string; region: string; area: string };
 	};
 	type TicketDetail = TicketListItem & {
+		summary: string | null;
+		sourceTicket: string | null;
+		serviceId: string | null;
+		serviceType: string | null;
+		customerSegment: string | null;
+		ownerGroup: string | null;
+		realm: string | null;
+		gamasIncident: string | null;
+		actualSolution: string | null;
+		symptom: string | null;
+		classificationId: string | null;
+		assignTo: string | null;
+		technicianName: string | null;
+		lastWorkLogAt: string | null;
+		sourceInsertedAt: string | null;
+		displayDetails: {
+			incidentDomain: string | null; deviceName: string | null; rkInformation: string | null; tknode: string | null;
+			impactedSite: string | null; tscResult: string | null; tscResultCategory: string | null; sccResult: string | null;
+			rca: string | null; rootCause: string | null; ctsCause: string | null; ctsResolution: string | null;
+			solutionDescription: string | null; mycxResult: string | null; serviceCategory: string | null;
+			serviceImpactGamas: string | null; workingHour: string | null; slgNcx: string | null; datek: string | null;
+			dcType: string | null; oltHostname: string | null; gaul: string | null;
+		} | null;
 		sourceUpdatedAt: string | null;
 		resolvedAt: string | null;
 		closedAt: string | null;
@@ -132,7 +155,7 @@
 	let syncHealthLoading = $state(false);
 	let syncHealthRequest = 0;
 	let selectedTicket = $state<TicketDetail | null>(null);
-	let activeDetailTab = $state<'overview' | 'sla' | 'timeline'>('overview');
+	let activeDetailTab = $state<'overview' | 'customer' | 'technical' | 'sla' | 'tracking'>('overview');
 	let nextCursor = $state<string | null>(null);
 	let currentCursor = $state<string | undefined>(undefined);
 	let previousCursors = $state<Array<string | undefined>>([]);
@@ -849,6 +872,25 @@
 		return 'Belum dikenal';
 	}
 
+	function qualityFlagDescription(flag: string): string {
+		const descriptions: Readonly<Record<string, string>> = {
+			unknown_status: 'Status tiket belum dikenali, jadi belum bisa dipastikan apakah tiket masih aktif atau sudah selesai.',
+			missing_reported_at: 'Tanggal laporan belum tersedia. Perhitungan usia dan SLA tiket bisa tidak akurat.',
+			invalid_reported_at: 'Format tanggal laporan tidak dapat dibaca. Perhitungan usia dan SLA tiket bisa tidak akurat.',
+			invalid_resolved_at: 'Format tanggal penyelesaian tidak dapat dibaca. Lama penanganan tiket bisa tidak akurat.',
+			invalid_closed_at: 'Format tanggal penutupan tidak dapat dibaca.',
+			open_with_legacy_closed_at: 'Tiket berstatus Aktif, tetapi tanggal penutupan juga tercatat. Status yang digunakan tetap Aktif.',
+			closed_without_closed_at: 'Tiket berstatus selesai, tetapi tanggal penutupan belum tersedia.',
+			resolved_before_reported: 'Tanggal penyelesaian tercatat lebih awal daripada tanggal laporan. Lama penanganan bisa tidak akurat.',
+			closed_before_reported: 'Tanggal penutupan tercatat lebih awal daripada tanggal laporan. Lama penanganan bisa tidak akurat.',
+			missing_workzone: 'Workzone belum tercatat. Informasi wilayah tiket tidak lengkap.',
+			unmapped_workzone: 'Workzone belum cocok dengan daftar wilayah DOMPIS. Tiket mungkin tidak masuk ke ringkasan wilayah.',
+			invalid_booking_date: 'Format tanggal booking tidak dapat dibaca. Tanggal booking belum bisa dipastikan.',
+			invalid_status_date: 'Format tanggal perubahan status tidak dapat dibaca.'
+		};
+		return descriptions[flag] ?? 'Ada informasi tiket yang belum lengkap atau tidak cocok dan perlu diperiksa oleh administrator.';
+	}
+
 	function countdownLabel(value: CountdownState): string {
 		if (value === 'near') return 'Mendekati';
 		if (value === 'over') return 'Lewat';
@@ -1139,44 +1181,76 @@
 {#if loadingDetail || selectedTicket || detailError}
 	<div class="drawer-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) closeTicket(); }}>
 		<dialog open class="ticket-drawer" aria-modal="true" aria-labelledby="drawer-title">
-			<header class="drawer-header"><div><p class="eyebrow">RINCIAN TICKET</p><h2 id="drawer-title">{selectedTicket?.incident ?? 'Ticket'}</h2></div><button class="icon-button" type="button" onclick={closeTicket} aria-label="Tutup rincian">×</button></header>
+			<header class="drawer-header"><div><p class="eyebrow">RINCIAN TICKET</p><h2 id="drawer-title">{selectedTicket?.incident ?? 'Ticket'}</h2>{#if selectedTicket}<p class="drawer-identity">{selectedTicket.customerType ?? 'Tipe pelanggan belum tersedia'} · {selectedTicket.workzone.name}</p><p class="drawer-identity-secondary">{selectedTicket.serviceNo ?? selectedTicket.serviceId ?? 'Nomor layanan belum tersedia'} <span>•</span> {selectedTicket.workzone.code}</p>{/if}</div><button class="icon-button" type="button" onclick={closeTicket} aria-label="Tutup rincian">×</button></header>
 			{#if loadingDetail}<div class="drawer-loading" aria-live="polite">Memuat rincian ticket…</div>
 			{:else if detailError}<p class="drawer-error" role="alert">{detailError}</p>
 			{:else if selectedTicket}
-				<div class="drawer-status"><span class="status-pill" class:status-open={selectedTicket.lifecycle === 'open'} class:status-closed={selectedTicket.lifecycle === 'closed'} class:status-unknown={selectedTicket.lifecycle === 'unknown'}><i></i>{selectedTicket.status}</span><span>{lifecycleLabel(selectedTicket.lifecycle)}</span></div>
-				{#if selectedTicket.qualityFlags.length}<div class="quality-notice"><strong>Perlu pemeriksaan data</strong><ul>{#each selectedTicket.qualityFlags as qualityFlag (qualityFlag)}<li>{qualityFlag.replaceAll('_', ' ')}</li>{/each}</ul></div>{/if}
+				<div class="drawer-status"><span class="drawer-status-label">Status NOSSA</span><span class="status-pill status-source"><i></i>{selectedTicket.status}</span></div>
+				{#if selectedTicket.qualityFlags.length}<div class="quality-notice"><strong>Catatan data tiket</strong><p>Beberapa informasi pada tiket belum lengkap atau tidak cocok.</p><ul>{#each selectedTicket.qualityFlags as qualityFlag (qualityFlag)}<li>{qualityFlagDescription(qualityFlag)}</li>{/each}</ul></div>{/if}
 				<div class="detail-tabs" role="group" aria-label="Bagian rincian ticket">
 					<button aria-pressed={activeDetailTab === 'overview'} aria-controls="ticket-panel-overview" class:active={activeDetailTab === 'overview'} onclick={() => activeDetailTab = 'overview'}>Umum</button>
-					<button aria-pressed={activeDetailTab === 'sla'} aria-controls="ticket-panel-sla" class:active={activeDetailTab === 'sla'} onclick={() => activeDetailTab = 'sla'}>SLA & usia</button>
-					<button aria-pressed={activeDetailTab === 'timeline'} aria-controls="ticket-panel-timeline" class:active={activeDetailTab === 'timeline'} onclick={() => activeDetailTab = 'timeline'}>Kronologi</button>
+					<button aria-pressed={activeDetailTab === 'customer'} aria-controls="ticket-panel-customer" class:active={activeDetailTab === 'customer'} onclick={() => activeDetailTab = 'customer'}>Customer</button>
+					<button aria-pressed={activeDetailTab === 'technical'} aria-controls="ticket-panel-technical" class:active={activeDetailTab === 'technical'} onclick={() => activeDetailTab = 'technical'}>Teknis</button>
+					<button aria-pressed={activeDetailTab === 'sla'} aria-controls="ticket-panel-sla" class:active={activeDetailTab === 'sla'} onclick={() => activeDetailTab = 'sla'}>SLA</button>
+					<button aria-pressed={activeDetailTab === 'tracking'} aria-controls="ticket-panel-tracking" class:active={activeDetailTab === 'tracking'} onclick={() => activeDetailTab = 'tracking'}>Tracking</button>
 				</div>
 				{#if activeDetailTab === 'overview'}
 					<div id="ticket-panel-overview">
 						{#if selectedTicket.jenisTiket1 === 'GAMAS' || selectedTicket.hasGamasRelation}
 							<a href={'/monitoring-gamas?incident=' + encodeURIComponent(selectedTicket.incident)}>Lihat di Monitoring GAMAS</a>
 						{/if}
-						<section class="detail-section"><h3>Klasifikasi ticket</h3><dl>
-							<div><dt>Bucket operasional</dt><dd>{bucketLabel(selectedTicket.operationalBucket)}</dd></div>
+						<section class="detail-section"><h3>Informasi tiket</h3><dl>
+							<div><dt>Ticket</dt><dd>{selectedTicket.incident}</dd></div>
+							<div><dt>Reported Date</dt><dd>{formatDate(selectedTicket.reportedAt)}</dd></div>
+							<div><dt>Source Ticket</dt><dd>{selectedTicket.sourceTicket ?? '—'}</dd></div>
+							<div><dt>Classification</dt><dd>{selectedTicket.classificationId ?? selectedTicket.classificationFlag ?? '—'}</dd></div>
 							<div><dt>Jenis ticket 1</dt><dd>{selectedTicket.jenisTiket1 ?? '—'}</dd></div>
 							<div><dt>Jenis ticket 2</dt><dd>{selectedTicket.jenisTiket2 ?? '—'}</dd></div>
-							<div><dt>Customer type</dt><dd>{selectedTicket.customerType ?? '—'}</dd></div>
-							<div><dt>Classification</dt><dd>{selectedTicket.classificationFlag ?? '—'}</dd></div>
+							<div><dt>Owner Group</dt><dd>{selectedTicket.ownerGroup ?? '—'}</dd></div>
+							<div><dt>Booking Date</dt><dd>{formatDate(selectedTicket.bookingAt)}</dd></div>
+							<div><dt>Realm</dt><dd>{selectedTicket.realm ?? '—'}</dd></div>
+							<div><dt>Ticket ID GAMAS</dt><dd>{selectedTicket.hasGamasRelation ? selectedTicket.gamasIncident ?? '—' : '—'}</dd></div>
 						</dl></section>
-						<section class="detail-section"><h3>Wilayah layanan</h3><dl>
-							<div><dt>Workzone</dt><dd>{selectedTicket.workzone.code} · {selectedTicket.workzone.name}</dd></div>
-							<div><dt>Service area</dt><dd>{selectedTicket.workzone.serviceArea}</dd></div>
-							<div><dt>Branch</dt><dd>{selectedTicket.workzone.branch}</dd></div>
-							<div><dt>Region</dt><dd>{selectedTicket.workzone.region}</dd></div>
-							<div><dt>Area</dt><dd>{selectedTicket.workzone.area}</dd></div>
+						<section class="detail-section"><h3>Status & hasil</h3><dl>
+							<div><dt>Status NOSSA</dt><dd>{selectedTicket.status}</dd></div>
+							<div><dt>Closed At</dt><dd>{formatDate(selectedTicket.closedAt)}</dd></div>
+							<div><dt>Status Date</dt><dd>{formatDate(selectedTicket.statusAt)}</dd></div>
 						</dl></section>
-						<section class="detail-section"><h3>Worklog terakhir dari NOSSA</h3>
-							{#if selectedTicket.lastUpdatedWorkLog}
-								<p class="worklog-content">{selectedTicket.lastUpdatedWorkLog}</p>
-							{:else}
-								<p class="worklog-empty">Belum ada worklog dari NOSSA.</p>
-							{/if}
-						</section>
+						{#if selectedTicket.summary}<section class="detail-section"><h3>Ringkasan tiket</h3><p class="worklog-content">{selectedTicket.summary}</p></section>{/if}
 					</div>
+				{:else if activeDetailTab === 'customer'}
+					<div id="ticket-panel-customer"><section class="detail-section"><h3>Segmentasi pelanggan</h3><dl>
+						<div><dt>Tipe pelanggan</dt><dd>{selectedTicket.customerType ?? '—'}</dd></div>
+						<div><dt>Customer Segment</dt><dd>{selectedTicket.customerSegment ?? '—'}</dd></div>
+						<div><dt>Service Type</dt><dd>{selectedTicket.serviceType ?? '—'}</dd></div>
+						<div><dt>Service Number</dt><dd>{selectedTicket.serviceNo ?? '—'}</dd></div>
+						<div><dt>Service ID</dt><dd>{selectedTicket.serviceId ?? '—'}</dd></div>
+					</dl></section><section class="detail-section"><h3>Wilayah layanan</h3><dl>
+						<div><dt>Workzone</dt><dd>{selectedTicket.workzone.name}</dd></div>
+						<div><dt>Witel / Branch</dt><dd>{selectedTicket.workzone.branch}</dd></div>
+						<div><dt>Region</dt><dd>{selectedTicket.workzone.region}</dd></div>
+						<div><dt>Area</dt><dd>{selectedTicket.workzone.area}</dd></div>
+					</dl></section></div>
+				{:else if activeDetailTab === 'technical'}
+					<div id="ticket-panel-technical"><section class="detail-section"><h3>Perangkat & gejala</h3><dl>
+						<div><dt>Incident Domain</dt><dd>{selectedTicket.displayDetails?.incidentDomain ?? '—'}</dd></div>
+						<div><dt>Device Name</dt><dd>{selectedTicket.displayDetails?.deviceName ?? '—'}</dd></div>
+						<div><dt>Symptom</dt><dd>{selectedTicket.symptom ?? '—'}</dd></div>
+						<div><dt>RK Information</dt><dd>{selectedTicket.displayDetails?.rkInformation ?? '—'}</dd></div>
+						<div><dt>Node</dt><dd>{selectedTicket.displayDetails?.tknode ?? '—'}</dd></div>
+						<div><dt>OLT Hostname</dt><dd>{selectedTicket.displayDetails?.oltHostname ?? '—'}</dd></div>
+						<div><dt>Impacted Site</dt><dd>{selectedTicket.displayDetails?.impactedSite ?? '—'}</dd></div>
+					</dl></section><section class="detail-section"><h3>Hasil pemeriksaan</h3><dl>
+						<div><dt>TSC Result</dt><dd>{selectedTicket.displayDetails?.tscResultCategory ?? selectedTicket.displayDetails?.tscResult ?? '—'}</dd></div>
+						<div><dt>SCC Result</dt><dd>{selectedTicket.displayDetails?.sccResult ?? '—'}</dd></div>
+						<div><dt>RCA</dt><dd>{selectedTicket.displayDetails?.rca ?? '—'}</dd></div>
+						<div><dt>Root Cause</dt><dd>{selectedTicket.displayDetails?.rootCause ?? selectedTicket.displayDetails?.ctsCause ?? '—'}</dd></div>
+						<div><dt>Resolution</dt><dd>{selectedTicket.displayDetails?.ctsResolution ?? selectedTicket.displayDetails?.solutionDescription ?? selectedTicket.actualSolution ?? '—'}</dd></div>
+						<div><dt>Actual Solution</dt><dd>{selectedTicket.actualSolution ?? '—'}</dd></div>
+						<div><dt>Technician</dt><dd>{selectedTicket.assignTo ? `${selectedTicket.assignTo}${selectedTicket.technicianName ? ` · ${selectedTicket.technicianName}` : ''}` : '—'}</dd></div>
+						<div><dt>GAUL</dt><dd>{selectedTicket.displayDetails?.gaul ?? '—'}</dd></div>
+						<div><dt>LAPUL</dt><dd>—</dd></div>
+					</dl></section></div>
 				{:else if activeDetailTab === 'sla'}
 					<div id="ticket-panel-sla">
 						<div class="sla-summary"><span>Usia ticket</span><strong>{formatTicketAge(selectedTicket.reportedAt, selectedTicket.lifecycle, selectedTicket.resolvedAt, currentTimeMilliseconds)}</strong><small>{selectedTicket.lifecycle === 'closed' ? 'Berhenti pada waktu resolve' : 'Dihitung dari tanggal laporan'}</small></div>
@@ -1193,16 +1267,16 @@
 						</dl></section>
 					</div>
 				{:else}
-					<div id="ticket-panel-timeline" class="ticket-timeline">
+					<div id="ticket-panel-tracking"><section class="detail-section"><h3>Worklog Summary</h3>{#if selectedTicket.lastUpdatedWorkLog}<p class="worklog-content">{selectedTicket.lastUpdatedWorkLog}</p>{:else}<p class="worklog-empty">Belum ada worklog dari NOSSA.</p>{/if}</section><dl class="tracking-dates"><div><dt>Worklog terakhir</dt><dd>{formatDate(selectedTicket.lastWorkLogAt)}</dd></div><div><dt>Sinkronisasi sumber</dt><dd>{formatDate(selectedTicket.sourceUpdatedAt)}</dd></div><div><dt>Data masuk ke NOSSA</dt><dd>{formatDate(selectedTicket.sourceInsertedAt)}</dd></div></dl><div class="ticket-timeline">
 						{#each ticketTimeline(selectedTicket) as event (event.label)}
 							<div class="timeline-event"><span class="timeline-dot"></span><div><strong>{event.label}</strong><time datetime={event.value}>{formatDate(event.value)}</time></div></div>
 						{:else}
 							<p class="worklog-empty">Belum ada informasi waktu untuk ticket ini.</p>
 						{/each}
 						{#if selectedTicket.lifecycle === 'closed' && !selectedTicket.resolvedAt}<p class="timeline-note">Ticket berstatus closed, tetapi waktu resolve tidak tersedia. Usia ticket tidak dapat dihentikan pada tanggal yang belum tercatat.</p>{/if}
-					</div>
+					</div></div>
 				{/if}
-				<p class="drawer-footnote">Rincian hanya menampilkan klasifikasi, wilayah, waktu, SLA, kualitas data, dan worklog terakhir yang diizinkan.</p>
+			<p class="drawer-footnote">Informasi mengikuti data terakhir yang diterima dari NOSSA. Tanda — berarti data tidak tersedia.</p>
 			{/if}
 		</dialog>
 	</div>
@@ -1342,10 +1416,17 @@
 	.sqm-action-button svg circle { fill: none; }
 	.sqm-action-button.sqm-clear-action { color: var(--danger-text); }
 	.ticket-drawer { position: fixed; z-index: 11; inset: 0 0 0 auto; width: min(520px, 100%); max-width: none; max-height: none; height: 100%; margin: 0; overflow-y: auto; padding: 20px 22px 28px; border: 0; border-left: 1px solid var(--line); background: var(--canvas); color: var(--text); box-shadow: -18px 0 54px rgba(0, 0, 0, .25); }
-	.drawer-header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 17px; border-bottom: 1px solid var(--line); }
+	.drawer-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding-bottom: 17px; border-bottom: 1px solid var(--line); }
 	.drawer-header h2 { margin: 0; font-size: 21px; font-weight: 660; letter-spacing: -.02em; }
+	.drawer-identity { margin: 7px 0 0; color: var(--text); font-size: 13px; font-weight: 630; }
+	.drawer-identity-secondary { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
+	.drawer-identity-secondary span { padding: 0 5px; color: var(--line-strong, var(--muted)); }
 	.drawer-status { display: flex; align-items: center; gap: 10px; margin: 17px 0; color: var(--muted); font-size: 11px; }
+	.drawer-status-label { color: var(--muted); font-size: 10px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+	.status-pill.status-source { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); color: var(--text); font-weight: 700; }
+	.status-pill.status-source i { color: var(--accent); }
 	.detail-section { padding: 15px 0; border-top: 1px solid var(--line); }
+	.tracking-dates { padding-top: 8px; }
 	.detail-section h3 { margin: 0 0 10px; font-size: 12px; font-weight: 700; }
 	.detail-tabs { position: sticky; top: -20px; z-index: 2; display: flex; gap: 4px; margin: 0 -22px; padding: 8px 22px 0; border-bottom: 1px solid var(--line); background: var(--canvas); }
 	.detail-tabs button { min-height: 40px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; color: var(--muted); background: transparent; font-size: 12px; font-weight: 650; cursor: pointer; }
@@ -1369,10 +1450,11 @@
 	dt { color: var(--muted); font-size: 11px; }
 	dd { margin: 0; overflow-wrap: anywhere; color: var(--text); font-size: 11px; text-align: right; }
 	.quality-notice { margin-bottom: 14px; padding: 11px 12px; border: 1px solid rgba(229, 181, 92, .35); border-radius: 7px; color: var(--warning); font-size: 11px; }
-	.quality-notice ul { margin: 5px 0 0; padding-left: 17px; }
+	.quality-notice > p { margin: 4px 0 0; color: var(--muted); }
+	.quality-notice ul { display: grid; gap: 5px; margin: 7px 0 0; padding-left: 17px; }
 	.drawer-footnote, .drawer-loading, .drawer-error { margin: 12px 0; color: var(--muted); font-size: 11px; }
 	.drawer-error { color: var(--danger-text); }
 	@media (max-width: 1100px) { .main-content { padding: 0 22px 28px; }.filter-form { grid-template-columns: minmax(220px, 1.4fr) minmax(150px, .9fr) minmax(150px, .9fr); }.filter-form .primary-button { grid-column: 3; }.filter-form.bucket-filter-form { grid-template-columns: minmax(220px, 1fr) minmax(150px, .9fr) auto; }.more-filter-grid { grid-template-columns: repeat(3, minmax(130px, 1fr)); } }
-	@media (max-width: 760px) { .main-content { padding: 0 14px 22px; }.topbar { height: 48px; }.local-status { display: none; }.page-heading { padding: 22px 0 16px; }.page-summary { display: none; }.filter-form { grid-template-columns: 1fr 1fr; }.filter-form .search-field { grid-column: 1 / -1; }.filter-form .primary-button { grid-column: 1 / -1; }.more-filter-grid { grid-template-columns: 1fr 1fr; }.view-tabs { margin-top: 12px; }.overview-topline { align-items: flex-start; flex-direction: column; gap: 4px; }.overview-lifecycle { width: 100%; justify-content: space-between; }.overview-footnote, .sync-health { display: grid; }.table-footer { align-items: flex-start; flex-direction: column; }.pagination { width: 100%; justify-content: space-between; }.state-card { align-items: flex-start; flex-wrap: wrap; }.state-card > div { min-width: calc(100% - 52px); }.state-card .secondary-button { margin-left: 48px; }.ticket-drawer { padding: 15px 16px 22px; }.detail-tabs { top: -15px; margin: 0 -16px; padding-right: 16px; padding-left: 16px; } }
+	@media (max-width: 760px) { .main-content { padding: 0 14px 22px; }.topbar { height: 48px; }.local-status { display: none; }.page-heading { padding: 22px 0 16px; }.page-summary { display: none; }.filter-form { grid-template-columns: 1fr 1fr; }.filter-form .search-field { grid-column: 1 / -1; }.filter-form .primary-button { grid-column: 1 / -1; }.more-filter-grid { grid-template-columns: 1fr 1fr; }.view-tabs { margin-top: 12px; }.overview-topline { align-items: flex-start; flex-direction: column; gap: 4px; }.overview-lifecycle { width: 100%; justify-content: space-between; }.overview-footnote, .sync-health { display: grid; }.table-footer { align-items: flex-start; flex-direction: column; }.pagination { width: 100%; justify-content: space-between; }.state-card { align-items: flex-start; flex-wrap: wrap; }.state-card > div { min-width: calc(100% - 52px); }.state-card .secondary-button { margin-left: 48px; }.ticket-drawer { padding: 15px 16px 22px; }.detail-tabs { top: -15px; gap: 0; margin: 0 -16px; padding-right: 10px; padding-left: 10px; }.detail-tabs button { min-height: 38px; padding: 0 9px; font-size: 11px; } }
 	@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
 </style>

@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import type { NossaTicketDisplayDetails } from '../../contracts/src/nossa-ticket-projection';
 import type { LegacyTicketArchiveEnvelope } from './legacy-ticket-archive-encryption';
 import {
 	bigint,
@@ -179,6 +180,8 @@ export const tickets = pgTable('tickets', {
 	dataOrigin: text('data_origin').notNull(),
 	/** Latest complete NOSSA data[] item; sensitive and never exposed by API DTOs. */
 	sourcePayload: jsonb('source_payload'),
+	/** Fixed allowlist of operational fields for the permission- and scope-checked ticket detail view. */
+	displayDetails: jsonb('display_details').$type<NossaTicketDisplayDetails>(),
 	migratedAt: timestamptz('migrated_at'),
 	firstSourceSeenAt: timestamptz('first_source_seen_at'),
 	sourceEndpoint: text('source_endpoint'),

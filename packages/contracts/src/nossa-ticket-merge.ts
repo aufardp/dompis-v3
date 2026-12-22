@@ -1,9 +1,10 @@
-import type { NossaTicketSourceFields } from './nossa-ticket-projection';
+import type { NossaTicketDisplayDetails, NossaTicketSourceFields } from './nossa-ticket-projection';
 
 export interface NossaTicketObservationForMerge {
 	readonly incident: string;
 	readonly status: string;
 	readonly fields: NossaTicketSourceFields;
+	readonly displayDetails?: NossaTicketDisplayDetails;
 	/** Full upstream data[] item, kept internally and never returned by ticket DTOs. */
 	readonly sourcePayload?: Readonly<Record<string, unknown>>;
 }
@@ -23,6 +24,7 @@ export function mergeNossaTicketObservation<Derived extends object>(
 	const effectiveSourceState: Readonly<Record<string, unknown>> = {
 		...(previous ?? {}),
 		...observation.fields,
+		...(observation.displayDetails === undefined ? {} : { displayDetails: observation.displayDetails }),
 		...(observation.sourcePayload === undefined ? {} : { sourcePayload: observation.sourcePayload }),
 		incident: observation.incident,
 		status: observation.status

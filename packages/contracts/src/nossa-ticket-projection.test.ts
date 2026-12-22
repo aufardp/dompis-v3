@@ -18,9 +18,26 @@ describe('projectNossaTicketSourceFields', () => {
 		expect(result.fields.ttrEndToEndRaw).toBe('4.056');
 		expect(result.fields.cDescriptionServiceId).toBe('DATIN K1');
 		expect(result.fields.sourceSegment).toBe(2);
+		expect(result.displayDetails).toMatchObject({ incidentDomain: null, deviceName: null, rkInformation: null });
 		expect(projectNossaTicketSourceFields({ Incident: 'INC-1', Status: 'OPEN', ISOBSOLETE: '0' }).ok).toBe(true);
 		expect(Object.hasOwn(result.fields, 'customerName')).toBe(false);
 		expect(result.omittedSourceFields).toContain('Actual_Solution');
+	});
+
+	test('projects only the approved technical detail fields and does not retain unknown source data', () => {
+		const result = projectNossaTicketSourceFields({
+			Incident: 'INC-DISPLAY-1', Status: 'BACKEND', INCIDENT_DOMAIN: 'FIBER ACCESS', HOSTNAME: 'ODP-SYNTHETIC',
+			RK: 'RK-SYNTHETIC', C_TSC_RESULT: 'PASSED', C_SCC_RESULT: 'N/A', RCA: 'Synthetic RCA', GAUL: 0,
+			Customer_Name: 'must not be projected', SN_ONT: 'unmapped', 'RX Power ONT': '-20'
+		});
+		expect(result.ok).toBe(true);
+		if (!result.ok) return;
+		expect(result.displayDetails).toMatchObject({
+			incidentDomain: 'FIBER ACCESS', deviceName: 'ODP-SYNTHETIC', rkInformation: 'RK-SYNTHETIC',
+			tscResult: 'PASSED', sccResult: 'N/A', rca: 'Synthetic RCA', gaul: '0'
+		});
+		expect(JSON.stringify(result.displayDetails)).not.toContain('must not be projected');
+		expect(JSON.stringify(result.displayDetails)).not.toContain('unmapped');
 	});
 
 	test('preserves omitted versus explicit null for optional source fields', () => {

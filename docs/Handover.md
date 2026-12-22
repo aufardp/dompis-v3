@@ -7397,3 +7397,37 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Verifikasi: projection test lulus (7 test); DB integration test lulus bersama (8 test / 41 assertions) terhadap database disposable lokal yang dimigrasikan penuh sampai 0038; API/web typecheck, build web, dan `git diff --check` lulus. Web typecheck/build masih menampilkan satu warning CSS login lama (`.caption-rule`).
 - Diagnosis 500 lokal: database `dompis_v3` yang diperiksa masih berhenti di migration 0031 dan belum memiliki `tickets.assign_to`; query list baru memilih kolom ini sehingga request terautentikasi gagal. Kode berhasil pada DB disposable setelah seluruh migration diterapkan. Terapkan migration pending 0032–0038 pada DB lokal dan restart API sebelum menguji endpoint browser lagi. DB `dompis_v3` tidak diubah dalam sesi ini.
 - File: projection contract/test, DB schema/query/integration test, API ticket/report routes, Ticket Management/Semesta UI, migration 0038, metadata Drizzle, PRD, Data Contract, Field Mapping, Database, Security, Decision Log, dan Handover.
+
+## 2026-12-22 — Lengkapi detail tiket dengan tab operasional
+
+- Drawer Ticket Management ditata menjadi lima bagian: Umum, Customer, Teknis, SLA, dan Tracking. Header menampilkan tipe pelanggan, workzone, service number/ID, dan kode workzone; bagian Umum menampilkan ringkasan sumber, source ticket, owner group, tanggal, klasifikasi, dan status. Bagian teknis menampilkan perangkat, gejala, domain, site terdampak, hasil TSC/SCC, RCA, solusi, serta ASSIGN_TO bersama nama akun bila cocok.
+- Kontrak NOSSA menambah `displayDetails` bertipe tetap untuk field teknis yang terverifikasi. Worker memproyeksikan field yang diizinkan saja dan menulisnya ke `tickets.display_details`. API mengambil kolom tersebut lewat query detail yang tetap menerapkan `tickets.read` dan scope hierarki. API tidak diberi akses ke `source_payload`.
+- GAUL ditampilkan sebagai nilai detail saja dan tidak memengaruhi klasifikasi/KPI. Nilai SN ONT, tipe ONT, RX Power, dan LAPUL tidak tersedia pada mapping V3 yang diverifikasi; layar menunjukkan `—`. Baris lama hanya mendapat data detail setelah pengamatan NOSSA berikutnya; tidak ada backfill massal.
+- Migration additive `0039_abnormal_night_thrasher.sql` menambah JSONB detail dan memberi API SELECT serta worker SELECT/INSERT/UPDATE pada kolom itu saja. Migration belum diterapkan ke database lokal atau production dalam sesi ini.
+- Verifikasi awal: root `bun run typecheck` lulus (0 error; warning CSS login `.caption-rule` lama). Unit projection test, DB integration test, build, dan visual browser belum dijalankan. Tidak ada koneksi ke NOSSA live atau deployment.
+- Risiko/lanjutan: `summary`, worklog, symptom, impacted site, serta diagnosis dapat memuat identifier operasional atau data personal insidental; tampil hanya di exact-ticket detail yang scoped. Jalankan projection tests, DB integration terhadap database disposable yang sudah dimigrasikan 0039, API/web build, dan visual check sebelum deploy.
+- File: `packages/contracts/src/nossa-ticket-projection.ts`, `packages/contracts/src/nossa-ticket-merge.ts`, `packages/db/src/schema.ts`, `packages/db/src/tickets.ts`, `packages/db/src/nossa-ticket-writer.ts`, `apps/worker/src/nossa-sync-cycle.ts`, `apps/api/src/tickets.ts`, Ticket Management drawer, migration 0039, serta Field-Mapping/Security/Decision-Log/Handover.
+
+## 2026-12-22 — Perbaiki 500 detail ticket pada database lokal
+
+- Root cause: runtime detail query memilih `tickets.display_details`, tetapi database lokal `dompis_v3` masih berhenti pada migration 0038 dan kolom tersebut belum ada. Ini menyebabkan PostgreSQL error saat request detail, yang API tampilkan sebagai `internal_error`.
+- Menjalankan Drizzle migration 0039 pada `dompis_v3` melalui Unix socket sebagai role migrator lokal. Verifikasi: 40 migration tercatat, `tickets.display_details` bertipe JSONB, `dompis_api` mendapat SELECT saja, dan `dompis_worker` mendapat SELECT/INSERT/UPDATE kolom ini saja.
+- Pemeriksaan terbatas dengan role `dompis_api` pada `INC52048473` dapat membaca kolom baru tanpa membaca atau mencetak nilainya. Proyeksi detail tiket ini masih NULL, jadi field teknis yang baru ditambahkan belum terisi sampai tiket diterima lagi dari NOSSA; canonical detail yang lama tetap berlaku.
+- Verifikasi kode: projection test 8/8 lulus (35 assertion), seluruh web/API/worker typecheck lulus, production build web/API lulus, dan `git diff --check` lulus. Peringatan CSS `.caption-rule` lama tetap muncul di halaman login. Integration test DB tidak dijalankan karena test DB lokal yang tersedia belum mengikuti migration saat ini; database `dompis_v3` tidak dipakai sebagai target integration test.
+- Tidak ada perubahan production atau panggilan ke NOSSA. Setelah API dev berjalan dengan kode terkini, muat ulang detail tiket; response tidak lagi gagal karena kolom hilang.
+
+## 2026-12-22 — Hapus label Status DOMPIS dari detail
+
+- Baris `Status DOMPIS` di tab Umum dihapus karena hanya mengulang lifecycle `tickets.lifecycle`. Badge lifecycle pada header dan status NOSSA tetap tampil sebagai informasi terpisah.
+- Verifikasi ringan: `git diff --check`; tidak mengubah API atau database.
+
+## 2026-12-22 — Tonjolkan status NOSSA pada header detail
+
+- Badge `Aktif`/lifecycle pada header drawer dihapus. Header sekarang menampilkan label kecil `Status NOSSA` dan hanya menonjolkan nilai sumber, misalnya `BACKEND`.
+- Typecheck web lulus; warning CSS login `.caption-rule` tetap ada dan tidak terkait.
+
+## 2026-12-22 — Jelaskan catatan kualitas data dengan bahasa pengguna
+
+- Drawer detail tidak lagi menampilkan kode internal quality flag. Kode seperti `open_with_legacy_closed_at` dan `closed_before_reported` diganti penjelasan Indonesia yang menyebut kondisi data dan dampaknya, tanpa istilah `legacy`.
+- Flag umum mencakup status tidak dikenal, tanggal laporan/penyelesaian/penutupan tidak valid, tanggal berurutan terbalik, workzone kosong/tidak cocok, dan tanggal booking tidak valid. Flag yang belum dikenal memakai kalimat umum yang dapat dimengerti.
+- Verifikasi typecheck web dan pemeriksaan diff.

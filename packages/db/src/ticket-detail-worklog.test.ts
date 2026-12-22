@@ -29,7 +29,15 @@ test('work log is returned in scoped detail and only in the scoped validation li
 			await tx.insert(schema.tickets).values({
 				incident, status: 'BACKEND', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(), workzoneId: workzone!.id,
 				operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'synthetic', lastUpdatedWorkLog: worklog,
-				needsValidation: true, assignTo: ` ${technicianId} `
+				needsValidation: true, assignTo: ` ${technicianId} `,
+				summary: 'Synthetic detail summary', sourceTicket: 'PROACTIVE', ownerGroup: 'Synthetic group',
+				displayDetails: {
+					incidentDomain: 'Synthetic domain', deviceName: 'Synthetic device', rkInformation: null, tknode: null,
+					impactedSite: null, tscResult: 'Synthetic TSC', tscResultCategory: null, sccResult: null,
+					rca: null, rootCause: null, ctsCause: null, ctsResolution: null, solutionDescription: null,
+					mycxResult: null, serviceCategory: null, serviceImpactGamas: null, workingHour: null,
+					slgNcx: null, datek: null, dcType: null, oltHostname: null, gaul: null
+				}
 			});
 			const context: AuthorizationContext = {
 				userId: user!.id, username: user!.username, displayName: user!.displayName,
@@ -38,6 +46,9 @@ test('work log is returned in scoped detail and only in the scoped validation li
 
 			const detail = await findTicketDetail(tx, context, incident);
 			expect(detail?.lastUpdatedWorkLog).toBe(worklog);
+			expect(detail).toMatchObject({ summary: 'Synthetic detail summary', sourceTicket: 'PROACTIVE', ownerGroup: 'Synthetic group' });
+			expect(detail?.displayDetails).toMatchObject({ incidentDomain: 'Synthetic domain', deviceName: 'Synthetic device' });
+			expect(Object.hasOwn(detail?.displayDetails ?? {}, 'customerName')).toBe(false);
 			const list = await listTickets(tx, context, { population: 'all' }, 10);
 			const listRow = list.find((row) => row.incident === incident);
 			expect(listRow).toBeDefined();

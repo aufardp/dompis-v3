@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { SQL } from 'bun';
 import { getTableColumns } from 'drizzle-orm';
 import type { NossaTicketSourceFields } from '../../contracts/src/nossa-ticket-projection';
+import type { NossaTicketDisplayDetails } from '../../contracts/src/nossa-ticket-projection';
 import { normalizeIncident } from '../../contracts/src/incident';
 import { mergeNossaTicketObservation } from '../../contracts/src/nossa-ticket-merge';
 import {
@@ -23,6 +24,7 @@ export interface NossaTicketWriteObservation {
 	readonly incident: string;
 	readonly status: string;
 	readonly fields: NossaTicketSourceFields;
+	readonly displayDetails?: NossaTicketDisplayDetails;
 	readonly sourcePayload?: Readonly<Record<string, unknown>>;
 }
 

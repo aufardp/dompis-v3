@@ -13,12 +13,39 @@ type TicketSourceField =
 
 export type NossaTicketSourceFields = Partial<Record<TicketSourceField, string | number | boolean | null>>;
 
+/** Detail-only operational source fields; never copied from the unfiltered source payload. */
+export interface NossaTicketDisplayDetails {
+	readonly incidentDomain: string | null;
+	readonly deviceName: string | null;
+	readonly rkInformation: string | null;
+	readonly tknode: string | null;
+	readonly impactedSite: string | null;
+	readonly tscResult: string | null;
+	readonly tscResultCategory: string | null;
+	readonly sccResult: string | null;
+	readonly rca: string | null;
+	readonly rootCause: string | null;
+	readonly ctsCause: string | null;
+	readonly ctsResolution: string | null;
+	readonly solutionDescription: string | null;
+	readonly mycxResult: string | null;
+	readonly serviceCategory: string | null;
+	readonly serviceImpactGamas: string | null;
+	readonly workingHour: string | null;
+	readonly slgNcx: string | null;
+	readonly datek: string | null;
+	readonly dcType: string | null;
+	readonly oltHostname: string | null;
+	readonly gaul: string | null;
+}
+
 export type NossaTicketProjectionResult =
 	| {
 			readonly ok: true;
 			readonly incident: string;
 			readonly status: string;
 			readonly fields: NossaTicketSourceFields;
+			readonly displayDetails: NossaTicketDisplayDetails;
 			readonly omittedSourceFields: readonly string[];
 		}
 	| { readonly ok: false; readonly reason: 'invalid_source_field' | 'invalid_incident' | 'invalid_alias'; readonly field?: string };
@@ -47,10 +74,32 @@ const numericFields = {
 	Ttr_Pending: 'ttrPendingRaw', C_SLG_TTR: 'ttrSlgRaw'
 } as const satisfies Readonly<Record<string, TicketSourceField>>;
 
+const detailTextKeys = {
+	incidentDomain: 'INCIDENT_DOMAIN', deviceName: 'HOSTNAME', rkInformation: 'RK', tknode: 'TKNODE',
+	impactedSite: 'Impacted_Site', tscResult: 'C_TSC_RESULT', tscResultCategory: 'C_TSC_RESULT_CATEGORY',
+	sccResult: 'C_SCC_RESULT', rca: 'RCA', rootCause: 'ROOTCAUSE', ctsCause: 'C_CTS_CAUSE',
+	ctsResolution: 'C_CTS_RESOLUTION', solutionDescription: 'C_SOLUTION_DESCRIPTION', mycxResult: 'C_MYCX_RESULT',
+	serviceCategory: 'C_SERVICE_CATEGORY', serviceImpactGamas: 'SERVICE_IMPACT_GAMAS', workingHour: 'C_WORKING_HOUR',
+	slgNcx: 'C_SLG_NCX', datek: 'Datek', dcType: 'C_DC_TYPE', oltHostname: 'C_HOSTNAME_OLT', gaul: 'GAUL'
+} as const;
+
 const approvedSourceKeys = [
 	...Object.keys(textFields), ...Object.keys(smallintFields), ...Object.keys(timestampFields), ...Object.keys(numericFields),
-	'ISOBSOLETE', 'last_updated_work_log'
+	'ISOBSOLETE', 'last_updated_work_log', ...Object.values(detailTextKeys)
 ];
+
+function projectDisplayDetails(source: Readonly<Record<string, unknown>>): NossaTicketDisplayDetails {
+	const details: Record<string, string | null> = {};
+	for (const [property, sourceKey] of Object.entries(detailTextKeys)) {
+		const value = source[sourceKey];
+		if (value !== undefined && value !== null && typeof value !== 'string' &&
+			!(property === 'gaul' && typeof value === 'number' && Number.isFinite(value))) {
+			throw new Error(`invalid_detail_source_field:${sourceKey}`);
+		}
+		details[property] = typeof value === 'number' ? String(value) : typeof value === 'string' && value.trim() !== '' ? value : null;
+	}
+	return details as unknown as NossaTicketDisplayDetails;
+}
 
 export const TECH_CLOSED_VALIDATION_REASON = 'last_updated_work_log_contains_tech_closed';
 
@@ -150,7 +199,8 @@ export function projectNossaTicketSourceFields(
 		ok: true,
 		incident: incident.incident,
 		status: row.Status,
-		fields,
+			fields,
+			displayDetails: projectDisplayDetails(source),
 		omittedSourceFields: approvedSourceKeys.filter((key) => !Object.hasOwn(source, key))
 	};
 }
