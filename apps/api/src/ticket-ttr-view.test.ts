@@ -54,4 +54,36 @@ describe('calculateTicketTtrView', () => {
 			manjaTtrComplianceStatus: null
 		});
 	});
+
+	test('uses Max TTR as countdown for every B2B type in the Customer bucket', () => {
+		expect(calculateTicketTtrView({
+			...baseFacts,
+			status: 'BACKEND',
+			customerSegment: 'RBS',
+			customerType: null,
+			kpiSeg: 'b2b',
+			operationalBucket: 'kpi_customer',
+			ticketTypeOne: 'NON DATIN',
+			ticketTypeTwo: 'INDIBIZ',
+			resolveDateUtc: null
+		}, currentTime)).toMatchObject({
+			displayedMaxTtrAt: '2026-11-28T03:00:00.000000Z',
+			priorityCountdownBucket: null,
+			priorityCountdownAt: '2026-11-28T03:00:00.000000Z',
+			priorityCountdownState: 'safe',
+			priorityCountdownRemainingMilliseconds: 24 * 60 * 60 * 1000,
+			priorityCountdownNearThresholdMilliseconds: 24 * 60 * 60 * 1000 / 10
+		});
+	});
+
+	test('does not apply the B2B Customer countdown outside the Customer bucket', () => {
+		expect(calculateTicketTtrView({
+			...baseFacts,
+			customerSegment: 'RBS',
+			kpiSeg: 'b2b',
+			operationalBucket: 'kpi_proactive',
+			ticketTypeOne: 'NON DATIN',
+			ticketTypeTwo: 'INDIBIZ'
+		}, currentTime)).toMatchObject({ priorityCountdownAt: null, priorityCountdownState: null });
+	});
 });

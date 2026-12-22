@@ -10,6 +10,8 @@ export interface TicketTtrViewFacts {
 	readonly status: string | null;
 	readonly customerSegment: string | null;
 	readonly customerType: string | null;
+	readonly kpiSeg?: string | null;
+	readonly operationalBucket?: string | null;
 	readonly ticketTypeOne: string | null;
 	readonly ticketTypeTwo: string | null;
 	readonly ticketIdGamas: string | null;
@@ -42,6 +44,21 @@ export function calculateTicketTtrView(
 		reportedDate: facts.reportedDateUtc,
 		bookingDate: facts.bookingDateUtc
 	}, currentTime);
+	const usesB2bCustomerCountdown = facts.kpiSeg === 'b2b' && facts.operationalBucket === 'kpi_customer';
+	const countdownAt = usesB2bCustomerCountdown ? displayedMaxTtr?.deadlineUtc ?? null : priorityCountdown.deadlineUtc;
+	const countdownBaseAt = usesB2bCustomerCountdown && displayedMaxTtr?.source === 'booking_date'
+		? facts.bookingDateUtc
+		: facts.reportedDateUtc;
+	const b2bCountdownDuration = usesB2bCustomerCountdown && countdownAt && countdownBaseAt
+		? Date.parse(countdownAt) - Date.parse(countdownBaseAt)
+		: Number.NaN;
+	const countdownNearThreshold = usesB2bCustomerCountdown && Number.isFinite(b2bCountdownDuration) && b2bCountdownDuration > 0
+		? b2bCountdownDuration / 10
+		: priorityCountdown.nearThresholdMilliseconds;
+	const countdownRemaining = countdownAt ? Date.parse(countdownAt) - currentTime.getTime() : null;
+	const countdownState = usesB2bCustomerCountdown && countdownRemaining !== null && Number.isFinite(countdownRemaining)
+		? countdownRemaining <= 0 ? 'over' : countdownNearThreshold !== null && countdownRemaining <= countdownNearThreshold ? 'near' : 'safe'
+		: priorityCountdown.state;
 
 	const normalizedCustomerSegment = facts.customerSegment?.trim().toUpperCase();
 	const isB2cSegment = normalizedCustomerSegment === 'DCS' || normalizedCustomerSegment === 'PL-TSEL';
@@ -73,10 +90,10 @@ export function calculateTicketTtrView(
 		displayedMaxTtrAt: displayedMaxTtr?.deadlineUtc ?? null,
 		displayedMaxTtrSource: displayedMaxTtr?.source ?? null,
 		priorityCountdownBucket: priorityCountdown.bucket,
-		priorityCountdownAt: priorityCountdown.deadlineUtc,
-		priorityCountdownState: priorityCountdown.bucket === null ? null : priorityCountdown.state,
-		priorityCountdownRemainingMilliseconds: priorityCountdown.remainingMilliseconds,
-		priorityCountdownNearThresholdMilliseconds: priorityCountdown.nearThresholdMilliseconds,
+		priorityCountdownAt: countdownAt,
+		priorityCountdownState: priorityCountdown.bucket === null && !usesB2bCustomerCountdown ? null : countdownState,
+		priorityCountdownRemainingMilliseconds: usesB2bCustomerCountdown ? countdownRemaining : priorityCountdown.remainingMilliseconds,
+		priorityCountdownNearThresholdMilliseconds: usesB2bCustomerCountdown ? countdownNearThreshold : priorityCountdown.nearThresholdMilliseconds,
 		ttrComplianceStatus: slaCompliance?.status ?? null,
 		manjaTtrComplianceStatus: manjaCompliance?.status ?? null
 	};

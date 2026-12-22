@@ -7380,3 +7380,10 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Daftar seluruh hasil kini menyediakan pencarian nama, jumlah tiket, tombol lihat tiket, serta pagination lokal 20 baris. Kode tidak ditampilkan karena pada data ini sama dengan nama workzone. Pilihan tetap memakai `workzoneId` internal dan API Semesta yang sudah menerapkan `tickets.read` serta scope pengguna.
 - Tidak ada endpoint, query DB, migration, atau dependency baru. `bun run typecheck:web`, `bun run build:web`, dan `git diff --check` lulus; warning CSS `.caption-rule` di halaman login tetap ada dan tidak terkait.
 - File: `apps/web/src/routes/reports/+page.svelte`, `apps/web/src/lib/components/SemestaChart.svelte`, dan Handover ini.
+
+## 2026-12-22 — Countdown B2B pada bucket Customer
+
+- Tiket dengan `kpiSeg=b2b` dan `operationalBucket=kpi_customer` kini memakai deadline Max TTR yang sudah dihitung sebagai countdown, termasuk untuk jenis tiket B2B yang tidak masuk aturan priority countdown lama. Durasi ambang “Mendekati” memakai 10% dari rentang Max TTR. Jenis tiket di luar bucket Customer tetap mengikuti aturan countdown sebelumnya.
+- Deadline memakai precedence Max TTR yang ada (Booking Date, aturan Guarantee/MANJA, threshold jenis tiket, lalu fallback Customer Type). Tidak mengubah klasifikasi B2B, bucket, aturan Max TTR, atau compliance.
+- Verifikasi: `bun test apps/api/src/ticket-ttr-view.test.ts` lulus (5 test), `bun run typecheck:api` lulus, dan `git diff --check` lulus.
+- File: `apps/api/src/ticket-ttr-view.ts`, `apps/api/src/tickets.ts`, `apps/api/src/ticket-ttr-view.test.ts`, dan Handover ini.
