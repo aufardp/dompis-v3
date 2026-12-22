@@ -846,7 +846,7 @@
 					<label><span>Kode Workzone</span><input bind:value={workzone} maxlength="100" placeholder="Kode persis, tanpa parent" /></label>
 					<label><span>Reported Date · dari</span><input type="date" bind:value={reportedDateFrom} max={reportedDateTo || undefined} /></label>
 					<label><span>Reported Date · sampai</span><input type="date" bind:value={reportedDateTo} min={reportedDateFrom || undefined} /></label>
-					<label class="booking-date-filter"><input type="checkbox" bind:checked={hasBookingDate} /><span>Hanya ticket yang memiliki Booking Date</span></label>
+					<div class="booking-date-filter" role="group" aria-labelledby="booking-date-filter-label"><span id="booking-date-filter-label" class="booking-date-title">Booking Date</span><label><input type="checkbox" bind:checked={hasBookingDate} /><span>Ada</span></label></div>
 					<label><span>Area</span><select bind:value={selectedAreaId} onchange={() => void changeArea()}><option value="">Semua Area</option>{#each areaOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}</select></label>
 					<label><span>Region</span><select bind:value={selectedRegionId} disabled={!selectedAreaId} onchange={() => void changeRegion()}><option value="">Semua Region</option>{#each regionOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}</select></label>
 					<label><span>Branch</span><select bind:value={selectedBranchId} disabled={!selectedRegionId} onchange={() => void changeBranch()}><option value="">Semua Branch</option>{#each branchOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}</select></label>
@@ -1129,7 +1129,9 @@
 	.more-filters summary { width: fit-content; display: flex; align-items: center; gap: 8px; padding: 12px 1px 0; color: var(--muted); cursor: pointer; font-size: 11px; }
 	.more-filters summary span { font-size: 14px; }
 	.more-filter-grid { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)) auto; align-items: end; gap: 10px; padding-top: 12px; }
-	.more-filter-grid .booking-date-filter { min-height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); }
+	.more-filter-grid .booking-date-filter { min-width: 0; display: grid; align-content: end; gap: 6px; }
+	.booking-date-title { color: var(--muted); font-size: 11px; }
+	.booking-date-filter label { min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); cursor: pointer; }
 	.booking-date-filter input { width: 16px; min-height: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--primary); }
 	.booking-date-filter span { color: var(--text) !important; font-size: 12px !important; line-height: 1.35; }
 	.filter-validation { margin: 9px 0 0; color: var(--danger-text); font-size: 12px; }
