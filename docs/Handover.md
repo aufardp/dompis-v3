@@ -7364,3 +7364,12 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Pencarian lintas bucket mengosongkan filter lain agar pencarian tepat tidak terhalang bucket, tanggal, atau jenis ticket yang sedang dipilih. Tidak ada endpoint, query database baru, migration, atau akses lintas scope.
 - Verifikasi typecheck/build dan regression browser masih perlu dijalankan pada implementasi ini.
 - File: `apps/web/src/lib/components/ticket-management/TicketManagementPage.svelte` dan Handover ini.
+
+## 2026-12-22 — Arahkan tiket closed lama ke Semesta dan tampilkan Worklog
+
+- Pencarian unik dari Ticket Management yang menemukan tiket berstatus closed dengan `resolvedAt` bukan tanggal hari ini di WIB kini menuju `/reports?view=semesta&period=all&incident=...`. Semesta mempertahankan pencarian incident tanpa filter Reported Date default, sehingga tiket lama tetap muncul di tabel. Tiket closed yang resolve hari ini masih mengikuti tab Close.
+- Tabel tiket Semesta menambahkan kolom **Worklog** dan **Actual Solution**. API hanya menambahkan kedua field pada endpoint daftar tiket Semesta. Query tetap memakai permission `tickets.read` dan predicate scope/filter yang sama; list Ticket Management lain, endpoint detail WO HI, dan export tidak ikut mendapat perubahan field.
+- Kolom tabel diatur dengan lebar tetap per jenis data; Workzone kini menampilkan nama saja, dan Worklog/Actual Solution mendapat kolom lebih lebar serta teks multi-baris dengan teks penuh tersedia saat hover. Tabel tetap dapat digeser pada layar sempit.
+- Worklog dan Actual Solution dapat berisi teks sensitif operasional; tabel membatasi lebar tampilan dan menampilkan nilai penuh melalui tooltip. Tidak ada akses raw `source_payload`, endpoint baru, atau migration.
+- Verifikasi: `bun run typecheck` dan `bun run build` lulus; terdapat warning CSS `.caption-rule` yang sudah ada pada halaman login. `git diff --check` lulus. Belum menjalankan regression browser atau test DB.
+- File: `apps/web/src/lib/components/ticket-management/TicketManagementPage.svelte`, `apps/web/src/routes/reports/+page.svelte`, `apps/api/src/reports.ts`, `packages/db/src/tickets.ts`, `docs/Field-Mapping.md`, `docs/Security.md`, dan Handover ini.

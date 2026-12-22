@@ -274,7 +274,8 @@ export async function listTickets(
 	context: AuthorizationContext,
 	filters: TicketListFilters,
 	limit: number,
-	position?: TicketListPosition
+	position?: TicketListPosition,
+	options: { includeWorklog?: boolean } = {}
 ) {
 	const priority = ticketPriority;
 	const predicates = buildTicketPredicates(context, filters);
@@ -326,7 +327,7 @@ export async function listTickets(
 				gamasIncident: schema.tickets.gamasIncident,
 				flaggingManja: schema.tickets.flaggingManja,
 				classificationFlag: schema.tickets.classificationFlag,
-				...(filters.needsValidation ? { lastUpdatedWorkLog: schema.tickets.lastUpdatedWorkLog } : {}),
+				...((filters.needsValidation || options.includeWorklog) ? { lastUpdatedWorkLog: schema.tickets.lastUpdatedWorkLog } : {}),
 				qualityFlags: schema.tickets.qualityFlags,
 				workzoneId: schema.workzones.id,
 				workzoneCode: schema.workzones.code,

@@ -12,7 +12,7 @@
 	type ReportTicket = {
 		incident: string; status: string; lifecycle: string; operationalBucket: string;
 		reportedAt: string | null; bookingAt: string | null; resolvedAt: string | null; closedAt: string | null;
-		jenisTiket1: string | null; jenisTiket2: string | null; actualSolution?: string | null; displayedMaxTtrAt: string | null;
+		jenisTiket1: string | null; jenisTiket2: string | null; actualSolution?: string | null; lastUpdatedWorkLog?: string | null; displayedMaxTtrAt: string | null;
 		workzone: { id: string; code: string; name: string; serviceArea: string; branch: string };
 	};
 	type PagedResponse = { asOf: string; items: ReportTicket[]; nextCursor: string | null; total?: number; dateFrom?: string | null; dateTo?: string | null; population?: string; resolvedAtFrom?: string; resolvedAtBefore?: string };
@@ -176,7 +176,7 @@
 					else if (key === 'workzoneId') workzoneId = value;
 				}
 				if (!params.has('period') && dateFrom && dateTo) period = 'custom';
-				if (hydrateFromUrl && !params.has('reportedDateFrom') && !params.has('reportedDateTo')) {
+				if (hydrateFromUrl && !params.has('reportedDateFrom') && !params.has('reportedDateTo') && !params.has('incident')) {
 					const defaultRange = currentMonthReportedRange();
 					reportedDateFrom = defaultRange.from; reportedDateTo = defaultRange.to;
 				}
@@ -673,9 +673,9 @@
 		{/if}
 		{#if (view === 'detail' || (view === 'semesta' && semesta)) && !loading}
 			<section class="panel detail-panel"><div class="panel-heading"><div><h2>{view === 'semesta' ? 'Daftar tiket' : 'Detail WO HI hari ini'}</h2><p class="panel-note">{view === 'semesta' ? `Reported Date ${dateRangeLabel(reportedDateFrom, reportedDateTo)}. Data dan halaman berikutnya memakai scope yang sama.` : page?.total !== undefined ? `${page.total.toLocaleString('id-ID')} tiket` : 'Data dan halaman berikutnya memakai scope yang sama.'}</p></div></div>
-				<div class="table-scroll"><table><thead><tr><th>Incident</th><th>Status</th><th>Workzone</th><th>Jenis</th><th>Usia</th><th>Reported Date</th><th>Booking</th><th>Resolved</th><th>Closed</th><th>Max TTR</th></tr></thead><tbody>
-					{#each items as item}<tr><td><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td>{item.status}</td><td>{item.workzone.code} · {item.workzone.name}</td><td>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td>{formatAge(item)}</td><td>{formatDate(item.reportedAt)}</td><td>{formatDate(item.bookingAt)}</td><td>{formatDate(item.resolvedAt)}</td><td>{formatDate(item.closedAt)}</td><td>{formatDate(item.displayedMaxTtrAt)}</td></tr>{/each}
-					{#if items.length === 0}<tr><td colspan="10" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}
+				<div class="table-scroll"><table class="semesta-ticket-table"><thead><tr><th>Incident</th><th>Status</th><th>Workzone</th><th>Jenis</th><th>Usia</th><th>Reported Date</th><th>Booking</th><th>Resolved</th><th>Closed</th><th>Max TTR</th><th>Worklog</th><th>Actual Solution</th></tr></thead><tbody>
+					{#each items as item}<tr><td title={item.incident}><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td title={item.status}>{item.status}</td><td title={item.workzone.name}>{item.workzone.name}</td><td title={item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td>{formatAge(item)}</td><td>{formatDate(item.reportedAt)}</td><td>{formatDate(item.bookingAt)}</td><td>{formatDate(item.resolvedAt)}</td><td>{formatDate(item.closedAt)}</td><td>{formatDate(item.displayedMaxTtrAt)}</td><td class="long-text-cell" title={item.lastUpdatedWorkLog ?? ''}>{item.lastUpdatedWorkLog?.trim() || '—'}</td><td class="long-text-cell" title={item.actualSolution ?? ''}>{item.actualSolution?.trim() || '—'}</td></tr>{/each}
+					{#if items.length === 0}<tr><td colspan="12" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}
 				</tbody></table></div>
 				{#if page?.nextCursor}<div class="table-footer"><span>Menampilkan {items.length.toLocaleString('id-ID')} baris</span><button class="primary" onclick={loadMore} disabled={pageLoading}>{pageLoading ? 'Memuat…' : 'Muat berikutnya'}</button></div>{/if}
 			</section>
@@ -773,6 +773,22 @@
 	td { padding: 11px; color: var(--text); border-bottom: 1px solid var(--line); }
 	tbody tr:last-child td { border-bottom: 0; }
 	td a { color: var(--primary); text-decoration: none; font-weight: 650; }
+	.semesta-ticket-table { min-width: 1600px; table-layout: fixed; }
+	.semesta-ticket-table th:nth-child(1), .semesta-ticket-table td:nth-child(1) { width: 125px; }
+	.semesta-ticket-table th:nth-child(2), .semesta-ticket-table td:nth-child(2) { width: 100px; }
+	.semesta-ticket-table th:nth-child(3), .semesta-ticket-table td:nth-child(3) { width: 165px; }
+	.semesta-ticket-table th:nth-child(4), .semesta-ticket-table td:nth-child(4) { width: 125px; }
+	.semesta-ticket-table th:nth-child(5), .semesta-ticket-table td:nth-child(5) { width: 75px; }
+	.semesta-ticket-table th:nth-child(6), .semesta-ticket-table td:nth-child(6),
+	.semesta-ticket-table th:nth-child(7), .semesta-ticket-table td:nth-child(7),
+	.semesta-ticket-table th:nth-child(8), .semesta-ticket-table td:nth-child(8),
+	.semesta-ticket-table th:nth-child(9), .semesta-ticket-table td:nth-child(9),
+	.semesta-ticket-table th:nth-child(10), .semesta-ticket-table td:nth-child(10) { width: 135px; }
+	.semesta-ticket-table th:nth-child(11), .semesta-ticket-table td:nth-child(11),
+	.semesta-ticket-table th:nth-child(12), .semesta-ticket-table td:nth-child(12) { width: 260px; }
+	.semesta-ticket-table td:nth-child(1), .semesta-ticket-table td:nth-child(2),
+	.semesta-ticket-table td:nth-child(3), .semesta-ticket-table td:nth-child(4) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.semesta-ticket-table .long-text-cell { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; vertical-align: top; }
 	.cell-button { min-height: 32px; border: 0; border-radius: 5px; padding: 5px 8px; color: var(--primary); background: var(--surface-soft); font: inherit; font-weight: 700; cursor: pointer; }
 	.empty { padding: 22px 12px; color: var(--muted); text-align: center; }
 	.panel-heading,.table-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; }

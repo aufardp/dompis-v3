@@ -498,11 +498,16 @@
 			}
 			if (!response.ok) throw new Error('ticket_search_failed');
 			const result = await response.json() as {
-				items: Array<{ incident: string; lifecycle: string; operationalBucket: string }>;
+				items: Array<{ incident: string; lifecycle: string; operationalBucket: string; reportedAt: string | null; resolvedAt: string | null }>;
 				nextCursor: string | null;
 			};
 			const uniqueTicket = result.items.length === 1 && result.nextCursor === null ? result.items[0] : undefined;
 			if (uniqueTicket) {
+				if (uniqueTicket.lifecycle === 'closed' && !isJakartaToday(uniqueTicket.resolvedAt)) {
+					const semestaParameters = new URLSearchParams({ view: 'semesta', period: 'all', incident: uniqueTicket.incident });
+					await goto(`/reports?${semestaParameters.toString()}`);
+					return;
+				}
 				const target = bucketOptions.find((option) => option.value === uniqueTicket.operationalBucket);
 				const targetPath = target?.href ?? '/ticket-management';
 				const view = await resolveSearchView(uniqueTicket.incident, uniqueTicket.operationalBucket, uniqueTicket.lifecycle);
@@ -523,6 +528,18 @@
 		} catch {
 			filterNotice = 'Pencarian ticket lintas bucket belum dapat dijalankan.';
 		}
+	}
+
+	function isJakartaToday(value: string | null): boolean {
+		if (!value || !Number.isFinite(Date.parse(value))) return false;
+		const dateInJakarta = (date: Date): string => {
+			const parts = new Intl.DateTimeFormat('en-CA', {
+				timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
+			}).formatToParts(date);
+			const part = (type: 'year' | 'month' | 'day') => parts.find((entry) => entry.type === type)?.value ?? '';
+			return `${part('year')}-${part('month')}-${part('day')}`;
+		};
+		return dateInJakarta(new Date(value)) === dateInJakarta(new Date());
 	}
 
 	async function resolveSearchView(incident: string, foundBucket: string, lifecycle: string): Promise<TicketManagementView> {
