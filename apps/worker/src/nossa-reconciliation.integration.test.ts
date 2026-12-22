@@ -187,6 +187,29 @@ test('manual batch defers blocked requests without spending attempts and resumes
 		expect(await processOneNossaIncidentBatchItem(db, crypto.randomUUID(), Date.now(), async () => empty)).toBe(true);
 		const [resumed] = await db`SELECT attempts,status,error_code FROM sync_ingestion_batch_items WHERE batch_id=${batch.id}`;
 		expect(resumed).toEqual({ attempts: 2, status: 'not_found', error_code: null });
+
+		const [resumeBatch] = await db`INSERT INTO sync_ingestion_batches (created_by,request_id,request_hash,total_items,expires_at)
+			VALUES (${userId}::uuid,uuidv7(),decode(repeat('11',32),'hex'),1,now()+interval '1 hour') RETURNING id`;
+		await db`INSERT INTO sync_ingestion_batch_items(batch_id,incident,position) VALUES (${resumeBatch.id},'TEST-BATCH-RESUME',0)`;
+		const calls: string[] = [];
+		const closedTimeout: NossaSyncRunResult = { ...empty, scanState: 'failed', failureReason: 'transport_timeout',
+			telemetry: { ...empty.telemetry, httpSuccesses: 0, httpNetworkErrors: 1 } };
+		await processOneNossaIncidentBatchItem(db, worker, Date.now(), async ({ resource }) => {
+			calls.push(resource);
+			return resource === 'nossa' ? empty : closedTimeout;
+		});
+		expect(calls).toEqual(['nossa', 'nossa_closed']);
+		const [checkpoint] = await db`SELECT lookup_endpoint,status FROM sync_ingestion_batch_items WHERE batch_id=${resumeBatch.id}`;
+		expect(checkpoint).toEqual({ lookup_endpoint: 'nossa_closed', status: 'processing' });
+		await db`UPDATE sync_ingestion_batch_items SET lease_until=now() WHERE batch_id=${resumeBatch.id}`;
+		calls.length = 0;
+		await processOneNossaIncidentBatchItem(db, crypto.randomUUID(), Date.now(), async ({ resource }) => {
+			calls.push(resource);
+			return empty;
+		});
+		expect(calls).toEqual(['nossa_closed']);
+		const [completed] = await db`SELECT lookup_endpoint,status FROM sync_ingestion_batch_items WHERE batch_id=${resumeBatch.id}`;
+		expect(completed).toEqual({ lookup_endpoint: null, status: 'not_found' });
 	} finally {
 		if (userId) await db`DELETE FROM users WHERE id=${userId}::uuid`;
 		if (roleId) await db`DELETE FROM roles WHERE id=${roleId}::uuid`;

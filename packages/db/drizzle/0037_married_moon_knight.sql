@@ -1,0 +1,2 @@
+ALTER TABLE "sync_ingestion_batch_items" ADD COLUMN "lookup_endpoint" text DEFAULT 'nossa';--> statement-breakpoint
+ALTER TABLE "sync_ingestion_batch_items" ADD CONSTRAINT "sync_ingestion_batch_items_lookup_endpoint_check" CHECK ("sync_ingestion_batch_items"."lookup_endpoint" IN ('nossa','nossa_closed') OR "sync_ingestion_batch_items"."lookup_endpoint" IS NULL);

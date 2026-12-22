@@ -66,3 +66,7 @@ Tahap fallback Closed tersimpan di watch setelah Open selesai tanpa konfirmasi. 
 Lihat [rencana implementasi](../superpowers/plans/2026-12-21-nossa-catch-up.md) untuk kriteria penerimaan dan pengukuran produksi.
 
 Jadwal verifikasi tiket, status selesai, dan perubahan canonical dikomit dalam transaksi writer yang sama. Posisi gap disimpan setelah writer selesai. Jika proses berhenti di antara kedua langkah, window berstatus running dipulihkan setelah lima menit dan data diputar ulang melalui writer idempoten. Setiap rentang ambigu menyimpan waktu, run ID, dan sebabnya; parent window berstatus incomplete setelah rentang habis. Panel rekonsiliasi menampilkan progres/status/run ID per stream, sedangkan retry batch per incident tetap tersedia di **Tarik incident NOSSA**. Metrik exact lookup dipisahkan dari observasi polling agar ETA tidak memakai angka polling sebagai laju rekonsiliasi.
+
+### Retry lookup incident manual
+
+Batch manual menyimpan endpoint berikutnya untuk setiap incident. Jika `/nossa` memberi respons valid tanpa incident, antrean memajukan tahap ke `/nossa-closed` sebelum request berikutnya. Timeout atau kegagalan Closed mempertahankan tahap tersebut agar retry tidak mengulang request Open yang sudah dipastikan kosong. “Tidak ditemukan” tetap terminal hanya setelah kedua endpoint memberi respons valid tanpa hasil. Halaman batch menampilkan endpoint yang sedang diperiksa untuk incident yang sedang diproses.

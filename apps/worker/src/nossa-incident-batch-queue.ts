@@ -11,6 +11,7 @@ interface ClaimedItem {
 	readonly batchId: string;
 	readonly incident: string;
 	readonly attempts: number;
+	readonly lookupEndpoint: 'nossa' | 'nossa_closed' | null;
 }
 
 /** Expire stale work, claim at most one incident, and execute it outside all database transactions. */
@@ -23,8 +24,9 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 			ORDER BY i.created_at,i.position FOR UPDATE OF i SKIP LOCKED LIMIT 1
 		) UPDATE public.sync_ingestion_batch_items i SET status='processing',
 			lease_worker_id=${workerId}::uuid,lease_until=clock_timestamp()+(${leaseMilliseconds}::integer*interval '1 millisecond'),
+			error_code=NULL,
 			started_at=COALESCE(i.started_at,clock_timestamp()) FROM candidate c WHERE i.id=c.id
-			RETURNING i.id,i.batch_id AS "batchId",i.incident,i.attempts`;
+			RETURNING i.id,i.batch_id AS "batchId",i.incident,i.attempts,i.lookup_endpoint AS "lookupEndpoint"`;
 		if (!claim) return null;
 		await tx`UPDATE public.sync_ingestion_batches SET status='processing',started_at=COALESCE(started_at,clock_timestamp()) WHERE id=${claim.batchId}::uuid AND status='queued'`;
 		return claim;
@@ -38,7 +40,8 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 	let failureCode = 'exact_lookup_failed';
 	let bothEndpointsConfirmedMiss = true;
 	let attempts = 0;
-	for (const endpoint of ['nossa', 'nossa_closed'] as const) {
+	const endpoints = item.lookupEndpoint === 'nossa_closed' ? ['nossa_closed'] as const : ['nossa', 'nossa_closed'] as const;
+	for (const endpoint of endpoints) {
 		try {
 			const result = await lookup({ resource: endpoint, incident: item.incident });
 			attempts += result?.telemetry.upstreamAttempts ?? 0;
@@ -51,6 +54,12 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 				if (result.projected < 1) { failureCode = 'incident_projection_rejected'; break; }
 				selected = { result, endpoint };
 				break;
+			}
+			if (endpoint === 'nossa') {
+				// Persist a confirmed empty Open lookup so a Closed timeout does not
+				// make the next attempt spend another provider request on Open.
+				await database`UPDATE public.sync_ingestion_batch_items SET lookup_endpoint='nossa_closed'
+					WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid`;
 			}
 		} catch {
 			bothEndpointsConfirmedMiss = false;
@@ -125,7 +134,7 @@ async function finishItem(database: SQL, workerId: string, item: ClaimedItem, at
 	readonly runId: string | null; readonly outcome: 'inserted' | 'updated' | 'unchanged' | null; readonly errorCode: string | null;
 }): Promise<void> {
 	await database.begin(async (tx) => {
-		const updated = await tx`UPDATE public.sync_ingestion_batch_items SET status=${result.status},attempts=attempts+${attempts},lease_worker_id=NULL,lease_until=NULL,
+		const updated = await tx`UPDATE public.sync_ingestion_batch_items SET status=${result.status},attempts=attempts+${attempts},lookup_endpoint=NULL,lease_worker_id=NULL,lease_until=NULL,
 			source_endpoint=${result.endpoint},run_id=${result.runId}::uuid,outcome=${result.outcome},error_code=${result.errorCode},finished_at=clock_timestamp()
 			WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid RETURNING batch_id`;
 		if (updated.length !== 1) throw new Error('incident_batch_item_lease_lost');

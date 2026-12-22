@@ -2,7 +2,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { parseNossaIncidentBatchInput, type NossaIncidentBatchInputResult } from '@dompis/contracts';
 
-	type BatchItem = { incident: string; status: 'queued' | 'processing' | 'succeeded' | 'not_found' | 'failed' | 'expired'; attempts: number; sourceEndpoint: string | null; outcome: string | null; errorCode: string | null; startedAt: string | null; finishedAt: string | null };
+	type BatchItem = { incident: string; status: 'queued' | 'processing' | 'succeeded' | 'not_found' | 'failed' | 'expired'; attempts: number; lookupEndpoint: 'nossa' | 'nossa_closed' | null; sourceEndpoint: string | null; outcome: string | null; errorCode: string | null; startedAt: string | null; finishedAt: string | null };
 	type Batch = { id: string; requestId: string; status: string; totalItems: number; completedItems: number; succeededItems: number; notFoundItems: number; failedItems: number; expiredItems: number; createdAt: string; startedAt: string | null; finishedAt: string | null; expiresAt: string; duplicateCount: number; items: BatchItem[] };
 	type ApiError = { error?: string; invalid?: string[]; invalidCount?: number };
 	type Session = { userId: string; globalScope: boolean; permissions: string[] };
@@ -133,6 +133,12 @@
 		return ({ queued: 'Menunggu', processing: 'Diproses', succeeded: 'Berhasil', not_found: 'Tidak ditemukan', failed: 'Gagal', expired: 'Kedaluwarsa' } as Record<string, string>)[status] ?? status;
 	}
 
+	function lookupStage(item: BatchItem): string {
+		if (item.status !== 'processing') return '—';
+		const endpoint = item.lookupEndpoint === 'nossa_closed' ? 'NOSSA Closed' : 'NOSSA Open';
+		return item.errorCode ? `Menunggu retry · ${endpoint}` : `Memeriksa ${endpoint}`;
+	}
+
 	function formatTime(value: string | null): string {
 		if (!value) return '—';
 		return new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(new Date(value));
@@ -178,10 +184,10 @@
 					<div><strong>{batch.failedItems}</strong><span>Gagal</span></div>
 					<div><strong>{batch.expiredItems}</strong><span>Kedaluwarsa</span></div>
 				</div>
-				<p class="hint">Polling open/closed didahulukan. Batch menunggu saat sinkronisasi dijeda. Hasil exact lookup tidak mengubah checkpoint coverage.</p>
+				<p class="hint">Polling rutin didahulukan. Incident yang belum ditemukan di NOSSA Open diteruskan ke NOSSA Closed. Jika request timeout, retry melanjutkan dari endpoint yang belum terkonfirmasi. Timeout tidak dihitung sebagai “tidak ditemukan”.</p>
 				{#if batch.failedItems > 0}<button type="button" class="secondary" onclick={() => void retryFailed()} disabled={submitting}>Coba ulang yang gagal ({batch.failedItems})</button>{/if}
-				<div class="table-wrap"><table><thead><tr><th>Incident</th><th>Status</th><th>Sumber</th><th>Hasil</th><th>Percobaan</th></tr></thead>
-					<tbody>{#each batch.items as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{item.outcome ?? item.errorCode ?? '—'}</td><td>{item.attempts}</td></tr>{/each}</tbody>
+				<div class="table-wrap"><table><thead><tr><th>Incident</th><th>Status</th><th>Tahap pemeriksaan</th><th>Sumber</th><th>Hasil</th><th>Percobaan</th></tr></thead>
+					<tbody>{#each batch.items as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{lookupStage(item)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{item.outcome ?? item.errorCode ?? '—'}</td><td>{item.attempts}</td></tr>{/each}</tbody>
 				</table></div>
 			</section>
 		{/if}

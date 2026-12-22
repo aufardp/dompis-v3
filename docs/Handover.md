@@ -7309,3 +7309,12 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Rekonsiliasi memakai antrean dan prioritas polling yang sudah tersedia. Panel menampilkan waktu jatuh tempo tertua, konfirmasi CLOSED 24 jam, dan alasan penundaan menurut jumlah tiket. Belum ada snapshot historis untuk tren jumlah tiket jatuh tempo.
 - Pemeriksaan kepemilikan proses dan HTTPS tersedia sebagai skrip di `ops`. Pemantauan eksternal perlu dijadwalkan melalui layanan monitor di luar host. Hasil monitor dilihat di layanan tersebut.
 - Tidak ada migrasi. Test scheduler dan freshness lulus (14 test). Skrip lulus pemeriksaan sintaks dan simulasi kedua jalur, termasuk proses ganda dan readiness gagal. Verifikasi end-to-end di staging dan aktivasi production belum dilakukan.
+
+## 2026-12-22 — Lanjutkan retry batch incident dari endpoint yang belum terkonfirmasi
+
+- Batch tarik incident sebelumnya mengulang `/nossa` setelah respons Open valid kosong tetapi `/nossa-closed` timeout. Kolom `lookup_endpoint` menyimpan endpoint berikutnya per item; retry setelah timeout Closed langsung melanjutkan ke `/nossa-closed`, termasuk setelah worker restart.
+- Halaman **Tarik incident NOSSA** menampilkan tahap endpoint untuk item yang sedang berjalan dan menjelaskan bahwa timeout tidak dihitung sebagai “tidak ditemukan”. Status `not_found` tetap mensyaratkan respons valid kosong dari kedua endpoint.
+- Migration `0037_married_moon_knight.sql` menambah kolom tahap lookup dan constraint nilainya. Tidak mengubah data tiket atau pola akses API; deploy perlu menjalankan migration sebelum API/worker versi baru.
+- Regression integration test mencakup Open kosong → Closed timeout → retry langsung Closed → hasil kosong; memastikan Open tidak dipanggil ulang dan timeout tidak menjadi `not_found`.
+- Verifikasi: `bun run typecheck` dan `bun run build` lulus; `git diff --check` lulus. Svelte check/build memberi satu warning tidak terkait pada halaman login yang sudah berubah (`.caption-rule` tidak dipakai). Integration test belum berjalan karena PostgreSQL lokal tidak tersedia (`pg_isready`: `/tmp:5432 - no response`) dan `DOMPIS_TEST_DATABASE_NAME` tidak disetel. Tidak mengakses database produksi atau melakukan deploy.
+- File: `apps/worker/src/nossa-incident-batch-queue.ts`, `apps/worker/src/nossa-reconciliation.integration.test.ts`, `packages/db/src/schema.ts`, `packages/db/src/sync-ingestion-batches.ts`, migration 0037, `apps/web/src/routes/admin/nossa-ingestion/+page.svelte`, dokumen rekonsiliasi ini.

@@ -389,6 +389,8 @@ export const syncIngestionBatchItems = pgTable('sync_ingestion_batch_items', {
 	position: integer('position').notNull(),
 	status: text('status').notNull().default('queued'),
 	attempts: integer('attempts').notNull().default(0),
+	/** Next endpoint to check; `null` after the lookup reaches a terminal result. */
+	lookupEndpoint: text('lookup_endpoint').default('nossa'),
 	leaseWorkerId: uuid('lease_worker_id'),
 	leaseUntil: timestamptz('lease_until'),
 	sourceEndpoint: text('source_endpoint'),
@@ -404,6 +406,7 @@ export const syncIngestionBatchItems = pgTable('sync_ingestion_batch_items', {
 	check('sync_ingestion_batch_items_incident_check', sql`${table.incident} ~ '^[A-Z0-9_-]{1,32}$'`),
 	check('sync_ingestion_batch_items_status_check', sql`${table.status} IN ('queued','processing','succeeded','not_found','failed','expired')`),
 	check('sync_ingestion_batch_items_attempts_check', sql`${table.attempts} >= 0`),
+	check('sync_ingestion_batch_items_lookup_endpoint_check', sql`${table.lookupEndpoint} IN ('nossa','nossa_closed') OR ${table.lookupEndpoint} IS NULL`),
 	check('sync_ingestion_batch_items_lease_check', sql`(${table.status}='processing' AND ${table.leaseWorkerId} IS NOT NULL AND ${table.leaseUntil} IS NOT NULL) OR (${table.status}<>'processing' AND ${table.leaseWorkerId} IS NULL AND ${table.leaseUntil} IS NULL)`),
 	check('sync_ingestion_batch_items_outcome_check', sql`${table.outcome} IS NULL OR ${table.outcome} IN ('inserted','updated','unchanged')`),
 	check('sync_ingestion_batch_items_endpoint_check', sql`${table.sourceEndpoint} IS NULL OR ${table.sourceEndpoint} IN ('nossa','nossa_closed')`),
