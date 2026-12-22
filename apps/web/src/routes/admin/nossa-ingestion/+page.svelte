@@ -2,14 +2,18 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { parseNossaIncidentBatchInput, type NossaIncidentBatchInputResult } from '@dompis/contracts';
 
-	type BatchItem = { incident: string; status: 'queued' | 'processing' | 'succeeded' | 'not_found' | 'failed' | 'expired'; attempts: number; lookupEndpoint: 'nossa' | 'nossa_closed' | null; sourceEndpoint: string | null; outcome: string | null; errorCode: string | null; startedAt: string | null; finishedAt: string | null };
-	type Batch = { id: string; requestId: string; status: string; totalItems: number; completedItems: number; succeededItems: number; notFoundItems: number; failedItems: number; expiredItems: number; createdAt: string; startedAt: string | null; finishedAt: string | null; expiresAt: string; duplicateCount: number; items: BatchItem[] };
+	type BatchItem = { incident: string; status: 'queued' | 'processing' | 'succeeded' | 'not_found' | 'failed' | 'expired' | 'cancelled'; attempts: number; lookupEndpoint: 'nossa' | 'nossa_closed' | null; sourceEndpoint: string | null; outcome: string | null; errorCode: string | null; startedAt: string | null; finishedAt: string | null };
+	type Batch = { id: string; requestId: string; status: string; totalItems: number; completedItems: number; succeededItems: number; notFoundItems: number; failedItems: number; expiredItems: number; cancelledItems: number; createdAt: string; startedAt: string | null; finishedAt: string | null; expiresAt: string; cancelRequestedAt: string | null; duplicateCount: number; items: BatchItem[] };
+	type ActiveBatch = { id: string; requestId: string; status: string; totalItems: number; completedItems: number; createdAt: string };
+	type QueueSummary = { activeBatches: number; totalItems: number; completedItems: number; queuedItems: number; processingItems: number };
 	type ApiError = { error?: string; invalid?: string[]; invalidCount?: number };
 	type Session = { userId: string; globalScope: boolean; permissions: string[] };
 
 	let input = $state('');
 	let parsed = $derived<NossaIncidentBatchInputResult>(parseNossaIncidentBatchInput(input));
 	let batch = $state<Batch | null>(null);
+	let activeBatches = $state<ActiveBatch[]>([]);
+	let queueSummary = $state<QueueSummary | null>(null);
 	let requestId = $state('');
 	let submitting = $state(false);
 	let loading = $state(true);
@@ -17,10 +21,12 @@
 	let notice = $state('');
 	let noticeError = $state(false);
 	let refreshTimer: ReturnType<typeof setInterval> | undefined;
+	let queueRefreshTimer: ReturnType<typeof setInterval> | undefined;
+	let cancellingRequestId = $state('');
 	let storageKey = '';
 
 	onMount(() => { void initialize(); });
-	onDestroy(() => { if (refreshTimer) clearInterval(refreshTimer); });
+	onDestroy(() => { if (refreshTimer) clearInterval(refreshTimer); if (queueRefreshTimer) clearInterval(queueRefreshTimer); });
 
 	async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 		const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init });
@@ -49,16 +55,20 @@
 				}
 			} catch { /* Recovery is optional when browser storage is unavailable. */ }
 			if (requestId) await loadBatch(false);
+			await loadQueueSummary(false);
 			refreshTimer = setInterval(() => {
 				if (document.visibilityState === 'visible' && batch && !isTerminal(batch.status)) void loadBatch(false);
 			}, 5000);
+			queueRefreshTimer = setInterval(() => {
+				if (document.visibilityState === 'visible') void loadQueueSummary(false);
+			}, 10_000);
 		} catch {
 			notice = 'Sesi tidak aktif atau halaman belum dapat dimuat.';
 			noticeError = true;
 		} finally { loading = false; }
 	}
 
-	function isTerminal(status: string): boolean { return ['succeeded', 'partial', 'failed', 'expired'].includes(status); }
+	function isTerminal(status: string): boolean { return ['succeeded', 'partial', 'failed', 'expired', 'cancelled'].includes(status); }
 
 	async function csrfToken(): Promise<string> {
 		const response = await requestJson<{ csrfToken: string }>('/auth/csrf');
@@ -111,6 +121,37 @@
 		}
 	}
 
+	async function loadQueueSummary(showNotice = true): Promise<void> {
+		try {
+			const response = await requestJson<{ summary: QueueSummary; activeBatches: ActiveBatch[] }>('/api/admin/nossa/incident-batches/queue-summary');
+			queueSummary = response.summary;
+			activeBatches = response.activeBatches;
+		} catch {
+			if (showNotice) { notice = 'Progres antrean belum dapat dimuat.'; noticeError = true; }
+		}
+	}
+
+	async function cancelBatch(targetRequestId: string): Promise<void> {
+		if (!window.confirm('Batalkan sisa incident dalam batch ini? Request NOSSA yang sedang berjalan mungkin selesai lebih dahulu.')) return;
+		cancellingRequestId = targetRequestId;
+		try {
+			const token = await csrfToken();
+			const response = await requestJson<{ batch: Batch }>(`/api/admin/nossa/incident-batches/${encodeURIComponent(targetRequestId)}/cancel`, {
+				method: 'POST', headers: { 'x-csrf-token': token }
+			});
+			if (requestId === targetRequestId) batch = response.batch;
+			notice = response.batch.status === 'cancelled'
+				? 'Sisa antrean batch dibatalkan.'
+				: 'Pembatalan dicatat. Request yang sedang berjalan akan diselesaikan dahulu.';
+			noticeError = false;
+			await loadQueueSummary(false);
+		} catch (cause) {
+			notice = cause instanceof Error && cause.message === 'incident_batch_not_cancellable'
+				? 'Batch ini sudah selesai dan tidak dapat dibatalkan.' : 'Pembatalan belum berhasil. Muat status lalu coba lagi.';
+			noticeError = true;
+		} finally { cancellingRequestId = ''; }
+	}
+
 	async function retryFailed(): Promise<void> {
 		if (!batch) return;
 		const failed = batch.items.filter((item) => item.status === 'failed').map((item) => item.incident);
@@ -130,7 +171,7 @@
 	}
 
 	function statusLabel(status: string): string {
-		return ({ queued: 'Menunggu', processing: 'Diproses', succeeded: 'Berhasil', not_found: 'Tidak ditemukan', failed: 'Gagal', expired: 'Kedaluwarsa' } as Record<string, string>)[status] ?? status;
+		return ({ queued: 'Menunggu', processing: 'Diproses', cancelling: 'Menghentikan antrean', succeeded: 'Berhasil', not_found: 'Tidak ditemukan', failed: 'Gagal', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' } as Record<string, string>)[status] ?? status;
 	}
 
 	function lookupStage(item: BatchItem): string {
@@ -159,6 +200,22 @@
 	{:else if !allowed}<section class="panel alert" role="alert"><strong>Akses tidak tersedia</strong><p>Halaman ini hanya tersedia untuk superadmin global dengan izin sinkronisasi.</p></section>
 	{:else}
 		{#if notice}<p class:alert-text={noticeError} class="notice" role={noticeError ? 'alert' : 'status'}>{notice}</p>{/if}
+		<section class="panel queue-panel" aria-live="polite">
+			<div class="result-heading"><div><h2>Progres antrean</h2><p class="hint">Polling rutin tetap didahulukan. Pembatalan menghentikan incident yang belum mulai.</p></div></div>
+			{#if queueSummary}
+				{#if queueSummary.activeBatches > 0}
+					<p class="queue-status"><strong>{queueSummary.processingItems}</strong> sedang diperiksa dari <strong>{queueSummary.totalItems}</strong> incident aktif · <strong>{queueSummary.queuedItems}</strong> mengantre · <strong>{queueSummary.completedItems}</strong> selesai.</p>
+				{:else}<p class="queue-status">Tidak ada penarikan incident yang sedang berjalan.</p>{/if}
+				{#if activeBatches.length > 0}
+					<h3>Batch aktif Anda</h3>
+					<ul class="active-batches">{#each activeBatches as active (active.requestId)}
+						<li><div><strong>{active.totalItems} incident</strong><span>{statusLabel(active.status)} · {active.completedItems}/{active.totalItems} selesai · dibuat {formatTime(active.createdAt)}</span></div>
+							<button type="button" class="secondary cancel-button" onclick={() => void cancelBatch(active.requestId)} disabled={cancellingRequestId !== '' || active.status === 'cancelling'}>{cancellingRequestId === active.requestId ? 'Mengirim…' : active.status === 'cancelling' ? 'Menghentikan…' : 'Batalkan sisa'}</button>
+						</li>
+					{/each}</ul>
+				{/if}
+			{:else}<p class="queue-status">Memuat progres antrean…</p>{/if}
+		</section>
 		<section class="panel">
 			<h2>Daftar incident</h2>
 			<p class="hint">Maksimal 200 incident unik. Pisahkan dengan baris baru, spasi, koma, atau titik koma. ID mengikuti format NOSSA v3 (1–32 karakter A–Z, angka, garis bawah, atau strip).</p>
@@ -171,7 +228,7 @@
 			</div>
 			<div class="actions">
 				<button type="button" class="primary" onclick={() => void submitCurrent()} disabled={!parsed.ok || submitting}>{submitting ? 'Mengirim…' : 'Tarik incident'}</button>
-				{#if requestId}<button type="button" class="secondary" onclick={() => void resumeRequest()} disabled={!parsed.ok || submitting}>Lanjutkan pengiriman</button>{/if}
+					{#if requestId && (!batch || !isTerminal(batch.status))}<button type="button" class="secondary" onclick={() => void resumeRequest()} disabled={!parsed.ok || submitting}>Lanjutkan pengiriman</button>{/if}
 				<button type="button" class="secondary" onclick={startNew} disabled={submitting}>Daftar baru</button>
 			</div>
 		</section>
@@ -184,8 +241,9 @@
 					<div><strong>{batch.notFoundItems}</strong><span>Tidak ditemukan</span></div>
 					<div><strong>{batch.failedItems}</strong><span>Gagal</span></div>
 					<div><strong>{batch.expiredItems}</strong><span>Kedaluwarsa</span></div>
+					<div><strong>{batch.cancelledItems}</strong><span>Dibatalkan</span></div>
 				</div>
-				<p class="hint">Polling rutin didahulukan. Incident yang belum ditemukan di NOSSA Open diteruskan ke NOSSA Closed. Jika request timeout, retry melanjutkan dari endpoint yang belum terkonfirmasi. Timeout tidak dihitung sebagai “tidak ditemukan”.</p>
+				<p class="hint">Polling rutin didahulukan. Incident yang belum ditemukan di NOSSA Open diteruskan ke NOSSA Closed. Jika request timeout, retry melanjutkan dari endpoint yang belum terkonfirmasi. Timeout tidak dihitung sebagai “tidak ditemukan”. Incident yang sedang dalam request saat pembatalan mungkin tetap selesai.</p>
 				{#if batch.failedItems > 0}<button type="button" class="secondary" onclick={() => void retryFailed()} disabled={submitting}>Coba ulang yang gagal ({batch.failedItems})</button>{/if}
 				<div class="table-wrap"><table><thead><tr><th>Incident</th><th>Status</th><th>Tahap pemeriksaan</th><th>Sumber</th><th>Hasil</th><th>Percobaan</th></tr></thead>
 					<tbody>{#each batch.items as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{lookupStage(item)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{item.errorCode === 'review_page_budget' ? 'Hasil sebagian · masih ada halaman lanjutan' : item.outcome ?? item.errorCode ?? '—'}</td><td>{item.attempts}</td></tr>{/each}</tbody>
@@ -216,10 +274,12 @@
 	button:disabled { opacity: .5; cursor: not-allowed; }
 	.primary { border: 1px solid var(--primary-deep); color: #fff; background: var(--primary); }.secondary { border: 1px solid var(--line); color: var(--text); background: var(--surface); }
 	.notice { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; color: var(--status-open); background: var(--surface); font-size: 13px; }.alert,.alert-text { color: var(--danger-text); }.alert p { margin-bottom: 0; }
+	.queue-panel h2 { margin-bottom: 5px; }.queue-panel .hint { margin-bottom: 0; }.queue-status { margin: 14px 0 0; color: var(--text); font-size: 13px; line-height: 1.55; }.queue-status strong { font-variant-numeric: tabular-nums; }
+	.queue-panel h3 { margin: 18px 0 8px; font-size: 13px; }.active-batches { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }.active-batches li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }.active-batches li > div { display: grid; gap: 3px; min-width: 0; }.active-batches strong { font-size: 12px; }.active-batches span { color: var(--muted); font-size: 11px; }.cancel-button { flex: 0 0 auto; }
 	.state { padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--line)); border-radius: 99px; color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, var(--surface)); font-size: 12px; font-weight: 700; }
-	.summary { display: grid; grid-template-columns: repeat(5, minmax(100px, 1fr)); gap: 9px; margin: 20px 0 16px; }
+	.summary { display: grid; grid-template-columns: repeat(6, minmax(90px, 1fr)); gap: 9px; margin: 20px 0 16px; }
 	.summary div { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }.summary strong { font-size: 18px; }.summary span { color: var(--muted); font-size: 11px; }
 	.table-wrap { max-height: 520px; margin-top: 16px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 	table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }th,td { padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }th { position: sticky; top: 0; color: var(--muted); background: var(--surface-soft); font-weight: 650; }tbody tr:last-child td { border-bottom: 0; }
-	@media (max-width: 650px) { .ingestion-page { width: min(100% - 28px, 1180px); padding-top: 26px; }.page-heading { align-items: flex-start; flex-direction: column; }.panel { padding: 17px; }.summary { grid-template-columns: repeat(2, 1fr); }.result-heading { align-items: flex-start; }.table-wrap { max-height: 60vh; } }
+	@media (max-width: 650px) { .ingestion-page { width: min(100% - 28px, 1180px); padding-top: 26px; }.page-heading { align-items: flex-start; flex-direction: column; }.panel { padding: 17px; }.summary { grid-template-columns: repeat(2, 1fr); }.result-heading { align-items: flex-start; }.table-wrap { max-height: 60vh; }.active-batches li { align-items: flex-start; flex-direction: column; }.cancel-button { width: 100%; } }
 </style>

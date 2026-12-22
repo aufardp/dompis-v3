@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import { appendAuditEvent } from './audit';
 import * as schema from './schema';
 
 type Db = BunSQLDatabase<typeof schema>;
-type BatchStatus = 'queued' | 'processing' | 'succeeded' | 'partial' | 'failed' | 'expired';
-type ItemStatus = 'queued' | 'processing' | 'succeeded' | 'not_found' | 'failed' | 'expired';
+type BatchStatus = 'queued' | 'processing' | 'cancelling' | 'succeeded' | 'partial' | 'failed' | 'expired' | 'cancelled';
+type ItemStatus = 'queued' | 'processing' | 'succeeded' | 'not_found' | 'failed' | 'expired' | 'cancelled';
+const activeBatchStatuses = ['queued', 'processing', 'cancelling'] as const;
 
 export interface IncidentBatchItemView {
 	readonly incident: string;
@@ -30,10 +31,12 @@ export interface IncidentBatchView {
 	readonly notFoundItems: number;
 	readonly failedItems: number;
 	readonly expiredItems: number;
+	readonly cancelledItems: number;
 	readonly createdAt: Date;
 	readonly startedAt: Date | null;
 	readonly finishedAt: Date | null;
 	readonly expiresAt: Date;
+	readonly cancelRequestedAt: Date | null;
 	readonly duplicateCount: number;
 	readonly items: readonly IncidentBatchItemView[];
 }
@@ -51,8 +54,9 @@ function projectBatch(batch: typeof schema.syncIngestionBatches.$inferSelect, it
 		id: batch.id, requestId: batch.requestId, status: batch.status as BatchStatus,
 		totalItems: batch.totalItems, completedItems: batch.completedItems, succeededItems: batch.succeededItems,
 		notFoundItems: batch.notFoundItems, failedItems: batch.failedItems, expiredItems: batch.expiredItems,
+		cancelledItems: batch.cancelledItems,
 		createdAt: batch.createdAt, startedAt: batch.startedAt, finishedAt: batch.finishedAt,
-		expiresAt: batch.expiresAt, duplicateCount,
+		expiresAt: batch.expiresAt, cancelRequestedAt: batch.cancelRequestedAt, duplicateCount,
 		items: items.map((item) => ({ incident: item.incident, status: item.status as ItemStatus,
 			attempts: item.attempts, lookupEndpoint: item.status === 'processing' ? item.lookupEndpoint : null,
 			sourceEndpoint: item.sourceEndpoint, outcome: item.outcome,
@@ -107,4 +111,87 @@ export async function createOrResumeIncidentBatch(db: Db, input: {
 
 export function getIncidentBatchForCreator(db: Db, creatorId: string, requestId: string) {
 	return readBatch(db, creatorId, requestId, 0);
+}
+
+export interface IncidentActiveBatchSummary {
+	readonly id: string;
+	readonly requestId: string;
+	readonly status: BatchStatus;
+	readonly totalItems: number;
+	readonly completedItems: number;
+	readonly createdAt: Date;
+}
+
+export interface IncidentQueueSummary {
+	readonly activeBatches: number;
+	readonly totalItems: number;
+	readonly completedItems: number;
+	readonly queuedItems: number;
+	readonly processingItems: number;
+}
+
+export async function listActiveIncidentBatchesForCreator(db: Db, creatorId: string): Promise<readonly IncidentActiveBatchSummary[]> {
+	const batches = await db.select({ id: schema.syncIngestionBatches.id, requestId: schema.syncIngestionBatches.requestId,
+		status: schema.syncIngestionBatches.status, totalItems: schema.syncIngestionBatches.totalItems,
+		completedItems: schema.syncIngestionBatches.completedItems, createdAt: schema.syncIngestionBatches.createdAt })
+		.from(schema.syncIngestionBatches)
+		.where(and(eq(schema.syncIngestionBatches.createdBy, creatorId), inArray(schema.syncIngestionBatches.status, activeBatchStatuses)))
+		.orderBy(asc(schema.syncIngestionBatches.createdAt)).limit(50);
+	return batches.map((batch) => ({ ...batch, status: batch.status as BatchStatus }));
+}
+
+/** Queue-level counts expose no incident IDs and include every active batch. */
+export async function getIncidentQueueSummary(db: Db): Promise<IncidentQueueSummary> {
+	const [summary] = await db.select({
+		activeBatches: sql<number>`count(DISTINCT ${schema.syncIngestionBatches.id})::int`,
+		totalItems: sql<number>`count(${schema.syncIngestionBatchItems.id})::int`,
+		completedItems: sql<number>`count(${schema.syncIngestionBatchItems.id}) FILTER (WHERE ${schema.syncIngestionBatchItems.status} IN ('succeeded','not_found','failed','expired','cancelled'))::int`,
+		queuedItems: sql<number>`count(${schema.syncIngestionBatchItems.id}) FILTER (WHERE ${schema.syncIngestionBatchItems.status}='queued')::int`,
+		processingItems: sql<number>`count(${schema.syncIngestionBatchItems.id}) FILTER (WHERE ${schema.syncIngestionBatchItems.status}='processing')::int`
+	}).from(schema.syncIngestionBatches).leftJoin(schema.syncIngestionBatchItems,
+		eq(schema.syncIngestionBatchItems.batchId, schema.syncIngestionBatches.id))
+		.where(inArray(schema.syncIngestionBatches.status, activeBatchStatuses));
+	return { activeBatches: summary?.activeBatches ?? 0, totalItems: summary?.totalItems ?? 0,
+		completedItems: summary?.completedItems ?? 0, queuedItems: summary?.queuedItems ?? 0,
+		processingItems: summary?.processingItems ?? 0 };
+}
+
+export class IncidentBatchNotCancellableError extends Error {
+	constructor() { super('incident_batch_not_cancellable'); }
+}
+
+/** Cancel queued items; an already claimed provider request may finish before the batch closes. */
+export async function cancelIncidentBatchForCreator(db: Db, input: {
+	readonly creatorId: string;
+	readonly requestId: string;
+	readonly auditRequestId: string;
+}): Promise<IncidentBatchView> {
+	return db.transaction(async (tx) => {
+		const [batch] = await tx.select().from(schema.syncIngestionBatches).where(and(
+			eq(schema.syncIngestionBatches.createdBy, input.creatorId),
+			eq(schema.syncIngestionBatches.requestId, input.requestId)
+		)).for('update').limit(1);
+		if (!batch) throw new IncidentBatchNotCancellableError();
+		if (batch.status === 'cancelled' || batch.status === 'cancelling') {
+			const current = await readBatch(tx, input.creatorId, input.requestId, 0);
+			if (!current) throw new IncidentBatchNotCancellableError();
+			return current;
+		}
+		if (batch.status !== 'queued' && batch.status !== 'processing') throw new IncidentBatchNotCancellableError();
+
+		const cancelledAt = new Date();
+		const [processing] = await tx.select({ id: schema.syncIngestionBatchItems.id }).from(schema.syncIngestionBatchItems)
+			.where(and(eq(schema.syncIngestionBatchItems.batchId, batch.id), eq(schema.syncIngestionBatchItems.status, 'processing')))
+			.limit(1);
+		await tx.update(schema.syncIngestionBatches).set({
+			status: 'cancelling', cancelRequestedAt: batch.cancelRequestedAt ?? cancelledAt,
+			finishedAt: null
+		}).where(eq(schema.syncIngestionBatches.id, batch.id));
+		await appendAuditEvent(tx, { actorId: input.creatorId, action: 'sync.incident_batch_cancelled',
+			targetId: batch.id, requestId: input.auditRequestId,
+			metadata: { inFlightItem: Boolean(processing) } });
+		const current = await readBatch(tx, input.creatorId, input.requestId, 0);
+		if (!current) throw new IncidentBatchNotCancellableError();
+		return current;
+	});
 }

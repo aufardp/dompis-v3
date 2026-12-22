@@ -370,6 +370,9 @@ export const syncIngestionBatches = pgTable('sync_ingestion_batches', {
 	notFoundItems: integer('not_found_items').notNull().default(0),
 	failedItems: integer('failed_items').notNull().default(0),
 	expiredItems: integer('expired_items').notNull().default(0),
+	cancelledItems: integer('cancelled_items').notNull().default(0),
+	/** Stops new items from starting while the current provider call settles. */
+	cancelRequestedAt: timestamptz('cancel_requested_at'),
 	createdAt: timestamptz('created_at').notNull().defaultNow(),
 	startedAt: timestamptz('started_at'),
 	finishedAt: timestamptz('finished_at'),
@@ -378,10 +381,10 @@ export const syncIngestionBatches = pgTable('sync_ingestion_batches', {
 }, (table) => [
 	unique('sync_ingestion_batches_creator_request_unique').on(table.createdBy, table.requestId),
 	check('sync_ingestion_batches_hash_length_check', sql`octet_length(${table.requestHash})=32`),
-	check('sync_ingestion_batches_status_check', sql`${table.status} IN ('queued','processing','succeeded','partial','failed','expired')`),
+	check('sync_ingestion_batches_status_check', sql`${table.status} IN ('queued','processing','cancelling','succeeded','partial','failed','expired','cancelled')`),
 	check('sync_ingestion_batches_total_check', sql`${table.totalItems} BETWEEN 1 AND 200`),
-	check('sync_ingestion_batches_counters_check', sql`${table.completedItems} BETWEEN 0 AND ${table.totalItems} AND ${table.succeededItems} >= 0 AND ${table.notFoundItems} >= 0 AND ${table.failedItems} >= 0 AND ${table.expiredItems} >= 0 AND ${table.completedItems}=${table.succeededItems}+${table.notFoundItems}+${table.failedItems}+${table.expiredItems}`),
-	check('sync_ingestion_batches_terminal_check', sql`(${table.status} IN ('queued','processing') AND ${table.finishedAt} IS NULL) OR (${table.status} IN ('succeeded','partial','failed','expired') AND ${table.finishedAt} IS NOT NULL)`),
+	check('sync_ingestion_batches_counters_check', sql`${table.completedItems} BETWEEN 0 AND ${table.totalItems} AND ${table.succeededItems} >= 0 AND ${table.notFoundItems} >= 0 AND ${table.failedItems} >= 0 AND ${table.expiredItems} >= 0 AND ${table.cancelledItems} >= 0 AND ${table.completedItems}=${table.succeededItems}+${table.notFoundItems}+${table.failedItems}+${table.expiredItems}+${table.cancelledItems}`),
+	check('sync_ingestion_batches_terminal_check', sql`(${table.status} IN ('queued','processing','cancelling') AND ${table.finishedAt} IS NULL) OR (${table.status} IN ('succeeded','partial','failed','expired','cancelled') AND ${table.finishedAt} IS NOT NULL)`),
 	index('sync_ingestion_batches_creator_created').on(table.createdBy, table.createdAt.desc()),
 	index('sync_ingestion_batches_expiry').on(table.expiresAt).where(sql`${table.itemsPurgedAt} IS NULL`)
 ]);
@@ -408,7 +411,7 @@ export const syncIngestionBatchItems = pgTable('sync_ingestion_batch_items', {
 	unique('sync_ingestion_batch_items_batch_incident_unique').on(table.batchId, table.incident),
 	unique('sync_ingestion_batch_items_batch_position_unique').on(table.batchId, table.position),
 	check('sync_ingestion_batch_items_incident_check', sql`${table.incident} ~ '^[A-Z0-9_-]{1,32}$'`),
-	check('sync_ingestion_batch_items_status_check', sql`${table.status} IN ('queued','processing','succeeded','not_found','failed','expired')`),
+	check('sync_ingestion_batch_items_status_check', sql`${table.status} IN ('queued','processing','succeeded','not_found','failed','expired','cancelled')`),
 	check('sync_ingestion_batch_items_attempts_check', sql`${table.attempts} >= 0`),
 	check('sync_ingestion_batch_items_lookup_endpoint_check', sql`${table.lookupEndpoint} IN ('nossa','nossa_closed') OR ${table.lookupEndpoint} IS NULL`),
 	check('sync_ingestion_batch_items_lease_check', sql`(${table.status}='processing' AND ${table.leaseWorkerId} IS NOT NULL AND ${table.leaseUntil} IS NOT NULL) OR (${table.status}<>'processing' AND ${table.leaseWorkerId} IS NULL AND ${table.leaseUntil} IS NULL)`),
