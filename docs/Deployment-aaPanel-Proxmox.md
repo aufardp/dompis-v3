@@ -225,3 +225,23 @@ Pantau `journalctl -u dompis-api` dan log Nginx aaPanel. Log aplikasi menyimpan 
 - [ ] Handover dan keputusan owner/DBA/security mencatat bukti cutover.
 
 Jangan tandai deployment sebagai production-ready hanya karena frontend bisa dibuka atau `/health/live` mengembalikan sukses.
+
+## Pemeriksaan operasional Sinkronisasi NOSSA
+
+Di host aplikasi, gunakan systemd sebagai pengelola proses API dan worker. Sebelum memindahkan proses dari aaPanel, jadwalkan waktu pemeliharaan dan hentikan entri API atau worker di aaPanel sesuai prosedur host. Pertahankan konfigurasi situs dan proxy Nginx. Setelah kedua unit systemd aktif, jalankan dari checkout deploy:
+
+```sh
+sudo bash ops/check-sync-host.sh
+```
+
+Pemeriksaan gagal jika proses cocok lebih dari satu, PID berbeda dari MainPID unit, atau listener API dimiliki proses lain. Set `DOMPIS_APP_ROOT` dan `DOMPIS_API_PORT` untuk instalasi dengan path atau port berbeda. Halaman admin menampilkan heartbeat. Pemeriksaan asal proses tetap dilakukan di host.
+
+Siapkan monitor pada host terpisah dengan akses ke HTTPS publik. Jadwalkan pemeriksaan berikut setiap menit. Atur peringatan setelah tiga pemeriksaan berturut-turut gagal, dan notifikasi saat pemeriksaan berhasil kembali. Gunakan kanal notifikasi layanan monitor.
+
+```sh
+bash ops/check-public-health.sh https://dops.telkomakses-area3.id
+```
+
+Skrip memeriksa halaman HTML frontend, respons API hidup, dan respons API siap. Exit 0 berarti ketiganya sesuai. Exit 1 berarti setidaknya satu gagal. Status eksekusi disimpan di layanan monitor, sedangkan halaman Sinkronisasi menyediakan panduan pemasangannya. Di staging, verifikasi kegagalan proxy, API dan database secara terpisah, lalu konfirmasi alert pulih.
+
+Untuk 401, pastikan environment proses worker sudah benar, buka gate dari Admin → Sinkronisasi, lalu lanjutkan polling bila dijeda. Tunggu hasil polling open dan closed setelah waktu pemulihan. Jika 401 terulang, catat jam dan stream untuk penelusuran provider. Verifikasi dua stream membuktikan polling kembali diterima, sementara catatan cakupan menjelaskan apakah seluruh data berhasil dipindai.

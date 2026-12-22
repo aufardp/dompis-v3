@@ -7289,3 +7289,23 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Tidak mengubah status gate atau polling di database dan tidak melakukan deploy. Perlu deploy API dan frontend sebelum tombol muncul di server.
 - Verifikasi: typecheck/build belum dijalankan pada sesi ini.
 - File: `apps/api/src/sync-alerts.ts`, `apps/web/src/routes/admin/sync/+page.svelte`, dan Handover ini.
+
+## 2026-12-22 — Tetap kirim alert saat gate autentikasi terkunci
+
+- Kondisi `auth_paused` kini dipantau terpisah dari polling enabled. Jika gate tertahan oleh 401, alert tetap aktif ketika polling dijeda, sementara alert keterlambatan polling tetap hanya berlaku saat polling aktif.
+- Ini membantu operator melihat gate yang tersimpan terkunci dan memulihkannya tanpa harus menyalakan polling terlebih dahulu.
+- Perlu deploy API untuk mengaktifkan perubahan ini. Belum mengubah konfigurasi atau data produksi.
+- Verifikasi typecheck belum dijalankan untuk perubahan lanjutan ini.
+- File: `apps/api/src/sync-alerts.ts` dan Handover ini.
+
+## Rancangan panel operasional Sinkronisasi NOSSA
+
+- Rancangan lima perbaikan operasional dicatat di [Sync-Operations-Design.md](synchronization/Sync-Operations-Design.md). Mencakup alert gate saat polling dijeda, kepemilikan proses, panduan pemulihan 401, kapasitas rekonsiliasi, dan monitor eksternal.
+- Perubahan ini berupa dokumentasi rancangan. Skenario penerimaan dicatat untuk implementasi.
+
+### Implementasi panel operasional
+
+- Form pemulihan pindah ke ringkasan halaman. Gate dan audit diperbarui dalam satu transaksi. API admin menampilkan cooldown dan verifikasi polling Open/Closed dari run yang dimulai setelah audit pembukaan gate. Alert autentikasi dan heartbeat tetap diperiksa ketika polling dijeda jika Telegram aktif.
+- Rekonsiliasi memakai antrean dan prioritas polling yang sudah tersedia. Panel menampilkan waktu jatuh tempo tertua, konfirmasi CLOSED 24 jam, dan alasan penundaan menurut jumlah tiket. Belum ada snapshot historis untuk tren jumlah tiket jatuh tempo.
+- Pemeriksaan kepemilikan proses dan HTTPS tersedia sebagai skrip di `ops`. Pemantauan eksternal perlu dijadwalkan melalui layanan monitor di luar host. Hasil monitor dilihat di layanan tersebut.
+- Tidak ada migrasi. Test scheduler dan freshness lulus (14 test). Skrip lulus pemeriksaan sintaks dan simulasi kedua jalur, termasuk proses ganda dan readiness gagal. Verifikasi end-to-end di staging dan aktivasi production belum dilakukan.

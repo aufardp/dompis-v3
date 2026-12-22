@@ -48,11 +48,12 @@
 	type ApiError = { error?: string };
 	type AlertState = { alertKey: string; active: boolean; firstDetectedAt: string | null; lastNotifiedAt: string | null; lastAttemptAt: string | null; lastDeliveryErrorCode: string | null };
 	type AlertSettings = { enabled: boolean; telegramChatId: string; openStaleMinutes: number; closedStaleMinutes: number; workerStaleSeconds: number; repeatMinutes: number; updatedAt: string };
-	type AlertResponse = { settings: AlertSettings; telegramConfigured: boolean; tokenStatus?: 'missing' | 'invalid' | 'configured'; authGatePaused: boolean; states: AlertState[] };
+	type AuthRecovery = { openedAt: string; open: string | null; closed: string | null };
+	type AlertResponse = { settings: AlertSettings; telegramConfigured: boolean; tokenStatus?: 'missing' | 'invalid' | 'configured'; authGatePaused: boolean | null; circuitUntil: string | null; authRecovery: AuthRecovery | null; states: AlertState[] };
 
 	type Reconciliation = {
 		enabled: boolean; seedComplete: boolean; due: number; unverified: number; completed: number;
-		oldestVerifiedAt: string | null; verifiedLastHour: number; reconciledLastHour: number; completedLastHour: number;
+		oldestVerifiedAt: string | null; verifiedLastHour: number; reconciledLastHour: number; completedLastHour: number; completedLastDay: number; oldestDueAt: string | null;
 		deferred: { reason: string; count: number }[];
 		gaps: { stream: string; startAt: string; endAt: string; cursorAt: string; unresolved: number; state: string; lastRunId: string | null }[];
 	};
@@ -129,6 +130,7 @@
 		return typeof summary.inserted === 'string' && Array.isArray(response.recentRuns);
 	}
 
+	const pollingStreams = ['open', 'closed'] as const;
 	let isLoading = $state(true);
 	let isSaving = $state(false);
 	let hasPermission = $state(false);
@@ -140,7 +142,12 @@
 	let currentPassword = $state('');
 	let alertSettings = $state<AlertSettings>({ enabled: false, telegramChatId: '', openStaleMinutes: 10, closedStaleMinutes: 15, workerStaleSeconds: 90, repeatMinutes: 30, updatedAt: '' });
 	let alertStates = $state<AlertState[]>([]);
-	let authGatePaused = $state(false);
+	let authGatePaused = $state<boolean | null>(null);
+	let authRecovery = $state<AuthRecovery | null>(null);
+	let circuitUntil = $state<string | null>(null);
+	let circuitCoolingDown = $derived(circuitUntil !== null && Date.parse(circuitUntil) > Date.parse(status?.asOf ?? ''));
+	let recoveryMessage = $state('');
+	let confirmGateRecovery = $state(false);
 	let telegramConfigured = $state(false);
 	let tokenLabel = $state('Menunggu respons API');
 	let editingAlerts = $state(false);
@@ -223,9 +230,14 @@
 			if (!editingAlerts) alertSettings = response.settings;
 			tokenLabel = response.telegramConfigured ? 'Tersedia di environment API' : response.tokenStatus === 'invalid' ? 'Token terbaca, tetapi formatnya tidak valid' : response.tokenStatus === 'missing' ? 'Proses API belum membaca token' : 'Token belum terdeteksi atau formatnya tidak valid';
 			alertStates = response.states;
-			authGatePaused = response.authGatePaused;
+			authGatePaused = response.authGatePaused ?? null;
+			authRecovery = response.authRecovery ?? null;
+			circuitUntil = response.circuitUntil ?? null;
 			telegramConfigured = response.telegramConfigured;
 		} catch {
+			authGatePaused = null;
+			authRecovery = null;
+			circuitUntil = null;
 			tokenLabel = 'Status token belum dapat diperiksa';
 			alertMessage = 'Status alert belum tersedia. Pastikan migrasi monitoring sudah diterapkan lalu muat ulang.';
 			alertTone = 'error';
@@ -265,17 +277,22 @@
 	}
 
 	async function recoverAuthGate(): Promise<void> {
-		if (alertBusy || !recoverPassword) return;
+		if (alertBusy || !recoverPassword || !confirmGateRecovery || authGatePaused !== true) return;
 		alertBusy = true;
+		recoveryMessage = '';
 		try {
 			const token = await csrfToken();
 			await requestJson('/api/admin/sync-alerts/recover-auth', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': token }, body: JSON.stringify({ currentPassword: recoverPassword }) });
-			alertTone = 'success'; alertMessage = 'Gate autentikasi dibuka. Jika credential upstream masih salah, gate akan terkunci kembali saat request ditolak.';
+			recoveryMessage = 'Gate autentikasi dibuka. Hasil pemulihan diperiksa melalui polling rutin.';
+			confirmGateRecovery = false;
 			recoverPassword = '';
 			await loadControl(); await loadAlerts();
 		} catch (cause) {
-			alertTone = 'error';
-			alertMessage = cause instanceof Error && cause.message === 'reauthentication_required' ? 'Password superadmin tidak cocok.' : cause instanceof Error && cause.message === 'auth_gate_not_recoverable' ? 'Gate tidak sedang terkunci atau masih ada lease request aktif.' : 'Gate belum berhasil dipulihkan. Coba lagi setelah request aktif selesai.';
+			recoveryMessage = cause instanceof Error && cause.message === 'reauthentication_required'
+				? 'Password superadmin tidak cocok.'
+				: cause instanceof Error && cause.message === 'auth_gate_not_recoverable'
+					? 'Gate sudah terbuka atau masih menunggu request aktif selesai. Muat ulang status sebelum mencoba lagi.'
+					: 'Gate belum berhasil dibuka. Muat ulang halaman lalu coba lagi.';
 		} finally { alertBusy = false; }
 	}
 
@@ -375,11 +392,6 @@
 	}
 	function streamLabel(stream: string): string { return stream === 'open' ? 'Open' : stream === 'closed' ? 'Closed' : stream; }
 
-	function statusLabel(value: SyncControlResponse['pollingStatus']): string {
-		if (value === 'disconnected') return 'Worker tidak terhubung';
-		if (value === 'running') return 'Polling berjalan';
-		return 'Polling dijeda';
-	}
 
 	function runLabel(value: LatestRun['status']): string {
 		if (value === 'succeeded') return 'Sukses';
@@ -398,7 +410,7 @@
 <main class="sync-page">
 	<section class="page-heading">
 		<div><h1>Sinkronisasi NOSSA</h1><p>Atur polling ticket dan pantau siklus sinkronisasi terbaru.</p></div>
-		<button class="refresh-button" type="button" onclick={() => void loadControl()} disabled={isLoading || isSaving} aria-label="Muat ulang status">Muat ulang</button>
+		<button class="refresh-button" type="button" onclick={() => void Promise.all([loadControl(), loadAlerts(), loadReconciliation()])} disabled={isLoading || isSaving} aria-label="Muat ulang status">Muat ulang</button>
 	</section>
 
 	{#if isLoading}
@@ -409,9 +421,55 @@
 		{#if pageMessage}<p class:message-error={messageTone === 'error'} class:message-success={messageTone === 'success'} class="message" role={messageTone === 'error' ? 'alert' : 'status'}>{pageMessage}</p>{/if}
 		<section class="status-strip" aria-label="Status worker">
 			<div class="status-primary"><span class:state-running={status.pollingStatus === 'running'} class:state-paused={status.pollingStatus === 'paused'} class:state-offline={status.pollingStatus === 'disconnected'} class="status-dot"></span>
-				<div><strong>{statusLabel(status.pollingStatus)}</strong><p>{#if status.worker.connected}Heartbeat {status.worker.heartbeatAgeSeconds ?? 0} detik lalu{:else}Tidak ada heartbeat dalam 45 detik terakhir{/if}</p></div>
+				<div><strong>{status.worker.connected ? 'Worker terhubung' : 'Worker tidak terhubung'}</strong><p>{#if status.worker.connected}Heartbeat {status.worker.heartbeatAgeSeconds ?? 0} detik lalu{:else}Tidak ada heartbeat dalam 45 detik terakhir{/if}</p></div>
 			</div>
-			<div class="status-meta"><span>Revisi konfigurasi <strong>{status.control.revision}</strong></span><span>Diubah {formatTimestamp(status.control.updatedAt)}</span></div>
+			<div class="status-meta"><strong>{status.control.pollingEnabled ? 'Polling aktif' : 'Polling dijeda'}</strong><span>Revisi konfigurasi <strong>{status.control.revision}</strong></span><span>Diubah {formatTimestamp(status.control.updatedAt)}</span></div>
+		</section>
+		<section class="panel alert-panel" aria-labelledby="gate-heading">
+			<div class="panel-heading">
+				<div>
+					<h2 id="gate-heading">{authGatePaused === true ? 'Autentikasi NOSSA ditolak' : circuitCoolingDown ? 'Menunggu jeda request NOSSA' : authGatePaused === false ? 'Gate NOSSA terbuka' : 'Status gate belum dapat dipastikan'}</h2>
+					{#if authGatePaused === true}
+						<p>Worker menahan request setelah NOSSA membalas 401. Periksa kredensial pada server worker sebelum membuka gate.</p>
+					{:else if circuitCoolingDown}
+						<p>Worker menunggu hingga {formatTimestamp(circuitUntil)} sebelum mencoba lagi.</p>
+					{:else if authGatePaused === false && authRecovery}
+						<p>Gate dibuka {formatTimestamp(authRecovery.openedAt)}. {authRecovery.open && authRecovery.closed ? 'Polling open dan closed telah berhasil.' : status.control.pollingEnabled ? 'Menunggu hasil polling baru.' : 'Polling dijeda.'}</p>
+					{/if}
+				</div>
+			</div>
+			{#if recoveryMessage}<p class="message" role="status">{recoveryMessage}</p>{/if}
+			{#if authGatePaused === true}
+				<form class="recover-form" onsubmit={(event) => { event.preventDefault(); void recoverAuthGate(); }}>
+					<label class="toggle-row"><input type="checkbox" bind:checked={confirmGateRecovery} /><span>Kredensial NOSSA pada worker sudah diperiksa.</span></label>
+					<label for="recover-password">Password superadmin<input id="recover-password" bind:value={recoverPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label>
+					<button class="danger-button" type="submit" disabled={alertBusy || !recoverPassword || !confirmGateRecovery}>{alertBusy ? 'Memulihkan…' : 'Buka kembali gate NOSSA'}</button>
+				</form>
+			{:else if authGatePaused === false && !status.control.pollingEnabled && status.worker.connected}
+				<a class="quiet-button" href="#polling-heading" onclick={beginResume}>Lanjutkan polling</a>
+			{/if}
+			<div class="runtime-grid">
+				{#each pollingStreams as stream (stream)}
+					<div class="runtime-stat">
+						<span>Tiket {stream}</span>
+						<strong>{formatTimestamp(status.latestRuns[stream]?.lastSuccessfulAt ?? null)}</strong>
+						<small>Polling terakhir berhasil</small>
+						{#if authGatePaused === false && authRecovery}
+							<small>{authRecovery[stream] ? 'Berhasil setelah gate dibuka' : 'Menunggu verifikasi setelah gate dibuka'}</small>
+						{/if}
+					</div>
+				{/each}
+			</div>
+		</section>
+		<section class="panel alert-panel" aria-labelledby="monitor-heading">
+			<div class="panel-heading"><div><h2 id="monitor-heading">Server dan pemantauan eksternal</h2>
+			<p>Heartbeat worker {status.worker.connected ? 'diterima' : 'tidak terdeteksi'}. Kepemilikan proses diperiksa saat deploy.</p></div></div>
+			<details><summary>Panduan pemeriksaan server</summary>
+				<p>Operator server memeriksa unit API, unit worker, dan listener API dengan skrip <code>ops/check-sync-host.sh</code>.</p>
+			</details>
+			<details><summary>Panduan monitor eksternal</summary>
+				<p>Jalankan <code>ops/check-public-health.sh</code> dari server pemantau terpisah. Atur notifikasi gagal dan pulih pada layanan monitor.</p>
+			</details>
 		</section>
 		<section class="panel runtime-panel" aria-labelledby="runtime-heading">
 			<div class="panel-heading"><div><h2 id="runtime-heading">Kondisi runtime · 24 jam</h2><p>Agregat aktivitas worker dan waktu yang digunakan. Data diperbarui otomatis tiap 15 detik.</p></div><span class="runtime-updated">Snapshot {formatTimestamp(status.asOf)}</span></div>
@@ -433,16 +491,25 @@
 				<div class="alert-history">
 					<ul>
 						<li><strong>{formatCount(String(reconciliation.due))} tiket jatuh tempo</strong><span>{formatCount(String(reconciliation.unverified))} tiket belum pernah diverifikasi dalam antrean ini</span></li>
+						<li><strong>Jatuh tempo tertua {formatTimestamp(reconciliation.oldestDueAt)}</strong><span>{formatCount(String(reconciliation.completedLastDay))} tiket terkonfirmasi CLOSED dalam 24 jam terakhir</span></li>
 						<li><strong>Verifikasi tertua {formatTimestamp(reconciliation.oldestVerifiedAt)}</strong><span>{formatCount(String(reconciliation.verifiedLastHour))} tiket aktif tersentuh polling atau rekonsiliasi dalam satu jam terakhir</span></li>
 						<li><strong>Rekonsiliasi targeted {formatCount(String(reconciliation.reconciledLastHour))} tiket/jam</strong><span>{formatCount(String(reconciliation.completedLastHour))} tiket terkonfirmasi CLOSED dalam satu jam · {formatCount(String(reconciliation.completed))} selesai total</span></li>
 						{#if reconciliation.enabled && reconciliation.seedComplete && reconciliation.due > 0 && reconciliation.reconciledLastHour > 0}
 							<li><strong>Proyeksi antrean {formatReconciliationEstimate(reconciliation.due / reconciliation.reconciledLastHour)}</strong><span>Estimasi dari exact lookup satu jam terakhir; polling rutin juga dapat mengurangi antrean</span></li>
 						{/if}
-						{#each reconciliation.deferred as item (item.reason)}
+						{#each reconciliation.deferred.slice(0, 3) as item (item.reason)}
 							<li><strong>{reconciliationReason(item.reason)}</strong><span>{formatCount(String(item.count))} tiket menunggu pemeriksaan ulang</span></li>
 						{/each}
 					</ul>
-					{#if reconciliation.enabled && !reconciliation.seedComplete}<p>Worker sedang mendaftarkan tiket yang sudah ada.</p>{/if}
+					{#if reconciliation.deferred.length > 3}
+					<details>
+						<summary>Alasan penundaan lainnya</summary>
+						<ul>{#each reconciliation.deferred.slice(3) as item (item.reason)}
+							<li>{reconciliationReason(item.reason)} · {formatCount(String(item.count))} tiket</li>
+						{/each}</ul>
+					</details>
+				{/if}
+				{#if reconciliation.enabled && !reconciliation.seedComplete}<p>Worker sedang mendaftarkan tiket yang sudah ada.</p>{/if}
 					{#if reconciliation.gaps.length}
 						<h3>Pemulihan rentang perubahan</h3>
 						<ul>
@@ -478,10 +545,7 @@
 				<div class="form-actions"><button class="primary-button" type="submit" disabled={alertBusy || !alertPassword}>{alertBusy ? 'Menyimpan…' : 'Simpan pengaturan alert'}</button><button class="secondary-button" type="button" onclick={sendTestAlert} disabled={alertBusy || !telegramConfigured || !alertSettings.telegramChatId}>Kirim pesan uji</button></div>
 			</form>
 			<div class="alert-history"><h3>Status setiap kondisi</h3><ul>{#each ['worker_missing', 'auth_paused', 'open_stale', 'closed_stale', 'reconciliation_stale'] as key (key)}{@const item = alertState(key)}<li><strong>{alertLabel(key)} · {item?.active ? 'Aktif' : 'Normal'}</strong><span>{item?.active ? `Sejak ${formatTimestamp(item.firstDetectedAt)}` : 'Tidak ada kondisi alarm aktif'} · delivery terakhir {formatTimestamp(item?.lastNotifiedAt ?? null)}</span>{#if item?.lastDeliveryErrorCode}<small>Delivery terakhir gagal: {item.lastDeliveryErrorCode}</small>{/if}</li>{/each}</ul></div>
-			{#if authGatePaused}
-				<form class="recover-form" onsubmit={(event) => { event.preventDefault(); void recoverAuthGate(); }}><p>Gate autentikasi sedang terkunci setelah provider menolak request. Pastikan credential NOSSA pada environment worker sudah benar. Membuka gate tidak mengaktifkan polling.</p><label for="recover-password">Password superadmin untuk membuka gate<input id="recover-password" bind:value={recoverPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label><button class="danger-button" type="submit" disabled={alertBusy || !recoverPassword}>{alertBusy ? 'Memulihkan…' : 'Buka kembali gate NOSSA'}</button></form>
-			{/if}
-			<p class="fine-print">Alert stale hanya berlaku ketika polling diaktifkan. Saat polling dijeda, ketiadaan request bukan gangguan. Jika API/server ikut mati, diperlukan monitor eksternal.</p>
+			<p class="fine-print">Alert keterlambatan polling hanya berlaku ketika polling aktif. Alert gate dan heartbeat tetap diperiksa saat polling dijeda. Jika API/server ikut mati, diperlukan monitor eksternal.</p>
 		</section>
 
 		<section class="panel inventory-panel" aria-labelledby="inventory-heading">
@@ -509,9 +573,10 @@
 						<div class="form-actions"><button class="primary-button" type="submit" disabled={isSaving || !currentPassword}>{isSaving ? 'Menyimpan…' : 'Konfirmasi lanjutkan'}</button><button class="quiet-button" type="button" onclick={() => { resumeConfirmation = false; currentPassword = ''; }}>Batal</button></div>
 					</form>
 				{:else}
-					<button class="primary-button" type="button" onclick={beginResume} disabled={!status.worker.connected}>Lanjutkan polling</button>
+					<button class="primary-button" type="button" onclick={beginResume} disabled={!status.worker.connected || authGatePaused === true}>Lanjutkan polling</button>
 					{#if !status.worker.connected}<p class="fine-print">Worker harus terhubung sebelum polling dapat dilanjutkan.</p>{/if}
 				{/if}
+				{#if authGatePaused === true}<p class="fine-print">Buka kembali gate NOSSA untuk mengirim request baru.</p>{/if}
 				<p class="fine-print">Pause menghentikan request berikutnya setelah request yang sedang berjalan selesai. Systemd tetap mengelola proses worker.</p>
 			</section>
 
@@ -575,7 +640,7 @@
 	.status-meta{display:flex;flex-direction:column;align-items:flex-end;gap:3px;color:var(--muted);font-size:11px}.status-meta strong{color:var(--text);font-variant-numeric:tabular-nums}
 	.control-grid{display:grid;grid-template-columns:1fr 1fr;gap:17px;margin-bottom:17px}
 	.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:21px}
-	.alert-panel{margin-bottom:17px}.alert-config-state{display:grid;gap:4px;padding:13px 15px;background:var(--canvas);border:1px solid var(--line);border-radius:10px;margin-bottom:17px}.alert-config-state span,.alert-config-state small,.alert-history li span,.alert-history li small{font-size:11px;color:var(--muted)}.alert-config-state strong{font-size:13px}.alert-settings-form{display:grid;gap:15px}.toggle-row{display:flex;align-items:flex-start;gap:11px;padding-bottom:14px;border-bottom:1px solid var(--line);cursor:pointer}.toggle-row input{margin-top:3px;accent-color:var(--primary)}.toggle-row span{display:grid;gap:4px}.toggle-row strong{font-size:12px}.toggle-row small{font-size:11px;color:var(--muted)}.alert-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.alert-fields label,.alert-settings-form>label:not(.toggle-row),.recover-form label{display:grid;gap:6px;font-size:11px;font-weight:650}.alert-fields input,.alert-settings-form>label:not(.toggle-row) input,.recover-form input{width:100%;min-width:0;background:var(--canvas);border:1px solid var(--line);border-radius:8px;padding:9px 10px;color:var(--text)}.alert-history{margin-top:20px;border-top:1px solid var(--line);padding-top:14px}.alert-history h3{font-size:13px;margin:0 0 10px}.alert-history ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}.alert-history li{display:grid;gap:4px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--danger-text) 35%,var(--line));border-radius:9px;background:color-mix(in srgb,var(--danger-text) 6%,var(--surface))}.alert-history li strong{font-size:12px}.recover-form{display:grid;gap:10px;margin-top:17px;padding:14px;background:color-mix(in srgb,var(--warning) 7%,var(--surface));border:1px solid color-mix(in srgb,var(--warning) 35%,var(--line));border-radius:10px}.recover-form p{font-size:11px;line-height:1.5;color:var(--muted);margin:0}
+	.alert-panel{margin-bottom:17px}.alert-config-state{display:grid;gap:4px;padding:13px 15px;background:var(--canvas);border:1px solid var(--line);border-radius:10px;margin-bottom:17px}.alert-config-state span,.alert-config-state small,.alert-history li span,.alert-history li small{font-size:11px;color:var(--muted)}.alert-config-state strong{font-size:13px}.alert-settings-form{display:grid;gap:15px}.toggle-row{display:flex;align-items:flex-start;gap:11px;padding-bottom:14px;border-bottom:1px solid var(--line);cursor:pointer}.toggle-row input{margin-top:3px;accent-color:var(--primary)}.toggle-row span{display:grid;gap:4px}.toggle-row strong{font-size:12px}.toggle-row small{font-size:11px;color:var(--muted)}.alert-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.alert-fields label,.alert-settings-form>label:not(.toggle-row),.recover-form>label:not(.toggle-row){display:grid;gap:6px;font-size:11px;font-weight:650}.alert-fields input,.alert-settings-form>label:not(.toggle-row) input,.recover-form input[type="password"]{width:100%;min-width:0;background:var(--canvas);border:1px solid var(--line);border-radius:8px;padding:9px 10px;color:var(--text)}.alert-history{margin-top:20px;border-top:1px solid var(--line);padding-top:14px}.alert-history h3{font-size:13px;margin:0 0 10px}.alert-history ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}.alert-history li{display:grid;gap:4px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--danger-text) 35%,var(--line));border-radius:9px;background:color-mix(in srgb,var(--danger-text) 6%,var(--surface))}.alert-history li strong{font-size:12px}.recover-form{display:grid;gap:10px;margin-top:17px;padding:14px;background:color-mix(in srgb,var(--warning) 7%,var(--surface));border:1px solid color-mix(in srgb,var(--warning) 35%,var(--line));border-radius:10px}
 	.panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:19px}.panel-heading h2{font-size:17px;letter-spacing:-.02em;margin:0 0 5px}
 	.cadence-list{display:flex;gap:32px;margin:0 0 20px}.cadence-list div{display:grid;gap:3px}.cadence-list dt,.run-metrics dt{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.cadence-list dd{font-weight:650;font-size:13px;margin:0;font-variant-numeric:tabular-nums}
 	.primary-button,.secondary-button,.danger-button{border:0;border-radius:8px;padding:10px 14px;font-size:12px;font-weight:700;cursor:pointer;transition:filter .15s ease,transform .15s ease}

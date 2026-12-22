@@ -11,7 +11,7 @@ const errorSchema = t.Object({ error: t.String() });
 const reconciliationSchema = t.Object({
 	enabled: t.Boolean(), seedComplete: t.Boolean(), due: t.Number(), unverified: t.Number(),
 	completed: t.Number(), oldestVerifiedAt: t.Nullable(t.Date()), verifiedLastHour: t.Number(),
-	reconciledLastHour: t.Number(), completedLastHour: t.Number(),
+	reconciledLastHour: t.Number(), completedLastHour: t.Number(), completedLastDay: t.Number(), oldestDueAt: t.Nullable(t.Date()),
 	deferred: t.Array(t.Object({ reason: t.String(), count: t.Number() })),
 	gaps: t.Array(t.Object({ stream: t.String(), startAt: t.Date(), endAt: t.Date(), cursorAt: t.Date(), unresolved: t.Number(), state: t.String(), lastRunId: t.Nullable(t.String()) }))
 });
@@ -61,10 +61,12 @@ async function readReconciliation(db: Pick<Db, 'select'>) {
 			oldestVerifiedAt: sql<Date | null>`min(${watch.verifiedAt}) FILTER (WHERE ${watch.completedAt} IS NULL)`.mapWith(watch.verifiedAt),
 			verifiedLastHour: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} IS NULL AND ${watch.verifiedAt} >= now()-interval '1 hour')::int`,
 			reconciledLastHour: sql<number>`count(*) FILTER (WHERE ${watch.reconciledAt} >= now()-interval '1 hour')::int`,
+			oldestDueAt: sql<Date | null>`min(${watch.dueAt}) FILTER (WHERE ${watch.completedAt} IS NULL AND ${watch.dueAt} <= now())`.mapWith(watch.dueAt),
+			completedLastDay: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} >= now()-interval '1 day')::int`,
 			completedLastHour: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} >= now()-interval '1 hour')::int`
 		}).from(watch),
 		db.select({ reason: sql<string>`${watch.reason}`, count: sql<number>`count(*)::int` }).from(watch)
-			.where(sql`${watch.reason} IS NOT NULL AND ${watch.completedAt} IS NULL`).groupBy(watch.reason),
+			.where(sql`${watch.reason} IS NOT NULL AND ${watch.completedAt} IS NULL`).groupBy(watch.reason).orderBy(sql`count(*) desc`, watch.reason),
 		db.select({
 			stream: schema.nossaRecoveryWindows.stream, startAt: schema.nossaRecoveryWindows.startAt,
 			endAt: schema.nossaRecoveryWindows.endAt, cursorAt: schema.nossaRecoveryWindows.cursorAt,
@@ -74,6 +76,27 @@ async function readReconciliation(db: Pick<Db, 'select'>) {
 		}).from(schema.nossaRecoveryWindows).orderBy(desc(schema.nossaRecoveryWindows.endAt)).limit(20)
 	]);
 	return { enabled: control.enabled, seedComplete: control.seedComplete, ...counts[0]!, deferred, gaps };
+}
+
+async function readAuthRecovery(db: Pick<Db, 'select'>) {
+	const audit = schema.auditEvents;
+	const [event] = await db.select({ openedAt: audit.createdAt }).from(audit)
+		.where(eq(audit.action, 'sync.auth_gate_recovered'))
+		.orderBy(desc(audit.createdAt), desc(audit.id)).limit(1);
+	if (!event) return null;
+	const { openedAt } = event;
+
+	const runs = schema.syncRuns;
+	async function readSuccess(stream: 'open' | 'closed') {
+		const [run] = await db.select({ finishedAt: runs.finishedAt }).from(runs)
+			.where(and(eq(runs.stream, stream), eq(runs.origin, 'scheduled_poll'),
+				gt(runs.startedAt, openedAt), gt(runs.httpSuccesses, 0),
+				or(isNull(runs.errorCode), eq(runs.errorCode, 'coverage_unproven')), gt(runs.finishedAt, openedAt)))
+			.orderBy(desc(runs.startedAt)).limit(1);
+		return run?.finishedAt ?? null;
+	}
+	const [open, closed] = await Promise.all([readSuccess('open'), readSuccess('closed')]);
+	return { openedAt, open, closed };
 }
 
 /** API-process watchdog: it keeps running when the separately managed worker dies. */
@@ -99,10 +122,12 @@ async function processSyncWatchdogTick(db: WatchdogDb): Promise<void> {
 	const now = Date.now();
 	const workerAge = heartbeatRows[0] ? now - heartbeatRows[0].heartbeatAt.getTime() : Number.POSITIVE_INFINITY;
 	const conditions = new Map<string, string>();
-	if (pollingEnabled && workerAge > settings.workerStaleSeconds * 1000) {
-		conditions.set('worker_missing', `Worker tidak mengirim heartbeat selama ${Number.isFinite(workerAge) ? Math.floor(workerAge / 1000) : 'lebih dari'} detik. Polling aktif.`);
+	if (workerAge > settings.workerStaleSeconds * 1000) {
+		conditions.set('worker_missing', `Worker tidak mengirim heartbeat selama ${Number.isFinite(workerAge) ? Math.floor(workerAge / 1000) : 'lebih dari'} detik. Polling ${pollingEnabled ? 'aktif' : 'dijeda'}.`);
 	}
-	if (pollingEnabled && gateRows[0]?.authPaused) conditions.set('auth_paused', 'Gate NOSSA berhenti karena autentikasi upstream ditolak (401). Periksa credential provider, lalu pulihkan gate dari halaman Sinkronisasi.');
+	// An auth-paused gate needs operator attention even while polling is paused;
+	// unlike stale-polling alerts, this state can remain latched across restarts.
+	if (gateRows[0]?.authPaused) conditions.set('auth_paused', 'Gate NOSSA berhenti karena autentikasi upstream ditolak (401). Periksa credential provider, lalu pulihkan gate dari halaman Sinkronisasi.');
 	if (pollingEnabled) {
 		for (const stream of ['open', 'closed'] as const) {
 			const [lastSuccess] = await db.select({ finishedAt: schema.syncRuns.finishedAt }).from(schema.syncRuns)
@@ -132,8 +157,9 @@ async function processSyncWatchdogTick(db: WatchdogDb): Promise<void> {
 		const previous = byKey.get(key);
 		if (!activeText) {
 			if (previous?.active) {
-				const recovery = await sendTelegram(settings.telegramChatId, `✅ DOMPIS · Sinkronisasi pulih\nKondisi: ${key}\nPolling: ${pollingEnabled ? 'aktif' : 'dijeda'}\nWaktu: ${new Date().toISOString()}`);
-				await db.update(schema.syncAlertStates).set({ active: false, updatedAt: new Date(), lastAttemptAt: new Date(), lastDeliveryErrorCode: recovery }).where(eq(schema.syncAlertStates.alertKey, key));
+				const title = key === 'auth_paused' ? 'Gate NOSSA dibuka' : 'Kondisi pemantauan berakhir';
+				const recovery = await sendTelegram(settings.telegramChatId, `✅ DOMPIS · ${title}\nKondisi: ${key}\nPolling: ${pollingEnabled ? 'aktif' : 'dijeda'}\nWaktu: ${new Date().toISOString()}`);
+				await db.update(schema.syncAlertStates).set({ active: false, firstDetectedAt: null, updatedAt: new Date(), lastAttemptAt: new Date(), lastNotifiedAt: recovery ? previous.lastNotifiedAt : new Date(), lastDeliveryErrorCode: recovery }).where(eq(schema.syncAlertStates.alertKey, key));
 			}
 			continue;
 		}
@@ -201,15 +227,16 @@ export function createSyncAlertRoutes(db: Db | undefined, appOrigin: string | un
 			if (!db) { set.status = 503; return { error: 'sync_alerts_unavailable' as const }; }
 			if (!authorization.globalScope) { set.status = 403; return { error: 'global_scope_required' as const }; }
 			try {
-				const [settings, states, gateRows] = await Promise.all([
+				const [settings, states, gateRows, authRecovery] = await Promise.all([
 					readSettings(db),
 					db.select().from(schema.syncAlertStates),
-					db.select({ authPaused: schema.syncRequestGate.authPaused }).from(schema.syncRequestGate)
-						.where(eq(schema.syncRequestGate.gateKey, 'nossa')).limit(1)
+					db.select({ authPaused: schema.syncRequestGate.authPaused, circuitUntil: schema.syncRequestGate.circuitUntil }).from(schema.syncRequestGate)
+						.where(eq(schema.syncRequestGate.gateKey, 'nossa')).limit(1),
+					readAuthRecovery(db)
 				]);
-				return { settings: { enabled: settings.enabled, telegramChatId: settings.telegramChatId ?? '', openStaleMinutes: settings.openStaleMinutes, closedStaleMinutes: settings.closedStaleMinutes, workerStaleSeconds: settings.workerStaleSeconds, repeatMinutes: settings.repeatMinutes, updatedAt: settings.updatedAt }, telegramConfigured: telegramConfigured(), tokenStatus: telegramTokenStatus(), states, authGatePaused: gateRows[0]?.authPaused ?? false };
+				return { settings: { enabled: settings.enabled, telegramChatId: settings.telegramChatId ?? '', openStaleMinutes: settings.openStaleMinutes, closedStaleMinutes: settings.closedStaleMinutes, workerStaleSeconds: settings.workerStaleSeconds, repeatMinutes: settings.repeatMinutes, updatedAt: settings.updatedAt }, telegramConfigured: telegramConfigured(), tokenStatus: telegramTokenStatus(), states, authGatePaused: gateRows[0]?.authPaused ?? null, circuitUntil: gateRows[0]?.circuitUntil ?? null, authRecovery };
 			} catch { set.status = 503; return { error: 'sync_alerts_unavailable' as const }; }
-		}, { requirePermission: 'sync.manage', response: { 200: t.Object({ settings: t.Object({ enabled: t.Boolean(), telegramChatId: t.String(), openStaleMinutes: t.Number(), closedStaleMinutes: t.Number(), workerStaleSeconds: t.Number(), repeatMinutes: t.Number(), updatedAt: t.Date() }), telegramConfigured: t.Boolean(), tokenStatus: t.String(), authGatePaused: t.Boolean(), states: t.Array(t.Object({ alertKey: t.String(), active: t.Boolean(), firstDetectedAt: t.Nullable(t.Date()), lastNotifiedAt: t.Nullable(t.Date()), lastAttemptAt: t.Nullable(t.Date()), lastDeliveryErrorCode: t.Nullable(t.String()), updatedAt: t.Date() })) }), 403: errorSchema, 503: errorSchema } })
+		}, { requirePermission: 'sync.manage', response: { 200: t.Object({ settings: t.Object({ enabled: t.Boolean(), telegramChatId: t.String(), openStaleMinutes: t.Number(), closedStaleMinutes: t.Number(), workerStaleSeconds: t.Number(), repeatMinutes: t.Number(), updatedAt: t.Date() }), telegramConfigured: t.Boolean(), tokenStatus: t.String(), authGatePaused: t.Nullable(t.Boolean()), circuitUntil: t.Nullable(t.Date()), authRecovery: t.Nullable(t.Object({ openedAt: t.Date(), open: t.Nullable(t.Date()), closed: t.Nullable(t.Date()) })), states: t.Array(t.Object({ alertKey: t.String(), active: t.Boolean(), firstDetectedAt: t.Nullable(t.Date()), lastNotifiedAt: t.Nullable(t.Date()), lastAttemptAt: t.Nullable(t.Date()), lastDeliveryErrorCode: t.Nullable(t.String()), updatedAt: t.Date() })) }), 403: errorSchema, 503: errorSchema } })
 		.patch('/api/admin/sync-alerts', async ({ authorization, body, cookie, request, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			const security = validateMutationSecurity(request, cookie['__Host-dompis_csrf']?.value, appOrigin);
@@ -241,13 +268,20 @@ export function createSyncAlertRoutes(db: Db | undefined, appOrigin: string | un
 			if (!db || !authorization.globalScope) { set.status = db ? 403 : 503; return { error: db ? 'global_scope_required' as const : 'sync_alerts_unavailable' as const }; }
 			const [actor] = await db.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(and(eq(schema.users.id, authorization.userId), eq(schema.users.active, true))).limit(1);
 			if (!actor || !(await Bun.password.verify(body.currentPassword, actor.passwordHash))) { set.status = 403; return { error: 'reauthentication_required' as const }; }
-			const now = new Date();
-			const [gate] = await db.update(schema.syncRequestGate).set({ authPaused: false, consecutiveFailures: 0, circuitUntil: null, nextAllowedAt: now, updatedAt: now })
-				.where(and(eq(schema.syncRequestGate.gateKey, 'nossa'), eq(schema.syncRequestGate.authPaused, true), or(isNull(schema.syncRequestGate.leaseUntil), lte(schema.syncRequestGate.leaseUntil, now))))
-				.returning({ gateKey: schema.syncRequestGate.gateKey });
-			if (!gate) { set.status = 409; return { error: 'auth_gate_not_recoverable' as const }; }
-			const requestIdHeader = set.headers['x-request-id'];
-			await appendAuditEvent(db, { actorId: authorization.userId, action: 'sync.auth_gate_recovered', targetId: null, requestId: typeof requestIdHeader === 'string' ? requestIdHeader : 'unknown', metadata: { gateKey: 'nossa' } });
+			const recovered = await db.transaction(async (tx) => {
+				const now = new Date();
+				const [gate] = await tx.update(schema.syncRequestGate)
+					.set({ authPaused: false, consecutiveFailures: 0, circuitUntil: null, nextAllowedAt: now, updatedAt: now })
+					.where(and(eq(schema.syncRequestGate.gateKey, 'nossa'), eq(schema.syncRequestGate.authPaused, true),
+						or(isNull(schema.syncRequestGate.leaseUntil), lte(schema.syncRequestGate.leaseUntil, now))))
+					.returning({ gateKey: schema.syncRequestGate.gateKey });
+				if (!gate) return false;
+				const requestId = set.headers['x-request-id'];
+				await appendAuditEvent(tx, { actorId: authorization.userId, action: 'sync.auth_gate_recovered',
+					targetId: null, requestId: typeof requestId === 'string' ? requestId : 'unknown', metadata: { gateKey: gate.gateKey } });
+				return true;
+			});
+			if (!recovered) { set.status = 409; return { error: 'auth_gate_not_recoverable' as const }; }
 			return { recovered: true };
 		}, { body: t.Object({ currentPassword: t.String({ minLength: 1, maxLength: 1024 }) }), cookie: t.Cookie({ '__Host-dompis_csrf': t.Optional(t.String()) }), requirePermission: 'sync.manage', response: { 200: t.Object({ recovered: t.Boolean() }), 403: errorSchema, 409: errorSchema, 422: t.Object({ error: t.Literal('invalid_request'), requestId: t.String() }), 503: errorSchema } });
 }
