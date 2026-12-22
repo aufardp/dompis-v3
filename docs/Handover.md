@@ -7356,3 +7356,11 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Label `Unit penanggung jawab` diubah menjadi `Owner Group`. Pilihan Area, Region, Branch, dan Service Area menampilkan nama saja; ID tetap dipakai internal saat query.
 - Verifikasi: `bun run typecheck:web` lulus dengan satu warning CSS login yang sudah ada; `git diff --check` lulus. Build web belum dijalankan setelah perubahan ini.
 - File: `apps/web/src/lib/components/ticket-management/TicketManagementPage.svelte` dan Handover ini. Tidak mengubah kontrak API atau database.
+
+## 2026-12-22 — Cari tiket lintas bucket dari Ticket Management
+
+- Submit pencarian sekarang melakukan lookup ke daftar scoped tanpa predicate bucket. Lookup tetap menggunakan endpoint tiket biasa dengan permission dan cakupan akun yang sama.
+- Jika ditemukan tepat satu incident/service number, UI memilih tab berdasarkan agregat scoped (Validasi, Close, B2C, B2B, atau Semua), lalu berpindah ke halaman bucket tersebut tanpa membuka drawer detail. Jika hasilnya ambigu atau tidak ditemukan, UI berpindah ke Ticket Management umum dengan hasil pencarian lintas bucket, termasuk kolom bucket.
+- Pencarian lintas bucket mengosongkan filter lain agar pencarian tepat tidak terhalang bucket, tanggal, atau jenis ticket yang sedang dipilih. Tidak ada endpoint, query database baru, migration, atau akses lintas scope.
+- Verifikasi typecheck/build dan regression browser masih perlu dijalankan pada implementasi ini.
+- File: `apps/web/src/lib/components/ticket-management/TicketManagementPage.svelte` dan Handover ini.

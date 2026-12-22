@@ -462,6 +462,10 @@
 	async function applyFilters(event?: SubmitEvent): Promise<void> {
 		event?.preventDefault();
 		filterNotice = '';
+		if (search.trim()) {
+			await searchAcrossTicketBuckets(search.trim());
+			return;
+		}
 		if (Boolean(reportedDateFrom) !== Boolean(reportedDateTo)) {
 			filterNotice = 'Isi tanggal Reported Date dari dan sampai agar rentangnya lengkap.';
 			return;
@@ -479,6 +483,105 @@
 		loading = true;
 		await goto(`${pagePath}?${parameters.toString()}`);
 		if (request !== ticketListRequest) return;
+		await loadTickets(undefined, request, parameters);
+	}
+
+	async function searchAcrossTicketBuckets(query: string): Promise<void> {
+		const parameters = new URLSearchParams({ population: 'all', search: query, limit: '2' });
+		try {
+			const response = await fetch(`/tickets?${parameters.toString()}`, {
+				credentials: 'same-origin', cache: 'no-store'
+			});
+			if (response.status === 401) {
+				await goto('/');
+				return;
+			}
+			if (!response.ok) throw new Error('ticket_search_failed');
+			const result = await response.json() as {
+				items: Array<{ incident: string; lifecycle: string; operationalBucket: string }>;
+				nextCursor: string | null;
+			};
+			const uniqueTicket = result.items.length === 1 && result.nextCursor === null ? result.items[0] : undefined;
+			if (uniqueTicket) {
+				const target = bucketOptions.find((option) => option.value === uniqueTicket.operationalBucket);
+				const targetPath = target?.href ?? '/ticket-management';
+				const view = await resolveSearchView(uniqueTicket.incident, uniqueTicket.operationalBucket, uniqueTicket.lifecycle);
+				const targetParameters = new URLSearchParams({ search: uniqueTicket.incident });
+				if (view === 'close') {
+					targetParameters.set('population', 'closed_today');
+					targetParameters.set('lifecycle', 'closed');
+				} else {
+					targetParameters.set('population', 'open');
+					if (view === 'validation') targetParameters.set('needsValidation', 'true');
+					else if (view === 'b2c' || view === 'b2b') targetParameters.set('kpiSeg', view);
+				}
+				await navigateToGlobalSearch(targetPath, targetParameters, uniqueTicket.incident);
+				return;
+			}
+
+			await navigateToGlobalSearch('/ticket-management', new URLSearchParams({ population: 'open', search: query }), query);
+		} catch {
+			filterNotice = 'Pencarian ticket lintas bucket belum dapat dijalankan.';
+		}
+	}
+
+	async function resolveSearchView(incident: string, foundBucket: string, lifecycle: string): Promise<TicketManagementView> {
+		try {
+			const parameters = new URLSearchParams({ population: 'all', search: incident });
+			if (bucketOptions.some((option) => option.value === foundBucket)) parameters.set('bucket', foundBucket);
+			const response = await fetch(`/tickets/overview?${parameters.toString()}`, {
+				credentials: 'same-origin', cache: 'no-store'
+			});
+			if (!response.ok) throw new Error('ticket_search_overview_failed');
+			const overview = await response.json() as {
+				needsValidation: number;
+				lifecycle: { closed: number };
+				kpiSeg: { b2c: number; b2b: number };
+			};
+			if (overview.needsValidation > 0) return 'validation';
+			if (overview.lifecycle.closed > 0 || lifecycle === 'closed') return 'close';
+			if (overview.kpiSeg.b2c > 0) return 'b2c';
+			if (overview.kpiSeg.b2b > 0) return 'b2b';
+		} catch {
+			if (lifecycle === 'closed') return 'close';
+		}
+		return 'all';
+	}
+
+	async function navigateToGlobalSearch(
+		targetPath: string,
+		parameters: URLSearchParams,
+		query: string
+	): Promise<void> {
+		const targetUrl = `${targetPath}?${parameters.toString()}`;
+		if (targetPath !== pagePath) {
+			await goto(targetUrl);
+			return;
+		}
+
+		search = query;
+		population = 'open';
+		kpiSeg = '';
+		validationOnly = false;
+		closeOnly = false;
+		bucket = routeBucket || '';
+		status = '';
+		jenisTiket1 = '';
+		jenisTiket2 = '';
+		reportedDateFrom = '';
+		reportedDateTo = '';
+		hasBookingDate = false;
+		ownerGroup = '';
+		workzone = '';
+		selectedAreaId = '';
+		selectedRegionId = '';
+		selectedBranchId = '';
+		selectedServiceAreaId = '';
+		currentCursor = undefined;
+		previousCursors = [];
+		pageNumber = 1;
+		await goto(targetUrl);
+		const request = ++ticketListRequest;
 		await loadTickets(undefined, request, parameters);
 	}
 
