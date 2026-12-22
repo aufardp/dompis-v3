@@ -90,6 +90,8 @@ const ticketListItem = t.Object({
 	jenisTiket2: t.Nullable(t.String()),
 	customerType: t.Nullable(t.String()),
 	classificationFlag: t.Nullable(t.String()),
+	assignTo: t.Nullable(t.String()),
+	technicianName: t.Nullable(t.String()),
 	lastUpdatedWorkLog: t.Optional(t.Nullable(t.String())),
 	displayedMaxTtrAt: t.Nullable(t.String()),
 	displayedMaxTtrSource: t.Nullable(t.String()),
@@ -314,7 +316,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				...(query.workzoneId ? { workzoneId: query.workzoneId } : {})
 			};
 			const limit = query.limit ?? 50;
-			const rows = await listTickets(database, authorization, ticketFilters, limit, position);
+			const rows = await listTickets(database, authorization, ticketFilters, limit, position, { includeTechnician: true });
 			const hasMore = rows.length > limit;
 			const page = hasMore ? rows.slice(0, limit) : rows;
 			const last = page.at(-1);
@@ -355,6 +357,8 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 						jenisTiket2: ticket.jenisTiket2,
 						customerType: ticket.customerType,
 						classificationFlag: ticket.classificationFlag,
+						assignTo: ticket.assignTo ?? null,
+						technicianName: ticket.technicianName ?? null,
 						...(query.needsValidation ? { lastUpdatedWorkLog: ticket.lastUpdatedWorkLog ?? null } : {}),
 						displayedMaxTtrAt: ttrView.displayedMaxTtrAt,
 						displayedMaxTtrSource: ttrView.displayedMaxTtrSource,

@@ -31,6 +31,8 @@
 		jenisTiket2: string | null;
 		customerType: string | null;
 		classificationFlag: string | null;
+		assignTo: string | null;
+		technicianName: string | null;
 		lastUpdatedWorkLog?: string | null;
 		displayedMaxTtrAt: string | null;
 		displayedMaxTtrSource: string | null;
@@ -1066,7 +1068,7 @@
 					<table>
 						<thead><tr>
 							<th scope="col">Incident</th><th scope="col">Service No</th><th scope="col">Status</th><th scope="col">Bucket</th>
-							<th scope="col">Jenis ticket</th><th scope="col">Workzone / Service Area</th><th scope="col">Reported Date</th>
+							<th scope="col">Jenis ticket</th><th scope="col">Technician</th><th scope="col">Workzone / Service Area</th><th scope="col">Reported Date</th>
 							<th scope="col">Max TTR</th><th scope="col">Countdown</th><th scope="col">Compliance</th><th scope="col">Usia</th>
 							{#if validationOnly}<th scope="col">Worklog terakhir</th>{:else if canManageSqmUpdate}<th scope="col">Aksi</th>{/if}
 							{#if validationOnly}<th scope="col">Keterangan</th>{/if}
@@ -1079,6 +1081,7 @@
 									<td><span class="status-pill" class:status-open={ticket.lifecycle === 'open'} class:status-closed={ticket.lifecycle === 'closed'} class:status-unknown={ticket.lifecycle === 'unknown'}><i></i>{ticket.status || lifecycleLabel(ticket.lifecycle)}</span></td>
 									<td><span class={`bucket-mark bucket-${ticket.operationalBucket}`}></span>{bucketLabel(ticket.operationalBucket)}</td>
 									<td><span>{ticket.jenisTiket1 ?? '—'}</span>{#if ticket.jenisTiket2}<small class="cell-subtitle">{ticket.jenisTiket2}</small>{/if}</td>
+									<td title={ticket.assignTo ?? ''}>{ticket.assignTo ? `${ticket.assignTo}${ticket.technicianName ? ` · ${ticket.technicianName}` : ''}` : '—'}</td>
 										<td><span>{ticket.workzone.code || '—'}</span><small class="cell-subtitle">{ticketWorkzoneServiceAreaLabel(ticket.workzone.serviceArea)}</small></td>
 									<td>{formatDate(ticket.reportedAt)}</td>
 									<td>{formatDate(ticket.displayedMaxTtrAt)}<small class="cell-subtitle">{maxTtrSourceLabel(ticket.displayedMaxTtrSource)}</small></td>

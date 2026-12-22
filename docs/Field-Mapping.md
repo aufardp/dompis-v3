@@ -87,7 +87,7 @@ The detail drawer groups these approved fields into Umum, SLA & usia, and Kronol
 | `Name` | — | restricted identity; no initial PRD use | 2 |
 | `Ttr_Pending` | `ttr_pending_raw` | typed column | 0 |
 | `INCIDENT_DOMAIN` | `detail.INCIDENT_DOMAIN` | allowlist only if needed | 15 |
-| `ASSIGN_TO` | — | restricted actor reference; technician assignment is out of scope | 62 |
+| `ASSIGN_TO` | `tickets.assign_to` | typed source identifier; shown as-is in Ticket Management and Semesta. If its trimmed, lowercase value exactly matches `users.username`, append that user's `display_name`; unmatched IDs remain unchanged. Display only; no assignment actions or workflow. | 62 |
 | `TKNODE` | `detail.TKNODE` | allowlist only if needed | 0 |
 | `HOSTNAME` | — | internal host identifier; no initial PRD use | 81 |
 | `CUSTOMER_TYPE` | `customer_type` | typed column | 70 |

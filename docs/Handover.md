@@ -7387,3 +7387,13 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Deadline memakai precedence Max TTR yang ada (Booking Date, aturan Guarantee/MANJA, threshold jenis tiket, lalu fallback Customer Type). Tidak mengubah klasifikasi B2B, bucket, aturan Max TTR, atau compliance.
 - Verifikasi: `bun test apps/api/src/ticket-ttr-view.test.ts` lulus (5 test), `bun run typecheck:api` lulus, dan `git diff --check` lulus.
 - File: `apps/api/src/ticket-ttr-view.ts`, `apps/api/src/tickets.ts`, `apps/api/src/ticket-ttr-view.test.ts`, dan Handover ini.
+
+## 2026-12-22 — Tampilkan ASSIGN_TO sebagai Technician
+
+- Kolom **Technician** ditambahkan ke tabel Ticket Management dan daftar tiket Semesta. Isinya mempertahankan nilai upstream `ASSIGN_TO` apa adanya; bila `lower(trim(ID))` cocok tepat dengan `users.username`, nama akun ditambahkan setelah ID. Jika tidak cocok, hanya ID yang ditampilkan. Sumber null ditampilkan sebagai `—`.
+- `ASSIGN_TO` dipetakan ke kolom nullable `tickets.assign_to` saat ingest NOSSA; tidak perlu membaca `source_payload` dari API. Nama dicari dalam satu scalar subquery pada query list yang sudah scoped dan paginated, tanpa request per tiket.
+- Migration additive `0038_cloudy_silver_fox.sql` menambah kolom dan memberi API akses SELECT hanya ke `tickets.assign_to` serta `users(username, display_name)`. Worker diberi column privileges pada `assign_to` untuk ingest. Migration belum dijalankan.
+- Batas fitur: tampilan saja; tidak ada assignment/reassignment, routing, tracking, atau field ini pada detail, export, SSE, dan report lain. Akses tetap di bawah `tickets.read` dan scope per tiket.
+- Verifikasi: projection test lulus (7 test); DB integration test lulus bersama (8 test / 41 assertions) terhadap database disposable lokal yang dimigrasikan penuh sampai 0038; API/web typecheck, build web, dan `git diff --check` lulus. Web typecheck/build masih menampilkan satu warning CSS login lama (`.caption-rule`).
+- Diagnosis 500 lokal: database `dompis_v3` yang diperiksa masih berhenti di migration 0031 dan belum memiliki `tickets.assign_to`; query list baru memilih kolom ini sehingga request terautentikasi gagal. Kode berhasil pada DB disposable setelah seluruh migration diterapkan. Terapkan migration pending 0032–0038 pada DB lokal dan restart API sebelum menguji endpoint browser lagi. DB `dompis_v3` tidak diubah dalam sesi ini.
+- File: projection contract/test, DB schema/query/integration test, API ticket/report routes, Ticket Management/Semesta UI, migration 0038, metadata Drizzle, PRD, Data Contract, Field Mapping, Database, Security, Decision Log, dan Handover.

@@ -275,7 +275,7 @@ export async function listTickets(
 	filters: TicketListFilters,
 	limit: number,
 	position?: TicketListPosition,
-	options: { includeWorklog?: boolean } = {}
+	options: { includeWorklog?: boolean; includeTechnician?: boolean } = {}
 ) {
 	const priority = ticketPriority;
 	const predicates = buildTicketPredicates(context, filters);
@@ -327,6 +327,10 @@ export async function listTickets(
 				gamasIncident: schema.tickets.gamasIncident,
 				flaggingManja: schema.tickets.flaggingManja,
 				classificationFlag: schema.tickets.classificationFlag,
+				...((options.includeTechnician) ? {
+					assignTo: schema.tickets.assignTo,
+					technicianName: sql<string | null>`(SELECT ${schema.users.displayName} FROM ${schema.users} WHERE ${schema.users.username} = lower(btrim(${schema.tickets.assignTo})) LIMIT 1)`
+				} : {}),
 				...((filters.needsValidation || options.includeWorklog) ? { lastUpdatedWorkLog: schema.tickets.lastUpdatedWorkLog } : {}),
 				qualityFlags: schema.tickets.qualityFlags,
 				workzoneId: schema.workzones.id,

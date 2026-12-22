@@ -206,6 +206,7 @@ export const tickets = pgTable('tickets', {
 	guaranteeStatus: text('guarantee_status'),
 	gamasIncident: text('gamas_incident'),
 	ownerGroup: text('owner_group'),
+	assignTo: text('assign_to'),
 	summary: text('summary'),
 	sourceDistrict: text('source_district'),
 	sourceTifRegion: text('source_tif_region'),

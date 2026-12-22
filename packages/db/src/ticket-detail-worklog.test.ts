@@ -19,8 +19,9 @@ test('work log is returned in scoped detail and only in the scoped validation li
 			const [serviceArea] = await tx.insert(schema.serviceAreas).values({ branchId: branch!.id, code: `SYN-SA-${suffix}`, name: 'Synthetic' }).returning();
 			const [workzone] = await tx.insert(schema.workzones).values({ serviceAreaId: serviceArea!.id, code: `SYN-WZ-${suffix}`, name: 'Synthetic' }).returning();
 			const [role] = await tx.insert(schema.roles).values({ code: `synthetic-${suffix.toLowerCase()}`, name: 'Synthetic' }).returning();
+			const technicianId = `tech-${suffix.toLowerCase()}`;
 			const [user] = await tx.insert(schema.users).values({
-				roleId: role!.id, username: `synthetic-${suffix.toLowerCase()}`, displayName: 'Synthetic', passwordHash: 'synthetic'
+				roleId: role!.id, username: technicianId, displayName: 'Synthetic technician', passwordHash: 'synthetic'
 			}).returning();
 			await tx.insert(schema.userScopes).values({ userId: user!.id, workzoneId: workzone!.id });
 			const incident = `SYN-WORKLOG-${suffix}`;
@@ -28,7 +29,7 @@ test('work log is returned in scoped detail and only in the scoped validation li
 			await tx.insert(schema.tickets).values({
 				incident, status: 'BACKEND', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(), workzoneId: workzone!.id,
 				operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'synthetic', lastUpdatedWorkLog: worklog,
-				needsValidation: true
+				needsValidation: true, assignTo: ` ${technicianId} `
 			});
 			const context: AuthorizationContext = {
 				userId: user!.id, username: user!.username, displayName: user!.displayName,
@@ -44,6 +45,21 @@ test('work log is returned in scoped detail and only in the scoped validation li
 			const validationList = await listTickets(tx, context, { population: 'all', needsValidation: true }, 10);
 			const validationRow = validationList.find((row) => row.incident === incident);
 			expect(validationRow?.lastUpdatedWorkLog).toBe(worklog);
+			const technicianList = await listTickets(tx, context, { population: 'all' }, 10, undefined, { includeTechnician: true });
+			const technicianRow = technicianList.find((row) => row.incident === incident);
+			expect(technicianRow?.assignTo).toBe(` ${technicianId} `);
+			expect(technicianRow?.technicianName).toBe('Synthetic technician');
+			const unrecognized = await tx.insert(schema.tickets).values({
+				incident: `${incident}-UNKNOWN`, status: 'BACKEND', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
+				workzoneId: workzone!.id, operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'synthetic', assignTo: ' 0099999999 '
+			}).returning();
+			expect(unrecognized).toHaveLength(1);
+			const unrecognizedRow = technicianList.find((row) => row.incident === `${incident}-UNKNOWN`);
+			expect(unrecognizedRow).toBeUndefined();
+			const withUnknown = await listTickets(tx, context, { population: 'all' }, 10, undefined, { includeTechnician: true });
+			const unknownRow = withUnknown.find((row) => row.incident === `${incident}-UNKNOWN`);
+			expect(unknownRow?.assignTo).toBe(' 0099999999 ');
+			expect(unknownRow?.technicianName).toBeNull();
 			expect(await findTicketDetail(tx, {
 				...context, userId: crypto.randomUUID()
 			}, incident)).toBeUndefined();

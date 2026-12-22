@@ -267,6 +267,13 @@
       "when": 1797908070605,
       "tag": "0037_married_moon_knight",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797921780735,
+      "tag": "0038_cloudy_silver_fox",
+      "breakpoints": true
     }
   ]
 }

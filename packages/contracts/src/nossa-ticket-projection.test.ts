@@ -36,6 +36,13 @@ describe('projectNossaTicketSourceFields', () => {
 		expect(explicitNull.fields.actualSolution).toBe(null);
 	});
 
+	test('preserves the upstream ASSIGN_TO value as a typed raw identifier', () => {
+		const result = projectNossaTicketSourceFields({
+			Incident: 'INC-ASSIGN-1', Status: 'BACKEND', ASSIGN_TO: ' 0026950056 '
+		});
+		expect(result.ok && result.fields.assignTo).toBe(' 0026950056 ');
+	});
+
 	test('maps the raw work log to its typed field and derives the validation marker', () => {
 		const matched = projectNossaTicketSourceFields({
 			Incident: 'INC-VALIDATE-1', Status: 'BACKEND', Last_Updated_Work_Log: 'Technician update: TECH CLOSED, waiting customer'

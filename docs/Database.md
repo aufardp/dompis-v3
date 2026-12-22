@@ -120,7 +120,7 @@ CREATE TABLE tickets (
  jenis_tiket_1 text, jenis_tiket_2 text,
  operational_bucket text NOT NULL CHECK(operational_bucket IN ('kpi_customer','kpi_proactive','non_kpi_unspec','non_technical','sqm_update','obsolete','unknown')),
  kpi_seg text NOT NULL CHECK(kpi_seg IN ('b2c','b2b','netral','unknown')),
- guarantee_status text, gamas_incident text, owner_group text, summary text,
+ guarantee_status text, gamas_incident text, owner_group text, assign_to text, summary text,
  source_district text, source_tif_region text, technology text, realm text,
  is_obsolete boolean, gaul_count integer CHECK(gaul_count>=0),
  last_work_log_at timestamptz, last_updated_work_log text, source_inserted_at timestamptz,

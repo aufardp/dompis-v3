@@ -262,7 +262,7 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			const position = query.cursor ? cursorCodec.decode(query.cursor, authorization, filterKey) : undefined;
 			if (query.cursor && !position) { set.status = 400; return { error: 'invalid_cursor' as const }; }
 			const asOf = new Date();
-			const rows = await listTickets(database, authorization, ticketRange.filters, limit, position ?? undefined, { includeWorklog: true });
+			const rows = await listTickets(database, authorization, ticketRange.filters, limit, position ?? undefined, { includeWorklog: true, includeTechnician: true });
 			const page = rows.slice(0, limit);
 			const last = page.at(-1);
 			const nextCursor = rows.length > limit && last ? cursorCodec.encode(authorization, filterKey, {
@@ -271,7 +271,8 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			set.headers['cache-control'] = 'private, no-store';
 			return { asOf: asOf.toISOString(), period: resolved.window.period,
 				dateFrom: ticketRange.fromDate ?? resolved.window.fromDate, dateTo: ticketRange.toDate ?? resolved.window.toDate,
-				items: page.map((row) => ({ ...ticketReportItem(row, asOf), actualSolution: row.actualSolution,
+				items: page.map((row) => ({ ...ticketReportItem(row, asOf), assignTo: row.assignTo ?? null,
+					technicianName: row.technicianName ?? null, actualSolution: row.actualSolution,
 					lastUpdatedWorkLog: row.lastUpdatedWorkLog ?? null })), nextCursor };
 		}, { requirePermission: 'tickets.read', query: semestaPageQuery })
 		.post('/reports/semesta/exports', async ({ authorization, body, cookie, request, set }) => {

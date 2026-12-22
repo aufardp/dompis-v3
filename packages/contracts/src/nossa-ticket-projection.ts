@@ -9,7 +9,7 @@ type TicketSourceField =
 	| 'solutionSegment' | 'actualSolution' | 'classificationId' | 'ttrPendingRaw' | 'customerType'
 	| 'isObsolete' | 'resolvedAt' | 'cDescriptionServiceId' | 'ttrEndToEndRaw' | 'guaranteeStatus'
 	| 'bookingAt' | 'ttrSlgRaw' | 'realm' | 'sourceDistrict' | 'sourceTifRegion' | 'sourceInsertedAt'
-	| 'solutionCode' | 'lastWorkLogAt' | 'lastUpdatedWorkLog' | 'summary' | 'serviceNo' | 'validationReason';
+	| 'solutionCode' | 'lastWorkLogAt' | 'lastUpdatedWorkLog' | 'summary' | 'serviceNo' | 'assignTo' | 'validationReason';
 
 export type NossaTicketSourceFields = Partial<Record<TicketSourceField, string | number | boolean | null>>;
 
@@ -31,7 +31,7 @@ const textFields = {
 	Actual_Solution: 'actualSolution', Classificationid: 'classificationId', CUSTOMER_TYPE: 'customerType',
 	c_description_serviceid: 'cDescriptionServiceId', C_GUARANTE_STATUS: 'guaranteeStatus', C_REALM: 'realm',
 	C_DISTRICT_TIF: 'sourceDistrict', C_REGIONAL_TIF: 'sourceTifRegion', C_SOLUTION_CODE: 'solutionCode',
-	summary: 'summary', service_no: 'serviceNo'
+	summary: 'summary', service_no: 'serviceNo', ASSIGN_TO: 'assignTo'
 } as const satisfies Readonly<Record<string, TicketSourceField>>;
 
 const smallintFields = { Segment: 'sourceSegment' } as const satisfies Readonly<Record<string, TicketSourceField>>;
