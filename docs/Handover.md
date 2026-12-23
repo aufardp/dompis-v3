@@ -7545,3 +7545,8 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Data tanpa TTR yang dikenali atau tiket closed tanpa Resolved Date yang valid dikeluarkan dari persentase dan ditampilkan sebagai data penilaian belum lengkap, terpisah dari tiga hasil bisnis.
 - Tidak ada migration. Pure policy test 4/4 lulus; typecheck web/API/worker lulus; `git diff --check` lulus. Tes integrasi API terhenti pada guard karena `DATABASE_URL` dan `DOMPIS_TEST_DATABASE_NAME` untuk database disposable tidak tersedia. Peringatan CSS `.caption-rule` lama pada login tetap muncul. Visual browser, build production, dan query performance belum diperiksa.
 - Risiko/lanjutan: verifikasi fixture API pada database disposable sebelum deploy. Angka akhir di production masih perlu dibandingkan dengan report pemilik karena kelengkapan historis `C_WORKING_HOUR`, booking, Resolved Date, serta TTR class tidak dibuktikan oleh tes unit.
+
+## 2026-12-23 — Pusatkan dialog Pemenangan Balnus
+
+- Panel rincian Prognosa dan daftar tiket dipindah dari posisi kanan-bawah ke dialog yang terpusat di viewport. Latar redup dapat diklik untuk menutup; ukuran panel mengikuti viewport desktop dan mobile.
+- Typecheck web lulus tanpa error. Satu warning CSS lama `.caption-rule` pada halaman login tetap ada. `git diff --check` lulus.

@@ -312,7 +312,9 @@
 		{@const stats = summarize(units.find((unit) => unit.id === overview?.unitId)?.rows ?? [], overview.metric)}
 		{@const total = compliant(stats) + stats.not_comply}
 		{@const causes = categoryCounts(units.find((unit) => unit.id === overview?.unitId)?.rows ?? [], overview.metric)}
-		<aside class="detail pg-panel pg-stack" aria-labelledby="pemenangan-overview">
+		<div class="detail-layer">
+			<button class="detail-backdrop" type="button" aria-label="Tutup rincian prognosa" onclick={() => { overview = null; }}></button>
+			<dialog open class="detail pg-panel pg-stack" aria-modal="true" aria-labelledby="pemenangan-overview">
 			<div class="pg-head"><div><h2 id="pemenangan-overview">Rincian Prognosa · {overview.name}</h2><p class="pg-muted">{indicators.find((item) => item.id === overview?.metric)?.name ?? 'Semua kelas TTR B2C'}</p></div>
 				<button class="pg-button" onclick={() => { overview = null; }}>Tutup</button>
 			</div>
@@ -327,10 +329,13 @@
 				{/each}
 			</div>
 			{#if causes.unclassified}<p class="pg-error">Sebagian tiket belum memiliki C_WORKING_HOUR YES/NO. Tiket ini tetap tercatat sebagai Not Comply, tetapi belum dapat dibagi ke WH atau NWH.</p>{/if}
-		</aside>
+			</dialog>
+		</div>
 	{/if}
 	{#if selection}
-		<aside class="detail pg-panel pg-stack" aria-labelledby="pemenangan-detail">
+		<div class="detail-layer">
+			<button class="detail-backdrop" type="button" aria-label="Tutup daftar tiket" onclick={() => { detailRequest++; selection = null; }}></button>
+			<dialog open class="detail pg-panel pg-stack" aria-modal="true" aria-labelledby="pemenangan-detail">
 			<div class="pg-head"><h2 id="pemenangan-detail">{resultNames[selection.result]} · {selection.name}</h2>
 				<button class="pg-button" onclick={() => { detailRequest++; selection = null; }}>Tutup</button>
 			</div>
@@ -341,7 +346,8 @@
 				<tbody>{#each items as ticket (ticket.id)}<tr><th scope="row"><a href={`/ticket-management?detail=${encodeURIComponent(ticket.incident)}`}>{ticket.incident}</a></th><td>{ticket.status}</td><td>{dateTime.format(new Date(ticket.reportedAt))}</td><td>{ticket.resolvedAt ? dateTime.format(new Date(ticket.resolvedAt)) : '—'}</td></tr>{/each}</tbody>
 			</table></div>
 			{#if next}<button class="pg-button" disabled={detailLoading} onclick={() => selection && void showTickets(selection, next ?? undefined)}>Muat tiket berikutnya</button>{/if}
-		</aside>
+			</dialog>
+		</div>
 	{/if}
 </main>
 
@@ -392,7 +398,9 @@
 	.daily th:first-child { position: sticky; left: 0; background: var(--surface); min-width: 8rem; }
 	.daily td { text-align: right; }
 	h3 { font-size: .95rem; }
-	.detail { position: fixed; right: 0; bottom: 0; z-index: 20; width: min(740px, 100%); max-height: 65vh; overflow-y: auto; box-shadow: 0 4px 28px #0003; }
+	.detail-layer { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 20px; }
+	.detail-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: rgb(12 18 25 / 55%); cursor: default; }
+	.detail { position: relative; inset: auto; z-index: 1; width: min(780px, 100%); max-width: none; max-height: min(82vh, 760px); min-height: 0; overflow-y: auto; margin: 0; color: var(--text); background: var(--surface); box-shadow: 0 12px 40px #0004; }
 	.detail-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 	.detail-totals section { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
 	.detail-totals strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
@@ -400,4 +408,9 @@
 	.cause-list > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding: 9px 2px; }
 	.detail-link { margin-top: 5px; text-align: left; }
 	.data-quality { padding-top: 5px; line-height: 1.35; }
+	@media (max-width: 600px) {
+		.detail-layer { padding: 10px; }
+		.detail { width: 100%; max-height: 90vh; }
+		.detail-totals { grid-template-columns: 1fr; }
+	}
 </style>
