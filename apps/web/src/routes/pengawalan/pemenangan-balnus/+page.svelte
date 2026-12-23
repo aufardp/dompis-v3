@@ -168,7 +168,7 @@
 		<div><h1>Pemenangan Balnus</h1><p class="pg-muted">Tiket Customer yang dilaporkan pada Desember 2026 (WIB)</p></div>
 		<button class="pg-button" disabled={loading} onclick={() => void load()}>Muat ulang</button>
 	</header>
-	<section class="pg-panel pg-stack geography-panel" aria-labelledby="filter-wilayah">
+	<section class="pg-panel pg-stack geography-panel dashboard-section" aria-labelledby="filter-wilayah">
 		<div class="geography-heading">
 			<div><h2 id="filter-wilayah">Wilayah laporan</h2><p class="pg-muted">Pilih Region, Branch, atau Service Area yang ingin disertakan.</p></div>
 			<span class="selection-state" class:has-selection={activeFilterCount > 0}>
@@ -204,7 +204,7 @@
 	{#if loading}<p role="status">Memuat laporan…</p>{/if}
 	{#if error}<p role="alert" class="pg-error">{error}</p>{/if}
 	{#if !loading && !error}
-		<section class="pg-panel pg-stack" aria-labelledby="forecast">
+		<section class="pg-panel pg-stack dashboard-section" aria-labelledby="forecast">
 			<h2 id="forecast">Prognosa TTR</h2>
 			<p class="pg-muted">Persentase berdasarkan tiket yang sudah dinilai. Tambahan comply memperkirakan jumlah tiket baru yang harus memenuhi target.</p>
 			<div class="pg-scroll">
@@ -232,7 +232,7 @@
 				</table>
 			</div>
 		</section>
-		<section class="pg-panel pg-stack" aria-labelledby="runrate">
+		<section class="pg-panel pg-stack dashboard-section" aria-labelledby="runrate">
 			<div class="pg-head">
 				<div><h2 id="runrate">Runrate harian</h2><p class="pg-muted">Jumlah tiket per tanggal penutupan (WIB).</p></div>
 				<label>Indikator <select bind:value={metric}><option value="all">Semua kelas TTR B2C</option>{#each indicators as item (item.id)}<option value={item.id}>{item.name}</option>{/each}</select></label>
@@ -282,6 +282,7 @@
 </main>
 
 <style>
+	.dashboard-section { margin-block: 8px; }
 	.geography-panel { gap: 14px; }
 	.geography-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 	.geography-heading > div { display: grid; gap: 4px; }
