@@ -7529,3 +7529,10 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Menambahkan pilihan jamak Region, Branch, dan Service Area. Opsi berasal dari topik terbit dan cakupan aktif pengguna. UI membersihkan pilihan anak yang tidak sesuai saat pilihan induk berubah. Tingkat pengelompokan tetap dipilih terpisah.
 - API memakai irisan antar tingkat untuk matriks Prognosa, Runrate, dan rincian tiket. Pilihan kosong mengikutsertakan seluruh unit yang masih memenuhi filter induk dan cakupan. Tidak ada migrasi schema.
 - Typecheck dan tes integrasi PostgreSQL lulus dengan 29 assertion, termasuk multi-select, irisan induk/anak, ID tidak valid, cakupan viewer dan konsistensi drilldown.
+
+## Perbandingan H-1 Prognosa Pemenangan Balnus
+
+- Perbaiki Prognosa yang kosong setelah pembatas H-1 memakai tanggal penutupan, karena baris tanpa `closed_at` pada Desember ikut terbuang dari ringkasan.
+- Query ringkasan kini menyediakan `resolvedDay` terpisah untuk Resolved Date. Nilai kumulatif H-1 dan terkini memakai `resolved_at`; Runrate harian tetap memakai `closed_at` sesuai definisi tanggal penutupan.
+- UI menampilkan persentase terkini, persentase H-1, dan arah perubahan dalam poin persentase. Integration assertion membedakan Resolved Date dari tanggal penutupan.
+- Typecheck web/API/worker dan `git diff --check` lulus. Peringatan CSS lama pada halaman utama masih ada. Tes integrasi database untuk perubahan ini belum dijalankan pada giliran ini.

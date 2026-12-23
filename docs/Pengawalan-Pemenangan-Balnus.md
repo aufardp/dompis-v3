@@ -53,7 +53,7 @@ Jika batas TTR kelas jatuh lebih dulu, rancangan menilai kedua batas secara mand
 
 ## Versi aplikasi
 
-Route `/pengawalan/pemenangan-balnus` menampilkan matriks Prognosa per indikator dan runrate berdasarkan tanggal penutupan. Aktifkan melalui topik terbit yang memakai path tersebut. Area topik dan cakupan tiket pengguna membatasi hasil melalui API. Klik angka pada matriks maupun runrate untuk membuka daftar tiket pembentuknya. Laporan versi awal memakai tiket dengan Reported Date pada Desember 2026. Runrate gabungan memakai kelas TTR B2C dan pilihan MANJA tersedia sendiri.
+Route `/pengawalan/pemenangan-balnus` menampilkan matriks Prognosa per indikator dan runrate berdasarkan tanggal penutupan. Prognosa kumulatif H-1 dan posisi terbaru mengikuti Resolved Date; runrate tetap memakai tanggal penutupan. Aktifkan melalui topik terbit yang memakai path tersebut. Area topik dan cakupan tiket pengguna membatasi hasil melalui API. Klik angka pada matriks maupun runrate untuk membuka daftar tiket pembentuknya. Laporan versi awal memakai tiket dengan Reported Date pada Desember 2026. Runrate gabungan memakai kelas TTR B2C dan pilihan MANJA tersedia sendiri.
 
 Filter wilayah menerima beberapa Region, Branch, dan Service Area sekaligus. Pilihan anak mengikuti induk yang dipilih. Pilihan kosong memakai semua wilayah pada tingkat tersebut yang diizinkan oleh induk dan cakupan akses. Tombol **Terapkan filter** memperbarui Prognosa, Runrate, dan daftar tiket. **Tampilkan per** mengatur tingkat pengelompokan tabel setelah filter diterapkan.
 

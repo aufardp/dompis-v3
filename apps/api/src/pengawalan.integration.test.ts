@@ -85,7 +85,7 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const pemenangan = '/api/pengawalan/pemenangan-balnus';
 		const summary = await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken);
 		expect(summary.status).toBe(200);
-		expect(await summary.json()).toMatchObject({ rows: [{ hours: 6, classResult: 'comply', manjaResult: 'not_comply', day: '2026-12-02', total: 1 }] });
+		expect(await summary.json()).toMatchObject({ rows: [{ hours: 6, classResult: 'comply', manjaResult: 'not_comply', day: '2026-12-02', resolvedDay: '2026-12-01', total: 1 }] });
 		const detail = await request(`${pemenangan}/tickets?level=branch&unitId=${branch.id}&metric=manja&result=not_comply&day=2026-12-02`, 'GET', undefined, viewerToken);
 		expect(detail.status).toBe(200);
 		expect(await detail.json()).toMatchObject({ items: [{ officialResult: 'not_comply' }], nextCursor: null });

@@ -11,7 +11,7 @@
 	type Level = 'area' | 'region' | 'branch' | 'service_area';
 	type Metric = 'all' | 'diamond' | 'platinum' | 'gold' | 'reguler' | 'manja';
 	type Result = 'comply' | 'not_comply' | 'pending';
-	type RecordRow = { unitId: string; name: string; day: string | null; hours: number | null; manja: boolean;
+	type RecordRow = { unitId: string; name: string; day: string | null; resolvedDay: string | null; hours: number | null; manja: boolean;
 		classResult: Result | null; manjaResult: Result | null; total: number };
 	type Ticket = { id: string; incident: string; status: string; reportedAt: string; resolvedAt: string | null };
 	type Selection = { unitId: string; name: string; metric: Metric; result: Result; day?: string };
@@ -63,6 +63,12 @@
 	const percent = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 	const dateTime = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
 	let cutoff = $derived(asOf ? jakartaDate(new Date(asOf)) : '');
+	let h1Cutoff = $derived.by(() => {
+		if (!cutoff) return '';
+		const date = new Date(`${cutoff}T00:00:00Z`);
+		date.setUTCDate(date.getUTCDate() - 1);
+		return date.toISOString().slice(0, 10);
+	});
 	let units = $derived.by(() => {
 		const mapped = new Map<string, { id: string; name: string; rows: RecordRow[] }>();
 		for (const row of rows) {
@@ -73,14 +79,19 @@
 		return [...mapped.values()].filter((unit) => unit.name.toLowerCase().includes(search.trim().toLowerCase()));
 	});
 
-	function summarize(source: RecordRow[], id: Metric, day?: string) {
+	function summarize(source: RecordRow[], id: Metric, day?: string, throughResolvedDay?: string) {
 		const counts = { comply: 0, not_comply: 0, pending: 0 };
 		for (const row of source) {
 			if (day && row.day !== day) continue;
+			if (throughResolvedDay && (!row.resolvedDay || row.resolvedDay > throughResolvedDay)) continue;
 			if (id === 'manja' ? !row.manja : id === 'all' ? row.hours === null : row.hours !== indicators.find((item) => item.id === id)?.hours) continue;
 			counts[(id === 'manja' ? row.manjaResult : row.classResult) ?? 'pending'] += row.total;
 		}
 		return counts;
+	}
+	function complianceRate(stats: { comply: number; not_comply: number }) {
+		const evaluated = stats.comply + stats.not_comply;
+		return evaluated ? stats.comply / evaluated * 100 : null;
 	}
 	function extraComply(comply: number, total: number, target: number) {
 		return Math.max(0, Math.ceil((target * total - 10000 * comply) / (10000 - target)));
@@ -206,19 +217,32 @@
 	{#if !loading && !error}
 		<section class="pg-panel pg-stack dashboard-section" aria-labelledby="forecast">
 			<h2 id="forecast">Prognosa TTR</h2>
-			<p class="pg-muted">Persentase berdasarkan tiket yang sudah dinilai. Tambahan comply memperkirakan jumlah tiket baru yang harus memenuhi target.</p>
+			<p class="pg-muted">Persentase tiket yang sudah dinilai sampai hari ini. H-1 menunjukkan posisi kumulatif sampai kemarin; panah membandingkan perubahan hari ini.</p>
 			<div class="pg-scroll">
 				<table class="forecast-table">
 					<thead><tr><th scope="col">Wilayah</th>{#each indicators as item (item.id)}<th scope="col">{item.name} · {item.hours} jam<small>Target {percent.format(item.target / 100)}%</small></th>{/each}</tr></thead>
 					<tbody>
 						{#each units as unit (unit.id)}
 							<tr><th scope="row">{unit.name}</th>{#each indicators as item (item.id)}
-								{@const stats = summarize(unit.rows, item.id)}
+								{@const stats = summarize(unit.rows, item.id, undefined, cutoff)}
 								{@const total = stats.comply + stats.not_comply}
 								{@const reached = total > 0 && stats.comply * 10000 >= item.target * total}
+								{@const h1Stats = summarize(unit.rows, item.id, undefined, h1Cutoff)}
+								{@const todayRate = complianceRate(stats)}
+								{@const h1Rate = complianceRate(h1Stats)}
+								{@const change = todayRate !== null && h1Rate !== null ? todayRate - h1Rate : null}
 								<td>
-									<strong class:met={reached} class:missed={total > 0 && !reached}>{total ? percent.format(stats.comply / total * 100) + '%' : '—'}</strong>
-									{#if total}<small>{reached ? 'Target tercapai' : `Perlu ${number.format(extraComply(stats.comply, total, item.target))} tiket comply tambahan`}</small>{/if}
+									<div class="forecast-readout">
+										<div class="h1-value"><span>H-1</span><strong>{h1Rate !== null ? `${percent.format(h1Rate)}%` : '—'}</strong></div>
+										<div class="today-value">
+											<div class="today-rate"><strong class:met={reached} class:missed={total > 0 && !reached}>{todayRate !== null ? `${percent.format(todayRate)}%` : '—'}</strong>
+												{#if change !== null}<span class="trend-arrow" class:up={change > 0} class:down={change < 0} aria-label={change > 0 ? 'Naik dibanding kemarin' : change < 0 ? 'Turun dibanding kemarin' : 'Sama dengan kemarin'}>{change > 0 ? '↑' : change < 0 ? '↓' : '→'}</span>{/if}
+											</div>
+											{#if change !== null}<small class="trend" class:up={change > 0} class:down={change < 0}>{change > 0 ? '+' : ''}{percent.format(change)} poin persentase hari ini</small>{/if}
+										</div>
+									</div>
+									{#if total}<small class="forecast-needed">{reached ? 'Target tercapai' : `Perlu ${number.format(extraComply(stats.comply, total, item.target))} tiket comply tambahan`}</small>
+									{:else}<small class="forecast-needed">Belum ada tiket yang dinilai</small>{/if}
 									<div class="counts">
 										{#each ['comply', 'not_comply', 'pending'] as result}
 											{@const key = result as Result}
@@ -308,8 +332,20 @@
 	.forecast-table { min-width: 760px; }
 	.forecast-table td { vertical-align: top; }
 	small { display: block; color: var(--muted); }
-	.counts { display: grid; justify-items: start; gap: 3px; padding-top: 6px; }
-	.metric-link { color: inherit; text-decoration: underline; text-underline-offset: .16em; padding: 0; border: 0; background: none; cursor: pointer; }
+	.forecast-readout { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; min-height: 58px; }
+	.h1-value { display: grid; justify-items: center; gap: 2px; min-width: 76px; border: 1px solid var(--danger-text); border-radius: 5px; padding: 5px 8px; color: var(--text); font-variant-numeric: tabular-nums; }
+	.h1-value span { color: var(--muted); font-size: .68rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+	.h1-value strong { font-size: .82rem; }
+	.today-value { min-width: 0; }
+	.today-rate { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.today-rate > strong { font-size: 1.1rem; }
+	.trend-arrow { font-size: 1.1rem; font-weight: 800; line-height: 1; }
+	.trend-arrow.up,.trend.up { color: var(--success-text, #287a46); }
+	.trend-arrow.down,.trend.down { color: var(--danger-text); }
+	.forecast-table .trend { font-size: .72rem; font-variant-numeric: tabular-nums; }
+	.forecast-needed { min-height: 2.4em; margin-top: 7px; color: var(--text); font-size: .76rem; line-height: 1.25; }
+	.counts { display: flex; flex-wrap: wrap; gap: 5px 9px; padding-top: 6px; }
+	.metric-link { color: inherit; font-size: .75rem; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: .16em; padding: 0; border: 0; background: none; cursor: pointer; }
 	.met { color: var(--status-open, var(--text)); background: color-mix(in srgb, var(--status-open, var(--text)) var(--heat, 8%), var(--surface)); }
 	.missed { color: var(--danger-text); background: color-mix(in srgb, var(--danger-text) var(--heat, 8%), var(--surface)); }
 	.daily { white-space: nowrap; font-variant-numeric: tabular-nums; }
