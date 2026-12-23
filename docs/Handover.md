@@ -7550,3 +7550,18 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Panel rincian Prognosa dan daftar tiket dipindah dari posisi kanan-bawah ke dialog yang terpusat di viewport. Latar redup dapat diklik untuk menutup; ukuran panel mengikuti viewport desktop dan mobile.
 - Typecheck web lulus tanpa error. Satu warning CSS lama `.caption-rule` pada halaman login tetap ada. `git diff --check` lulus.
+## 2026-12-23 — Rencana Mode Fokus Tarik Incident NOSSA
+
+- Merancang mode sementara untuk memprioritaskan batch incident manual setelah polling Open/Closed dan ketika shared gate mengizinkan request. Mode otomatis berakhir maksimal 120 menit; tidak mengubah batas provider atau menambah worker.
+- Audit scheduler menunjukkan polling tetap didahulukan, background ditahan saat polling terlambat/tidak sehat, dan antrean manual saat ini mendapat giliran rotasi yang jarang. Rancangan mengubah pemilihan background agar antrean manual didahulukan pada slot yang tersedia selama mode aktif.
+- Rencana mencakup kontrol DB/API superadmin, CSRF dan reautentikasi, audit, UI status/countdown, test fairness/retry/expiry/concurrency, migration additive 0044, rollout dan rollback.
+- Implementasi menambah masa aktif fokus maksimal 120 menit pada `sync_control`, endpoint superadmin dengan validasi CSRF/password dan audit, serta panel di Sinkronisasi dengan countdown, antrean dan kondisi worker/gate.
+- Saat aktif, worker memilih tiket manual pada setiap slot background yang layak. Polling Open/Closed dan shared gate tetap mengatur prioritas; kapasitas background tetap maksimal 8 request/menit dan semua request memakai batas gabungan yang sudah ada.
+- Migration 0044 berhasil diterapkan pada `dompis_v3` lokal. Tes integrasi tidak dijalankan di database utama karena test guard; tes yang sama lulus pada database PostgreSQL disposable lokal. Tes terarah: 20 tes dengan 70 assertion total (19 unit, 1 integrasi). Typecheck dan production build lulus; warning `.caption-rule` pada halaman login sudah ada sebelum perubahan ini. Belum ada screenshot browser terautentikasi.
+- Dokumen rancangan: `docs/superpowers/plans/2026-12-23-nossa-incident-focus-mode.md`. Tidak ada perubahan yang dipush atau dideploy.
+
+## 2026-12-23 — Uji lookup 50 incident lokal
+
+- Menguji 50 kandidat tertua pada bucket `kpi_customer`, lifecycle open, Reported Date 1–22 Desember 2026, melalui antrean worker dan shared gate memakai GET exact incident ke NOSSA. Batas background 8 request/menit dan plafon 100 request diterapkan.
+- Durasi sampai dihentikan 626 detik; 36 incident berhasil diproses dan 14 dibatalkan setelah upstream memberi satu respons server 5xx. Tercatat 72 request: 71 sukses, 1 respons server error, 0 rate limit dan 0 network error. Tidak ada konfirmasi not-found.
+- Sebanyak 36 tiket lokal diperbarui melalui writer kanonis. Polling lokal yang semula dijeda dikembalikan ke keadaan dijeda; batch berakhir `cancelled` dengan seluruh 50 item terminal. Pengujian dihentikan saat 5xx agar request tidak diteruskan ke provider yang sedang bermasalah.

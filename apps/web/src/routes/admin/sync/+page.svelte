@@ -2,6 +2,7 @@
 	import { effectiveNossaRequestLimit, nossaBackgroundRequestLimit, nossaManagedRequestLimit } from '@dompis/contracts';
 	import type { HistoricalScanSnapshot } from '@dompis/contracts';
 	import HistoricalScanPanel from './HistoricalScanPanel.svelte';
+	import IncidentFocusPanel from './IncidentFocusPanel.svelte';
 	import { onDestroy, onMount } from 'svelte';
 
 	type LatestRun = {
@@ -525,6 +526,9 @@
 			</div>
 			<div class="worker-runtime"><span>Worker</span><strong>RSS {formatBytesMb(status.worker.workerRssMb)}</strong><span>Heap {formatBytesMb(status.worker.workerHeapUsedMb)}</span><span>External {formatBytesMb(status.worker.workerExternalMb)}</span><span>Uptime {formatDuration((status.worker.workerUptimeSeconds ?? 0) * 1000)}</span></div>
 		</section>
+
+		<IncidentFocusPanel pollingEnabled={status.control.pollingEnabled} workerConnected={status.worker.connected}
+			authGatePaused={authGatePaused} circuitUntil={circuitUntil} />
 
 		<section class="panel alert-panel" aria-labelledby="reconciliation-heading">
 			<div class="panel-heading"><div><h2 id="reconciliation-heading">Rekonsiliasi tiket NOSSA</h2>

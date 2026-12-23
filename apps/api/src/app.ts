@@ -17,6 +17,7 @@ import { createGamasRoutes } from './gamas';
 import { createPengawalanRoutes } from './pengawalan';
 import { createReportRoutes } from './reports';
 import { createNossaIncidentBatchRoutes } from './nossa-incident-batches';
+import { createNossaIncidentFocusRoutes } from './nossa-incident-focus';
 import { parseTicketCursorSecret } from './ticket-cursor';
 
 const MAX_REQUEST_BODY_BYTES = 16 * 1024;
@@ -125,6 +126,7 @@ export function createApp() {
 		.use(createOrganizationMoveRoutes(database, appOrigin))
 		.use(createOrganizationAdminRoutes(database, appOrigin))
 		.use(createSyncControlRoutes(database, appOrigin))
+		.use(createNossaIncidentFocusRoutes(database, appOrigin))
 		.use(createNossaHistoricalScanRoutes(database, appOrigin))
 		.use(createSyncAlertRoutes(database, appOrigin))
 		.use(createNossaIncidentBatchRoutes(database, appOrigin))

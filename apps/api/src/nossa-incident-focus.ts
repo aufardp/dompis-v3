@@ -1,0 +1,179 @@
+import { eq, sql } from 'drizzle-orm';
+import { Elysia, t } from 'elysia';
+import { appendAuditEvent, database, schema } from '@dompis/db';
+import { validateMutationSecurity } from './auth';
+import { createPermissionGuard } from './permission-guard';
+import { isCurrentSyncManager } from './sync-control';
+import { incidentFocusDurations, incidentFocusIsActive, normalizeIncidentFocusDuration } from './nossa-incident-focus-policy';
+
+type FocusDatabase = NonNullable<typeof database>;
+const csrfCookieName = '__Host-dompis_csrf';
+const focusRateLimit = new Map<string, { startedAt: number; count: number }>();
+const focusRateWindowMs = 60_000;
+
+function consumeFocusRateLimit(actorId: string, now: number): boolean {
+	const current = focusRateLimit.get(actorId);
+	if (!current || now - current.startedAt >= focusRateWindowMs) {
+		focusRateLimit.set(actorId, { startedAt: now, count: 1 });
+		return true;
+	}
+	if (current.count >= 6) return false;
+	current.count += 1;
+	return true;
+}
+
+async function verifySuperadminPassword(db: FocusDatabase, actorId: string, password: string): Promise<boolean> {
+	const [actor] = await db.select({ passwordHash: schema.users.passwordHash }).from(schema.users)
+		.where(eq(schema.users.id, actorId)).limit(1);
+	return Boolean(actor && await Bun.password.verify(password, actor.passwordHash));
+}
+
+function rejectMutation(request: Request, csrfCookie: string | undefined, appOrigin: string | undefined): boolean {
+	return validateMutationSecurity(request, csrfCookie, appOrigin) !== 'allowed';
+}
+
+export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, appOrigin: string | undefined) {
+	const cookie = t.Cookie({ [csrfCookieName]: t.Optional(t.String()) });
+	const currentPassword = t.String({ minLength: 1, maxLength: 1024 });
+	const responseSchema = t.Object({
+		active: t.Boolean(),
+		endsAt: t.Nullable(t.Date()),
+		updatedAt: t.Nullable(t.Date()),
+		updatedBy: t.Nullable(t.String()),
+		asOf: t.Date()
+	});
+
+	return new Elysia({ name: 'dompis-nossa-incident-focus' }).use(createPermissionGuard(db))
+		.get('/api/admin/nossa/incident-focus', async ({ authorization, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (!db) { set.status = 503; return { error: 'incident_focus_unavailable' as const }; }
+			if (!authorization.globalScope || !(await isCurrentSyncManager(db, authorization.userId))) {
+				set.status = 403; return { error: 'forbidden' as const };
+			}
+			try {
+				const [control] = await db.select({
+					endsAt: schema.syncControl.incidentFocusUntil,
+					updatedAt: schema.syncControl.incidentFocusUpdatedAt,
+					updatedBy: schema.syncControl.incidentFocusUpdatedBy
+				}).from(schema.syncControl).where(eq(schema.syncControl.singleton, true)).limit(1);
+				if (!control) { set.status = 503; return { error: 'incident_focus_unavailable' as const }; }
+				const asOf = new Date();
+				return { active: incidentFocusIsActive(control.endsAt, asOf), ...control, asOf };
+			} catch {
+				console.error({ event: 'nossa_incident_focus_read_failed' });
+				set.status = 503;
+				return { error: 'incident_focus_unavailable' as const };
+			}
+		}, {
+			requirePermission: 'sync.manage',
+			response: { 200: responseSchema, 401: t.Object({ error: t.String() }), 403: t.Object({ error: t.String() }), 503: t.Object({ error: t.String() }) }
+		})
+		.post('/api/admin/nossa/incident-focus/activate', async ({ authorization, body, cookie: cookies, request, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (rejectMutation(request, cookies[csrfCookieName]?.value, appOrigin)) {
+				set.status = 403; return { error: 'request_rejected' as const };
+			}
+			if (!db) { set.status = 503; return { error: 'incident_focus_unavailable' as const }; }
+			if (!authorization.globalScope || !(await isCurrentSyncManager(db, authorization.userId))) {
+				set.status = 403; return { error: 'forbidden' as const };
+			}
+			const durationMinutes = normalizeIncidentFocusDuration(body.durationMinutes);
+			if (durationMinutes === null) { set.status = 400; return { error: 'incident_focus_duration_invalid' as const }; }
+			if (!consumeFocusRateLimit(authorization.userId, Date.now())) {
+				set.status = 429; return { error: 'rate_limited' as const };
+			}
+			try {
+				const result = await db.transaction(async (tx) => {
+					await tx.execute(sql`LOCK TABLE ${schema.users} IN SHARE ROW EXCLUSIVE MODE`);
+					if (!await isCurrentSyncManager(tx, authorization.userId)) return { error: 'forbidden' as const };
+					if (!await verifySuperadminPassword(tx, authorization.userId, body.currentPassword)) {
+						return { error: 'reauthentication_required' as const };
+					}
+					const [before] = await tx.select({ endsAt: schema.syncControl.incidentFocusUntil })
+						.from(schema.syncControl).where(eq(schema.syncControl.singleton, true)).for('update').limit(1);
+					if (!before) return { error: 'incident_focus_unavailable' as const };
+					const now = new Date();
+					const endsAt = new Date(now.getTime() + durationMinutes * 60_000);
+					const [after] = await tx.update(schema.syncControl).set({
+						incidentFocusUntil: endsAt,
+						incidentFocusUpdatedBy: authorization.userId,
+						incidentFocusUpdatedAt: now,
+						updatedAt: now,
+						updatedBy: authorization.userId,
+						revision: sql`${schema.syncControl.revision} + 1`
+					}).where(eq(schema.syncControl.singleton, true)).returning({ endsAt: schema.syncControl.incidentFocusUntil });
+					const requestId = String(set.headers['x-request-id'] ?? 'unknown');
+					await appendAuditEvent(tx, { actorId: authorization.userId, action: 'sync.incident_focus_changed', targetId: null,
+						requestId, metadata: { active: true, durationMinutes, previousEndsAt: before.endsAt?.toISOString() ?? null, endsAt: after?.endsAt?.toISOString() ?? null } });
+					return { active: incidentFocusIsActive(after?.endsAt, now), endsAt: after?.endsAt ?? null,
+						updatedAt: now, updatedBy: authorization.userId, asOf: now };
+				});
+				if ('error' in result) {
+					set.status = result.error === 'incident_focus_unavailable' ? 503 : 403;
+					return { error: result.error };
+				}
+				return result;
+			} catch {
+				console.error({ event: 'nossa_incident_focus_activate_failed' });
+				set.status = 503;
+				return { error: 'incident_focus_unavailable' as const };
+			}
+		}, {
+			requirePermission: 'sync.manage', cookie,
+			body: t.Object({ durationMinutes: t.Number(), currentPassword }),
+			response: { 200: responseSchema, 400: t.Object({ error: t.String() }), 401: t.Object({ error: t.String() }), 403: t.Object({ error: t.String() }), 429: t.Object({ error: t.String() }), 503: t.Object({ error: t.String() }) }
+		})
+		.post('/api/admin/nossa/incident-focus/stop', async ({ authorization, body, cookie: cookies, request, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (rejectMutation(request, cookies[csrfCookieName]?.value, appOrigin)) {
+				set.status = 403; return { error: 'request_rejected' as const };
+			}
+			if (!db) { set.status = 503; return { error: 'incident_focus_unavailable' as const }; }
+			if (!authorization.globalScope || !(await isCurrentSyncManager(db, authorization.userId))) {
+				set.status = 403; return { error: 'forbidden' as const };
+			}
+			if (!consumeFocusRateLimit(authorization.userId, Date.now())) {
+				set.status = 429; return { error: 'rate_limited' as const };
+			}
+			try {
+				const result = await db.transaction(async (tx) => {
+					await tx.execute(sql`LOCK TABLE ${schema.users} IN SHARE ROW EXCLUSIVE MODE`);
+					if (!await isCurrentSyncManager(tx, authorization.userId)) return { error: 'forbidden' as const };
+					if (!await verifySuperadminPassword(tx, authorization.userId, body.currentPassword)) {
+						return { error: 'reauthentication_required' as const };
+					}
+					const [before] = await tx.select({ endsAt: schema.syncControl.incidentFocusUntil })
+						.from(schema.syncControl).where(eq(schema.syncControl.singleton, true)).for('update').limit(1);
+					if (!before) return { error: 'incident_focus_unavailable' as const };
+					const now = new Date();
+					const [after] = await tx.update(schema.syncControl).set({
+						incidentFocusUntil: null,
+						incidentFocusUpdatedBy: authorization.userId,
+						incidentFocusUpdatedAt: now,
+						updatedAt: now,
+						updatedBy: authorization.userId,
+						revision: sql`${schema.syncControl.revision} + 1`
+					}).where(eq(schema.syncControl.singleton, true)).returning({ endsAt: schema.syncControl.incidentFocusUntil });
+					const requestId = String(set.headers['x-request-id'] ?? 'unknown');
+					await appendAuditEvent(tx, { actorId: authorization.userId, action: 'sync.incident_focus_changed', targetId: null,
+						requestId, metadata: { active: false, previousEndsAt: before.endsAt?.toISOString() ?? null } });
+					return { active: false, endsAt: after?.endsAt ?? null, updatedAt: now, updatedBy: authorization.userId, asOf: now };
+				});
+				if ('error' in result) {
+					set.status = result.error === 'incident_focus_unavailable' ? 503 : 403;
+					return { error: result.error };
+				}
+				return result;
+			} catch {
+				console.error({ event: 'nossa_incident_focus_stop_failed' });
+				set.status = 503;
+				return { error: 'incident_focus_unavailable' as const };
+			}
+		}, {
+			requirePermission: 'sync.manage', cookie,
+			body: t.Object({ currentPassword }),
+			response: { 200: responseSchema, 401: t.Object({ error: t.String() }), 403: t.Object({ error: t.String() }), 429: t.Object({ error: t.String() }), 503: t.Object({ error: t.String() }) }
+		});
+}
+
+export const supportedIncidentFocusDurations = incidentFocusDurations;

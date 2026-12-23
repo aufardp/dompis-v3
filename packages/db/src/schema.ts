@@ -551,6 +551,9 @@ export const syncControl = pgTable('sync_control', {
 	pollingEnabled: boolean('polling_enabled').notNull().default(false),
 	requestsPerMinute: integer('requests_per_minute').notNull().default(20),
 	revision: bigint('revision', { mode: 'number' }).notNull().default(1),
+	incidentFocusUntil: timestamptz('incident_focus_until'),
+	incidentFocusUpdatedBy: uuid('incident_focus_updated_by').references(() => users.id, { onDelete: 'set null' }),
+	incidentFocusUpdatedAt: timestamptz('incident_focus_updated_at'),
 	updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
 	updatedAt: timestamptz('updated_at').notNull().defaultNow()
 }, (table) => [

@@ -1,4 +1,5 @@
 import { discoverNossaRecoveryWindows, readNossaBackgroundState, reviewNossaRecoveryWindow, reviewNossaWatchedTicket, seedNossaTicketWatch } from './nossa-reconciliation';
+import { nextBackgroundReviewDelay, shouldPrioritizeManualIncident } from './nossa-incident-focus-priority';
 import { reviewOpenInventory, reviewWeek, type ReviewRequest } from './nossa-review';
 import { randomUUID } from 'node:crypto';
 import type { SQL } from 'bun';
@@ -450,8 +451,19 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 					const runReview = async (request: ReviewRequest, origin: NossaSyncRunOrigin) =>
 						(await runBackground(request, origin, control.requestsPerMinute)) ?? undefined;
 					const turn = backgroundTurn++ % 5;
-					let processed = turn === 4 && await runHistoricalSlot(control.requestsPerMinute);
-					if (turn === 2 && currentTime >= nextManualQueueAt) {
+					const focusActive = control.incidentFocusUntil !== null && control.incidentFocusUntil.getTime() > currentTime;
+					const prioritizeManual = shouldPrioritizeManualIncident({ focusActive, turn, now: currentTime,
+						nextManualQueueAt, backgroundReady: backgroundReady() });
+					let processed = false;
+					if (prioritizeManual) {
+						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
+							const bound = formatNossaWibSecond(Math.floor(now() / 1000));
+							return runBackground({ resource, incident, limit: pageLimit, dateFrom: bound, dateTo: bound }, 'incident_review', control.requestsPerMinute);
+						});
+						nextManualQueueAt = now() + 5_000;
+					}
+					if (!processed && turn === 4) processed = await runHistoricalSlot(control.requestsPerMinute);
+					if (!processed && !prioritizeManual && turn === 2 && currentTime >= nextManualQueueAt) {
 						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
 							const bound = formatNossaWibSecond(Math.floor(now() / 1000));
 							return runBackground({ resource, incident, limit: pageLimit, dateFrom: bound, dateTo: bound }, 'incident_review', control.requestsPerMinute);
@@ -479,7 +491,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 						if (!processed && turn !== 0) await reviewNossaRecoveryWindow(options.database, currentTime, runReview);
 					}
 				}
-				nextReviewAt = now() + (background.enabled ? 1_000 : nossaReviewIntervalMs);
+				nextReviewAt = now() + nextBackgroundReviewDelay(background.enabled, control.incidentFocusUntil !== null && control.incidentFocusUntil.getTime() > now());
 			} catch {
 				console.error({ event: 'nossa_background_reconciliation_failed' });
 				nextReviewAt = now() + nossaReviewIntervalMs;
