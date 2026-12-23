@@ -7530,9 +7530,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - API memakai irisan antar tingkat untuk matriks Prognosa, Runrate, dan rincian tiket. Pilihan kosong mengikutsertakan seluruh unit yang masih memenuhi filter induk dan cakupan. Tidak ada migrasi schema.
 - Typecheck dan tes integrasi PostgreSQL lulus dengan 29 assertion, termasuk multi-select, irisan induk/anak, ID tidak valid, cakupan viewer dan konsistensi drilldown.
 
-## Perbandingan H-1 Prognosa Pemenangan Balnus
+## Perbandingan H-1 dan tanggal Runrate Pemenangan Balnus
 
-- Perbaiki Prognosa yang kosong setelah pembatas H-1 memakai tanggal penutupan, karena baris tanpa `closed_at` pada Desember ikut terbuang dari ringkasan.
-- Query ringkasan kini menyediakan `resolvedDay` terpisah untuk Resolved Date. Nilai kumulatif H-1 dan terkini memakai `resolved_at`; Runrate harian tetap memakai `closed_at` sesuai definisi tanggal penutupan.
-- UI menampilkan persentase terkini, persentase H-1, dan arah perubahan dalam poin persentase. Integration assertion membedakan Resolved Date dari tanggal penutupan.
+- Prognosa kumulatif H-1, posisi terkini dan Runrate kini memakai tanggal `resolved_at`. Sebelumnya Prognosa membatasi H-1 dengan `closed_at`, sedangkan Runrate juga memakai kolom itu yang tidak diisi alur ingest NOSSA. Akibatnya data Runrate hanya menampilkan sebagian tiket impor lama.
+- Koreksi 500 API setelah refactor tanggal: `GROUP BY` sempat memuat posisi `count(*)`. Daftar kini mengelompokkan tujuh field non-agregat saja. PostgreSQL integrasi lokal tidak aktif untuk menjalankan fixture saat koreksi dilakukan.
+- UI menampilkan persentase terkini, persentase H-1, dan arah perubahan dalam poin persentase. Integration assertion memeriksa Runrate serta drilldown dengan Resolved Date.
 - Typecheck web/API/worker dan `git diff --check` lulus. Peringatan CSS lama pada halaman utama masih ada. Tes integrasi database untuk perubahan ini belum dijalankan pada giliran ini.

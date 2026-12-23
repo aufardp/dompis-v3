@@ -19,8 +19,6 @@ export interface PemenanganGeographyFilter {
 }
 const hours = { diamond: 3, platinum: 6, gold: 12, reguler: 24 };
 const geography = { area: areas, region: regions, branch: branches, service_area: serviceAreas };
-const closeDay = sql<string | null>`CASE WHEN ${tickets.closedAt} >= ${from} AND ${tickets.closedAt} < ${before}
-	THEN to_char(${tickets.closedAt} AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') END`;
 const resolvedDay = sql<string | null>`CASE WHEN ${tickets.resolvedAt} >= ${from} AND ${tickets.resolvedAt} < ${before}
 	THEN to_char(${tickets.resolvedAt} AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') END`;
 
@@ -68,7 +66,7 @@ export function readPemenanganGeography(db: Db, auth: AuthorizationContext) {
 export function readPemenanganGroups(db: Db, auth: AuthorizationContext, level: PemenanganLevel, filters: PemenanganGeographyFilter = {}) {
 	const unit = geography[level];
 	return db.select({
-		unitId: unit.id, name: unit.name, day: closeDay, resolvedDay,
+		unitId: unit.id, name: unit.name, day: resolvedDay,
 		hours: sql<number | null>`CASE WHEN ${isB2cCompliance} THEN (${b2cComplianceHours})::int END`,
 		classResult: classCompliance, manjaResult: manjaCompliance, manja: manjaApplies.mapWith(Boolean),
 		total: sql<number>`count(*)::int`
@@ -76,7 +74,7 @@ export function readPemenanganGroups(db: Db, auth: AuthorizationContext, level: 
 		.innerJoin(serviceAreas, eq(serviceAreas.id, workzones.serviceAreaId))
 		.innerJoin(branches, eq(branches.id, serviceAreas.branchId))
 		.innerJoin(regions, eq(regions.id, branches.regionId)).innerJoin(areas, eq(areas.id, regions.areaId))
-		.where(and(scope(auth, filters), or(metricPredicate('all'), manjaApplies))).groupBy(sql`1, 2, 3, 4, 5, 6, 7, 8`)
+		.where(and(scope(auth, filters), or(metricPredicate('all'), manjaApplies))).groupBy(sql`1, 2, 3, 4, 5, 6, 7`)
 		.orderBy(asc(unit.name), asc(unit.id));
 }
 
@@ -92,6 +90,6 @@ export function readPemenanganTickets(db: Db, auth: AuthorizationContext, level:
 		.innerJoin(regions, eq(regions.id, branches.regionId)).innerJoin(areas, eq(areas.id, regions.areaId))
 		.where(and(scope(auth, filters), eq(unit.id, filters.unitId), metricPredicate(filters.metric),
 			filters.result === 'pending' ? sql`(${result}) IS NULL` : eq(result, filters.result),
-			filters.day ? eq(closeDay, filters.day) : undefined, filters.after ? gt(tickets.id, filters.after) : undefined))
+		filters.day ? eq(resolvedDay, filters.day) : undefined, filters.after ? gt(tickets.id, filters.after) : undefined))
 		.orderBy(asc(tickets.id)).limit(51);
 }

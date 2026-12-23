@@ -11,7 +11,7 @@
 	type Level = 'area' | 'region' | 'branch' | 'service_area';
 	type Metric = 'all' | 'diamond' | 'platinum' | 'gold' | 'reguler' | 'manja';
 	type Result = 'comply' | 'not_comply' | 'pending';
-	type RecordRow = { unitId: string; name: string; day: string | null; resolvedDay: string | null; hours: number | null; manja: boolean;
+	type RecordRow = { unitId: string; name: string; day: string | null; hours: number | null; manja: boolean;
 		classResult: Result | null; manjaResult: Result | null; total: number };
 	type Ticket = { id: string; incident: string; status: string; reportedAt: string; resolvedAt: string | null };
 	type Selection = { unitId: string; name: string; metric: Metric; result: Result; day?: string };
@@ -79,11 +79,11 @@
 		return [...mapped.values()].filter((unit) => unit.name.toLowerCase().includes(search.trim().toLowerCase()));
 	});
 
-	function summarize(source: RecordRow[], id: Metric, day?: string, throughResolvedDay?: string) {
+	function summarize(source: RecordRow[], id: Metric, day?: string, throughDay?: string) {
 		const counts = { comply: 0, not_comply: 0, pending: 0 };
 		for (const row of source) {
 			if (day && row.day !== day) continue;
-			if (throughResolvedDay && (!row.resolvedDay || row.resolvedDay > throughResolvedDay)) continue;
+			if (throughDay && (!row.day || row.day > throughDay)) continue;
 			if (id === 'manja' ? !row.manja : id === 'all' ? row.hours === null : row.hours !== indicators.find((item) => item.id === id)?.hours) continue;
 			counts[(id === 'manja' ? row.manjaResult : row.classResult) ?? 'pending'] += row.total;
 		}
@@ -258,7 +258,7 @@
 		</section>
 		<section class="pg-panel pg-stack dashboard-section" aria-labelledby="runrate">
 			<div class="pg-head">
-				<div><h2 id="runrate">Runrate harian</h2><p class="pg-muted">Jumlah tiket per tanggal penutupan (WIB).</p></div>
+				<div><h2 id="runrate">Runrate harian</h2><p class="pg-muted">Jumlah tiket berdasarkan Resolved Date (WIB).</p></div>
 				<label>Indikator <select bind:value={metric}><option value="all">Semua kelas TTR B2C</option>{#each indicators as item (item.id)}<option value={item.id}>{item.name}</option>{/each}</select></label>
 			</div>
 			{#each ['not_comply', 'comply'] as result}

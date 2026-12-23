@@ -2,7 +2,7 @@
 
 Kajian awal untuk `/pengawalan/pemenangan-balnus` berdasarkan capture lokal `pengawalan1.png` dan `pengawalan2.png`. Populasi wajib adalah bucket Customer dengan `operational_bucket = 'kpi_customer'`. Kedua panel dan daftar rincian perlu menerapkan pembatasan itu serta cakupan organisasi pengguna di server. Tiket dari bucket lain tetap di luar hitungan meskipun nama kategori, jenis pelanggan atau relasi GAMAS cocok.
 
-Untuk laporan Desember 2026, batas awal populasi adalah **Reported Date ≥ 1 Desember 2026 pukul 00.00 WIB**, termasuk tiket yang dilaporkan persis pada batas itu. Runrate tetap dikelompokkan berdasarkan tanggal penutupan setelah filter Reported Date diterapkan. Tiket yang dilaporkan sebelum batas itu berada di luar populasi utama. Perlakuan OSLA untuk tiket sebelum batas perlu dipastikan karena contoh capture memuat backlog bulan sebelumnya.
+Untuk laporan Desember 2026, batas awal populasi adalah **Reported Date ≥ 1 Desember 2026 pukul 00.00 WIB**, termasuk tiket yang dilaporkan persis pada batas itu. Runrate dikelompokkan berdasarkan Resolved Date setelah filter Reported Date diterapkan. Tiket yang dilaporkan sebelum batas itu berada di luar populasi utama. Perlakuan OSLA untuk tiket sebelum batas perlu dipastikan karena contoh capture memuat backlog bulan sebelumnya.
 
 ## Prognosa TTR
 
@@ -22,9 +22,9 @@ Contoh Reguler Bali Nusra dari capture memenuhi `1.817 = 1.227 + 590` dan `590 =
 
 ## Runrate harian
 
-Dua heatmap menampilkan tiket comply dan not comply per tanggal penutupan (label capture `DATE_CLOSE`), dengan pengelompokan Regional, Branch, atau Service Area. Pengguna bisa membuka daftar tiket dari angka sel. Tabel menampilkan total per hari dan wilayah serta ringkasan total, rata-rata, dan tanggal puncak. Contoh capture memakai 23 hari untuk rata-rata. Total 25.254 NC menghasilkan 1.098 per hari dan total 49.428 comply menghasilkan 2.149 per hari setelah pembulatan.
+Dua heatmap menampilkan tiket comply dan not comply per Resolved Date dalam WIB, dengan pengelompokan Regional, Branch, atau Service Area. Pengguna bisa membuka daftar tiket dari angka sel. Tabel menampilkan total per hari dan wilayah serta ringkasan total, rata-rata, dan tanggal puncak. Contoh capture memakai 23 hari untuk rata-rata. Total 25.254 NC menghasilkan 1.098 per hari dan total 49.428 comply menghasilkan 2.149 per hari setelah pembulatan.
 
-Usulan pemetaan `DATE_CLOSE` adalah `closed_at` dalam WIB, setelah semantiknya diverifikasi. Hari berikutnya dalam bulan tampil kosong. Hari yang sudah datang dan memiliki nol tiket tampil 0. Prognosa dapat melibatkan backlog open, sedangkan runrate memakai tanggal penutupan. Kedua bagian berpotensi memiliki populasi berbeda sesuai definisi tanggal dan status.
+Runrate memakai `resolved_at` dalam WIB karena ingest NOSSA menyimpan `C_RESOLVE_DATE` pada kolom ini, sedangkan `closed_at` tidak diisi oleh alur ingest NOSSA. Hari berikutnya dalam bulan tampil kosong. Hari yang sudah datang dan memiliki nol tiket tampil 0. Prognosa dapat melibatkan backlog open, sedangkan runrate menghitung tiket berdasarkan tanggal penyelesaian.
 
 ## Padanan data DOMPIS
 
@@ -49,12 +49,12 @@ Satu tiket dapat berkontribusi sekali pada indikator kelas pelanggannya dan seka
 Kolom **Compliance** menampilkan satu label utama. **Comply MANJA** mendapat prioritas saat target MANJA tercapai. **Comply TTR** berlaku saat target TTR biasa tercapai dan MANJA tidak tercapai atau tidak berlaku. Status per indikator tetap tersedia untuk menghitung angka TTR kelas pelanggan dan MANJA.
 
 Jika batas TTR kelas jatuh lebih dulu, rancangan menilai kedua batas secara mandiri. Hasil di antara batas dapat berupa Comply MANJA dan Not Comply TTR. Evaluator V3 telah menguji kombinasi ini. Tiket open tetap belum dinilai untuk hasil akhir dan penanganan keterlambatannya pada panel Prognosa dicatat dalam rencana implementasi. Lihat [rencana compliance V3](superpowers/plans/2026-12-23-ttr-manja-v3.md).
-- Gunakan predikat bersama untuk ringkasan dan drilldown, dengan scope server dan zona waktu Asia/Jakarta. Nilai tanggal penutupan, periode penilaian prognosa, serta perlakuan terhadap kasus tanpa data perlu tervalidasi sebelum menerbitkan angka.
+- Gunakan predikat bersama untuk ringkasan dan drilldown, dengan scope server dan zona waktu Asia/Jakarta. Prognosa dan Runrate memakai Resolved Date (`resolved_at`); tanggal tanpa data tetap perlu ditampilkan terpisah dari hari yang belum berjalan.
 
 ## Versi aplikasi
 
-Route `/pengawalan/pemenangan-balnus` menampilkan matriks Prognosa per indikator dan runrate berdasarkan tanggal penutupan. Prognosa kumulatif H-1 dan posisi terbaru mengikuti Resolved Date; runrate tetap memakai tanggal penutupan. Aktifkan melalui topik terbit yang memakai path tersebut. Area topik dan cakupan tiket pengguna membatasi hasil melalui API. Klik angka pada matriks maupun runrate untuk membuka daftar tiket pembentuknya. Laporan versi awal memakai tiket dengan Reported Date pada Desember 2026. Runrate gabungan memakai kelas TTR B2C dan pilihan MANJA tersedia sendiri.
+Route `/pengawalan/pemenangan-balnus` menampilkan matriks Prognosa per indikator dan runrate berdasarkan Resolved Date. Prognosa kumulatif H-1, posisi terbaru, dan Runrate memakai `resolved_at`. Aktifkan melalui topik terbit yang memakai path tersebut. Area topik dan cakupan tiket pengguna membatasi hasil melalui API. Klik angka pada matriks maupun runrate untuk membuka daftar tiket pembentuknya. Laporan versi awal memakai tiket dengan Reported Date pada Desember 2026. Runrate gabungan memakai kelas TTR B2C dan pilihan MANJA tersedia sendiri.
 
 Filter wilayah menerima beberapa Region, Branch, dan Service Area sekaligus. Pilihan anak mengikuti induk yang dipilih. Pilihan kosong memakai semua wilayah pada tingkat tersebut yang diizinkan oleh induk dan cakupan akses. Tombol **Terapkan filter** memperbarui Prognosa, Runrate, dan daftar tiket. **Tampilkan per** mengatur tingkat pengelompokan tabel setelah filter diterapkan.
 
-Belum dinilai ditampilkan terpisah dari Not Comply. Rincian sebab OSLA, GAMAS, Open WH dan Open NWH pada capture menunggu definisi kelayakan yang disepakati. Hasil status memakai Resolved Date, sedangkan tanggal penutupan yang tersedia dipakai sebagai hari pada heatmap.
+Belum dinilai ditampilkan terpisah dari Not Comply. Rincian sebab OSLA, GAMAS, Open WH dan Open NWH pada capture menunggu definisi kelayakan yang disepakati. Hasil status dan hari pada heatmap memakai Resolved Date.
