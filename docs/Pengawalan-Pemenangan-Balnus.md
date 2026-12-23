@@ -2,7 +2,7 @@
 
 Kajian awal untuk `/pengawalan/pemenangan-balnus` berdasarkan capture lokal `pengawalan1.png` dan `pengawalan2.png`. Populasi wajib adalah bucket Customer dengan `operational_bucket = 'kpi_customer'`. Kedua panel dan daftar rincian perlu menerapkan pembatasan itu serta cakupan organisasi pengguna di server. Tiket dari bucket lain tetap di luar hitungan meskipun nama kategori, jenis pelanggan atau relasi GAMAS cocok.
 
-Untuk laporan Desember 2026, batas awal populasi adalah **Reported Date ≥ 1 Desember 2026 pukul 00.00 WIB**, termasuk tiket yang dilaporkan persis pada batas itu. Runrate dikelompokkan berdasarkan Resolved Date setelah filter Reported Date diterapkan. Tiket yang dilaporkan sebelum batas itu berada di luar populasi utama. Perlakuan OSLA untuk tiket sebelum batas perlu dipastikan karena contoh capture memuat backlog bulan sebelumnya.
+Untuk laporan Desember 2026, populasi utama memakai **Reported Date ≥ 1 Desember 2026 pukul 00.00 WIB**, termasuk tiket yang dilaporkan persis pada batas itu. Tiket open yang dilaporkan sebelum batas tersebut ikut dalam Prognosa agar backlog OSLA terlihat; tiket historis yang sudah selesai sebelum H-1 tidak ikut. Runrate hanya memakai tiket yang selesai pada bulan laporan.
 
 ## Prognosa TTR
 
@@ -16,7 +16,7 @@ Capture menampilkan matriks Area → Regional → Branch → Service Area dan li
 | Reguler | 24 jam | 99,04% |
 | MANJA | 3 jam | 94,79% |
 
-Pemilihan sel wilayah dan indikator membuka ringkasan total yang dinilai, comply, not comply, dan rincian penyebab. Klik jumlah membuka tiket dengan filter identik. Capture memperlihatkan kategori NC yang eksklusif dengan prioritas OSLA → GAMAS → Open NWH → Open WH. OSLA dijelaskan sebagai NC dari tiket open di luar bulan berjalan. Open NWH dan Open WH dibedakan oleh waktu 17.01–07.59 dan 08.00–17.00. Sebelum implementasi, pastikan timestamp yang menentukan WH/NWH, batas detiknya, relasi GAMAS yang dihitung, syarat tiket open masuk NC, serta penanganan tiket closed terlambat atau data yang tidak cukup. Hasil yang tidak dapat dinilai perlu terlihat terpisah agar penyebut jelas.
+Pemilihan sel wilayah dan indikator membuka ringkasan **Comply MANJA**, **Comply**, dan **Not Comply**, beserta jumlah tiket yang diperlukan untuk mencapai target dan rincian alasan NC. Klik jumlah membuka tiket dengan filter yang sama. Penyebab NC bersifat eksklusif dengan prioritas OSLA → GAMAS → `C_WORKING_HOUR = NO` (NWH) → `C_WORKING_HOUR = YES` (WH). OSLA berlaku untuk tiket NC yang masih open dan dilaporkan sebelum bulan berjalan. Nilai WH/NWH diambil dari field NOSSA; tanggal laporan tidak dipakai untuk menebaknya. Nilai flag yang kosong atau berbeda dari YES/NO tetap dihitung NC dan ditampilkan sebagai belum terpetakan agar selisih tidak disembunyikan.
 
 Contoh Reguler Bali Nusra dari capture memenuhi `1.817 = 1.227 + 590` dan `590 = 60 + 19 + 160 + 351`. Capaian `1.227 / 1.817` adalah 67,53%. Angka **59.642** cocok dengan model tambahan tiket baru yang semuanya comply, yakni pembulatan ke atas dari `(target × total − comply) / (1 − target)` dengan target dalam pecahan. Tambahan tersebut menaikkan pembilang dan penyebut. Hitungan 59.641 masih di bawah target 99,04%, sedangkan 59.642 mencapainya.
 
@@ -32,23 +32,23 @@ Runrate memakai `resolved_at` dalam WIB karena ingest NOSSA menyimpan `C_RESOLVE
 - Untuk MANJA P1 yang sudah closed, batasnya adalah waktu booking ditambah tiga jam. Penyelesaian tepat pada batas termasuk comply. Lewat batas termasuk not comply. Evaluator saat ini mengembalikan null pada tiket yang masih open meskipun waktu berjalan telah melewati batas, atau bila tanggal booking atau waktu penyelesaian tidak dapat dibaca.
 - `ttr_comply_status` ada di schema dan hasil pencarian kode menunjukkan proyeksi nilainya pada importer historis. Kelengkapan kolom untuk tiket terkini belum diukur. Sebelum mengandalkan kolom itu untuk dashboard, bandingkan hasilnya dengan evaluator pada tiket asal NOSSA dan hasil yang disetujui. Cakupan B2B di runrate masih perlu ditetapkan.
 
-## Dua hasil kepatuhan untuk tiket MANJA
+## Aturan penilaian yang disepakati
 
-Untuk tiket Customer yang memenuhi syarat MANJA dan kelas pelanggan, tampilkan **kepatuhan MANJA** dan **kepatuhan TTR reguler menurut kelas pelanggan** secara terpisah. Batas MANJA dihitung dari Booking Date ditambah 3 jam. Batas TTR kelas dihitung dari Reported Date ditambah 3 jam untuk Diamond, 6 jam untuk Platinum, 12 jam untuk Gold, atau 24 jam untuk Reguler. Sesuai keputusan pemilik, waktu selesai untuk kedua penilaian adalah **Resolved Date** (`resolved_at`). Tepat pada batas dihitung Comply sesuai evaluator yang diperiksa.
+Satu tiket mendapat tepat satu hasil:
 
 Jika batas MANJA jatuh lebih dulu, hasilnya sebagai berikut:
 
-| Waktu selesai | MANJA | TTR kelas pelanggan |
-| --- | --- | --- |
-| Sebelum atau tepat pada batas MANJA | Comply | Comply |
-| Lewat batas MANJA dan masih dalam batas TTR kelas | Not Comply | Comply |
-| Lewat kedua batas | Not Comply | Not Comply |
+| Kondisi tiket | Hasil |
+| --- | --- |
+| Tiket memiliki MANJA dan selesai paling lambat Booking Date + 3 jam | Comply MANJA |
+| Selesai sebelum atau tepat pada batas TTR kelas pelanggan, tetapi bukan Comply MANJA | Comply |
+| Selesai setelah batas TTR kelas pelanggan | Not Comply |
+| Masih open dan batas TTR belum lewat pada waktu snapshot | Comply |
+| Masih open dan batas TTR sudah lewat pada waktu snapshot | Not Comply |
 
-Satu tiket dapat berkontribusi sekali pada indikator kelas pelanggannya dan sekali pada indikator MANJA. Tampilan total tiket unik perlu menghindari penjumlahan dua indikator yang beririsan.
+Ambang TTR berdasarkan Reported Date: Diamond 3 jam, Platinum 6 jam, Gold 12 jam, Reguler 24 jam. Batas MANJA P1 adalah Booking Date + 3 jam. Perbandingan batas bersifat inklusif; tiket tepat pada deadline masih comply.
 
-Kolom **Compliance** menampilkan satu label utama. **Comply MANJA** mendapat prioritas saat target MANJA tercapai. **Comply TTR** berlaku saat target TTR biasa tercapai dan MANJA tidak tercapai atau tidak berlaku. Status per indikator tetap tersedia untuk menghitung angka TTR kelas pelanggan dan MANJA.
-
-Jika batas TTR kelas jatuh lebih dulu, rancangan menilai kedua batas secara mandiri. Hasil di antara batas dapat berupa Comply MANJA dan Not Comply TTR. Evaluator V3 telah menguji kombinasi ini. Tiket open tetap belum dinilai untuk hasil akhir dan penanganan keterlambatannya pada panel Prognosa dicatat dalam rencana implementasi. Lihat [rencana compliance V3](superpowers/plans/2026-12-23-ttr-manja-v3.md).
+Untuk persentase, Comply MANJA dan Comply sama-sama masuk pembilang Comply. Tiket open dinilai terhadap waktu snapshot; tidak ada label “Belum Dinilai” untuk tiket yang masih berada dalam batas TTR. Data yang tidak cukup untuk menentukan TTR (misalnya jenis pelanggan tidak dikenali atau closed tanpa Resolved Date) dikeluarkan dari persentase dan jumlahnya ditampilkan sebagai kualitas data terpisah. Total yang dinilai tetap `Comply + Total NC`; Total NC mencakup OSLA, GAMAS, NWH, WH, dan bila perlu kategori belum terpetakan.
 - Gunakan predikat bersama untuk ringkasan dan drilldown, dengan scope server dan zona waktu Asia/Jakarta. Prognosa dan Runrate memakai Resolved Date (`resolved_at`); tanggal tanpa data tetap perlu ditampilkan terpisah dari hari yang belum berjalan.
 
 ## Versi aplikasi
@@ -57,4 +57,4 @@ Route `/pengawalan/pemenangan-balnus` menampilkan matriks Prognosa per indikator
 
 Filter wilayah menerima beberapa Region, Branch, dan Service Area sekaligus. Pilihan anak mengikuti induk yang dipilih. Pilihan kosong memakai semua wilayah pada tingkat tersebut yang diizinkan oleh induk dan cakupan akses. Tombol **Terapkan filter** memperbarui Prognosa, Runrate, dan daftar tiket. **Tampilkan per** mengatur tingkat pengelompokan tabel setelah filter diterapkan.
 
-Belum dinilai ditampilkan terpisah dari Not Comply. Rincian sebab OSLA, GAMAS, Open WH dan Open NWH pada capture menunggu definisi kelayakan yang disepakati. Hasil status dan hari pada heatmap memakai Resolved Date.
+Rincian Prognosa menampilkan Comply MANJA, Comply, Total NC, serta penyebab NC yang dapat diklik untuk melihat tiketnya. `C_WORKING_HOUR` menjadi sumber pembeda WH/NWH. Tidak tersedia migrasi database; field tersebut sudah disimpan pada allowlist `display_details` untuk tiket NOSSA yang sudah tersinkron. Data lama tanpa field itu ditampilkan sebagai belum terpetakan, bukan ditebak dari jam.

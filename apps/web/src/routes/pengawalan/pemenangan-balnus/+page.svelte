@@ -10,11 +10,14 @@
 	const emptyGeography = (): GeographyFilter => ({ regionIds: [], branchIds: [], serviceAreaIds: [] });
 	type Level = 'area' | 'region' | 'branch' | 'service_area';
 	type Metric = 'all' | 'diamond' | 'platinum' | 'gold' | 'reguler' | 'manja';
-	type Result = 'comply' | 'not_comply' | 'pending';
+	type Result = 'comply_manja' | 'comply' | 'not_comply';
+	type Reason = 'osla' | 'gamas' | 'open_nwh' | 'open_wh' | 'unclassified';
 	type RecordRow = { unitId: string; name: string; day: string | null; hours: number | null; manja: boolean;
-		classResult: Result | null; manjaResult: Result | null; total: number };
+		classResult: Result | null; h1ClassResult: Result | null; manjaResult: Result | null; h1ManjaResult: Result | null;
+		classReason: Reason | null; h1Population: boolean; total: number };
 	type Ticket = { id: string; incident: string; status: string; reportedAt: string; resolvedAt: string | null };
-	type Selection = { unitId: string; name: string; metric: Metric; result: Result; day?: string };
+	type Selection = { unitId: string; name: string; metric: Metric; result: Result; asOf: string; day?: string; reason?: Reason };
+	type OverviewSelection = { unitId: string; name: string; metric: Metric; asOf: string };
 	const indicators = [
 		{ id: 'platinum', name: 'Platinum', hours: 6, target: 9500 },
 		{ id: 'gold', name: 'Gold', hours: 12, target: 8300 },
@@ -26,7 +29,8 @@
 		{ id: 'area', label: 'Area' }, { id: 'region', label: 'Region' },
 		{ id: 'branch', label: 'Branch' }, { id: 'service_area', label: 'Service Area' }
 	];
-	const resultNames = { comply: 'Comply', not_comply: 'Not Comply', pending: 'Belum Dinilai' };
+	const resultNames = { comply_manja: 'Comply MANJA', comply: 'Comply', not_comply: 'Not Comply' };
+	const reasonNames: Record<Reason, string> = { osla: 'OSLA · Open di luar bulan berjalan', gamas: 'GAMAS', open_nwh: 'Open NWH · di luar jam kerja', open_wh: 'Open WH · dalam jam kerja', unclassified: 'Belum terpetakan' };
 	const dates = Array.from({ length: 31 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`);
 	const endpoint = '/api/pengawalan/pemenangan-balnus';
 	let level = $state<Level>('region');
@@ -53,6 +57,7 @@
 	let loading = $state(true);
 	let error = $state('');
 	let selection = $state<Selection | null>(null);
+	let overview = $state<OverviewSelection | null>(null);
 	let items = $state<Ticket[]>([]);
 	let next = $state<string | null>(null);
 	let detailLoading = $state(false);
@@ -63,12 +68,6 @@
 	const percent = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 	const dateTime = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
 	let cutoff = $derived(asOf ? jakartaDate(new Date(asOf)) : '');
-	let h1Cutoff = $derived.by(() => {
-		if (!cutoff) return '';
-		const date = new Date(`${cutoff}T00:00:00Z`);
-		date.setUTCDate(date.getUTCDate() - 1);
-		return date.toISOString().slice(0, 10);
-	});
 	let units = $derived.by(() => {
 		const mapped = new Map<string, { id: string; name: string; rows: RecordRow[] }>();
 		for (const row of rows) {
@@ -79,19 +78,36 @@
 		return [...mapped.values()].filter((unit) => unit.name.toLowerCase().includes(search.trim().toLowerCase()));
 	});
 
-	function summarize(source: RecordRow[], id: Metric, day?: string, throughDay?: string) {
-		const counts = { comply: 0, not_comply: 0, pending: 0 };
+	function summarize(source: RecordRow[], id: Metric, day?: string, snapshot: 'current' | 'h1' = 'current') {
+		const counts = { comply_manja: 0, comply: 0, not_comply: 0, unassessable: 0 };
 		for (const row of source) {
 			if (day && row.day !== day) continue;
-			if (throughDay && (!row.day || row.day > throughDay)) continue;
 			if (id === 'manja' ? !row.manja : id === 'all' ? row.hours === null : row.hours !== indicators.find((item) => item.id === id)?.hours) continue;
-			counts[(id === 'manja' ? row.manjaResult : row.classResult) ?? 'pending'] += row.total;
+			if (snapshot === 'h1' && !row.h1Population) continue;
+			const result = snapshot === 'h1'
+				? (id === 'manja' ? row.h1ManjaResult : row.h1ClassResult)
+				: (id === 'manja' ? row.manjaResult : row.classResult);
+			if (result) counts[result] += row.total;
+			else counts.unassessable += row.total;
 		}
 		return counts;
 	}
-	function complianceRate(stats: { comply: number; not_comply: number }) {
-		const evaluated = stats.comply + stats.not_comply;
-		return evaluated ? stats.comply / evaluated * 100 : null;
+	function complianceRate(stats: { comply_manja: number; comply: number; not_comply: number }) {
+		const compliantCount = stats.comply_manja + stats.comply;
+		const evaluated = compliantCount + stats.not_comply;
+		return evaluated ? compliantCount / evaluated * 100 : null;
+	}
+	function compliant(stats: { comply_manja: number; comply: number }) { return stats.comply_manja + stats.comply; }
+	function amount(stats: { comply_manja: number; comply: number; not_comply: number }, key: 'comply' | 'not_comply') {
+		return key === 'comply' ? compliant(stats) : stats.not_comply;
+	}
+	function categoryCounts(source: RecordRow[], id: Metric) {
+		const counts: Record<Reason, number> = { osla: 0, gamas: 0, open_nwh: 0, open_wh: 0, unclassified: 0 };
+		for (const row of source) {
+			if (id === 'manja' ? !row.manja : id === 'all' ? row.hours === null : row.hours !== indicators.find((item) => item.id === id)?.hours) continue;
+			if (row.classResult === 'not_comply' && row.classReason) counts[row.classReason] += row.total;
+		}
+		return counts;
 	}
 	function extraComply(comply: number, total: number, target: number) {
 		return Math.max(0, Math.ceil((target * total - 10000 * comply) / (10000 - target)));
@@ -142,7 +158,7 @@
 	async function load() {
 		const request = ++summaryRequest;
 		detailRequest++;
-		selection = null; rows = []; loading = true; error = '';
+		selection = null; overview = null; rows = []; loading = true; error = '';
 		try {
 			const response = await pengawalanRequest<{ rows: RecordRow[]; asOf: string }>(`${endpoint}?${geographyQuery(new URLSearchParams({ level }))}`);
 			if (request !== summaryRequest) return;
@@ -154,9 +170,10 @@
 
 	async function showTickets(value: Selection, after?: string) {
 		const request = ++detailRequest;
+		overview = null;
 		selection = value; detailLoading = true; detailError = '';
 		if (!after) { items = []; next = null; }
-		const query = geographyQuery(new URLSearchParams({ level, unitId: value.unitId, metric: value.metric, result: value.result }));
+		const query = geographyQuery(new URLSearchParams({ level, unitId: value.unitId, metric: value.metric, result: value.result, asOf: value.asOf }));
 		if (value.day) query.set('day', value.day);
 		if (after) query.set('after', after);
 		try {
@@ -224,10 +241,10 @@
 					<tbody>
 						{#each units as unit (unit.id)}
 							<tr><th scope="row">{unit.name}</th>{#each indicators as item (item.id)}
-								{@const stats = summarize(unit.rows, item.id, undefined, cutoff)}
-								{@const total = stats.comply + stats.not_comply}
-								{@const reached = total > 0 && stats.comply * 10000 >= item.target * total}
-								{@const h1Stats = summarize(unit.rows, item.id, undefined, h1Cutoff)}
+								{@const stats = summarize(unit.rows, item.id)}
+								{@const total = compliant(stats) + stats.not_comply}
+								{@const reached = total > 0 && compliant(stats) * 10000 >= item.target * total}
+								{@const h1Stats = summarize(unit.rows, item.id, undefined, 'h1')}
 								{@const todayRate = complianceRate(stats)}
 								{@const h1Rate = complianceRate(h1Stats)}
 								{@const change = todayRate !== null && h1Rate !== null ? todayRate - h1Rate : null}
@@ -235,20 +252,22 @@
 									<div class="forecast-readout">
 										<div class="h1-value"><span>H-1</span><strong>{h1Rate !== null ? `${percent.format(h1Rate)}%` : '—'}</strong></div>
 										<div class="today-value">
-											<div class="today-rate"><strong class:met={reached} class:missed={total > 0 && !reached}>{todayRate !== null ? `${percent.format(todayRate)}%` : '—'}</strong>
+							<div class="today-rate"><strong class:met={reached} class:missed={total > 0 && !reached}>{todayRate !== null ? `${percent.format(todayRate)}%` : '—'}</strong>
 												{#if change !== null}<span class="trend-arrow" class:up={change > 0} class:down={change < 0} aria-label={change > 0 ? 'Naik dibanding kemarin' : change < 0 ? 'Turun dibanding kemarin' : 'Sama dengan kemarin'}>{change > 0 ? '↑' : change < 0 ? '↓' : '='}</span>{/if}
 											</div>
 											{#if change !== null}<small class="trend" class:up={change > 0} class:down={change < 0}>{change > 0 ? '+' : ''}{percent.format(change)} poin persentase hari ini</small>{/if}
 										</div>
 									</div>
-									{#if total}<small class="forecast-needed">{reached ? 'Target tercapai' : `Perlu ${number.format(extraComply(stats.comply, total, item.target))} tiket comply tambahan`}</small>
-									{:else}<small class="forecast-needed">Belum ada tiket yang dinilai</small>{/if}
+									{#if total}<small class="forecast-needed">{reached ? 'Target tercapai' : `Perlu ${number.format(extraComply(compliant(stats), total, item.target))} tiket comply tambahan`}</small>
+									{:else}<small class="forecast-needed">Belum ada tiket dalam penilaian</small>{/if}
 									<div class="counts">
-										{#each ['comply', 'not_comply', 'pending'] as result}
+										{#each ['comply_manja', 'comply', 'not_comply'] as result}
 											{@const key = result as Result}
-											{#if stats[key]}<button type="button" class="metric-link" onclick={() => void showTickets({ unitId: unit.id, name: unit.name, metric: item.id, result: key })}>{number.format(stats[key])} {resultNames[key]}</button>{/if}
+							{#if stats[key]}<button type="button" class="metric-link" onclick={() => void showTickets({ unitId: unit.id, name: unit.name, metric: item.id, result: key, asOf })}>{number.format(stats[key])} {resultNames[key]}</button>{/if}
 										{/each}
 									</div>
+									<button type="button" class="metric-link detail-link" onclick={() => { overview = { unitId: unit.id, name: unit.name, metric: item.id, asOf }; selection = null; }}>{number.format(stats.not_comply)} tiket Not Comply · lihat rincian</button>
+									{#if stats.unassessable}<small class="data-quality">{number.format(stats.unassessable)} tiket dikeluarkan dari persentase karena data penilaian belum lengkap</small>{/if}
 								</td>
 							{/each}</tr>
 						{:else}<tr><td colspan="6">Tidak ada tiket yang cocok.</td></tr>{/each}
@@ -263,22 +282,22 @@
 			</div>
 			{#each ['not_comply', 'comply'] as result}
 				{@const key = result as 'not_comply' | 'comply'}
-				{@const totals = dates.map((day) => units.reduce((sum, unit) => sum + summarize(unit.rows, metric, day)[key], 0))}
+				{@const totals = dates.map((day) => units.reduce((sum, unit) => sum + amount(summarize(unit.rows, metric, day), key), 0))}
 				{@const total = totals.reduce((sum, day) => sum + day, 0)}
 				{@const peak = Math.max(...totals)}
-				{@const maxCell = Math.max(1, ...units.flatMap((unit) => dates.map((day) => summarize(unit.rows, metric, day)[key])))}
-				{@const elapsed = dates.filter((day) => day <= cutoff).length}
+			{@const maxCell = Math.max(1, ...units.flatMap((unit) => dates.map((day) => amount(summarize(unit.rows, metric, day), key))))}
+			{@const elapsed = dates.filter((day) => day <= cutoff).length}
 				<h3>{resultNames[key]}</h3>
 				<p class="pg-muted">Total {number.format(total)} · Rata-rata {elapsed ? number.format(Math.round(total / elapsed)) : '—'}/hari · Puncak {peak ? `tanggal ${totals.indexOf(peak) + 1} (${number.format(peak)})` : '—'}</p>
 				<div class="pg-scroll">
 					<table class="daily">
 						<thead><tr><th scope="col">Wilayah</th>{#each dates as day (day)}<th scope="col" title={topicDate(day)}>{Number(day.slice(-2))}</th>{/each}<th scope="col">Total</th></tr></thead>
 						<tbody>{#each units as unit (unit.id)}
-							{@const counts = dates.map((day) => summarize(unit.rows, metric, day)[key])}
+							{@const counts = dates.map((day) => amount(summarize(unit.rows, metric, day), key))}
 							<tr><th scope="row">{unit.name}</th>{#each counts as amount, i (dates[i])}
 								<td class:met={amount > 0 && key === 'comply'} class:missed={amount > 0 && key === 'not_comply'}
 									style:--heat={`${8 + amount / maxCell * 12}%`}>
-									{#if amount}<button type="button" class="metric-link" aria-label={`${resultNames[key]} ${unit.name}, tanggal ${i + 1}`} onclick={() => void showTickets({ unitId: unit.id, name: unit.name, metric, result: key, day: dates[i]! })}>{number.format(amount)}</button>
+									{#if amount}<button type="button" class="metric-link" aria-label={`${resultNames[key]} ${unit.name}, tanggal ${i + 1}`} onclick={() => void showTickets({ unitId: unit.id, name: unit.name, metric, result: key, day: dates[i]!, asOf })}>{number.format(amount)}</button>
 									{:else}{dates[i]! > cutoff ? '·' : '0'}{/if}
 								</td>
 							{/each}<td>{number.format(counts.reduce((sum, amount) => sum + amount, 0))}</td></tr>
@@ -288,6 +307,27 @@
 				</div>
 			{/each}
 		</section>
+	{/if}
+	{#if overview}
+		{@const stats = summarize(units.find((unit) => unit.id === overview?.unitId)?.rows ?? [], overview.metric)}
+		{@const total = compliant(stats) + stats.not_comply}
+		{@const causes = categoryCounts(units.find((unit) => unit.id === overview?.unitId)?.rows ?? [], overview.metric)}
+		<aside class="detail pg-panel pg-stack" aria-labelledby="pemenangan-overview">
+			<div class="pg-head"><div><h2 id="pemenangan-overview">Rincian Prognosa · {overview.name}</h2><p class="pg-muted">{indicators.find((item) => item.id === overview?.metric)?.name ?? 'Semua kelas TTR B2C'}</p></div>
+				<button class="pg-button" onclick={() => { overview = null; }}>Tutup</button>
+			</div>
+			<div class="detail-totals"><section><span>Comply</span><strong>{number.format(compliant(stats))}</strong><small>Termasuk {number.format(stats.comply_manja)} Comply MANJA</small></section><section><span>Total Not Comply</span><strong>{number.format(stats.not_comply)}</strong><small>Total tiket dinilai {number.format(total)}</small></section></div>
+			{#if stats.unassessable}<p class="pg-muted">{number.format(stats.unassessable)} tiket dikeluarkan dari persentase karena tanggal atau kelas TTR belum memadai.</p>{/if}
+			<h3>Alasan Not Comply</h3>
+			<p class="pg-muted">Satu tiket masuk ke satu kategori, mengikuti urutan OSLA, GAMAS, lalu jam kerja dari NOSSA.</p>
+			<div class="cause-list">
+				{#each ['osla', 'gamas', 'open_nwh', 'open_wh', 'unclassified'] as cause}
+					{@const key = cause as Reason}
+					<div><span>{reasonNames[key]}</span><button type="button" class="metric-link" disabled={!causes[key]} onclick={() => overview && void showTickets({ unitId: overview.unitId, name: overview.name, metric: overview.metric, result: 'not_comply', reason: key, asOf: overview.asOf })}>{number.format(causes[key])}</button></div>
+				{/each}
+			</div>
+			{#if causes.unclassified}<p class="pg-error">Sebagian tiket belum memiliki C_WORKING_HOUR YES/NO. Tiket ini tetap tercatat sebagai Not Comply, tetapi belum dapat dibagi ke WH atau NWH.</p>{/if}
+		</aside>
 	{/if}
 	{#if selection}
 		<aside class="detail pg-panel pg-stack" aria-labelledby="pemenangan-detail">
@@ -353,4 +393,11 @@
 	.daily td { text-align: right; }
 	h3 { font-size: .95rem; }
 	.detail { position: fixed; right: 0; bottom: 0; z-index: 20; width: min(740px, 100%); max-height: 65vh; overflow-y: auto; box-shadow: 0 4px 28px #0003; }
+	.detail-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+	.detail-totals section { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
+	.detail-totals strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+	.cause-list { display: grid; }
+	.cause-list > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding: 9px 2px; }
+	.detail-link { margin-top: 5px; text-align: left; }
+	.data-quality { padding-top: 5px; line-height: 1.35; }
 </style>

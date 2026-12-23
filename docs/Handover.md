@@ -7536,3 +7536,12 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Koreksi 500 API setelah refactor tanggal: `GROUP BY` sempat memuat posisi `count(*)`. Daftar kini mengelompokkan tujuh field non-agregat saja. PostgreSQL integrasi lokal tidak aktif untuk menjalankan fixture saat koreksi dilakukan.
 - UI menampilkan persentase terkini, persentase H-1, dan arah perubahan dalam poin persentase. Integration assertion memeriksa Runrate serta drilldown dengan Resolved Date.
 - Typecheck web/API/worker dan `git diff --check` lulus. Peringatan CSS lama pada halaman utama masih ada. Tes integrasi database untuk perubahan ini belum dijalankan pada giliran ini.
+
+## 2026-12-23 — Penilaian open dan rincian NC Pemenangan Balnus
+
+- Prognosa sekarang memakai tiga hasil: `comply_manja`, `comply`, dan `not_comply`. Tiket open dihitung Comply sampai waktu snapshot melewati Reported Date + ambang TTR kelas. Tiket MANJA yang sudah selesai dalam tiga jam sejak Booking Date mendapat label Comply MANJA; lewat batas MANJA tetapi masih dalam TTR kelas tetap Comply. Deadline bersifat inklusif.
+- H-1 dihitung pada awal hari WIB dan daftar drilldown membawa snapshot `asOf` yang sama dengan ringkasan. Runrate menggunakan Resolved Date yang tidak lebih besar dari snapshot.
+- Rincian NC mengelompokkan tiket secara eksklusif dengan urutan OSLA → GAMAS → `C_WORKING_HOUR = NO` (NWH) → `C_WORKING_HOUR = YES` (WH). OSLA mencakup NC open yang dilaporkan sebelum Desember. Nilai jam kerja kosong/tidak dikenal masuk hitungan NC sebagai `unclassified`; UI menampilkannya agar tidak hilang dari total.
+- Data tanpa TTR yang dikenali atau tiket closed tanpa Resolved Date yang valid dikeluarkan dari persentase dan ditampilkan sebagai data penilaian belum lengkap, terpisah dari tiga hasil bisnis.
+- Tidak ada migration. Pure policy test 4/4 lulus; typecheck web/API/worker lulus; `git diff --check` lulus. Tes integrasi API terhenti pada guard karena `DATABASE_URL` dan `DOMPIS_TEST_DATABASE_NAME` untuk database disposable tidak tersedia. Peringatan CSS `.caption-rule` lama pada login tetap muncul. Visual browser, build production, dan query performance belum diperiksa.
+- Risiko/lanjutan: verifikasi fixture API pada database disposable sebelum deploy. Angka akhir di production masih perlu dibandingkan dengan report pemilik karena kelengkapan historis `C_WORKING_HOUR`, booking, Resolved Date, serta TTR class tidak dibuktikan oleh tes unit.

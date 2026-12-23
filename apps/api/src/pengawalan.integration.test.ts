@@ -85,10 +85,24 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const pemenangan = '/api/pengawalan/pemenangan-balnus';
 		const summary = await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken);
 		expect(summary.status).toBe(200);
-		expect(await summary.json()).toMatchObject({ rows: [{ hours: 6, classResult: 'comply', manjaResult: 'not_comply', day: '2026-12-01', total: 1 }] });
+		expect(await summary.json()).toMatchObject({ rows: [{ hours: 6, classResult: 'comply', manjaResult: 'comply', day: '2026-12-01', total: 1 }] });
 		const detail = await request(`${pemenangan}/tickets?level=branch&unitId=${branch.id}&metric=manja&result=not_comply&day=2026-12-01`, 'GET', undefined, viewerToken);
 		expect(detail.status).toBe(200);
 		expect(await detail.json()).toMatchObject({ items: [{ officialResult: 'not_comply' }], nextCursor: null });
+		await fixture`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,operational_bucket,kpi_seg,rule_version,
+			customer_segment,customer_type,flagging_manja,reported_at,booking_at,display_details)
+			VALUES (${incident + '-OPEN-ONTIME'},${workzone.id},'BACKEND','open','legacy',now(),'kpi_customer','b2c','synthetic',
+			'PL-TSEL','Reguler','P1',now()-interval '1 hour',now()-interval '30 minutes','{"workingHour":"YES"}'::jsonb)`;
+		await fixture`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,operational_bucket,kpi_seg,rule_version,
+			customer_segment,customer_type,reported_at,display_details)
+			VALUES (${incident + '-OSLA-OPEN'},${workzone.id},'BACKEND','open','legacy',now(),'kpi_customer','b2c','synthetic',
+			'PL-TSEL','Reguler','2026-11-30 08:00+07','{"workingHour":"YES"}'::jsonb)`;
+		const openReview = await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken);
+		expect(await openReview.json()).toMatchObject({ rows: expect.arrayContaining([
+			{ classResult: 'comply', total: 1 }, { classResult: 'not_comply', classReason: 'osla', total: 1 }
+		]) });
+		const oslaDetail = await request(`${pemenangan}/tickets?level=branch&unitId=${branch.id}&metric=all&result=not_comply&reason=osla`, 'GET', undefined, viewerToken);
+		expect(await oslaDetail.json()).toMatchObject({ items: [{ incident: incident + '-OSLA-OPEN', officialResult: 'not_comply' }] });
 		await fixture`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,operational_bucket,kpi_seg,rule_version,
 			customer_segment,customer_type,reported_at,resolved_at,closed_at)
 			VALUES (${incident + '-SECOND'},${secondWorkzone.id},'CLOSED','closed','legacy',now(),'kpi_customer','b2c','synthetic',

@@ -1,6 +1,6 @@
 import { Elysia, status, t } from 'elysia';
 import { allowedPengawalanUrl, cnopIndicators, cnopMonth, jakartaDate, topicPhase, validPengawalanPath, validTopicDate, type TopicInput } from '@dompis/contracts';
-import { canReadPemenangan, readPemenanganGeography, readPemenanganGroups, readPemenanganTickets, database, isPengawalanManager, listPengawalanAreas, listPengawalanTopics, readPengawalanCnop, savePengawalanTopic, type PemenanganGeographyFilter } from '@dompis/db';
+import { canReadPemenangan, readPemenanganGeography, readPemenanganGroups, readPemenanganTickets, database, isPengawalanManager, listPengawalanAreas, listPengawalanTopics, readPengawalanCnop, savePengawalanTopic, type PemenanganGeographyFilter, type PemenanganReason } from '@dompis/db';
 import { validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
 
@@ -95,7 +95,9 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 			const filters = parsePemenanganGeography(query);
 			if (!filters) return status(400, { error: 'invalid_pemenangan_geography' });
 			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
-			return { rows: await readPemenanganGroups(db, authorization, query.level, filters), asOf: new Date().toISOString() };
+			const asOf = new Date();
+			const h1AsOf = new Date(`${jakartaDate(asOf)}T00:00:00+07:00`);
+			return { rows: await readPemenanganGroups(db, authorization, query.level, filters, { asOf, h1AsOf }), asOf: asOf.toISOString(), h1AsOf: h1AsOf.toISOString() };
 		}, { query: t.Object({ level: pemenanganLevel, ...pemenanganGeographyQuery }), requirePermission: 'pengawalan.read' })
 		.get('/pengawalan/pemenangan-balnus/tickets', async ({ authorization, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });
@@ -104,15 +106,20 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 			const geography = parsePemenanganGeography(query);
 			if (!geography) return status(400, { error: 'invalid_pemenangan_geography' });
 			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
-			const { level, unitId, metric, result, day, after } = query;
+			const { level, unitId, metric, result, day, after, reason } = query;
+			const asOf = query.asOf ? new Date(query.asOf) : new Date();
+			if (!Number.isFinite(asOf.getTime()) || asOf.getTime() > Date.now()) return status(400, { error: 'invalid_snapshot' });
+			const h1AsOf = new Date(`${jakartaDate(asOf)}T00:00:00+07:00`);
 			const rows = await readPemenanganTickets(db, authorization, level, {
-				...geography, unitId, metric, result, ...(day ? { day } : {}), ...(after ? { after } : {})
+				...geography, unitId, metric, result, ...(day ? { day } : {}), ...(after ? { after } : {}),
+				...(reason ? { reason: reason as PemenanganReason } : {}), asOf, h1AsOf
 			});
 			return { items: rows.slice(0, 50), nextCursor: rows.length > 50 ? rows[49]?.id ?? null : null };
 		}, { query: t.Object({ level: pemenanganLevel, unitId: uuid, ...pemenanganGeographyQuery,
 			metric: t.Union([t.Literal('all'), t.Literal('diamond'), t.Literal('platinum'), t.Literal('gold'), t.Literal('reguler'), t.Literal('manja')]),
-			result: t.Union([t.Literal('comply'), t.Literal('not_comply'), t.Literal('pending')]),
-			day: t.Optional(t.String({ maxLength: 10 })), after: t.Optional(uuid) }), requirePermission: 'pengawalan.read' })
+			result: t.Union([t.Literal('comply_manja'), t.Literal('comply'), t.Literal('not_comply')]),
+			reason: t.Optional(t.Union([t.Literal('osla'), t.Literal('gamas'), t.Literal('open_nwh'), t.Literal('open_wh'), t.Literal('unclassified')])),
+			asOf: t.Optional(t.String({ maxLength: 40 })), day: t.Optional(t.String({ maxLength: 10 })), after: t.Optional(uuid) }), requirePermission: 'pengawalan.read' })
 		.get('/pengawalan/topics/:slug/cnop', async ({ authorization, params, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });
 			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });
