@@ -236,7 +236,7 @@
 										<div class="h1-value"><span>H-1</span><strong>{h1Rate !== null ? `${percent.format(h1Rate)}%` : '—'}</strong></div>
 										<div class="today-value">
 											<div class="today-rate"><strong class:met={reached} class:missed={total > 0 && !reached}>{todayRate !== null ? `${percent.format(todayRate)}%` : '—'}</strong>
-												{#if change !== null}<span class="trend-arrow" class:up={change > 0} class:down={change < 0} aria-label={change > 0 ? 'Naik dibanding kemarin' : change < 0 ? 'Turun dibanding kemarin' : 'Sama dengan kemarin'}>{change > 0 ? '↑' : change < 0 ? '↓' : '→'}</span>{/if}
+												{#if change !== null}<span class="trend-arrow" class:up={change > 0} class:down={change < 0} aria-label={change > 0 ? 'Naik dibanding kemarin' : change < 0 ? 'Turun dibanding kemarin' : 'Sama dengan kemarin'}>{change > 0 ? '↑' : change < 0 ? '↓' : '='}</span>{/if}
 											</div>
 											{#if change !== null}<small class="trend" class:up={change > 0} class:down={change < 0}>{change > 0 ? '+' : ''}{percent.format(change)} poin persentase hari ini</small>{/if}
 										</div>
@@ -333,9 +333,9 @@
 	.forecast-table td { vertical-align: top; }
 	small { display: block; color: var(--muted); }
 	.forecast-readout { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; min-height: 58px; }
-	.h1-value { display: grid; justify-items: center; gap: 2px; min-width: 76px; border: 1px solid var(--danger-text); border-radius: 5px; padding: 5px 8px; color: var(--text); font-variant-numeric: tabular-nums; }
-	.h1-value span { color: var(--muted); font-size: .68rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
-	.h1-value strong { font-size: .82rem; }
+	.h1-value { display: grid; justify-items: center; gap: 1px; min-width: 64px; border: 1px solid var(--danger-text); border-radius: 5px; padding: 4px 6px; color: var(--text); font-variant-numeric: tabular-nums; }
+	.h1-value span { color: var(--muted); font-size: .62rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+	.h1-value strong { font-size: .72rem; }
 	.today-value { min-width: 0; }
 	.today-rate { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 	.today-rate > strong { font-size: 1.1rem; }
