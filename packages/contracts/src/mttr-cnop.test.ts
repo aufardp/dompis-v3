@@ -1,0 +1,17 @@
+import { expect, test } from 'bun:test';
+import { mttrCnopMetrics, mttrCnopMonthBounds, mttrCnopRates } from './mttr-cnop';
+
+test('CNOP uses its own durations and published targets', () => {
+	expect(Object.values(mttrCnopMetrics).map((metric) => metric.hours)).toEqual([24, 12, 8, 4, 2]);
+	expect(mttrCnopRates(1179, 20, 'area', 'low').ach).toBeCloseTo(140.4742, 4);
+	expect(mttrCnopRates(8, 1, 'branch', 'minor').ach).toBeCloseTo(98.7654, 4);
+	expect(mttrCnopRates(1, 1, 'region', 'premium')).toMatchObject({ real: 50, target: 90 });
+	expect(mttrCnopRates(0, 0, 'branch', 'major')).toEqual({ real: 100, ach: 125, target: 80, hasSamples: false });
+});
+
+test('December uses a half-open month in WIB', () => {
+	const period = mttrCnopMonthBounds('2026-12');
+	expect(period?.from.toISOString()).toBe('2026-11-30T17:00:00.000Z');
+	expect(period?.until.toISOString()).toBe('2026-12-31T17:00:00.000Z');
+	expect(mttrCnopMonthBounds('2026-13')).toBeNull();
+});

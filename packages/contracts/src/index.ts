@@ -93,3 +93,5 @@ export { effectiveNossaRequestLimit, nossaBackgroundRequestLimit, nossaManagedRe
 export * from './nossa-historical-scan';
 export * from './pengawalan';
 export * from './ticket-compliance-label';
+
+export * from './mttr-cnop';

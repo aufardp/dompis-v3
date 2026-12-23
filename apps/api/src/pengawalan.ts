@@ -1,3 +1,5 @@
+import { mttrCnopMonthBounds, mttrCnopVersion } from '@dompis/contracts';
+import { readMttrCnopGroups, readMttrCnopTickets } from '@dompis/db';
 import { Elysia, status, t } from 'elysia';
 import { allowedPengawalanUrl, cnopIndicators, cnopMonth, jakartaDate, topicPhase, validPengawalanPath, validTopicDate, type TopicInput } from '@dompis/contracts';
 import { canReadPemenangan, readPemenanganGeography, readPemenanganGroups, readPemenanganTickets, database, isPengawalanManager, listPengawalanAreas, listPengawalanTopics, readPengawalanCnop, savePengawalanTopic, type PemenanganGeographyFilter, type PemenanganReason } from '@dompis/db';
@@ -25,6 +27,20 @@ function parsePemenanganGeography(query: { regionIds?: string; branchIds?: strin
 		filters[key] = [...new Set(ids.map((id) => id.toLowerCase()))];
 	}
 	return filters;
+}
+
+const mttrCnopQuery = {
+	month: t.String({ minLength: 7, maxLength: 7 }),
+	level: t.Union([t.Literal('area'), t.Literal('region'), t.Literal('branch')]),
+	regionIds: pemenanganGeographyQuery.regionIds,
+	branchIds: pemenanganGeographyQuery.branchIds
+};
+
+function mttrCnopFilters(query: { month: string; regionIds?: string; branchIds?: string }, now: Date) {
+	const bounds = mttrCnopMonthBounds(query.month);
+	const geography = parsePemenanganGeography(query);
+	if (!bounds || !geography || bounds.from > now) return null;
+	return { ...bounds, ...geography };
 }
 
 const cursor = t.Object({ after: t.Optional(uuid) });
@@ -120,6 +136,34 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 			result: t.Union([t.Literal('comply_manja'), t.Literal('comply'), t.Literal('not_comply')]),
 			reason: t.Optional(t.Union([t.Literal('osla'), t.Literal('gamas'), t.Literal('open_nwh'), t.Literal('open_wh'), t.Literal('unclassified')])),
 			asOf: t.Optional(t.String({ maxLength: 40 })), day: t.Optional(t.String({ maxLength: 10 })), after: t.Optional(uuid) }), requirePermission: 'pengawalan.read' })
+		.get('/pengawalan/pemenangan-balnus/mttr-cnop', async ({ authorization, query }) => {
+			if (!db) return status(503, { error: 'unavailable' });
+			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });
+			const asOf = new Date();
+			const filters = mttrCnopFilters(query, asOf);
+			if (!filters) return status(400, { error: 'invalid_cnop_filters' });
+			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
+			return { month: query.month, generatedAt: asOf.toISOString(), policyVersion: mttrCnopVersion,
+				rows: await readMttrCnopGroups(db, authorization, { ...filters, asOf, level: query.level }) };
+		}, { query: t.Object(mttrCnopQuery), requirePermission: 'pengawalan.read' })
+		.get('/pengawalan/pemenangan-balnus/mttr-cnop/tickets', async ({ authorization, query }) => {
+			if (!db) return status(503, { error: 'unavailable' });
+			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });
+			const now = new Date();
+			const asOf = new Date(query.asOf);
+			const filters = mttrCnopFilters(query, now);
+			if (!filters || !Number.isFinite(asOf.getTime()) || asOf > now || asOf < filters.from) {
+				return status(400, { error: 'invalid_cnop_filters' });
+			}
+			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
+			const { level, unitId, metric, result, after } = query;
+			const rows = await readMttrCnopTickets(db, authorization, { ...filters, level, unitId, metric, result, asOf,
+				...(after ? { after } : {}) });
+			return { items: rows.slice(0, 50), nextCursor: rows.length > 50 ? rows[49]?.id ?? null : null };
+		}, { query: t.Object({ ...mttrCnopQuery, unitId: uuid, after: t.Optional(uuid), asOf: t.String({ maxLength: 40 }),
+			metric: t.Union([t.Literal('low'), t.Literal('minor'), t.Literal('major'), t.Literal('critical'), t.Literal('premium')]),
+			result: t.Union([t.Literal('comply'), t.Literal('not_comply'), t.Literal('unassessable')]) }),
+			requirePermission: 'pengawalan.read' })
 		.get('/pengawalan/topics/:slug/cnop', async ({ authorization, params, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });
 			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });

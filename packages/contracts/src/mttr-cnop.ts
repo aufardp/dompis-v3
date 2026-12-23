@@ -1,0 +1,36 @@
+export const mttrCnopVersion = 'mttr-cnop-v1';
+export const mttrCnopMetrics = {
+	low: { label: 'MTTR Low', type: 'TSEL LOW', hours: 24, target: 90 },
+	minor: { label: 'MTTR Minor', type: 'TSEL MINOR', hours: 12, target: 90 },
+	major: { label: 'MTTR Major', type: 'TSEL MAJOR', hours: 8, target: 80 },
+	critical: { label: 'MTTR Critical', type: 'TSEL CRITICAL', hours: 4, target: 70 },
+	premium: { label: 'MTTR Premium', type: 'TSEL PREMIUM SITE', hours: 2, target: 90 }
+} as const;
+
+export type MttrCnopMetric = keyof typeof mttrCnopMetrics;
+export type MttrCnopLevel = 'area' | 'region' | 'branch';
+export type MttrCnopResult = 'comply' | 'not_comply' | 'unassessable';
+export type MttrCnopCounts = Record<MttrCnopResult, number>;
+export type MttrCnopRow = {
+	unitId: string;
+	name: string;
+	metrics: Record<MttrCnopMetric, MttrCnopCounts>;
+	unclassified: number;
+};
+
+export function mttrCnopRates(comply: number, notComply: number, level: MttrCnopLevel, metric: MttrCnopMetric) {
+	const total = comply + notComply;
+	const real = total ? comply * 100 / total : 100;
+	const target = level === 'area' ? 70 : mttrCnopMetrics[metric].target;
+	return { real, ach: real * 100 / target, target, hasSamples: total > 0 };
+}
+
+export function mttrCnopMonthBounds(month: string) {
+	if (!/^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/.test(month)) return null;
+	const from = new Date(`${month}-01T00:00:00+07:00`);
+	const year = Number(month.slice(0, 4));
+	const value = Number(month.slice(5));
+	const next = value === 12 ? `${year + 1}-01` : `${year}-${String(value + 1).padStart(2, '0')}`;
+	const until = new Date(`${next}-01T00:00:00+07:00`);
+	return Number.isFinite(until.getTime()) ? { from, until } : null;
+}

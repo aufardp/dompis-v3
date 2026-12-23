@@ -1,0 +1,243 @@
+<script lang="ts">
+	import { onMount, tick } from 'svelte';
+	import { jakartaDate, mttrCnopMetrics, mttrCnopRates, type MttrCnopLevel,
+		type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '@dompis/contracts';
+	import GeographyMultiSelect from '#lib/pengawalan/GeographyMultiSelect.svelte';
+	import { pengawalanRequest } from '#lib/pengawalan/client.js';
+
+	type Geography = { regionId: string; regionName: string; branchId: string; branchName: string };
+	type Reply = { rows: MttrCnopRow[]; generatedAt: string; month: string };
+	type Ticket = { id: string; incident: string; ticketType: string; branch: string;
+		reportedAt: string; resolvedAt: string | null; duration: number | null; target: number; result: MttrCnopResult };
+	type Selection = { name: string; metric: MttrCnopMetric; result: MttrCnopResult; query: URLSearchParams };
+	const endpoint = '/api/pengawalan/pemenangan-balnus';
+	const metrics = Object.keys(mttrCnopMetrics) as MttrCnopMetric[];
+	const counts = ['comply', 'not_comply'] as const;
+	const resultNames = { comply: 'Comply', not_comply: 'Not Comply', unassessable: 'Belum dapat dinilai' };
+	const number = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+	const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
+	const monthLabel = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
+	const currentMonth = jakartaDate().slice(0, 7);
+
+	let month = $state(currentMonth);
+	let level = $state<MttrCnopLevel>('branch');
+	let mobileMetric = $state<MttrCnopMetric>('low');
+	let geography = $state<Geography[]>([]);
+	let regions = $state<string[]>([]);
+	let branches = $state<string[]>([]);
+	let regionOptions = $derived([...new Map(geography.map((item) => [item.regionId, { id: item.regionId, label: item.regionName }])).values()]);
+	let branchOptions = $derived([...new Map(geography.filter((item) => !regions.length || regions.includes(item.regionId))
+		.map((item) => [item.branchId, { id: item.branchId, label: item.branchName, context: item.regionName }])).values()]);
+	let report = $state<Reply | null>(null);
+	let applied = $state<{ query: string; level: MttrCnopLevel } | null>(null);
+	let loading = $state(true);
+	let error = $state('');
+	let geographyError = $state('');
+	let dialog: HTMLDialogElement;
+	let selection = $state<Selection | null>(null);
+	let items = $state<Ticket[]>([]);
+	let cursor = $state<string | null>(null);
+	let detailError = $state('');
+	let detailLoading = $state(false);
+	let reportRequest = 0;
+	let detailRequest = 0;
+
+	function changeRegions(ids: string[]) {
+		regions = ids;
+		const allowed = new Set(geography.filter((row) => !ids.length || ids.includes(row.regionId)).map((row) => row.branchId));
+		branches = branches.filter((id) => allowed.has(id));
+	}
+
+	async function loadGeography() {
+		geographyError = '';
+		try {
+			geography = (await pengawalanRequest<{ rows: Geography[] }>(`${endpoint}/organization`)).rows;
+		} catch (err) {
+			geographyError = (err as Error).message;
+		}
+	}
+
+	async function load() {
+		const id = ++reportRequest;
+		const requestedLevel = level;
+		const query = new URLSearchParams({ month, level: requestedLevel });
+		if (regions.length) query.set('regionIds', regions.join(','));
+		if (branches.length) query.set('branchIds', branches.join(','));
+		loading = true;
+		error = '';
+		report = null;
+		try {
+			const reply = await pengawalanRequest<Reply>(`${endpoint}/mttr-cnop?${query}`);
+			if (id !== reportRequest) return;
+			report = reply;
+			applied = { query: String(query), level: requestedLevel };
+		} catch (err) {
+			if (id === reportRequest) error = (err as Error).message;
+		} finally {
+			if (id === reportRequest) loading = false;
+		}
+	}
+
+	async function open(row: MttrCnopRow, metric: MttrCnopMetric, result: MttrCnopResult) {
+		if (!report || !applied) return;
+		const query = new URLSearchParams(applied.query);
+		query.set('unitId', row.unitId);
+		query.set('metric', metric);
+		query.set('result', result);
+		query.set('asOf', report.generatedAt);
+		items = [];
+		cursor = null;
+		selection = { name: row.name, metric, result, query };
+		await tick();
+		if (!dialog.open) dialog.showModal();
+		await loadTickets();
+	}
+
+	async function loadTickets(after?: string) {
+		if (!selection) return;
+		const id = ++detailRequest;
+		const query = new URLSearchParams(selection.query);
+		if (after) query.set('after', after);
+		detailLoading = true;
+		detailError = '';
+		try {
+			const result = await pengawalanRequest<{ items: Ticket[]; nextCursor: string | null }>(`${endpoint}/mttr-cnop/tickets?${query}`);
+			if (id !== detailRequest) return;
+			items = after ? [...items, ...result.items] : result.items;
+			cursor = result.nextCursor;
+		} catch (err) {
+			if (id === detailRequest) detailError = (err as Error).message;
+		} finally {
+			if (id === detailRequest) detailLoading = false;
+		}
+	}
+
+	function closeDetail() {
+		detailRequest++;
+		selection = null;
+		detailLoading = false;
+	}
+
+	onMount(() => { void loadGeography(); void load(); });
+</script>
+
+<section class="pg-stack" aria-labelledby="mttr-heading">
+	<div class="pg-head">
+		<div><h1 id="mttr-heading">MTTR CNOP</h1><p class="pg-muted">Kepatuhan waktu pemulihan tiket TSEL berdasarkan bulan laporan (WIB).</p></div>
+	</div>
+	<form class="pg-panel filters" onsubmit={(event) => { event.preventDefault(); void load(); }}>
+		<label>Bulan laporan <input type="month" bind:value={month} max={currentMonth} required /></label>
+		<GeographyMultiSelect label="Region" options={regionOptions} selected={regions} onChange={changeRegions} />
+		<GeographyMultiSelect label="Branch" options={branchOptions} selected={branches} onChange={(ids) => branches = ids} />
+		<label>Tampilkan per <select bind:value={level}><option value="area">Area</option><option value="region">Region</option><option value="branch">Branch</option></select></label>
+		<button class="pg-button pg-primary" disabled={loading}>Terapkan</button>
+		{#if geographyError}<p class="pg-error" role="alert">{geographyError} <button type="button" class="pg-button" onclick={loadGeography}>Muat ulang wilayah</button></p>{/if}
+	</form>
+	{#if loading}<p role="status">Memuat MTTR CNOP…</p>{/if}
+	{#if error}<p class="pg-error" role="alert">{error} <button class="pg-button" onclick={load}>Coba lagi</button></p>{/if}
+	{#if report && applied}
+		<section class="pg-panel pg-stack" aria-label="KPI MTTR bulanan">
+			<div class="pg-head">
+				<h2>{monthLabel.format(new Date(`${report.month}-15T00:00:00+07:00`))}</h2>
+				<p class="pg-muted">Dihitung {date.format(new Date(report.generatedAt))} WIB</p>
+			</div>
+			{#if report.rows.length}
+				<label class="mobile-picker">Kelas MTTR <select bind:value={mobileMetric}>{#each metrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
+				<div class="pg-scroll summary" role="region" aria-label="Tabel KPI MTTR">
+					<table>
+						<thead><tr><th rowspan="2" class="unit" scope="col">Wilayah</th>
+							{#each metrics as metric}<th class:hidden-mobile={metric !== mobileMetric} colspan="4" scope="colgroup">{mttrCnopMetrics[metric].label}</th>{/each}
+						</tr><tr>
+							{#each metrics as metric}
+								{#each ['Comply', 'Not Comply', 'Real', 'Ach (%)'] as label}<th class:hidden-mobile={metric !== mobileMetric} scope="col">{label}</th>{/each}
+							{/each}
+						</tr></thead>
+						<tbody>
+							{#each report.rows as row (row.unitId)}
+								<tr><th class="unit" scope="row">{row.name}</th>
+									{#each metrics as metric}
+										{@const group = row.metrics[metric]}
+										{@const rates = mttrCnopRates(group.comply, group.not_comply, applied.level, metric)}
+										{#each counts as result}
+											<td class:hidden-mobile={metric !== mobileMetric}>
+												{#if group[result]}<button class="count" onclick={() => open(row, metric, result)} aria-label={`${row.name}, ${mttrCnopMetrics[metric].label}, ${resultNames[result]}, ${group[result]} tiket`}>{number.format(group[result])}</button>
+												{:else}0{/if}
+											</td>
+										{/each}
+										<td class:hidden-mobile={metric !== mobileMetric}>{number.format(rates.real)}%{#if !rates.hasSamples}<small>Tidak ada tiket dinilai</small>{/if}</td>
+										<td class:hidden-mobile={metric !== mobileMetric}>{number.format(rates.ach)}%</td>
+									{/each}
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+				<details><summary>Cara baca dan target Ach</summary>
+					<p>Real = Comply ÷ jumlah tiket yang dinilai. Ach = Real ÷ target × 100. Real menggunakan 100% jika belum ada tiket yang dinilai.</p>
+					<ul>{#each metrics as metric}<li>{mttrCnopMetrics[metric].label} · batas {mttrCnopMetrics[metric].hours} jam · target {mttrCnopRates(0, 0, applied.level, metric).target}%</li>{/each}</ul>
+				</details>
+				<section aria-labelledby="cnop-unassessed">
+					<h2 id="cnop-unassessed">Belum dapat dinilai</h2>
+					{#each report.rows as row (row.unitId)}
+						{#if row.unclassified || metrics.some((metric) => row.metrics[metric].unassessable)}
+							<div class="unassessed"><strong>{row.name}</strong>
+								{#each metrics as metric}
+									{#if row.metrics[metric].unassessable}
+										<button class="count" onclick={() => open(row, metric, 'unassessable')}>{mttrCnopMetrics[metric].label}: {number.format(row.metrics[metric].unassessable)}</button>
+									{/if}
+								{/each}
+								{#if row.unclassified}<span>Jenis belum terpetakan: {number.format(row.unclassified)}</span>{/if}
+							</div>
+						{/if}
+					{/each}
+					{#if !report.rows.some((row) => row.unclassified || metrics.some((metric) => row.metrics[metric].unassessable))}
+						<p class="pg-muted">Semua tiket dalam hasil dapat dinilai.</p>
+					{/if}
+				</section>
+			{:else}<p>Belum ada tiket TSEL untuk bulan dan wilayah yang dipilih.</p>{/if}
+		</section>
+	{/if}
+</section>
+
+<dialog bind:this={dialog} onclose={closeDetail} aria-labelledby="cnop-detail-heading">
+	{#if selection}
+		<div class="pg-stack">
+			<div class="pg-head">
+				<div><h2 id="cnop-detail-heading">{mttrCnopMetrics[selection.metric].label} · {resultNames[selection.result]}</h2><p class="pg-muted">{selection.name} · {report?.month}</p></div>
+				<button class="pg-button" onclick={() => dialog.close()}>Tutup</button>
+			</div>
+			{#if detailLoading}<p role="status">Memuat tiket…</p>{/if}
+			{#if detailError}<p role="alert" class="pg-error">{detailError} <button class="pg-button" onclick={() => loadTickets(cursor ?? undefined)}>Coba lagi</button></p>{/if}
+			{#if items.length}
+				<div class="pg-scroll"><table>
+					<thead><tr><th>Incident</th><th>Jenis</th><th>Branch</th><th>Dilaporkan (WIB)</th><th>Resolved (WIB)</th><th>Durasi</th><th>Batas</th></tr></thead>
+					<tbody>{#each items as item (item.id)}<tr>
+						<td>{item.incident}</td><td>{item.ticketType}</td><td>{item.branch}</td><td>{date.format(new Date(item.reportedAt))}</td>
+						<td>{item.resolvedAt ? date.format(new Date(item.resolvedAt)) : '—'}</td>
+						<td>{item.duration !== null ? `${number.format(item.duration)} jam` : '—'}</td><td>{item.target} jam</td>
+					</tr>{/each}</tbody>
+				</table></div>
+			{:else if !detailLoading && !detailError}<p>Tidak ada tiket dalam hasil ini.</p>{/if}
+			{#if cursor && !detailError}<button class="pg-button" disabled={detailLoading} onclick={() => loadTickets(cursor ?? undefined)}>Muat tiket berikutnya</button>{/if}
+		</div>
+	{/if}
+</dialog>
+
+<style>
+	.filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 12px; }
+	.summary th, .summary td { white-space: nowrap; }
+	.summary thead { background: var(--surface); }
+	.summary .unit { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+	.summary small { display: block; color: var(--muted); }
+	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
+	.mobile-picker { display: none; }
+	.unassessed { display: flex; flex-wrap: wrap; gap: 12px; padding-block: 8px; border-bottom: 1px solid var(--line); }
+	dialog { margin: auto; width: min(1040px, calc(100% - 28px)); max-height: 85dvh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); }
+	dialog::backdrop { background: rgb(0 0 0 / .48); }
+	@media (max-width: 850px) {
+		.filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+		.mobile-picker { display: grid; max-width: 18rem; }
+		.hidden-mobile { display: none; }
+	}
+	@media (max-width: 460px) { .filters { grid-template-columns: minmax(0, 1fr); } }
+</style>

@@ -53,7 +53,7 @@ function assessAt(asOf: Date): PemenanganAssessmentAt {
 	return { result, reason };
 }
 
-function publishedScope(auth: AuthorizationContext) {
+export function pemenanganPublishedScope(auth: AuthorizationContext) {
 	return and(joinedTicketAccessPredicate(auth, 'tickets.read'),
 		sql`EXISTS (SELECT 1 FROM ${pengawalanTopics} WHERE ${pengawalanTopics.areaId} = ${areas.id}
 			AND ${pengawalanTopics.destination} = 'cnop' AND ${pengawalanTopics.publication} = 'published'
@@ -61,7 +61,7 @@ function publishedScope(auth: AuthorizationContext) {
 }
 
 function scope(auth: AuthorizationContext, filters: PemenanganGeographyFilter, h1AsOf: Date) {
-	return and(publishedScope(auth), eq(tickets.operationalBucket, 'kpi_customer'),
+	return and(pemenanganPublishedScope(auth), eq(tickets.operationalBucket, 'kpi_customer'),
 		or(and(gte(tickets.reportedAt, from), lt(tickets.reportedAt, before)),
 			and(lt(tickets.reportedAt, from), or(eq(tickets.lifecycle, 'open'), gt(tickets.resolvedAt, h1AsOf)))),
 		filters.regionIds?.length ? inArray(regions.id, filters.regionIds) : undefined,
@@ -82,7 +82,7 @@ function pemenanganGeography(db: Db, auth: AuthorizationContext) {
 	}).from(areas)
 		.innerJoin(regions, eq(regions.areaId, areas.id)).innerJoin(branches, eq(branches.regionId, regions.id))
 		.innerJoin(serviceAreas, eq(serviceAreas.branchId, branches.id)).innerJoin(workzones, eq(workzones.serviceAreaId, serviceAreas.id))
-		.where(publishedScope(auth));
+		.where(pemenanganPublishedScope(auth));
 }
 
 export async function canReadPemenangan(db: Db, auth: AuthorizationContext) {

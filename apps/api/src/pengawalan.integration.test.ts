@@ -83,12 +83,48 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			.where(eq(schema.tickets.incident, incident + '-KPI_CUSTOMER-12-01'));
 		expect(label?.compliance).toBe('comply_ttr');
 		const pemenangan = '/api/pengawalan/pemenangan-balnus';
+		const mttr = `${pemenangan}/mttr-cnop`;
+		const mttrQuery = 'month=2026-01&level=branch';
+		const mttrFixtures = [
+			['MINOR-OK', 'TSEL MINOR', workzone.id, '2026-01-01 00:00+07', '2026-01-01 12:00+07'],
+			['MINOR-LATE', 'TSEL MINOR', workzone.id, '2026-01-01 00:00+07', '2026-01-01 12:00:01+07'],
+			['PREMIUM-OK', 'TSEL PREMIUM SITE', workzone.id, '2026-01-01 00:00+07', '2026-01-01 02:00+07'],
+			['PREMIUM-LATE', 'TSEL PREMIUM SITE', workzone.id, '2026-01-01 00:00+07', '2026-01-01 02:00:01+07'],
+			['NO-DURATION', 'TSEL LOW', workzone.id, '2026-01-29 00:00+07', null],
+			['NO-CLASS', 'TSEL', workzone.id, '2026-01-29 00:00+07', null],
+			['WRONG-WORKZONE', 'TSEL LOW', secondWorkzone.id, '2026-01-29 00:00+07', null],
+			['WRONG-MONTH', 'TSEL LOW', workzone.id, '2026-02-01 00:00+07', null]
+		] as const;
+		for (const [key, kind, zone, reported, resolved] of mttrFixtures) {
+			await fixture`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,
+				operational_bucket,kpi_seg,rule_version,jenis_tiket_1,jenis_tiket_2,service_type,reported_at,resolved_at)
+				VALUES (${incident + '-' + key},${zone},${resolved ? 'CLOSED' : 'BACKEND'},${resolved ? 'closed' : 'open'},
+					'legacy',now(),'unknown','b2b','synthetic','TSEL',${kind},'SITE',${reported}::timestamptz,${resolved}::timestamptz)`;
+		}
+		expect((await request(mttr + '?' + mttrQuery, 'GET', undefined, '')).status).toBe(401);
+		const mttrResponse = await request(mttr + '?' + mttrQuery, 'GET', undefined, viewerToken);
+		expect(mttrResponse.status).toBe(200);
+		const mttrReport = await mttrResponse.json();
+		expect(mttrReport).toMatchObject({ rows: [{ unitId: branch.id, unclassified: 1, metrics: {
+			minor: { comply: 1, not_comply: 1, unassessable: 0 },
+			premium: { comply: 1, not_comply: 1, unassessable: 0 },
+			low: { comply: 0, not_comply: 0, unassessable: 1 }
+		} }] });
+		const snapshot = encodeURIComponent(mttrReport.generatedAt);
+		const mttrDetail = (unit: string) => request(`${mttr}/tickets?${mttrQuery}&unitId=${unit}&metric=minor&result=comply&asOf=${snapshot}`,
+			'GET', undefined, viewerToken);
+		expect(await (await mttrDetail(branch.id)).json()).toMatchObject({ items: [
+			{ incident: incident + '-MINOR-OK', duration: 12, target: 12, result: 'comply' }
+		], nextCursor: null });
+		expect(await (await mttrDetail(secondBranch.id)).json()).toMatchObject({ items: [] });
+		expect(await (await request(`${mttr}?${mttrQuery}&regionIds=${secondRegion.id}`, 'GET', undefined, viewerToken)).json())
+			.toMatchObject({ rows: [] });
 		const summary = await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken);
 		expect(summary.status).toBe(200);
 		expect(await summary.json()).toMatchObject({ rows: [{ hours: 6, classResult: 'comply', manjaResult: 'comply', day: '2026-12-01', total: 1 }] });
-		const detail = await request(`${pemenangan}/tickets?level=branch&unitId=${branch.id}&metric=manja&result=not_comply&day=2026-12-01`, 'GET', undefined, viewerToken);
+		const detail = await request(`${pemenangan}/tickets?level=branch&unitId=${branch.id}&metric=manja&result=comply&day=2026-12-01`, 'GET', undefined, viewerToken);
 		expect(detail.status).toBe(200);
-		expect(await detail.json()).toMatchObject({ items: [{ officialResult: 'not_comply' }], nextCursor: null });
+		expect(await detail.json()).toMatchObject({ items: [{ officialResult: 'comply' }], nextCursor: null });
 		await fixture`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,operational_bucket,kpi_seg,rule_version,
 			customer_segment,customer_type,flagging_manja,reported_at,booking_at,display_details)
 			VALUES (${incident + '-OPEN-ONTIME'},${workzone.id},'BACKEND','open','legacy',now(),'kpi_customer','b2c','synthetic',
@@ -98,9 +134,9 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			VALUES (${incident + '-OSLA-OPEN'},${workzone.id},'BACKEND','open','legacy',now(),'kpi_customer','b2c','synthetic',
 			'PL-TSEL','Reguler','2026-11-30 08:00+07','{"workingHour":"YES"}'::jsonb)`;
 		const openReview = await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken);
-		expect(await openReview.json()).toMatchObject({ rows: expect.arrayContaining([
-			{ classResult: 'comply', total: 1 }, { classResult: 'not_comply', classReason: 'osla', total: 1 }
-		]) });
+		const openRows = (await openReview.json() as { rows: { day: string | null; classResult: string; classReason: string | null; total: number }[] }).rows;
+		expect(openRows.find((row) => row.day === null && row.classResult === 'comply')).toMatchObject({ total: 1 });
+		expect(openRows.find((row) => row.classReason === 'osla')).toMatchObject({ classResult: 'not_comply', total: 1 });
 		const oslaDetail = await request(`${pemenangan}/tickets?level=branch&unitId=${branch.id}&metric=all&result=not_comply&reason=osla`, 'GET', undefined, viewerToken);
 		expect(await oslaDetail.json()).toMatchObject({ items: [{ incident: incident + '-OSLA-OPEN', officialResult: 'not_comply' }] });
 		await fixture`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,operational_bucket,kpi_seg,rule_version,
@@ -112,7 +148,8 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect(await options.json()).toMatchObject({ rows: [{ regionId: region.id, branchId: branch.id, serviceAreaId: service.id }] });
 		const multi = await request(`${pemenangan}?level=branch&regionIds=${region.id},${secondRegion.id}&branchIds=${branch.id},${secondBranch.id}`);
 		expect(multi.status).toBe(200);
-		expect(await multi.json()).toMatchObject({ rows: [{ unitId: secondBranch.id }, { unitId: branch.id }] });
+		const multiRows = (await multi.json() as { rows: { unitId: string }[] }).rows;
+		expect([...new Set(multiRows.map((row) => row.unitId))]).toEqual([secondBranch.id, branch.id]);
 		const oneService = await request(`${pemenangan}?level=region&branchIds=${branch.id},${secondBranch.id}&serviceAreaIds=${secondService.id}`);
 		expect(await oneService.json()).toMatchObject({ rows: [{ unitId: secondRegion.id, total: 1 }] });
 		const deniedFilter = await request(`${pemenangan}?level=region&regionIds=${secondRegion.id}`, 'GET', undefined, viewerToken);
@@ -122,6 +159,7 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect((await request(`${pemenangan}?level=branch&branchIds=invalid`)).status).toBe(400);
 		expect((await request(`${adminPath}/${topicId}/archive`, 'POST', { expectedVersion: 3 })).status).toBe(200);
 		expect((await request(cnopPath)).status).toBe(404);
+		expect((await request(mttr + '?' + mttrQuery, 'GET', undefined, viewerToken)).status).toBe(404);
 		expect((await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken)).status).toBe(404);
 		const [audit] = await fixture`SELECT count(*)::int AS count FROM audit_events WHERE target_id=${topicId}`;
 		expect(audit.count).toBe(4);

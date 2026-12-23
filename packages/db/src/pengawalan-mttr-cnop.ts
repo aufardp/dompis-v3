@@ -1,0 +1,73 @@
+import { mttrCnopMetrics, type MttrCnopLevel, type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '../../contracts/src/mttr-cnop';
+import { and, asc, eq, gt, gte, inArray, lt, lte, sql } from 'drizzle-orm';
+import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
+import type { AuthorizationContext } from './authorization';
+import { pemenanganPublishedScope } from './pengawalan-pemenangan';
+import * as schema from './schema';
+
+const { tickets, workzones, serviceAreas, branches, regions, areas } = schema;
+type Db = BunSQLDatabase<typeof schema>;
+type Query = {
+	level: MttrCnopLevel; from: Date; until: Date; asOf: Date;
+	regionIds?: readonly string[]; branchIds?: readonly string[];
+};
+const units = { area: areas, region: regions, branch: branches };
+const normalizedType = sql<string>`upper(btrim(${tickets.jenisTiket2}))`;
+const entries = Object.entries(mttrCnopMetrics) as [MttrCnopMetric, (typeof mttrCnopMetrics)[MttrCnopMetric]][];
+const metric = sql<MttrCnopMetric | null>`CASE ${normalizedType} ${sql.join(entries.map(([key, spec]) =>
+	sql`WHEN ${spec.type} THEN ${key}::text`), sql` `)} END`;
+const target = sql<number | null>`CASE ${normalizedType} ${sql.join(entries.map(([, spec]) =>
+	sql`WHEN ${spec.type} THEN ${spec.hours}::int`), sql` `)} END`;
+
+function candidate(db: Db, auth: AuthorizationContext, query: Query) {
+	const unit = units[query.level];
+	const validResolution = sql`${tickets.resolvedAt} >= ${tickets.reportedAt} AND ${tickets.resolvedAt} <= ${query.asOf}`;
+	const duration = sql<number | null>`CASE WHEN ${validResolution}
+		THEN (extract(epoch from (${tickets.resolvedAt} - ${tickets.reportedAt})) / 3600)::double precision END`;
+	const result = sql<MttrCnopResult>`CASE
+		WHEN ${target} IS NULL OR ${tickets.resolvedAt} IS NULL OR NOT (${validResolution}) THEN 'unassessable'
+		WHEN ${tickets.resolvedAt} <= ${tickets.reportedAt} + (${target}) * interval '1 hour' THEN 'comply'
+		ELSE 'not_comply' END`;
+	return db.select({
+		unitId: sql<string>`${unit.id}`.as('unit_id'), name: unit.name, id: tickets.id, incident: tickets.incident, ticketType: tickets.jenisTiket2,
+		branch: sql<string>`${branches.name}`.as('branch_name'), reportedAt: tickets.reportedAt, resolvedAt: tickets.resolvedAt,
+		metric: metric.as('metric'), result: result.as('result'), duration: duration.as('duration'), target: target.as('target')
+	}).from(tickets)
+		.innerJoin(workzones, eq(workzones.id, tickets.workzoneId))
+		.innerJoin(serviceAreas, eq(serviceAreas.id, workzones.serviceAreaId))
+		.innerJoin(branches, eq(branches.id, serviceAreas.branchId))
+		.innerJoin(regions, eq(regions.id, branches.regionId))
+		.innerJoin(areas, eq(areas.id, regions.areaId))
+		.where(and(pemenanganPublishedScope(auth), sql`upper(btrim(${tickets.jenisTiket1})) = 'TSEL'`,
+			gte(tickets.reportedAt, query.from), lt(tickets.reportedAt, query.until), lte(tickets.reportedAt, query.asOf),
+			query.regionIds?.length ? inArray(regions.id, query.regionIds) : undefined,
+			query.branchIds?.length ? inArray(branches.id, query.branchIds) : undefined)).as('cnop_candidate');
+}
+
+export async function readMttrCnopGroups(db: Db, auth: AuthorizationContext, query: Query): Promise<MttrCnopRow[]> {
+	const c = candidate(db, auth, query);
+	const rows = await db.select({ unitId: c.unitId, name: c.name, metric: c.metric, result: c.result, total: sql<number>`count(*)::int` })
+		.from(c).groupBy(c.unitId, c.name, c.metric, c.result).orderBy(asc(c.name), asc(c.unitId));
+	const grouped = new Map<string, MttrCnopRow>();
+	for (const row of rows) {
+		let unit = grouped.get(row.unitId);
+		if (!unit) {
+			unit = { unitId: row.unitId, name: row.name, unclassified: 0,
+				metrics: Object.fromEntries(entries.map(([key]) => [key, { comply: 0, not_comply: 0, unassessable: 0 }])) as MttrCnopRow['metrics'] };
+			grouped.set(row.unitId, unit);
+		}
+		if (row.metric) unit.metrics[row.metric][row.result] = row.total;
+		else unit.unclassified += row.total;
+	}
+	return [...grouped.values()];
+}
+
+export function readMttrCnopTickets(db: Db, auth: AuthorizationContext, query: Query & {
+	unitId: string; metric: MttrCnopMetric; result: MttrCnopResult; after?: string;
+}) {
+	const c = candidate(db, auth, query);
+	return db.select({ id: c.id, incident: c.incident, ticketType: c.ticketType, branch: c.branch,
+		reportedAt: c.reportedAt, resolvedAt: c.resolvedAt, duration: c.duration, target: c.target, result: c.result })
+		.from(c).where(and(eq(c.unitId, query.unitId), eq(c.metric, query.metric), eq(c.result, query.result),
+			query.after ? gt(c.id, query.after) : undefined)).orderBy(asc(c.id)).limit(51);
+}

@@ -7565,3 +7565,20 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Menguji 50 kandidat tertua pada bucket `kpi_customer`, lifecycle open, Reported Date 1–22 Desember 2026, melalui antrean worker dan shared gate memakai GET exact incident ke NOSSA. Batas background 8 request/menit dan plafon 100 request diterapkan.
 - Durasi sampai dihentikan 626 detik; 36 incident berhasil diproses dan 14 dibatalkan setelah upstream memberi satu respons server 5xx. Tercatat 72 request: 71 sukses, 1 respons server error, 0 rate limit dan 0 network error. Tidak ada konfirmasi not-found.
 - Sebanyak 36 tiket lokal diperbarui melalui writer kanonis. Polling lokal yang semula dijeda dikembalikan ke keadaan dijeda; batch berakhir `cancelled` dengan seluruh 50 item terminal. Pengujian dihentikan saat 5xx agar request tidak diteruskan ke provider yang sedang bermasalah.
+
+## 2026-12-23 — Rancangan tab MTTR CNOP TSEL
+
+- Desain tab MTTR CNOP di Pemenangan Balnus dengan kontrak, agregat wilayah dan drilldown terpisah. Cakupan keluarga TSEL, filter METRO diabaikan sesuai arahan.
+- Audit workbook Monthly menemukan pembagi Area 3 sebesar 70 untuk semua kelas, kedua sel Premium total menghitung Not Comply, dan ambang Minor 12 jam berbeda dari kebijakan umum DOMPIS 16 jam.
+- Rencana dan keputusan yang masih diperlukan ada di `docs/superpowers/plans/2026-12-23-mttr-cnop-tsel.md`. Perubahan pada giliran ini hanya dokumentasi. Audit membaca workbook dan kode lokal. Tes fitur menunggu implementasi.
+
+- Tindak lanjut MTTR CNOP: kueri baca PostgreSQL lokal menemukan 12.284 tiket Jenis 1 TSEL dengan Service Type SITE. METRO-E dan MM_METRO_ETHERNET hanya muncul pada jenis lain. Dicatat di rencana bersama persetujuan periode, Minor 12 jam, pembagi Ach dan koreksi Premium. Sumber durasi serta aturan gangguan/RCA masih perlu dipastikan. Tidak ada perubahan fitur atau data.
+- Keputusan lanjutan: durasi MTTR CNOP memakai Resolved Date dikurangi Reported Date. Jawaban poin 1 ditafsirkan sebagai seluruh keluarga TSEL tanpa filter gangguan/RCA. Rencana diperbarui; fitur belum diimplementasikan.
+
+## 2026-12-23 — Implementasi tab MTTR CNOP TSEL
+
+- Tambah tab di `/pengawalan/pemenangan-balnus?tab=mttr-cnop` dengan pemilih bulan WIB, filter Region dan Branch, tingkat Area/Region/Branch, tabel responsif, dan dialog tiket berpaginasi.
+- Ringkasan dan daftar tiket memakai kandidat yang sama, cek `pengawalan.read` dan `tickets.read`, serta irisan scope tiket dan topik terbit. Aturan CNOP v1 menghitung durasi dengan Resolved Date dikurangi Reported Date, memakai Minor 12 jam, dan mencatat data tanpa durasi valid secara terpisah. Tidak ada perubahan schema atau worker.
+- Unit `bun test packages/contracts/src/mttr-cnop.test.ts` lulus (2 tes, 8 asersi). Integrasi `apps/api/src/pengawalan.integration.test.ts` lulus pada `dompis_v3_test_mttr_cnop` (1 tes, 39 asersi) melalui role PostgreSQL lokal. Tes mencakup batas Minor, Premium, scope dan topik diarsipkan. Perbaiki juga asersi Balnus yang tidak mengikuti hasil Comply dan kardinalitas grup saat ini.
+- `bun run typecheck`, `bun run build`, dan `git diff --check` lulus. Warning CSS login lama tetap muncul. Kueri dasar kandidat Desember pada DB lokal memakai `tickets_history_date`, mengembalikan 1.074 tiket keluarga TSEL dalam sekitar 651 ms. Angka ini mengukur filter dan agregasi dasar, tanpa join otorisasi dan permintaan HTTP.
+- Belum ada pemeriksaan visual browser terautentikasi atau perbandingan resmi terhadap angka workbook. Workbook dan laporan aplikasi memakai populasi berbeda sesuai aturan yang disetujui. Belum deploy.
