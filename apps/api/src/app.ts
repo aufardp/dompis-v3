@@ -14,6 +14,7 @@ import { createNossaHistoricalScanRoutes } from './nossa-historical-scan';
 import { createSyncControlRoutes } from './sync-control';
 import { createSyncAlertRoutes } from './sync-alerts';
 import { createGamasRoutes } from './gamas';
+import { createPengawalanRoutes } from './pengawalan';
 import { createReportRoutes } from './reports';
 import { createNossaIncidentBatchRoutes } from './nossa-incident-batches';
 import { parseTicketCursorSecret } from './ticket-cursor';
@@ -116,6 +117,7 @@ export function createApp() {
 		.use(createTicketRoutes(database, ticketCursorSecret))
 		.use(createReportRoutes(database, ticketCursorSecret))
 		.use(createGamasRoutes(database))
+		.use(createPengawalanRoutes(database, appOrigin, (Bun.env.PENGAWALAN_EXTERNAL_URLS ?? '').split(',').map((url) => url.trim()).filter(Boolean)))
 		.use(createTicketRevisionEventRoutes(database))
 		.use(createUserRoutes(database, appOrigin))
 		.use(createOrganizationImpactRoutes(database, appOrigin))

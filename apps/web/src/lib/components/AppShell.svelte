@@ -69,6 +69,7 @@ import download from '@iconify-icons/lucide/download';
 			links.push({ href: '/admin/organization', label: 'Pengelolaan Organisasi', icon: network });
 			links.push({ href: '/admin/organization/move', label: 'Pindah unit', icon: arrowLeftRight });
 		}
+		if (session.globalScope && permissions.has('pengawalan.manage')) links.push({ href: '/admin/pengawalan', label: 'Kelola Pengawalan', icon: bookOpen });
 		if (session.globalScope && permissions.has('audit.read')) links.push({ href: '/admin/audit', label: 'Audit log', icon: scrollText });
 		if (session.globalScope && permissions.has('sync.manage')) links.push({ href: '/admin/sync', label: 'Sinkronisasi', icon: radio });
 		if (session.globalScope && permissions.has('sync.manage')) links.push({ href: '/admin/nossa-ingestion', label: 'Tarik incident NOSSA', icon: download });
@@ -171,11 +172,11 @@ import download from '@iconify-icons/lucide/download';
 			<span class="brand-mark">D</span><span class="brand-name">DOMPIS</span>
 			<span class="brand-edition">OPERATIONS</span>
 		</a>
-		{#if session?.permissions.includes('tickets.read')}
+		{#if session?.permissions.includes('tickets.read') || session?.permissions.includes('pengawalan.read')}
 			<div class="nav-group">
 				<p class="nav-heading">Ruang kerja</p>
 				<nav aria-label="Menu utama">
-					{#each primaryLinks as link (link.href)}
+					{#each (session?.permissions.includes('tickets.read') ? primaryLinks : []) as link (link.href)}
 						<a href={link.href} class:active={linkIsActive(link)} aria-current={link.href === '/ticket-management' ? currentPath === link.href ? 'page' : undefined : linkIsActive(link) ? 'page' : undefined} onclick={(event) => { event.preventDefault(); drawerOpen = false; void goto(link.href); }}>
 							<Icon icon={link.icon} width="19" height="19" aria-hidden="true" /><span>{link.label}</span>
 						</a>
@@ -189,6 +190,11 @@ import download from '@iconify-icons/lucide/download';
 							</div>
 						{/if}
 					{/each}
+					{#if session?.permissions.includes('pengawalan.read')}
+						<a href="/pengawalan" class:active={currentPath === '/pengawalan' || currentPath.startsWith('/pengawalan/')} aria-current={currentPath === '/pengawalan' ? 'page' : undefined} onclick={() => drawerOpen = false}>
+							<Icon icon={bookOpen} width="19" height="19" aria-hidden="true" /><span>Pengawalan</span>
+						</a>
+					{/if}
 				</nav>
 			</div>
 		{/if}

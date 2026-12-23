@@ -24,6 +24,7 @@ export default defineConfig({
 				target: apiTarget,
 				changeOrigin: false
 			},
+			'/api/pengawalan': { target: apiTarget, changeOrigin: false },
 			'/api/admin': {
 				target: apiTarget,
 				changeOrigin: false

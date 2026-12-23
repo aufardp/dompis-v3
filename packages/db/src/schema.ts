@@ -6,6 +6,7 @@ import {
 	boolean,
 	check,
 	customType,
+	date,
 	index,
 	integer,
 	jsonb,
@@ -726,4 +727,29 @@ export const nossaHistoricalWindows = pgTable('nossa_historical_windows', {
 	check('nossa_historical_windows_state', sql`${table.state} IN ('pending','observed','split','unresolved')`),
 	check('nossa_historical_windows_resource', sql`${table.resource} IN ('nossa','nossa_closed')`),
 	check('nossa_historical_windows_range', sql`${table.startAt} < ${table.endAt}`)
+]);
+
+export const pengawalanTopics = pgTable('pengawalan_topics', {
+	id: id(),
+	slug: varchar('slug', { length: 100 }).notNull().unique(),
+	title: varchar('title', { length: 120 }).notNull(),
+	summary: varchar('summary', { length: 500 }).notNull(),
+	areaId: uuid('area_id').notNull().references(() => areas.id),
+	startDate: date('start_date', { mode: 'string' }).notNull(),
+	endDate: date('end_date', { mode: 'string' }).notNull(),
+	destination: text('destination').$type<'cnop' | 'external'>().notNull(),
+	externalUrl: varchar('external_url', { length: 500 }),
+	internalPath: varchar('internal_path', { length: 500 }),
+	publication: text('publication').$type<'draft' | 'published' | 'archived'>().notNull().default('draft'),
+	version: integer('version').notNull().default(1),
+	createdBy: uuid('created_by').notNull().references(() => users.id),
+	updatedBy: uuid('updated_by').notNull().references(() => users.id),
+	createdAt: timestamptz('created_at').notNull().defaultNow(),
+	updatedAt: timestamptz('updated_at').notNull().defaultNow()
+}, (table) => [
+	check('pengawalan_topic_title', sql`length(btrim(${table.title})) > 0`),
+	check('pengawalan_topic_dates', sql`${table.startDate} <= ${table.endDate}`),
+	check('pengawalan_topic_publication', sql`${table.publication} IN ('draft','published','archived')`),
+	check('pengawalan_topic_internal_path_kind', sql`${table.internalPath} IS NULL OR ${table.destination} = 'cnop'`),
+	check('pengawalan_topic_destination', sql`(${table.destination} = 'cnop' AND ${table.externalUrl} IS NULL) OR (${table.destination} = 'external' AND ${table.externalUrl} IS NOT NULL)`)
 ]);

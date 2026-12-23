@@ -146,3 +146,4 @@ export { schema };
 export type { NewSourceVlookup, SourceVlookup, SemestaExportFilters } from './schema';
 
 export { readGamasDashboard, readGamasChildren, readGamasGroupDetail, type GamasFilters, type GamasLevel } from './gamas';
+export * from './pengawalan';

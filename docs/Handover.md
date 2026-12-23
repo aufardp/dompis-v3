@@ -7468,3 +7468,38 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Migration additive 0041 menambahkan status/counter pembatalan dan hak UPDATE kolom terbatas untuk API. Migration belum diterapkan ke database mana pun. Codegen Drizzle dan `bun run typecheck` lulus untuk web, API, dan worker; web melaporkan satu warning lama `.caption-rule` di halaman login. Integration test, browser check, dan deployment belum dijalankan.
 - File utama: `apps/web/src/routes/admin/nossa-ingestion/+page.svelte`, `apps/api/src/nossa-incident-batches.ts`, `apps/worker/src/nossa-incident-batch-queue.ts`, `packages/db/src/sync-ingestion-batches.ts`, migration 0041, serta Sync-Engine/Security/Database.
 - Berikutnya: tinjau SQL migration, jalankan integration test/build sesuai workflow lokal, lalu deploy dengan migration 0041 sebelum aplikasi. Setelah deploy, verifikasi ringkasan antrean, pembatalan batch yang hanya queued dan batch dengan request berjalan, serta p95 polling/429. Tidak ada production call atau migration application dilakukan.
+
+## 2026-12-22 — Catat referensi KPI CNOP dan rancangan Pengawalan
+
+- Membaca tab `REPORT KPI` dari workbook lokal `plan-image/Simulasi CNOP 3.0.xlsx` tanpa menyalin data tiket ke repository. Mencatat kelompok KPI, struktur organisasi, pola rumus, target, serta anomali formula AREA 3/Premium yang perlu konfirmasi bisnis.
+- Memeriksa referensi visual `plan-image/design-pengawalan.png` (file sebenarnya PNG) dan mencatat rancangan katalog kegiatan, link dashboard, akses, model topik, performa, dan langkah implementasi di `docs/Pengawalan.md`.
+- Tidak ada kode aplikasi, migration, atau database yang diubah untuk fitur Pengawalan. Asset `plan-image/` tetap diabaikan Git.
+
+## 2026-12-22 — Rinci rancangan Pengawalan dan CNOP Monthly
+
+- Menambahkan rancangan UI katalog, form pengelolaan dan dashboard, kontrak API, model publikasi, cakupan izin, proyeksi KPI, tahapan implementasi dan matriks pengujian di `docs/superpowers/plans/2026-12-22-pengawalan-cnop.md`.
+- Audit workbook menegaskan acuan kolom Monthly, ketiadaan filter tanggal di rumus yang diperiksa, perbedaan referensi Daily H-1 dan sel Availability Monthly yang kosong. Pemetaan NOSSA dan aturan bisnis resmi diperlukan sebelum menerbitkan angka KPI.
+- Verifikasi tahap desain meliputi 6 pemeriksaan struktur/formula dan 20 perbandingan rasio branch. Baseline `bun test apps/api/src/report-time.test.ts` lulus 3 tes dengan 10 assertion. Fitur masih dalam tahap rancangan.
+
+## 2026-12-23 — Implementasi awal Pengawalan dan CNOP
+
+- Menambahkan katalog kegiatan terbit dengan status kalender WIB, serta form untuk membuat draf, pratinjau, edit, terbit dan arsip. Topik menggunakan URL internal stabil atau tautan HTTPS yang tercantum di konfigurasi API.
+- Migration 0042 menambahkan tabel topik serta dua izin untuk superadmin. Mutasi memeriksa superadmin dengan cakupan global, Origin/CSRF, versi dan transisi. Audit dicatat dalam transaksi yang sama. Dashboard dan daftar publik memeriksa irisan hierarki di database.
+- Dashboard CNOP memuat periode, wilayah dan enam indikator acuan. Nilai KPI masih belum tersedia selama validasi aturan dan pemetaan data. Uji migrasi memakai cluster PostgreSQL 18 sementara dengan fixture sintetis. Prosedur fitur tercantum di `docs/Pengawalan.md`.
+- Verifikasi lulus untuk typecheck web/API/worker, build web/API, 2 tes kontrak dan 1 tes integrasi API dengan 32 assertion, serta pemeriksaan whitespace. Tes integrasi memakai role API dan mencakup pengiriman paralel, edit, terbit, arsip, konflik versi, CSRF, audit dan cakupan viewer. Peringatan CSS lama di halaman login masih muncul. Pemeriksaan browser dan deploy belum dilakukan.
+
+## 2026-12-23 — Aktifkan izin Pengawalan pada database lokal
+
+- Database PostgreSQL lokal `dompis_v3` masih pada migrasi 0039, sehingga izin Pengawalan belum tersedia. Pemeriksaan identitas mengonfirmasi koneksi melalui Unix socket port 5432.
+- Menerapkan migrasi tertunda 0040–0042 pada target lokal. Tabel `pengawalan_topics` tersedia dan izin `pengawalan.read` serta `pengawalan.manage` tercatat untuk role superadmin dengan dua akun global aktif.
+- Route katalog merespons 401 tanpa sesi lewat API lokal dan proxy Vite, sesuai penjagaan akses. Belum ada pemeriksaan tampilan dengan sesi pengguna.
+
+## 2026-12-23 — Tampilkan URL dashboard di Kelola Topik
+
+- Form membuat kolom URL eksternal mudah ditemukan dan memperlihatkan alamat internal CNOP saat topik sudah tersimpan. Daftar menampilkan URL dengan tombol salin dan tautan internal untuk topik terbit. Validasi URL eksternal tetap memakai daftar alamat yang ditetapkan pada API.
+
+## Dashboard Operasional dengan tujuan internal per topik
+
+- Mengganti label pilihan internal menjadi Dashboard Operasional. Superadmin dapat menyimpan path halaman DOMPIS pada setiap topik. Kartu memakai satu tautan yang mencakup seluruh permukaan kartu dan dapat difokuskan dengan keyboard.
+- Migration 0043 menambah kolom path opsional. Path kosong mempertahankan tautan CNOP bawaan. API memvalidasi tujuan lokal dan menolak path menuju endpoint API serta administrasi.
+- Typecheck dan 3 tes kontrak dengan 33 assertion lulus. Migration diterapkan dan kolom diverifikasi pada database lokal `dompis_v3`.
