@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
+	import type { RolePageId } from '@dompis/contracts';
 	import { page } from '$app/state';
 	import MttrCnop from './MttrCnop.svelte';
 	import PemenanganBalnus from './PemenanganBalnus.svelte';
@@ -9,6 +11,8 @@
 		{ id: 'mttr-cnop', label: 'MTTR CNOP', scope: 'Tiket TSEL', href: '/pengawalan/pemenangan-balnus?tab=mttr-cnop' }
 	] as const;
 
+	const canOpen = getContext<((id: RolePageId) => boolean) | undefined>('can-open-dompis-page');
+	let visibleReports = $derived(reports.filter((report) => canOpen?.(report.id) ?? true));
 	let cnop = $derived(page.url.searchParams.get('tab') === 'mttr-cnop');
 	let activeReport = $derived(cnop ? reports[1] : reports[0]);
 </script>
@@ -17,9 +21,9 @@
 
 <main class="pengawalan report-page">
 	<header class="report-navigation">
-		<a class="back-link" href="/pengawalan"><span aria-hidden="true">←</span> Pengawalan</a>
+		{#if canOpen?.('pengawalan') ?? true}<a class="back-link" href="/pengawalan"><span aria-hidden="true">←</span> Pengawalan</a>{/if}
 		<nav class="report-tabs" aria-label="Pilih laporan MTTR">
-			{#each reports as report (report.id)}
+			{#each visibleReports as report (report.id)}
 				<a href={report.href} aria-current={report.id === activeReport.id ? 'page' : undefined}>
 					<strong>{report.label}</strong>
 					<span>{report.scope}</span>

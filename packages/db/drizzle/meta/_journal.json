@@ -316,6 +316,20 @@
       "when": 1798004832942,
       "tag": "0044_nossa_incident_focus_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798004832943,
+      "tag": "0045_manage_page_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798004832944,
+      "tag": "0046_role_page_denials",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { rolePages } from '@dompis/contracts';
 import { and, asc, desc, eq, gt, ilike, inArray, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
@@ -120,6 +121,68 @@ function scopeRow(scope: ScopeGrant) {
 export function createUserRoutes(database: UserAdminDatabase | undefined, appOrigin: string | undefined) {
 	return new Elysia({ name: 'dompis-user-administration' })
 		.use(createPermissionGuard(database))
+		.get('/api/admin/page-access', async ({ authorization, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (!database) { set.status = 503; return { error: 'page_access_unavailable' }; }
+			if (!authorization.globalScope || !await verifyGlobalAdministrator(database, authorization.userId)) {
+				set.status = 403;
+				return { error: 'forbidden' };
+			}
+			const [roles, grants, denials] = await Promise.all([
+				database.select({ id: schema.roles.id, code: schema.roles.code, name: schema.roles.name })
+					.from(schema.roles).where(eq(schema.roles.active, true)).orderBy(asc(schema.roles.name), asc(schema.roles.id)),
+				database.select({ roleId: schema.rolePermissions.roleId, code: schema.permissions.code })
+					.from(schema.rolePermissions).innerJoin(schema.permissions, eq(schema.permissions.id, schema.rolePermissions.permissionId)),
+				database.select().from(schema.rolePageDenials)
+			]);
+			const permissionKeys = new Set(grants.map(({ roleId, code }) => `${roleId}:${code}`));
+			const denialKeys = new Set(denials.map(({ roleId, page }) => `${roleId}:${page}`));
+			return { pages: rolePages.map((page) => ({
+				id: page.id, label: page.label,
+				roles: roles.map((role) => {
+					const hasPermission = page.permissions.every((code) => permissionKeys.has(`${role.id}:${code}`));
+					return { ...role, enabled: hasPermission && !denialKeys.has(`${role.id}:${page.id}`),
+						configurable: role.code !== 'superadmin' && (hasPermission || page.id === 'pengawalan'),
+						canReadTickets: permissionKeys.has(`${role.id}:tickets.read`) };
+				})
+			})) };
+		}, { requirePermission: 'users.manage' })
+		.patch('/api/admin/page-access/:page/:roleId', async ({ authorization, params, body, cookie, request, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (validateMutationSecurity(request, cookie[CSRF_COOKIE]?.value, appOrigin) !== 'allowed' || !authorization.globalScope) {
+				set.status = 403;
+				return { error: 'forbidden' };
+			}
+			if (!database) { set.status = 503; return { error: 'page_access_unavailable' }; }
+			if (!rolePages.some((page) => page.id === params.page)) { set.status = 404; return { error: 'page_not_found' }; }
+			const result = await database.transaction(async (tx) => {
+				await lockUserAdministration(tx);
+				if (!await verifyGlobalAdministrator(tx, authorization.userId)) return 'forbidden';
+				if (!await verifyReauthentication(tx, authorization.userId, body.currentPassword)) return 'reauthentication_required';
+				const [row] = await tx.execute<{ result: string }>(sql`
+					select public.set_role_page_access(${authorization.userId}::uuid, ${params.roleId}::uuid, ${params.page}::text,
+						${body.expectedEnabled}::boolean, ${body.enabled}::boolean, ${requestId(set.headers['x-request-id'])}::text) as result
+				`);
+				return row?.result;
+			});
+			switch (result) {
+				case 'updated':
+				case 'unchanged': return { enabled: body.enabled };
+				case 'access_changed': set.status = 409; return { error: result };
+				case 'page_not_found':
+				case 'role_not_found': set.status = 404; return { error: result };
+				case 'base_permission_required':
+				case 'protected_role':
+				case 'reauthentication_required':
+				case 'forbidden': set.status = 403; return { error: result };
+				default: set.status = 503; return { error: 'page_access_unavailable' };
+			}
+		}, {
+			requirePermission: 'users.manage',
+			params: t.Object({ page: t.String({ minLength: 1, maxLength: 40 }), roleId: t.String({ format: 'uuid' }) }),
+			body: t.Object({ enabled: t.Boolean(), expectedEnabled: t.Boolean(), currentPassword: t.String({ minLength: 1, maxLength: 1024 }) }),
+			cookie: t.Cookie({ [CSRF_COOKIE]: t.Optional(t.String()) })
+		})
 		.get('/api/admin/scope-options', async ({ authorization, query, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			if (!authorization.globalScope) {

@@ -166,3 +166,16 @@ GRANT UPDATE (status, seed_complete, seed_after_at, seed_after_id, next_request_
 GRANT SELECT, INSERT ON public.nossa_historical_candidates TO dompis_worker;
 GRANT UPDATE (result) ON public.nossa_historical_candidates TO dompis_worker;
 GRANT SELECT, INSERT, UPDATE ON public.nossa_historical_windows TO dompis_worker;
+
+-- Roles may be provisioned after the page access migration.
+DO $$
+BEGIN
+    IF to_regprocedure('public.set_role_page_access(uuid,uuid,text,boolean,boolean,text)') IS NOT NULL THEN
+        GRANT SELECT ON public.role_page_denials TO dompis_api;
+        GRANT EXECUTE ON FUNCTION public.set_role_page_access(uuid, uuid, text, boolean, boolean, text) TO dompis_api;
+        REVOKE EXECUTE ON FUNCTION public.set_pengawalan_role_access(uuid, uuid, boolean, boolean, text) FROM dompis_api;
+    ELSIF to_regprocedure('public.set_pengawalan_role_access(uuid,uuid,boolean,boolean,text)') IS NOT NULL THEN
+        GRANT EXECUTE ON FUNCTION public.set_pengawalan_role_access(uuid, uuid, boolean, boolean, text) TO dompis_api;
+    END IF;
+END;
+$$;

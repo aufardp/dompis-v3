@@ -6,7 +6,7 @@
 	import moon from '@iconify-icons/lucide/moon';
 	import arrowRight from '@iconify-icons/lucide/arrow-right';
 	import circleHelp from '@iconify-icons/lucide/circle-help';
-	import { authenticatedDestination } from '../lib/components/admin/user-management';
+	import { rolePages } from '@dompis/contracts';
 
 	type LoginResponse = {
 		user?: {
@@ -16,7 +16,7 @@
 	};
 
 	type CsrfResponse = { csrfToken?: unknown };
-	type SessionResponse = { displayName?: unknown; globalScope?: unknown; permissions?: unknown; mustChangePassword?: unknown };
+	type SessionResponse = { displayName?: unknown; globalScope?: unknown; permissions?: unknown; mustChangePassword?: unknown; pageDenials?: unknown };
 
 	class HttpResponseError extends Error {
 		readonly requestId: string | null;
@@ -38,6 +38,7 @@
 	let password = $state('');
 	let showPassword = $state(false);
 	let currentUser = $state<string | null>(null);
+	let workspace = $state('/');
 	let canReadTickets = $state(false);
 	let mustChangePassword = $state(false);
 	let canManageUsers = $state(false);
@@ -110,7 +111,7 @@
 					? payload.displayName
 					: 'Pengguna DOMPIS';
 				updateCapabilities(payload);
-				const destination = authenticatedDestination(mustChangePassword, canReadTickets);
+				const destination = mustChangePassword ? '/password-change' : workspace;
 				if (destination !== '/') await goto(destination, { replaceState: true });
 			}
 			else if (response.status >= 500) {
@@ -187,12 +188,12 @@
 			currentUser = typeof displayName === 'string' && displayName.trim().length > 0
 				? displayName
 				: 'Pengguna DOMPIS';
-			const ticketAccessGranted = await loadUserCapabilities();
+			await loadUserCapabilities();
 			password = '';
 			showPassword = false;
 			messageKind = 'success';
 			message = 'Sesi DOMPIS Anda sudah aktif.';
-			const destination = authenticatedDestination(mustChangePassword, ticketAccessGranted);
+			const destination = mustChangePassword ? '/password-change' : workspace;
 			if (destination !== '/') await goto(destination);
 		} catch (error: unknown) {
 			messageKind = 'error';
@@ -207,11 +208,15 @@
 
 	function updateCapabilities(payload: SessionResponse): void {
 		const permissions = Array.isArray(payload.permissions) ? payload.permissions : [];
-		canReadTickets = permissions.includes('tickets.read');
+		const denials = Array.isArray(payload.pageDenials) ? payload.pageDenials : [];
+		workspace = rolePages.find((entry) => !denials.includes(entry.id)
+			&& (!('global' in entry) || payload.globalScope === true)
+			&& entry.permissions.every((code) => permissions.includes(code)))?.href ?? '/';
+		canReadTickets = permissions.includes('tickets.read') && !denials.includes('ticket-management');
 		mustChangePassword = payload.mustChangePassword === true;
-		canManageUsers = payload.globalScope === true && permissions.includes('users.manage');
-		canManageOrganization = payload.globalScope === true && permissions.includes('organization.manage');
-		canReadAudit = payload.globalScope === true && permissions.includes('audit.read');
+		canManageUsers = payload.globalScope === true && permissions.includes('users.manage') && permissions.includes('users.read') && !denials.includes('users');
+		canManageOrganization = payload.globalScope === true && permissions.includes('organization.manage') && !denials.includes('organization');
+		canReadAudit = payload.globalScope === true && permissions.includes('audit.read') && !denials.includes('audit');
 	}
 
 	async function loadUserCapabilities(): Promise<boolean> {
@@ -221,7 +226,7 @@
 			const payload = await response.json() as SessionResponse;
 			updateCapabilities(payload);
 			return canReadTickets;
-		} catch { canReadTickets = false; mustChangePassword = false; canManageUsers = false; canManageOrganization = false; canReadAudit = false; return false; }
+		} catch { workspace = '/'; canReadTickets = false; mustChangePassword = false; canManageUsers = false; canManageOrganization = false; canReadAudit = false; return false; }
 	}
 
 	async function logout(): Promise<void> {

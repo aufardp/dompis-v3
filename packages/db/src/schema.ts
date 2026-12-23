@@ -126,6 +126,17 @@ export const rolePermissions = pgTable('role_permissions', {
 	createdAt: timestamptz('created_at').notNull().defaultNow()
 }, (table) => [unique('role_permissions_pair_unique').on(table.roleId, table.permissionId)]);
 
+export const rolePageDenials = pgTable('role_page_denials', {
+	roleId: uuid('role_id').notNull().references(() => roles.id),
+	page: text('page').notNull()
+}, (table) => [
+	primaryKey({ name: 'role_page_denials_pkey', columns: [table.roleId, table.page] }),
+	check('role_page_denials_known_page', sql`${table.page} IN (
+		'ticket-management', 'monitoring-gamas', 'semesta', 'rekap-workorder', 'detail-wo-hi',
+		'mttr-b2c', 'mttr-cnop', 'users', 'organization', 'organization-move', 'pengawalan-admin', 'audit', 'sync', 'incident'
+	)`)
+]);
+
 export const users = pgTable('users', {
 	id: id(),
 	username: text('username').notNull().unique(),

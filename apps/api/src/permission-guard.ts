@@ -1,6 +1,7 @@
 import { Elysia, status, t } from 'elysia';
 import { loadAuthorizationContext } from '@dompis/db';
 import { database } from '@dompis/db';
+import { pagesForRequest } from './page-access-policy';
 import { hashSessionToken, isSessionToken } from './auth';
 
 const SESSION_COOKIE = '__Host-dompis_session';
@@ -14,7 +15,7 @@ export function createPermissionGuard(database: AuthDatabase | undefined) {
 	return new Elysia({ name: 'dompis-permission-guard' }).macro({
 		requirePermission: (permissionCode: string) => ({
 			cookie: t.Cookie({ [SESSION_COOKIE]: t.Optional(t.String()) }),
-			resolve: async ({ cookie, set }) => {
+			resolve: async ({ cookie, request, set }) => {
 				set.headers['cache-control'] = 'private, no-store';
 				if (!database) return status(503, { error: 'authorization_unavailable' as const });
 				const token = cookie[SESSION_COOKIE]?.value;
@@ -27,6 +28,10 @@ export function createPermissionGuard(database: AuthDatabase | undefined) {
 					return status(403, { error: 'password_change_required' as const });
 				}
 				if (!authorization.permissions.has(permissionCode)) {
+					return status(403, { error: 'forbidden' as const });
+				}
+				const pages = pagesForRequest(request);
+				if (pages.length && pages.every((page) => authorization.pageDenials.has(page))) {
 					return status(403, { error: 'forbidden' as const });
 				}
 				return { authorization };

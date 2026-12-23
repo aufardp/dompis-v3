@@ -95,3 +95,5 @@ export * from './pengawalan';
 export * from './ticket-compliance-label';
 
 export * from './mttr-cnop';
+
+export * from './role-page-access';

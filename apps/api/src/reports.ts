@@ -154,6 +154,12 @@ function decodeStoredExportFilters(value: unknown): SemestaExportFilters | null 
 	return filters;
 }
 
+function exportPage(job: { filters: unknown }): 'semesta' | 'detail-wo-hi' {
+	const filters = job.filters;
+	return typeof filters === 'object' && filters !== null && 'report' in filters && filters.report === 'detail_wo_hi'
+		? 'detail-wo-hi' : 'semesta';
+}
+
 export function createReportRoutes(database: ReportDatabase | undefined, cursorSecret: Uint8Array = randomBytes(32)) {
 	const cursorCodec = createTicketCursorCodec(cursorSecret);
 	return new Elysia({ name: 'dompis-report-routes' })
@@ -360,6 +366,7 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			if (security !== 'allowed') { set.status = 403; return { error: security } as const; }
 			const previous = await getSemestaExportJobForCreator(database, params.id, authorization.userId);
 			if (!previous || previous.status !== 'failed') { set.status = 404; return { error: 'export_not_retryable' as const }; }
+			if (authorization.pageDenials.has(exportPage(previous))) { set.status = 403; return { error: 'forbidden' as const }; }
 			if (previous.scopeVersion !== authorization.scopeVersion) { set.status = 403; return { error: 'scope_changed' as const }; }
 			if (!authorization.globalScope || !authorization.permissions.has('sync.manage')) { set.status = 403; return { error: 'forbidden' as const }; }
 			const filters = decodeStoredExportFilters(previous.filters);
@@ -382,14 +389,14 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const jobs = await listSemestaExportJobsForCreator(database, authorization.userId, 5);
 			if (!authorization.globalScope || !authorization.permissions.has('sync.manage')) return { jobs: [] };
-			return { jobs: jobs.filter((job) => job.scopeVersion === authorization.scopeVersion).map((job) => exportJobView(job)) };
+			return { jobs: jobs.filter((job) => job.scopeVersion === authorization.scopeVersion && !authorization.pageDenials.has(exportPage(job))).map((job) => exportJobView(job)) };
 		}, { requirePermission: 'tickets.read' })
 		.get('/reports/semesta/exports/:id', async ({ authorization, params, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const job = await getSemestaExportJobForCreator(database, params.id, authorization.userId);
 			if (!job) { set.status = 404; return { error: 'export_not_found' as const }; }
-			if (!authorization.globalScope || !authorization.permissions.has('sync.manage')) { set.status = 403; return { error: 'forbidden' as const }; }
+			if (!authorization.globalScope || !authorization.permissions.has('sync.manage') || authorization.pageDenials.has(exportPage(job))) { set.status = 403; return { error: 'forbidden' as const }; }
 			const [user] = await database.select({ scopeVersion: schema.users.scopeVersion }).from(schema.users).where(eq(schema.users.id, authorization.userId)).limit(1);
 			if (!user || user.scopeVersion !== job.scopeVersion) { set.status = 403; return { error: 'scope_changed' as const }; }
 			return { job: exportJobView(job) };
@@ -399,7 +406,7 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const job = await getSemestaExportJobForCreator(database, params.id, authorization.userId);
 			if (!job || job.status !== 'succeeded' || !job.artifactKey || job.expiresAt <= new Date() || !/^[0-9a-f-]{36}\.[0-9a-f-]{36}\.(xlsx|csv\.zip|source\.zip)$/.test(job.artifactKey)) { set.status = 404; return { error: 'export_not_ready' as const }; }
-			if (!authorization.globalScope || !authorization.permissions.has('sync.manage')) { set.status = 403; return { error: 'forbidden' as const }; }
+			if (!authorization.globalScope || !authorization.permissions.has('sync.manage') || authorization.pageDenials.has(exportPage(job))) { set.status = 403; return { error: 'forbidden' as const }; }
 			const [user] = await database.select({ scopeVersion: schema.users.scopeVersion, active: schema.users.active }).from(schema.users).where(eq(schema.users.id, authorization.userId)).limit(1);
 			if (!user?.active || user.scopeVersion !== job.scopeVersion) { set.status = 403; return { error: 'scope_changed' as const }; }
 			const root = Bun.env.SEMESTA_EXPORT_DIR;

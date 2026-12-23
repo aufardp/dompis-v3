@@ -43,7 +43,7 @@ export async function loadAuthorizationContext(
 	database: AuthorizationReader,
 	tokenHash: Uint8Array,
 	now = new Date()
-): Promise<AuthorizationContext | null> {
+): Promise<(AuthorizationContext & { readonly pageDenials: ReadonlySet<string> }) | null> {
 	const [identity] = await database
 		.select({
 			userId: schema.users.id,
@@ -68,11 +68,13 @@ export async function loadAuthorizationContext(
 
 	if (!identity) return null;
 
-	const grants = await database
-		.select({ code: schema.permissions.code })
-		.from(schema.rolePermissions)
-		.innerJoin(schema.permissions, eq(schema.rolePermissions.permissionId, schema.permissions.id))
-		.where(eq(schema.rolePermissions.roleId, identity.roleId));
+	const [grants, denials] = await Promise.all([
+		database.select({ code: schema.permissions.code }).from(schema.rolePermissions)
+			.innerJoin(schema.permissions, eq(schema.rolePermissions.permissionId, schema.permissions.id))
+			.where(eq(schema.rolePermissions.roleId, identity.roleId)),
+		database.select({ page: schema.rolePageDenials.page }).from(schema.rolePageDenials)
+			.where(eq(schema.rolePageDenials.roleId, identity.roleId))
+	]);
 
 	return {
 		userId: identity.userId,
@@ -81,7 +83,8 @@ export async function loadAuthorizationContext(
 		globalScope: identity.globalScope,
 		mustChangePassword: identity.mustChangePassword,
 		scopeVersion: identity.scopeVersion,
-		permissions: new Set(grants.map((grant) => grant.code))
+		permissions: new Set(grants.map((grant) => grant.code)),
+		pageDenials: new Set(denials.map(({ page }) => page))
 	};
 }
 

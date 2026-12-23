@@ -401,7 +401,8 @@ export function createAuthRoutes(database: AuthDatabase | undefined, appOrigin: 
 				globalScope: context.globalScope,
 				mustChangePassword: context.mustChangePassword,
 				scopeVersion: context.scopeVersion,
-				permissions: [...context.permissions].sort()
+				permissions: [...context.permissions].sort(),
+				pageDenials: [...context.pageDenials].sort()
 			};
 		}, {
 			cookie: t.Cookie({ [SESSION_COOKIE]: t.Optional(t.String()) }),
@@ -413,7 +414,8 @@ export function createAuthRoutes(database: AuthDatabase | undefined, appOrigin: 
 					globalScope: t.Boolean(),
 					mustChangePassword: t.Boolean(),
 					scopeVersion: t.Number(),
-					permissions: t.Array(t.String())
+					permissions: t.Array(t.String()),
+					pageDenials: t.Array(t.String())
 				}),
 				401: t.Object({ error: t.Literal('unauthenticated') }),
 				503: t.Object({ error: t.Literal('authentication_unavailable') }),

@@ -7593,3 +7593,16 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Rapikan pilihan laporan pada halaman Pemenangan Balnus. Tab, heading laporan, dan judul browser menggunakan MTTR B2C. Pemilih laporan menampilkan cakupan Tiket Customer dan Tiket TSEL serta satu tautan kembali ke Pengawalan.
 - `bun run typecheck:web` dan `git diff --check` lulus. Warning lama CSS login tetap muncul. Tampilan belum diperiksa melalui browser terautentikasi.
+
+## 2026-12-23 — Akses Halaman per role
+
+- Tambah menu Administrasi → Akses Halaman dan API pada modul administrasi pengguna. Katalog awal berisi Pengawalan karena sudah memiliki izin baca tersendiri. Akses role dapat diberikan atau dicabut oleh superadmin global dengan konfirmasi password dan CSRF. Akses Pengawalan MTTR masih memerlukan izin tiket dan irisan scope wilayah serta topik terbit.
+- Migrasi 0045 membatasi perubahan database ke izin `pengawalan.read`, melindungi role superadmin, memeriksa konflik, dan menulis audit secara atomik. Role API mendapat EXECUTE pada fungsi tersebut tanpa akses tulis langsung ke `role_permissions`.
+- Migrasi dan tes integrasi lulus pada database disposable `dompis_v3_test_mttr_cnop` (1 tes, 16 asersi, koneksi lokal sebagai pemilik database). Typecheck API dan web, build, dan `git diff --check` lulus. Pemeriksaan browser terautentikasi dan deployment belum dilakukan. Gunakan migrasi 0045 sebelum menjalankan versi baru di database aplikasi.
+
+## 2026-12-23 — Perluasan Akses Halaman
+
+- Katalog bertambah menjadi 15 pilihan. Ticket Management mencakup bucket tiket. Semesta, Rekap Workorder, Detail WO HI, MTTR B2C, dan MTTR CNOP dapat diatur terpisah. Masuk, ganti password, dan Akses Halaman dilindungi sebagai jalur inti sistem.
+- Migrasi 0046 menyimpan pembatasan role per halaman. Akses lama menjadi default, perubahan memakai konfirmasi password, CSRF, pemeriksaan benturan, serta audit. Pengawalan tetap memakai izin baca tersendiri. Halaman lain memerlukan izin dasar yang sudah berlaku, dengan scope akun tetap diperiksa.
+- Pembatasan digunakan untuk menu, URL langsung, API terkait, dan operasi ekspor berdasarkan jenis laporan. Beranda setelah login memilih halaman pertama yang dapat dibuka. Render browser terautentikasi belum diperiksa.
+- Tes integrasi Akses Halaman dan Pengawalan pada database disposable lulus (2 tes, 63 asersi). Termasuk pencabutan Ticket Management yang tidak mencabut Monitoring GAMAS. Typecheck, build, dan `git diff --check` lulus. Drizzle tidak menemukan selisih schema setelah pemasangan snapshot. Terapkan migrasi 0045 dan 0046 yang masih tertunda sebelum menjalankan versi baru di database aplikasi.

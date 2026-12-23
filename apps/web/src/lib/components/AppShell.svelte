@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, setContext } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import { rolePages, rolePageForUrl, type RolePageId } from '@dompis/contracts';
 	import Icon from '@iconify/svelte';
 	import layoutDashboard from '@iconify-icons/lucide/layout-dashboard';
 	import chartNoAxesCombined from '@iconify-icons/lucide/chart-no-axes-combined';
@@ -27,9 +28,13 @@ import download from '@iconify-icons/lucide/download';
 	import { ticketManagementBuckets } from '#lib/ticket-management-buckets.js';
 	import type { Snippet } from 'svelte';
 
-	type Session = { username: string; displayName: string; globalScope: boolean; permissions: string[] };
+	type Session = { username: string; displayName: string; globalScope: boolean; permissions: string[]; pageDenials: string[] };
 	let { children }: { children: Snippet } = $props();
 	let session = $state<Session | null>(null);
+	let sessionLoading = $state(true);
+	let activePage = $derived(rolePageForUrl(page.url));
+	let workspace = $derived(rolePages.find((entry) => canOpen(entry.id))?.href ?? '/');
+	setContext('can-open-dompis-page', canOpen);
 	let theme = $state<'light' | 'dark'>('dark');
 	let drawerOpen = $state(false);
 	let logoutError = $state('');
@@ -52,6 +57,12 @@ import download from '@iconify-icons/lucide/download';
 		unknown: circleHelp
 	};
 
+	function canOpen(id: RolePageId): boolean {
+		const entry = rolePages.find((item) => item.id === id);
+		return Boolean(session && entry && !session.pageDenials.includes(id) &&
+			(!('global' in entry) || session.globalScope) && entry.permissions.every((code) => session?.permissions.includes(code)));
+	}
+
 	function linkIsActive(link: (typeof primaryLinks)[number]): boolean {
 		if (link.href === '/ticket-management') return currentPath === link.href || currentPath.startsWith(`${link.href}/`);
 		if (link.href === '/monitoring-gamas') return currentPath === link.href;
@@ -64,15 +75,16 @@ import download from '@iconify-icons/lucide/download';
 		if (!session) return [];
 		const permissions = new Set(session.permissions);
 		const links: { href: string; label: string; icon: typeof usersRound }[] = [];
-		if (session.globalScope && permissions.has('users.manage') && permissions.has('users.read')) links.push({ href: '/admin/users', label: 'Pengguna', icon: usersRound });
-		if (session.globalScope && permissions.has('organization.manage')) {
-			links.push({ href: '/admin/organization', label: 'Pengelolaan Organisasi', icon: network });
-			links.push({ href: '/admin/organization/move', label: 'Pindah unit', icon: arrowLeftRight });
+		if (session.globalScope && permissions.has('users.manage')) {
+			if (canOpen('users')) links.push({ href: '/admin/users', label: 'Pengguna', icon: usersRound });
+			links.push({ href: '/admin/page-access', label: 'Akses Halaman', icon: usersRound });
 		}
-		if (session.globalScope && permissions.has('pengawalan.manage')) links.push({ href: '/admin/pengawalan', label: 'Kelola Pengawalan', icon: bookOpen });
-		if (session.globalScope && permissions.has('audit.read')) links.push({ href: '/admin/audit', label: 'Audit log', icon: scrollText });
-		if (session.globalScope && permissions.has('sync.manage')) links.push({ href: '/admin/sync', label: 'Sinkronisasi', icon: radio });
-		if (session.globalScope && permissions.has('sync.manage')) links.push({ href: '/admin/nossa-ingestion', label: 'Tarik incident NOSSA', icon: download });
+		if (canOpen('organization')) links.push({ href: '/admin/organization', label: 'Pengelolaan Organisasi', icon: network });
+		if (canOpen('organization-move')) links.push({ href: '/admin/organization/move', label: 'Pindah unit', icon: arrowLeftRight });
+		if (canOpen('pengawalan-admin')) links.push({ href: '/admin/pengawalan', label: 'Kelola Pengawalan', icon: bookOpen });
+		if (canOpen('audit')) links.push({ href: '/admin/audit', label: 'Audit log', icon: scrollText });
+		if (canOpen('sync')) links.push({ href: '/admin/sync', label: 'Sinkronisasi', icon: radio });
+		if (canOpen('incident')) links.push({ href: '/admin/nossa-ingestion', label: 'Tarik incident NOSSA', icon: download });
 		return links;
 	}
 
@@ -102,6 +114,7 @@ import download from '@iconify-icons/lucide/download';
 			}
 			if (response.status === 401) await goto('/', { replaceState: true });
 		} catch { /* Route-level auth and API guards remain authoritative. */ }
+		finally { sessionLoading = false; }
 	}
 
 	async function checkSession(): Promise<void> {
@@ -168,15 +181,15 @@ import download from '@iconify-icons/lucide/download';
 <div class="application-frame">
 	{#if drawerOpen}<button class="drawer-scrim" type="button" aria-label="Tutup navigasi" onclick={() => drawerOpen = false}></button>{/if}
 	<aside class:drawer-open={drawerOpen} class="application-sidebar" aria-label="Menu DOMPIS">
-		<a class="brand" href="/ticket-management" aria-label="DOMPIS, ruang kerja">
+		<a class="brand" href={workspace} aria-label="DOMPIS, ruang kerja">
 			<span class="brand-mark">D</span><span class="brand-name">DOMPIS</span>
 			<span class="brand-edition">OPERATIONS</span>
 		</a>
-		{#if session?.permissions.includes('tickets.read') || session?.permissions.includes('pengawalan.read')}
+		{#if primaryLinks.some((link) => rolePages.some((entry) => entry.href === link.href && canOpen(entry.id))) || canOpen('pengawalan')}
 			<div class="nav-group">
 				<p class="nav-heading">Ruang kerja</p>
 				<nav aria-label="Menu utama">
-					{#each (session?.permissions.includes('tickets.read') ? primaryLinks : []) as link (link.href)}
+					{#each primaryLinks.filter((link) => rolePages.some((entry) => entry.href === link.href && canOpen(entry.id))) as link (link.href)}
 						<a href={link.href} class:active={linkIsActive(link)} aria-current={link.href === '/ticket-management' ? currentPath === link.href ? 'page' : undefined : linkIsActive(link) ? 'page' : undefined} onclick={(event) => { event.preventDefault(); drawerOpen = false; void goto(link.href); }}>
 							<Icon icon={link.icon} width="19" height="19" aria-hidden="true" /><span>{link.label}</span>
 						</a>
@@ -190,7 +203,7 @@ import download from '@iconify-icons/lucide/download';
 							</div>
 						{/if}
 					{/each}
-					{#if session?.permissions.includes('pengawalan.read')}
+					{#if canOpen('pengawalan')}
 						<a href="/pengawalan" class:active={currentPath === '/pengawalan' || currentPath.startsWith('/pengawalan/')} aria-current={currentPath === '/pengawalan' ? 'page' : undefined} onclick={() => drawerOpen = false}>
 							<Icon icon={bookOpen} width="19" height="19" aria-hidden="true" /><span>Pengawalan</span>
 						</a>
@@ -228,13 +241,22 @@ import download from '@iconify-icons/lucide/download';
 	<section class="application-content">
 		<div class="mobile-bar">
 			<button class="mobile-menu-button" type="button" aria-label="Buka menu" aria-expanded={drawerOpen} onclick={() => drawerOpen = !drawerOpen}><Icon icon={drawerOpen ? xIcon : menuIcon} width="21" height="21" aria-hidden="true" /></button>
-			<a href="/ticket-management" class="mobile-brand"><span class="brand-mark">D</span> DOMPIS</a>
+			<a href={workspace} class="mobile-brand"><span class="brand-mark">D</span> DOMPIS</a>
 		</div>
-		{@render children()}
+		{#if sessionLoading}
+			<p class="route-notice" role="status">Memeriksa akses halaman…</p>
+		{:else if !session}
+			<p class="route-notice" role="alert">Akses belum dapat diperiksa. <button type="button" onclick={loadSession}>Coba lagi</button></p>
+		{:else if activePage && !canOpen(activePage.id)}
+			<section class="route-notice" aria-label="Akses halaman"><h1>Akses halaman dibatasi</h1><p>Role Anda tidak memiliki akses ke {activePage.label}.</p><a href={workspace}>Kembali ke ruang kerja</a></section>
+		{:else}
+			{@render children()}
+		{/if}
 	</section>
 </div>
 
 <style>
+	.route-notice { margin: 24px; color: var(--text); }
 	.application-frame { min-height: 100vh; }
 	.application-sidebar { position: fixed; inset: 0 auto 0 0; z-index: 40; display: flex; flex-direction: column; width: 256px; padding: 27px 18px 16px; overflow-y: auto; color: #e7edf2; background: #17212a; }
 	.brand { display: grid; grid-template-columns: 37px 1fr; grid-template-rows: 22px 18px; align-items: center; column-gap: 11px; margin: 0 7px 40px; color: inherit; text-decoration: none; }

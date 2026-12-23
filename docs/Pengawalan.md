@@ -79,3 +79,11 @@ Saat pertama membuka pengelolaan, buat draf dengan memilih area, periode WIB dan
 Pilihan **Dashboard Operasional** menerima path halaman DOMPIS yang sudah tersedia, misalnya `/pengawalan/posko-nataru`. Klik pada kartu yang terbit membuka halaman tujuan. Jika path kosong, kartu membuka dashboard CNOP bawaan. Halaman tujuan tetap memeriksa hak aksesnya sendiri. Kolom path tersedia setelah migration `0043_pengawalan_internal_path.sql`.
 
 Tautan eksternal aktif ketika URL lengkap sudah tercantum di environment API `PENGAWALAN_EXTERNAL_URLS`. Pisahkan beberapa URL dengan koma. Gunakan HTTPS dan jalur dashboard yang tepat, tanpa query string atau fragmen. Setelah perubahan konfigurasi, muat ulang proses API.
+
+### Akses Pengawalan per role
+
+Superadmin global dapat membuka **Administrasi → Akses Halaman**, memilih Pengawalan dan role, lalu memberikan atau mencabut akses baca. Perubahan berlaku pada semua akun dengan role tersebut. Topik harus terbit dan data tetap dibatasi oleh cakupan wilayah pengguna. Laporan MTTR juga memerlukan izin membaca tiket. Hak kelola topik diberikan secara terpisah.
+
+Pengaturan ini juga mencakup halaman operasional dan administrasi lainnya. MTTR B2C dan MTTR CNOP dapat diatur terpisah. Ticket Management dan seluruh bucket tiket menggunakan satu pengaturan. Akses Halaman, masuk, dan ganti password adalah jalur inti sistem.
+
+Migrasi `0045_manage_page_access.sql` menyediakan perubahan izin baca Pengawalan. Migrasi `0046_role_page_denials.sql` menambah pembatasan per halaman bagi role yang memiliki izin dasar. Setelan awal mengikuti akses yang sudah berlaku. API meminta password dan token CSRF, menolak perubahan dari formulir yang sudah kedaluwarsa, serta mencatat perubahan pada audit log dalam transaksi yang sama.
