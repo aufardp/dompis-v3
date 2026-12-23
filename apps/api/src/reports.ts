@@ -71,6 +71,7 @@ function ticketReportItem(row: Awaited<ReturnType<typeof listTickets>>[number], 
 		jenisTiket1: row.jenisTiket1,
 		jenisTiket2: row.jenisTiket2,
 		displayedMaxTtrAt: ttr.displayedMaxTtrAt,
+		compliance: ttr.compliance,
 		workzone: { id: row.workzoneId, code: row.workzoneCode, name: row.workzoneName, serviceArea: row.serviceAreaName, branch: row.branchName }
 	};
 }

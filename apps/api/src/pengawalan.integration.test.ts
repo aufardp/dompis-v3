@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
 import { randomBytes } from 'node:crypto';
-import { database } from '@dompis/db';
+import { eq } from 'drizzle-orm';
+import { ticketComplianceLabelSql } from '../../../packages/db/src/ticket-compliance';
+import { database, schema } from '@dompis/db';
 import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
 import { hashSessionToken } from './auth';
 import { createPengawalanRoutes } from './pengawalan';
@@ -26,6 +28,10 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const [branch] = await fixture`INSERT INTO branches(region_id,code,name) VALUES (${region.id},'B','Branch sintetis') RETURNING id`;
 		const [service] = await fixture`INSERT INTO service_areas(branch_id,code,name) VALUES (${branch.id},'S','Service sintetis') RETURNING id`;
 		const [workzone] = await fixture`INSERT INTO workzones(service_area_id,code,name) VALUES (${service.id},'W','Workzone sintetis') RETURNING id`;
+		const [secondRegion] = await fixture`INSERT INTO regions(area_id,code,name) VALUES (${area.id},'R2','Region kedua') RETURNING id`;
+		const [secondBranch] = await fixture`INSERT INTO branches(region_id,code,name) VALUES (${secondRegion.id},'B2','Branch kedua') RETURNING id`;
+		const [secondService] = await fixture`INSERT INTO service_areas(branch_id,code,name) VALUES (${secondBranch.id},'S2','Service kedua') RETURNING id`;
+		const [secondWorkzone] = await fixture`INSERT INTO workzones(service_area_id,code,name) VALUES (${secondService.id},'W2','Workzone kedua') RETURNING id`;
 		const [admin] = await fixture`INSERT INTO users(username,display_name,password_hash,global_scope,role_id)
 			SELECT ${suffix},'Admin sintetis','synthetic',true,id FROM roles WHERE code='superadmin' RETURNING id`;
 		const [viewerRole] = await fixture`INSERT INTO roles(code,name) VALUES (${'viewer-' + suffix},'Viewer sintetis') RETURNING id`;
@@ -44,7 +50,7 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const adminPath = '/api/admin/pengawalan/topics';
 		const publicPath = '/api/pengawalan/topics';
 		const input = { requestId: topicId, title: 'Uji CNOP', summary: '', areaId: area.id, startDate: '2026-12-22',
-			endDate: '2027-01-03', destination: 'cnop', externalUrl: '' };
+			endDate: '2027-01-03', destination: 'cnop', externalUrl: '', internalPath: '/pengawalan/pemenangan-balnus' };
 		expect((await request(adminPath, 'POST', input, token, false)).status).toBe(403);
 		expect((await request(adminPath, 'POST', input, viewerToken)).status).toBe(403);
 		const created = await Promise.all([request(adminPath, 'POST', input), request(adminPath, 'POST', input)]);
@@ -65,8 +71,44 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect(dashboard.status).toBe(200);
 		expect(await dashboard.json()).toMatchObject({ month: '2026-12', topic: { title: 'Judul diperbarui' },
 			hierarchy: [{ branch: 'Branch sintetis' }], indicators: expect.arrayContaining([{ id: 'low', name: 'MTTR Low', target: 90, status: 'unavailable' }]) });
+		const incident = `SYN-${suffix.slice(0, 8).toUpperCase()}`;
+		for (const [bucket, reported] of [['kpi_customer', '2026-12-01 08:00:00+07'], ['kpi_proactive', '2026-12-01 08:00:00+07'], ['kpi_customer', '2026-11-30 23:59:59+07']] as const) {
+			await fixture`INSERT INTO tickets(incident, workzone_id, status, lifecycle, data_origin, migrated_at, operational_bucket, kpi_seg, rule_version,
+				customer_segment, customer_type, flagging_manja, reported_at, booking_at, resolved_at, closed_at)
+				VALUES (${incident + '-' + bucket.toUpperCase() + '-' + reported.slice(5, 10)},${workzone.id},'CLOSED','closed','legacy',now(),${bucket},'b2c','synthetic',
+				'PL-TSEL','HVC Platinum','P1',${reported}::timestamptz,'2026-12-01 09:00+07','2026-12-01 12:30+07','2026-12-02 07:00+07')`;
+		}
+		if (!database) throw new Error('test database required');
+		const [label] = await database.select({ compliance: ticketComplianceLabelSql() }).from(schema.tickets)
+			.where(eq(schema.tickets.incident, incident + '-KPI_CUSTOMER-12-01'));
+		expect(label?.compliance).toBe('comply_ttr');
+		const pemenangan = '/api/pengawalan/pemenangan-balnus';
+		const summary = await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken);
+		expect(summary.status).toBe(200);
+		expect(await summary.json()).toMatchObject({ rows: [{ hours: 6, classResult: 'comply', manjaResult: 'not_comply', day: '2026-12-02', total: 1 }] });
+		const detail = await request(`${pemenangan}/tickets?level=branch&unitId=${branch.id}&metric=manja&result=not_comply&day=2026-12-02`, 'GET', undefined, viewerToken);
+		expect(detail.status).toBe(200);
+		expect(await detail.json()).toMatchObject({ items: [{ officialResult: 'not_comply' }], nextCursor: null });
+		await fixture`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,operational_bucket,kpi_seg,rule_version,
+			customer_segment,customer_type,reported_at,resolved_at,closed_at)
+			VALUES (${incident + '-SECOND'},${secondWorkzone.id},'CLOSED','closed','legacy',now(),'kpi_customer','b2c','synthetic',
+			'PL-TSEL','HVC Platinum','2026-12-01 08:00+07','2026-12-01 13:00+07','2026-12-02 07:00+07')`;
+		const options = await request(`${pemenangan}/organization`, 'GET', undefined, viewerToken);
+		expect(options.status).toBe(200);
+		expect(await options.json()).toMatchObject({ rows: [{ regionId: region.id, branchId: branch.id, serviceAreaId: service.id }] });
+		const multi = await request(`${pemenangan}?level=branch&regionIds=${region.id},${secondRegion.id}&branchIds=${branch.id},${secondBranch.id}`);
+		expect(multi.status).toBe(200);
+		expect(await multi.json()).toMatchObject({ rows: [{ unitId: secondBranch.id }, { unitId: branch.id }] });
+		const oneService = await request(`${pemenangan}?level=region&branchIds=${branch.id},${secondBranch.id}&serviceAreaIds=${secondService.id}`);
+		expect(await oneService.json()).toMatchObject({ rows: [{ unitId: secondRegion.id, total: 1 }] });
+		const deniedFilter = await request(`${pemenangan}?level=region&regionIds=${secondRegion.id}`, 'GET', undefined, viewerToken);
+		expect(await deniedFilter.json()).toMatchObject({ rows: [] });
+		const excludedDetail = await request(`${pemenangan}/tickets?level=branch&unitId=${branch.id}&metric=manja&result=not_comply&serviceAreaIds=${secondService.id}`);
+		expect(await excludedDetail.json()).toMatchObject({ items: [] });
+		expect((await request(`${pemenangan}?level=branch&branchIds=invalid`)).status).toBe(400);
 		expect((await request(`${adminPath}/${topicId}/archive`, 'POST', { expectedVersion: 3 })).status).toBe(200);
 		expect((await request(cnopPath)).status).toBe(404);
+		expect((await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken)).status).toBe(404);
 		const [audit] = await fixture`SELECT count(*)::int AS count FROM audit_events WHERE target_id=${topicId}`;
 		expect(audit.count).toBe(4);
 	} finally { await fixture.close(); }

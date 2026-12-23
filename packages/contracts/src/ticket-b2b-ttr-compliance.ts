@@ -16,7 +16,7 @@ export interface B2bTtrComplianceResult {
 	readonly thresholdHours: number;
 }
 
-const neutralTicketTypes = new Set([
+export const neutralTicketTypes: ReadonlySet<string> = new Set([
 	'UNKNOWN',
 	'DIGITAL SPBU',
 	'NON NUMBERING',
@@ -30,7 +30,7 @@ const neutralTicketTypes = new Set([
 	'PREMAN'
 ]);
 
-const ticketTypeThresholds = new Map<string, number>([
+export const ticketTypeThresholds: ReadonlyMap<string, number> = new Map<string, number>([
 	['INDIBIZ', 24],
 	['NON DATIN', 24],
 	['WIFI ID', 24],
@@ -52,7 +52,7 @@ const ticketTypeThresholds = new Map<string, number>([
 	['IP TRANSIT', 1.5]
 ]);
 
-const datinFamilyTicketTypes = new Set(['DATIN', 'ASTINET', 'METRO E', 'VPN IP', 'VPNIP', 'IP TRANSIT']);
+export const datinFamilyTicketTypes: ReadonlySet<string> = new Set(['DATIN', 'ASTINET', 'METRO E', 'VPN IP', 'VPNIP', 'IP TRANSIT']);
 
 function normalizeTicketType(value: unknown): string | null {
 	if (typeof value !== 'string') return null;

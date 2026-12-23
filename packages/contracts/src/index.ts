@@ -92,3 +92,4 @@ export type { GamasLevel, GamasGroup, GamasChild, GamasOverview, GamasGroupDetai
 export { effectiveNossaRequestLimit, nossaBackgroundRequestLimit, nossaManagedRequestLimit, nossaRateLimitFallbackMs } from './nossa-request-policy';
 export * from './nossa-historical-scan';
 export * from './pengawalan';
+export * from './ticket-compliance-label';

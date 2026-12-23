@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ticketComplianceLabels, type TicketComplianceLabel } from '@dompis/contracts';
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page as routePage } from '$app/state';
@@ -13,7 +14,7 @@
 		incident: string; status: string; lifecycle: string; operationalBucket: string;
 		reportedAt: string | null; bookingAt: string | null; resolvedAt: string | null; closedAt: string | null;
 		jenisTiket1: string | null; jenisTiket2: string | null; actualSolution?: string | null; lastUpdatedWorkLog?: string | null; displayedMaxTtrAt: string | null;
-		assignTo?: string | null; technicianName?: string | null;
+		compliance?: TicketComplianceLabel; assignTo?: string | null; technicianName?: string | null;
 		workzone: { id: string; code: string; name: string; serviceArea: string; branch: string };
 	};
 	type PagedResponse = { asOf: string; items: ReportTicket[]; nextCursor: string | null; total?: number; dateFrom?: string | null; dateTo?: string | null; population?: string; resolvedAtFrom?: string; resolvedAtBefore?: string };
@@ -698,9 +699,9 @@
 		{/if}
 		{#if (view === 'detail' || (view === 'semesta' && semesta)) && !loading}
 			<section class="panel detail-panel"><div class="panel-heading"><div><h2>{view === 'semesta' ? 'Daftar tiket' : 'Detail WO HI hari ini'}</h2><p class="panel-note">{view === 'semesta' ? `Reported Date ${dateRangeLabel(reportedDateFrom, reportedDateTo)}. Data dan halaman berikutnya memakai scope yang sama.` : page?.total !== undefined ? `${page.total.toLocaleString('id-ID')} tiket` : 'Data dan halaman berikutnya memakai scope yang sama.'}</p></div></div>
-				<div class="table-scroll"><table class="semesta-ticket-table"><thead><tr><th>Incident</th><th>Status</th><th>Workzone</th><th>Jenis</th><th>Technician</th><th>Usia</th><th>Reported Date</th><th>Booking</th><th>Resolved</th><th>Closed</th><th>Max TTR</th><th>Worklog</th><th>Actual Solution</th></tr></thead><tbody>
-					{#each items as item}<tr><td title={item.incident}><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td title={item.status}>{item.status}</td><td title={item.workzone.name}>{item.workzone.name}</td><td title={item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td class="technician-cell" title={item.technicianName ?? item.assignTo ?? ''}>{#if item.assignTo}<span class="technician-id">{item.assignTo}</span>{#if item.technicianName}<span class="technician-name" title={item.technicianName}>{item.technicianName}</span>{/if}{:else}—{/if}</td><td>{formatAge(item)}</td><td>{formatDate(item.reportedAt)}</td><td>{formatDate(item.bookingAt)}</td><td>{formatDate(item.resolvedAt)}</td><td>{formatDate(item.closedAt)}</td><td>{formatDate(item.displayedMaxTtrAt)}</td><td class="long-text-cell" title={item.lastUpdatedWorkLog ?? ''}>{item.lastUpdatedWorkLog?.trim() || '—'}</td><td class="long-text-cell" title={item.actualSolution ?? ''}>{item.actualSolution?.trim() || '—'}</td></tr>{/each}
-					{#if items.length === 0}<tr><td colspan="13" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}
+				<div class="table-scroll"><table class="semesta-ticket-table"><thead><tr><th>Incident</th><th>Status</th><th>Workzone</th><th>Jenis</th><th>Technician</th><th>Usia</th><th>Reported Date</th><th>Booking</th><th>Resolved</th><th>Closed</th><th>Max TTR</th><th>Compliance</th><th>Worklog</th><th>Actual Solution</th></tr></thead><tbody>
+					{#each items as item}<tr><td title={item.incident}><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td title={item.status}>{item.status}</td><td title={item.workzone.name}>{item.workzone.name}</td><td title={item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td class="technician-cell" title={item.technicianName ?? item.assignTo ?? ''}>{#if item.assignTo}<span class="technician-id">{item.assignTo}</span>{#if item.technicianName}<span class="technician-name" title={item.technicianName}>{item.technicianName}</span>{/if}{:else}—{/if}</td><td>{formatAge(item)}</td><td>{formatDate(item.reportedAt)}</td><td>{formatDate(item.bookingAt)}</td><td>{formatDate(item.resolvedAt)}</td><td>{formatDate(item.closedAt)}</td><td>{formatDate(item.displayedMaxTtrAt)}</td><td>{item.compliance ? ticketComplianceLabels[item.compliance] : '—'}</td><td class="long-text-cell" title={item.lastUpdatedWorkLog ?? ''}>{item.lastUpdatedWorkLog?.trim() || '—'}</td><td class="long-text-cell" title={item.actualSolution ?? ''}>{item.actualSolution?.trim() || '—'}</td></tr>{/each}
+					{#if items.length === 0}<tr><td colspan="14" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}
 				</tbody></table></div>
 				{#if page?.nextCursor}<div class="table-footer"><span>Menampilkan {items.length.toLocaleString('id-ID')} baris</span><button class="primary" onclick={loadMore} disabled={pageLoading}>{pageLoading ? 'Memuat…' : 'Muat berikutnya'}</button></div>{/if}
 			</section>
@@ -823,8 +824,9 @@
 	.semesta-ticket-table th:nth-child(9), .semesta-ticket-table td:nth-child(9),
 	.semesta-ticket-table th:nth-child(10), .semesta-ticket-table td:nth-child(10),
 	.semesta-ticket-table th:nth-child(11), .semesta-ticket-table td:nth-child(11) { width: 135px; }
-	.semesta-ticket-table th:nth-child(12), .semesta-ticket-table td:nth-child(12),
-	.semesta-ticket-table th:nth-child(13), .semesta-ticket-table td:nth-child(13) { width: 260px; }
+	.semesta-ticket-table th:nth-child(12), .semesta-ticket-table td:nth-child(12) { width: 120px; }
+	.semesta-ticket-table th:nth-child(13), .semesta-ticket-table td:nth-child(13),
+	.semesta-ticket-table th:nth-child(14), .semesta-ticket-table td:nth-child(14) { width: 260px; }
 	.semesta-ticket-table td:nth-child(1), .semesta-ticket-table td:nth-child(2),
 	.semesta-ticket-table td:nth-child(3), .semesta-ticket-table td:nth-child(4),
 	.semesta-ticket-table td:nth-child(5) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

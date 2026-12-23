@@ -7503,3 +7503,29 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Mengganti label pilihan internal menjadi Dashboard Operasional. Superadmin dapat menyimpan path halaman DOMPIS pada setiap topik. Kartu memakai satu tautan yang mencakup seluruh permukaan kartu dan dapat difokuskan dengan keyboard.
 - Migration 0043 menambah kolom path opsional. Path kosong mempertahankan tautan CNOP bawaan. API memvalidasi tujuan lokal dan menolak path menuju endpoint API serta administrasi.
 - Typecheck dan 3 tes kontrak dengan 33 assertion lulus. Migration diterapkan dan kolom diverifikasi pada database lokal `dompis_v3`.
+
+## Kajian Pengawalan Pemenangan Balnus
+
+- Mencatat rancangan Prognosa TTR dan Runrate harian di `docs/Pengawalan-Pemenangan-Balnus.md`. Cakupan wajib bucket Customer.
+- Verifikasi aritmetika capture lulus untuk pembagian NC, angka target tambahan, serta rata-rata runrate. Pemeriksaan kode menemukan evaluator B2C dan MANJA yang terpisah. Route khusus belum tersedia pada checkout dan localhost tidak dapat dijangkau saat kajian.
+- Mencatat keputusan batas awal Reported Date 1 Desember 2026 pukul 00.00 WIB. Verifikasi aturan MANJA P1 dari kode mencakup batas tiga jam sejak booking, batas inklusif untuk penyelesaian, serta tiket open yang masih tanpa hasil penilaian.
+- Memisahkan definisi kepatuhan MANJA dan TTR kelas pelanggan pada kajian Pemenangan Balnus. Tiket yang selesai di antara kedua batas bisa Not Comply MANJA dan Comply TTR. Prioritas timestamp penyelesaian dan kasus batas dalam urutan terbalik dicatat sebagai keputusan yang masih terbuka.
+
+## Rencana kepatuhan TTR dan MANJA V3
+
+- Pemilik menetapkan Resolved Date untuk kedua hasil kepatuhan. Rencana meliputi evaluator, API, Ticket Management, Semesta, data NOSSA, laporan Pemenangan Balnus, serta tes dan rollout.
+- Baseline lima file tes lulus 26 tes dengan 59 assertion. Audit menemukan dua hasil sudah ada di API, status historis punya jalur proyeksi tersendiri, dan kelengkapan flag MANJA pada data terkini perlu diukur.
+- Rencana ada di `docs/superpowers/plans/2026-12-23-ttr-manja-v3.md`. Perubahan tahap ini berupa spesifikasi dan catatan audit.
+- Menambahkan urutan label utama kolom Compliance. Comply MANJA didahulukan, diikuti Comply TTR, dengan dua hasil asli tetap tersedia untuk perhitungan per indikator.
+
+## Implementasi Compliance dan Pemenangan Balnus
+
+- Ticket Management menampilkan label utama dan mendukung filter server sebelum pagination. Detail mempertahankan dua hasil dan Semesta menampilkan label utama. Waktu selesai menggunakan Resolved Date. Penilaian dengan waktu selesai sebelum titik awal menghasilkan Belum Dinilai.
+- Menambahkan halaman Prognosa dan Runrate Desember 2026 dengan drilldown bertingkat. API membutuhkan topik terbit dengan path `/pengawalan/pemenangan-balnus` serta akses Pengawalan dan tiket. Query membatasi bucket Customer, area topik, cakupan organisasi dan Reported Date. Versi awal belum mengubah aturan ingest, skema database, atau klasifikasi OSLA/WH/NWH.
+- Build web/API, typecheck web/API/worker dan `git diff --check` lulus. Sebanyak 28 tes dengan 84 assertion lulus, termasuk integrasi PostgreSQL sementara dengan role API. Fixture memeriksa label TTR dari SQL, selisih hasil MANJA/TTR, pengecualian bucket dan Reported Date, tanggal Runrate, drilldown, scope, serta arsip topik. Pengukuran performa produksi dan pemeriksaan browser belum dilakukan.
+
+## Filter bertingkat Pemenangan Balnus
+
+- Menambahkan pilihan jamak Region, Branch, dan Service Area. Opsi berasal dari topik terbit dan cakupan aktif pengguna. UI membersihkan pilihan anak yang tidak sesuai saat pilihan induk berubah. Tingkat pengelompokan tetap dipilih terpisah.
+- API memakai irisan antar tingkat untuk matriks Prognosa, Runrate, dan rincian tiket. Pilihan kosong mengikutsertakan seluruh unit yang masih memenuhi filter induk dan cakupan. Tidak ada migrasi schema.
+- Typecheck dan tes integrasi PostgreSQL lulus dengan 29 assertion, termasuk multi-select, irisan induk/anak, ID tidak valid, cakupan viewer dan konsistensi drilldown.

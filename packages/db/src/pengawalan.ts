@@ -92,7 +92,7 @@ export function savePengawalanTopic(db: Db, actorId: string, requestId: string, 
 			const prefix = change.values.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
 			const slug = prefix ? `${prefix}-${change.id}` : change.id;
 			const [inserted] = await tx.insert(topics).values({ ...change.values, slug, id: change.id, createdBy: actorId, updatedBy: actorId })
-				.onConflictDoNothing({ target: topics.id }).returning({ id: topics.id });
+				.onConflictDoNothing().returning({ id: topics.id });
 			if (!inserted) {
 				const [winner] = await tx.select().from(topics).where(eq(topics.id, change.id));
 				return replayResult(winner, actorId, change.values);

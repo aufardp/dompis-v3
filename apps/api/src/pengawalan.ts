@@ -1,10 +1,32 @@
 import { Elysia, status, t } from 'elysia';
 import { allowedPengawalanUrl, cnopIndicators, cnopMonth, jakartaDate, topicPhase, validPengawalanPath, validTopicDate, type TopicInput } from '@dompis/contracts';
-import { database, isPengawalanManager, listPengawalanAreas, listPengawalanTopics, readPengawalanCnop, savePengawalanTopic } from '@dompis/db';
+import { canReadPemenangan, readPemenanganGeography, readPemenanganGroups, readPemenanganTickets, database, isPengawalanManager, listPengawalanAreas, listPengawalanTopics, readPengawalanCnop, savePengawalanTopic, type PemenanganGeographyFilter } from '@dompis/db';
 import { validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
 
 const uuid = t.String({ format: 'uuid' });
+const pemenanganLevel = t.Union([t.Literal('area'), t.Literal('region'), t.Literal('branch'), t.Literal('service_area')]);
+const pemenanganGeographyQuery = {
+	regionIds: t.Optional(t.String({ maxLength: 5550 })),
+	branchIds: t.Optional(t.String({ maxLength: 5550 })),
+	serviceAreaIds: t.Optional(t.String({ maxLength: 5550 }))
+};
+const geographyId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function parsePemenanganGeography(query: { regionIds?: string; branchIds?: string; serviceAreaIds?: string }): PemenanganGeographyFilter | null {
+	const filters: PemenanganGeographyFilter = {};
+	let count = 0;
+	for (const key of ['regionIds', 'branchIds', 'serviceAreaIds'] as const) {
+		const raw = query[key];
+		if (raw === undefined) continue;
+		const ids = raw.split(',');
+		count += ids.length;
+		if (count > 150 || ids.some((id) => !geographyId.test(id))) return null;
+		filters[key] = [...new Set(ids.map((id) => id.toLowerCase()))];
+	}
+	return filters;
+}
+
 const cursor = t.Object({ after: t.Optional(uuid) });
 const csrfName = '__Host-dompis_csrf';
 const csrfCookie = t.Cookie({ [csrfName]: t.Optional(t.String()) });
@@ -61,6 +83,36 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 			if (!db) return status(503, { error: 'unavailable' });
 			return list(db, authorization, false, query.after);
 		}, { query: cursor, requirePermission: 'pengawalan.read' })
+		.get('/pengawalan/pemenangan-balnus/organization', async ({ authorization }) => {
+			if (!db) return status(503, { error: 'unavailable' });
+			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });
+			const rows = await readPemenanganGeography(db, authorization);
+			return rows.length ? { rows } : status(404, { error: 'not_found' });
+		}, { requirePermission: 'pengawalan.read' })
+		.get('/pengawalan/pemenangan-balnus', async ({ authorization, query }) => {
+			if (!db) return status(503, { error: 'unavailable' });
+			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });
+			const filters = parsePemenanganGeography(query);
+			if (!filters) return status(400, { error: 'invalid_pemenangan_geography' });
+			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
+			return { rows: await readPemenanganGroups(db, authorization, query.level, filters), asOf: new Date().toISOString() };
+		}, { query: t.Object({ level: pemenanganLevel, ...pemenanganGeographyQuery }), requirePermission: 'pengawalan.read' })
+		.get('/pengawalan/pemenangan-balnus/tickets', async ({ authorization, query }) => {
+			if (!db) return status(503, { error: 'unavailable' });
+			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });
+			if (query.day && (!validTopicDate(query.day) || !query.day.startsWith('2026-12-'))) return status(400, { error: 'invalid_day' });
+			const geography = parsePemenanganGeography(query);
+			if (!geography) return status(400, { error: 'invalid_pemenangan_geography' });
+			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
+			const { level, unitId, metric, result, day, after } = query;
+			const rows = await readPemenanganTickets(db, authorization, level, {
+				...geography, unitId, metric, result, ...(day ? { day } : {}), ...(after ? { after } : {})
+			});
+			return { items: rows.slice(0, 50), nextCursor: rows.length > 50 ? rows[49]?.id ?? null : null };
+		}, { query: t.Object({ level: pemenanganLevel, unitId: uuid, ...pemenanganGeographyQuery,
+			metric: t.Union([t.Literal('all'), t.Literal('diamond'), t.Literal('platinum'), t.Literal('gold'), t.Literal('reguler'), t.Literal('manja')]),
+			result: t.Union([t.Literal('comply'), t.Literal('not_comply'), t.Literal('pending')]),
+			day: t.Optional(t.String({ maxLength: 10 })), after: t.Optional(uuid) }), requirePermission: 'pengawalan.read' })
 		.get('/pengawalan/topics/:slug/cnop', async ({ authorization, params, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });
 			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });

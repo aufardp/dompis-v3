@@ -1,6 +1,8 @@
 import { and, asc, count, desc, eq, gte, gt, inArray, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import { joinedTicketAccessPredicate, preselectedTicketAccessPredicate, selectAuthorizedWorkzoneIds, ticketAccessPredicate, type AuthorizationContext, type TicketAuthorizationContext } from './authorization';
+import type { TicketComplianceLabel } from '../../contracts/src/ticket-compliance-label';
+import { ticketComplianceLabelSql } from './ticket-compliance';
 import * as schema from './schema';
 
 type TicketReader = Pick<BunSQLDatabase<typeof schema>, 'select'>;
@@ -13,6 +15,7 @@ export interface TicketListFilters {
 	readonly detailType?: string;
 	readonly needsValidation?: boolean;
 	readonly hasBookingDate?: boolean;
+	readonly compliance?: TicketComplianceLabel;
 	readonly status?: string;
 	readonly jenisTiket1?: string;
 	readonly jenisTiket2?: string;
@@ -101,6 +104,7 @@ function buildTicketPredicatesWithScope(
 	if (filters.kpiSeg) predicates.push(eq(schema.tickets.kpiSeg, filters.kpiSeg));
 	if (filters.detailType) predicates.push(eq(workorderDetailTypeExpression(), filters.detailType));
 	if (filters.needsValidation !== undefined) predicates.push(eq(schema.tickets.needsValidation, filters.needsValidation));
+	if (filters.compliance) predicates.push(eq(ticketComplianceLabelSql(), filters.compliance));
 	if (filters.hasBookingDate) predicates.push(isNotNull(schema.tickets.bookingAt));
 	if (filters.status) predicates.push(eq(schema.tickets.status, filters.status));
 	if (filters.jenisTiket1) predicates.push(eq(schema.tickets.jenisTiket1, filters.jenisTiket1));

@@ -147,3 +147,4 @@ export type { NewSourceVlookup, SourceVlookup, SemestaExportFilters } from './sc
 
 export { readGamasDashboard, readGamasChildren, readGamasGroupDetail, type GamasFilters, type GamasLevel } from './gamas';
 export * from './pengawalan';
+export * from './pengawalan-pemenangan';

@@ -15,7 +15,7 @@ export function compareTicketTtrDeadline(
 	if (!Number.isFinite(thresholdHours) || thresholdHours <= 0) return null;
 	const startMicroseconds = toUtcMicroseconds(startUtcTimestamp);
 	const resolveMicroseconds = toUtcMicroseconds(resolveUtcTimestamp);
-	if (startMicroseconds === null || resolveMicroseconds === null) return null;
+	if (startMicroseconds === null || resolveMicroseconds === null || resolveMicroseconds < startMicroseconds) return null;
 
 	const thresholdTenthsOfHour = BigInt(Math.round(thresholdHours * 10));
 	const thresholdMicroseconds = thresholdTenthsOfHour * 360n * 1_000_000n;

@@ -3,6 +3,7 @@ import {
 	evaluateB2cTicketTtrCompliance,
 	evaluateManjaTicketTtrCompliance,
 	resolveTicketDisplayedMaxTtrDeadline,
+	resolveTicketComplianceLabel,
 	resolveTicketPriorityCountdown
 } from '@dompis/contracts';
 
@@ -95,6 +96,7 @@ export function calculateTicketTtrView(
 		priorityCountdownRemainingMilliseconds: usesB2bCustomerCountdown ? countdownRemaining : priorityCountdown.remainingMilliseconds,
 		priorityCountdownNearThresholdMilliseconds: usesB2bCustomerCountdown ? countdownNearThreshold : priorityCountdown.nearThresholdMilliseconds,
 		ttrComplianceStatus: slaCompliance?.status ?? null,
-		manjaTtrComplianceStatus: manjaCompliance?.status ?? null
+		manjaTtrComplianceStatus: manjaCompliance?.status ?? null,
+		compliance: resolveTicketComplianceLabel(slaCompliance?.status ?? null, manjaCompliance?.status ?? null, facts.flaggingManja?.trim().toUpperCase() === 'P1')
 	};
 }

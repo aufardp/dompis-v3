@@ -46,6 +46,7 @@ const bucketQuery = t.Union([
 const populationQuery = t.Union([
 	t.Literal('current'), t.Literal('open'), t.Literal('closed_today'), t.Literal('unknown'), t.Literal('anomaly'), t.Literal('all')
 ]);
+const complianceQuery = t.Union([t.Literal('comply_manja'), t.Literal('comply_ttr'), t.Literal('not_comply'), t.Literal('pending')]);
 const kpiSegQuery = t.Union([t.Literal('b2c'), t.Literal('b2b')]);
 const csrfCookieName = '__Host-dompis_csrf';
 const sessionCookieName = '__Host-dompis_session';
@@ -56,6 +57,7 @@ const listQuery = t.Object({
 	kpiSeg: t.Optional(kpiSegQuery),
 	needsValidation: t.Optional(t.Literal('true')),
 	hasBookingDate: t.Optional(t.Literal('true')),
+	compliance: t.Optional(complianceQuery),
 	reportedDateFrom: t.Optional(t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })),
 	reportedDateTo: t.Optional(t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })),
 	status: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
@@ -97,6 +99,7 @@ const ticketListItem = t.Object({
 	displayedMaxTtrSource: t.Nullable(t.String()),
 	priorityCountdownAt: t.Nullable(t.String()),
 	priorityCountdownNearThresholdMilliseconds: t.Nullable(t.Number()),
+	compliance: complianceQuery,
 	ttrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
 	manjaTtrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
 	qualityFlags: t.Array(t.String()),
@@ -182,6 +185,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				...(query.kpiSeg ? { kpiSeg: query.kpiSeg } : {}),
 				...(query.needsValidation === 'true' ? { needsValidation: true } : {}),
 				...(query.hasBookingDate === 'true' ? { hasBookingDate: true } : {}),
+				...(query.compliance ? { compliance: query.compliance } : {}),
 				...reportedDateFilters,
 				...(status ? { status } : {}),
 				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
@@ -255,6 +259,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				kpiSeg: query.kpiSeg ?? null,
 				needsValidation: query.needsValidation ?? null,
 				hasBookingDate: query.hasBookingDate ?? null,
+				compliance: query.compliance ?? null,
 				reportedDateFrom: query.reportedDateFrom ?? null,
 				reportedDateTo: query.reportedDateTo ?? null,
 				status: status ?? null,
@@ -298,6 +303,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				...(query.kpiSeg ? { kpiSeg: query.kpiSeg } : {}),
 				...(query.needsValidation === 'true' ? { needsValidation: true } : {}),
 				...(query.hasBookingDate === 'true' ? { hasBookingDate: true } : {}),
+				...(query.compliance ? { compliance: query.compliance } : {}),
 				...reportedDateFilters,
 				...(status ? { status } : {}),
 				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
@@ -364,6 +370,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 						displayedMaxTtrSource: ttrView.displayedMaxTtrSource,
 						priorityCountdownAt: ttrView.priorityCountdownAt,
 						priorityCountdownNearThresholdMilliseconds: ttrView.priorityCountdownNearThresholdMilliseconds,
+						compliance: ttrView.compliance,
 						ttrComplianceStatus: ttrView.ttrComplianceStatus,
 						manjaTtrComplianceStatus: ttrView.manjaTtrComplianceStatus,
 						qualityFlags: ticket.qualityFlags,
@@ -463,6 +470,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				displayedMaxTtrSource: ticketTtrView.displayedMaxTtrSource,
 				priorityCountdownAt: ticketTtrView.priorityCountdownAt,
 				priorityCountdownNearThresholdMilliseconds: ticketTtrView.priorityCountdownNearThresholdMilliseconds,
+				compliance: ticketTtrView.compliance,
 				ttrComplianceStatus: ticketTtrView.ttrComplianceStatus,
 				manjaTtrComplianceStatus: ticketTtrView.manjaTtrComplianceStatus,
 				qualityFlags: ticket.qualityFlags,
@@ -525,6 +533,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					displayedMaxTtrSource: t.Nullable(t.String()),
 					priorityCountdownAt: t.Nullable(t.String()),
 					priorityCountdownNearThresholdMilliseconds: t.Nullable(t.Number()),
+					compliance: complianceQuery,
 					ttrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
 					manjaTtrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
 					qualityFlags: t.Array(t.String()),

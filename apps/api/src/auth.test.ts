@@ -359,7 +359,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			const ticketDto = await ticketResponse.json() as Record<string, unknown>;
 			expect(ticketDto.incident).toBe(allowedIncident);
 			expect(Object.keys(ticketDto).sort()).toEqual([
-				'bookingAt', 'classificationFlag', 'closedAt', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource',
+				'bookingAt', 'classificationFlag', 'closedAt', 'compliance', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource',
 				'incident', 'jenisTiket1', 'jenisTiket2', 'lastUpdatedWorkLog', 'lifecycle', 'manjaTtrComplianceStatus', 'operationalBucket',
 				'priorityCountdownAt', 'priorityCountdownNearThresholdMilliseconds', 'qualityFlags', 'reportedAt', 'resolvedAt',
 				'sourceUpdatedAt', 'status', 'statusAt', 'ttrComplianceStatus', 'workzone'
@@ -396,7 +396,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(pageOne.items[0]).not.toHaveProperty('summary');
 			expect(pageOne.items[0]).not.toHaveProperty('detail');
 			expect(Object.keys(pageOne.items[0] ?? {}).sort()).toEqual([
-				'bookingAt', 'classificationFlag', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource', 'incident', 'serviceNo',
+				'bookingAt', 'classificationFlag', 'compliance', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource', 'incident', 'serviceNo',
 				'jenisTiket1', 'jenisTiket2', 'lifecycle', 'manjaTtrComplianceStatus', 'operationalBucket', 'priorityCountdownAt',
 				'priorityCountdownNearThresholdMilliseconds', 'qualityFlags', 'reportedAt', 'resolvedAt', 'status', 'statusAt', 'ttrComplianceStatus', 'workzone'
 			].sort());

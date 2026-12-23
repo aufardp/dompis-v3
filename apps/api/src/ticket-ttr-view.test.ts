@@ -27,7 +27,8 @@ describe('calculateTicketTtrView', () => {
 			priorityCountdownRemainingMilliseconds: 3 * 60 * 60 * 1000,
 			priorityCountdownNearThresholdMilliseconds: 3 * 60 * 60 * 1000 / 10,
 			ttrComplianceStatus: 'comply',
-			manjaTtrComplianceStatus: null
+			manjaTtrComplianceStatus: null,
+			compliance: 'comply_ttr'
 		});
 	});
 
@@ -86,4 +87,18 @@ describe('calculateTicketTtrView', () => {
 			ticketTypeTwo: 'INDIBIZ'
 		}, currentTime)).toMatchObject({ priorityCountdownAt: null, priorityCountdownState: null });
 	});
+});
+
+test('prioritizes MANJA and falls back to regular TTR using only the resolved timestamp', () => {
+	const facts = {
+		...baseFacts, status: 'CLOSED', customerType: 'HVC_PLATINUM', flaggingManja: 'P1',
+		reportedDateUtc: '2026-12-01T01:00:00Z', bookingDateUtc: '2026-12-01T02:00:00Z'
+	};
+	const now = new Date('2026-12-02T00:00:00Z');
+	expect(calculateTicketTtrView({ ...facts, resolveDateUtc: '2026-12-01T05:00:00Z' }, now).compliance).toBe('comply_manja');
+	expect(calculateTicketTtrView({ ...facts, resolveDateUtc: '2026-12-01T05:30:00Z' }, now)).toMatchObject({
+		compliance: 'comply_ttr', ttrComplianceStatus: 'comply', manjaTtrComplianceStatus: 'not_comply'
+	});
+	expect(calculateTicketTtrView({ ...facts, resolveDateUtc: '2026-12-01T07:00:01Z' }, now).compliance).toBe('not_comply');
+	expect(calculateTicketTtrView({ ...facts, resolveDateUtc: '2026-12-01T00:59:00Z' }, now).compliance).toBe('pending');
 });

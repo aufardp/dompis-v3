@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { SQM_UPDATE_NOTE_MAX_LENGTH, SQM_UPDATE_NOTE_MIN_LENGTH, SQM_UPDATE_REASON_OPTIONS, type SqmUpdateReasonCode } from '@dompis/contracts';
+	import { ticketComplianceLabels, type TicketComplianceLabel, SQM_UPDATE_NOTE_MAX_LENGTH, SQM_UPDATE_NOTE_MIN_LENGTH, SQM_UPDATE_REASON_OPTIONS, type SqmUpdateReasonCode } from '@dompis/contracts';
 	import { onMount } from 'svelte';
 	import { ticketManagementBuckets, type TicketBucket } from '#lib/ticket-management-buckets.js';
 	import { ticketComplianceLabel } from './ticket-compliance-label';
@@ -38,6 +38,7 @@
 		displayedMaxTtrSource: string | null;
 		priorityCountdownAt: string | null;
 		priorityCountdownNearThresholdMilliseconds: number | null;
+		compliance: TicketComplianceLabel;
 		ttrComplianceStatus: 'comply' | 'not_comply' | null;
 		manjaTtrComplianceStatus: 'comply' | 'not_comply' | null;
 		qualityFlags: string[];
@@ -122,6 +123,7 @@
 	let reportedDateFrom = $state('');
 	let reportedDateTo = $state('');
 	let hasBookingDate = $state(false);
+	let compliance = $state<TicketComplianceLabel | ''>('');
 	let filterNotice = $state('');
 	let ticketTypeOptionsError = $state(false);
 	let ticketTypeOptionsRequested = false;
@@ -337,6 +339,8 @@
 		reportedDateFrom = parameters.get('reportedDateFrom') ?? '';
 		reportedDateTo = parameters.get('reportedDateTo') ?? '';
 		hasBookingDate = parameters.get('hasBookingDate') === 'true';
+		const requestedCompliance = parameters.get('compliance');
+		compliance = requestedCompliance && Object.hasOwn(ticketComplianceLabels, requestedCompliance) ? requestedCompliance as TicketComplianceLabel : '';
 		ownerGroup = parameters.get('ownerGroup') ?? '';
 		workzone = parameters.get('workzone') ?? '';
 		selectedAreaId = parameters.get('areaId') ?? '';
@@ -466,6 +470,7 @@
 		if (reportedDateFrom) parameters.set('reportedDateFrom', reportedDateFrom);
 		if (reportedDateTo) parameters.set('reportedDateTo', reportedDateTo);
 		if (hasBookingDate) parameters.set('hasBookingDate', 'true');
+		if (compliance) parameters.set('compliance', compliance);
 		if (ownerGroup.trim()) parameters.set('ownerGroup', ownerGroup.trim());
 		if (workzone.trim()) parameters.set('workzone', workzone.trim());
 		if (selectedAreaId) parameters.set('areaId', selectedAreaId);
@@ -612,7 +617,7 @@
 		jenisTiket2 = '';
 		reportedDateFrom = '';
 		reportedDateTo = '';
-		hasBookingDate = false;
+		hasBookingDate = false; compliance = '';
 		ownerGroup = '';
 		workzone = '';
 		selectedAreaId = '';
@@ -1010,6 +1015,9 @@
 					<label><span>Kode Workzone</span><input bind:value={workzone} maxlength="100" placeholder="Kode persis, tanpa parent" /></label>
 					<label><span>Reported Date · dari</span><input type="date" bind:value={reportedDateFrom} max={reportedDateTo || undefined} /></label>
 					<label><span>Reported Date · sampai</span><input type="date" bind:value={reportedDateTo} min={reportedDateFrom || undefined} /></label>
+					<label>Compliance
+						<select bind:value={compliance}><option value="">Semua hasil</option>{#each Object.entries(ticketComplianceLabels) as [value, label] (value)}<option {value}>{label}</option>{/each}</select>
+					</label>
 					<div class="booking-date-filter" role="group" aria-labelledby="booking-date-filter-label"><span id="booking-date-filter-label" class="booking-date-title">Booking Date</span><label><input type="checkbox" bind:checked={hasBookingDate} /><span>Ada</span></label></div>
 					<label><span>Area</span><select bind:value={selectedAreaId} onchange={() => void changeArea()}><option value="">Semua Area</option>{#each areaOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}</select></label>
 					<label><span>Region</span><select bind:value={selectedRegionId} disabled={!selectedAreaId} onchange={() => void changeRegion()}><option value="">Semua Region</option>{#each regionOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}</select></label>
@@ -1018,7 +1026,7 @@
 					{#if scopeOptionsError}<p class="scope-options-error" role="status">{scopeOptionsError}</p>{/if}
 					{#if ticketTypeOptionsError}<p class="scope-options-error" role="status">Daftar jenis ticket belum dapat dimuat; pilihan tersimpan dari URL tetap bisa digunakan.</p>{/if}
 					<button class="text-button" type="button" onclick={() => {
-						search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; reportedDateFrom = ''; reportedDateTo = ''; hasBookingDate = false; ownerGroup = ''; workzone = '';
+						search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; reportedDateFrom = ''; reportedDateTo = ''; hasBookingDate = false; compliance = ''; ownerGroup = ''; workzone = '';
 						selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = '';
 						void applyFilters();
 					}}>Hapus semua filter</button>
@@ -1102,7 +1110,7 @@
 			<section class="state-card empty-state">
 				<span class="empty-mark" aria-hidden="true">—</span>
 				<div><h2>Belum ada ticket pada tampilan ini</h2><p>Ubah filter atau cari incident untuk memeriksa ticket lain dalam cakupan Anda.</p></div>
-				<button class="text-button" type="button" onclick={() => { search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; reportedDateFrom = ''; reportedDateTo = ''; hasBookingDate = false; ownerGroup = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
+				<button class="text-button" type="button" onclick={() => { search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; reportedDateFrom = ''; reportedDateTo = ''; hasBookingDate = false; compliance = ''; ownerGroup = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
 			</section>
 		{:else}
 			<section class="table-panel" aria-label="Daftar ticket" aria-busy={loading}>
@@ -1130,7 +1138,7 @@
 									<td>{formatDate(ticket.reportedAt)}</td>
 									<td>{formatDate(ticket.displayedMaxTtrAt)}<small class="cell-subtitle">{maxTtrSourceLabel(ticket.displayedMaxTtrSource)}</small></td>
 									<td><span class:warning-text={currentCountdownState(ticket) === 'near'} class:danger-text={currentCountdownState(ticket) === 'over'}>{countdownLabel(currentCountdownState(ticket))}</span>{#if ticket.priorityCountdownAt}<small class="cell-subtitle">{countdownRemainingLabel(ticket.priorityCountdownAt)}</small>{/if}</td>
-									<td><span class:warning-text={ticket.ttrComplianceStatus === 'not_comply'}>{ticketComplianceLabel(ticket.ttrComplianceStatus)}</span>{#if ticket.manjaTtrComplianceStatus}<small class="cell-subtitle">MANJA: {ticketComplianceLabel(ticket.manjaTtrComplianceStatus)}</small>{/if}</td>
+									<td><span class:warning-text={ticket.compliance === 'not_comply'}>{ticketComplianceLabels[ticket.compliance] ?? 'Belum Dinilai'}</span></td>
 										<td class="age-cell">{formatTicketAge(ticket.reportedAt, ticket.lifecycle, ticket.resolvedAt, currentTimeMilliseconds)}{#if ticket.qualityFlags.length}<small class="cell-subtitle warning-text">Perlu pemeriksaan</small>{/if}</td>
 									{#if validationOnly}<td class="sqm-action-cell"><span class="validation-worklog" title={ticket.lastUpdatedWorkLog ?? undefined}>{ticket.lastUpdatedWorkLog?.trim() || 'Belum ada worklog dari NOSSA.'}</span></td>{:else if canManageSqmUpdate}<td class="sqm-action-cell">{#if ticket.lifecycle === 'open' && (ticket.operationalBucket === 'kpi_proactive' || ticket.operationalBucket === 'sqm_update')}<button class="sqm-action-button" class:sqm-clear-action={ticket.operationalBucket === 'sqm_update'} type="button" aria-label={`${ticket.operationalBucket === 'sqm_update' ? 'Batalkan' : 'Tandai'} SQM Update untuk ${ticket.incident}`} title={ticket.operationalBucket === 'sqm_update' ? 'Batalkan SQM Update' : 'Tandai SQM Update'} onclick={() => openSqmUpdateDialog(ticket)}>{#if ticket.operationalBucket === 'sqm_update'}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 8 8 8M16 8l-8 8" /></svg>{:else}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 11 3.8H4v7l9.6 9.6a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8Z" /><circle cx="7.5" cy="7.5" r="1" /></svg>{/if}</button>{:else}<span>—</span>{/if}</td>{/if}
 									{#if validationOnly}<td class="validation-note">Perlu pengecekan di Insera</td>{/if}
@@ -1263,7 +1271,8 @@
 							<div><dt>Sisa waktu</dt><dd>{countdownRemainingLabel(selectedTicket.priorityCountdownAt)}</dd></div>
 							<div><dt>Batas countdown</dt><dd>{formatDate(selectedTicket.priorityCountdownAt)}</dd></div>
 						</dl></section>
-						<section class="detail-section"><h3>Compliance Result</h3><dl>
+						<section class="detail-section"><h3>Compliance</h3><dl>
+							<div><dt>Hasil utama</dt><dd>{ticketComplianceLabels[selectedTicket.compliance] ?? 'Belum Dinilai'}</dd></div>
 							<div><dt>Compliance TTR</dt><dd><span class:warning-text={selectedTicket.ttrComplianceStatus === 'not_comply'}>{ticketComplianceLabel(selectedTicket.ttrComplianceStatus)}</span></dd></div>
 							<div><dt>Compliance MANJA</dt><dd><span class:warning-text={selectedTicket.manjaTtrComplianceStatus === 'not_comply'}>{ticketComplianceLabel(selectedTicket.manjaTtrComplianceStatus)}</span></dd></div>
 						</dl></section>

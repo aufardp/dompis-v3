@@ -23,24 +23,16 @@ function normalizeText(value: unknown): string | null {
 	return normalizedValue.length > 0 ? normalizedValue : null;
 }
 
+export const b2cComplianceThresholds = {
+	HVC_DIAMOND: 3, DIAMOND: 3,
+	HVC_PLATINUM: 6, PLATINUM: 6,
+	HVC_GOLD: 12, GOLD: 12,
+	REGULER: 24, REGULAR: 24
+} as const;
+
 export function resolveB2cComplianceThresholdHours(customerType: unknown): 3 | 6 | 12 | 24 | null {
-	const normalizedCustomerType = normalizeText(customerType)?.replace(/[\s-]+/g, '_') ?? null;
-	switch (normalizedCustomerType) {
-		case 'HVC_DIAMOND':
-		case 'DIAMOND':
-			return 3;
-		case 'HVC_PLATINUM':
-		case 'PLATINUM':
-			return 6;
-		case 'HVC_GOLD':
-		case 'GOLD':
-			return 12;
-		case 'REGULER':
-		case 'REGULAR':
-			return 24;
-		default:
-			return null;
-	}
+	const key = normalizeText(customerType)?.replace(/[\s-]+/g, '_') ?? '';
+	return Object.hasOwn(b2cComplianceThresholds, key) ? b2cComplianceThresholds[key as keyof typeof b2cComplianceThresholds] : null;
 }
 
 /** Evaluate only the approved B2C compliance path; other ticket families return null. */
