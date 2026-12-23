@@ -4,6 +4,7 @@
 	import HistoricalScanPanel from './HistoricalScanPanel.svelte';
 	import IncidentFocusPanel from './IncidentFocusPanel.svelte';
 	import { onDestroy, onMount } from 'svelte';
+	import { page } from '$app/state';
 
 	type LatestRun = {
 		id: string;
@@ -138,7 +139,23 @@
 	let isLoading = $state(true);
 	let isSaving = $state(false);
 	let hasPermission = $state(false);
+	const tabs = [
+		{ id: 'ringkasan', label: 'Ringkasan' },
+		{ id: 'polling', label: 'Polling' },
+		{ id: 'incident', label: 'Tarik Incident' },
+		{ id: 'pemeriksaan', label: 'Pemeriksaan Tiket' },
+		{ id: 'notifikasi', label: 'Notifikasi' },
+		{ id: 'riwayat', label: 'Riwayat' }
+	] as const;
+
+	let activeTab = $derived(tabs.find((tab) => tab.id === page.url.searchParams.get('tab'))?.id ?? 'ringkasan');
 	let status = $state<SyncControlResponse | null>(null);
+	const activityPageSize = 10;
+	let activityPage = $state(1);
+	let activityPageCount = $derived(Math.max(1, Math.ceil((status?.recentRuns.length ?? 0) / activityPageSize)));
+	let visibleActivityPage = $derived(Math.min(activityPage, activityPageCount));
+	let activityStart = $derived((visibleActivityPage - 1) * activityPageSize);
+	let visibleRuns = $derived(status?.recentRuns.slice(activityStart, activityStart + activityPageSize) ?? []);
 	let pageMessage = $state('');
 	let messageTone = $state<'success' | 'error' | 'neutral'>('neutral');
 	let requestedRate = $state('20');
@@ -454,7 +471,7 @@
 
 <main class="sync-page">
 	<section class="page-heading">
-		<div><h1>Sinkronisasi NOSSA</h1><p>Atur polling ticket dan pantau siklus sinkronisasi terbaru.</p></div>
+		<div><h1>Sinkronisasi NOSSA</h1><p>Kelola polling, pemeriksaan tiket, dan notifikasi NOSSA.</p></div>
 		<button class="refresh-button" type="button" onclick={() => void Promise.all([loadControl(), loadAlerts(), loadReconciliation(), loadHistorical()])} disabled={isLoading || isSaving} aria-label="Muat ulang status">Muat ulang</button>
 	</section>
 
@@ -470,213 +487,244 @@
 			</div>
 			<div class="status-meta"><strong>{status.control.pollingEnabled ? 'Polling aktif' : 'Polling dijeda'}</strong><span>Revisi konfigurasi <strong>{status.control.revision}</strong></span><span>Diubah {formatTimestamp(status.control.updatedAt)}</span></div>
 		</section>
-		<section class="panel alert-panel" aria-labelledby="gate-heading">
-			<div class="panel-heading">
-				<div>
-					<h2 id="gate-heading">{authGatePaused === true ? 'Autentikasi NOSSA ditolak' : circuitCoolingDown ? 'Menunggu jeda request NOSSA' : authGatePaused === false ? 'Gate NOSSA terbuka' : 'Status gate belum dapat dipastikan'}</h2>
-					{#if authGatePaused === true}
-						<p>Worker menahan request setelah NOSSA membalas 401. Periksa kredensial pada server worker sebelum membuka gate.</p>
-					{:else if circuitCoolingDown}
-						<p>Worker menunggu hingga {formatTimestamp(circuitUntil)} sebelum mencoba lagi.</p>
-					{:else if authGatePaused === false && authRecovery}
-						<p>Gate dibuka {formatTimestamp(authRecovery.openedAt)}. {authRecovery.open && authRecovery.closed ? 'Polling open dan closed telah berhasil.' : status.control.pollingEnabled ? 'Menunggu hasil polling baru.' : 'Polling dijeda.'}</p>
-					{/if}
-				</div>
-			</div>
-			{#if recoveryMessage}<p class="message" role="status">{recoveryMessage}</p>{/if}
-			{#if authGatePaused === true}
-				<form class="recover-form" onsubmit={(event) => { event.preventDefault(); void recoverAuthGate(); }}>
-					<label class="toggle-row"><input type="checkbox" bind:checked={confirmGateRecovery} /><span>Kredensial NOSSA pada worker sudah diperiksa.</span></label>
-					<label for="recover-password">Password superadmin<input id="recover-password" bind:value={recoverPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label>
-					<button class="danger-button" type="submit" disabled={alertBusy || !recoverPassword || !confirmGateRecovery}>{alertBusy ? 'Memulihkan…' : 'Buka kembali gate NOSSA'}</button>
-				</form>
-			{:else if authGatePaused === false && !status.control.pollingEnabled && status.worker.connected}
-				<a class="quiet-button" href="#polling-heading" onclick={beginResume}>Lanjutkan polling</a>
-			{/if}
-			<div class="runtime-grid">
-				{#each pollingStreams as stream (stream)}
-					<div class="runtime-stat">
-						<span>Tiket {stream}</span>
-						<strong>{formatTimestamp(status.latestRuns[stream]?.lastSuccessfulAt ?? null)}</strong>
-						<small>Polling terakhir berhasil</small>
-						{#if authGatePaused === false && authRecovery}
-							<small>{authRecovery[stream] ? 'Berhasil setelah gate dibuka' : 'Menunggu verifikasi setelah gate dibuka'}</small>
+		<nav class="sync-tabs" aria-label="Bagian sinkronisasi">
+			{#each tabs as tab (tab.id)}
+				<a href={tab.id === 'ringkasan' ? '/admin/sync' : `?tab=${tab.id}`}
+					aria-current={activeTab === tab.id ? 'page' : undefined}>{tab.label}</a>
+			{/each}
+		</nav>
+
+		<div hidden={activeTab !== 'ringkasan'}>
+			<section class="panel alert-panel" aria-labelledby="gate-heading">
+				<div class="panel-heading">
+					<div>
+						<h2 id="gate-heading">{authGatePaused === true ? 'Autentikasi NOSSA ditolak' : circuitCoolingDown ? 'Menunggu jeda request NOSSA' : authGatePaused === false ? 'Gate NOSSA terbuka' : 'Status gate belum dapat dipastikan'}</h2>
+						{#if authGatePaused === true}
+							<p>Worker menahan request setelah NOSSA membalas 401. Periksa kredensial pada server worker sebelum membuka gate.</p>
+						{:else if circuitCoolingDown}
+							<p>Worker menunggu hingga {formatTimestamp(circuitUntil)} sebelum mencoba lagi.</p>
+						{:else if authGatePaused === false && authRecovery}
+							<p>Gate dibuka {formatTimestamp(authRecovery.openedAt)}. {authRecovery.open && authRecovery.closed ? 'Polling open dan closed telah berhasil.' : status.control.pollingEnabled ? 'Menunggu hasil polling baru.' : 'Polling dijeda.'}</p>
 						{/if}
 					</div>
-				{/each}
-			</div>
-		</section>
-		<section class="panel alert-panel" aria-labelledby="monitor-heading">
-			<div class="panel-heading"><div><h2 id="monitor-heading">Server dan pemantauan eksternal</h2>
-			<p>Heartbeat worker {status.worker.connected ? 'diterima' : 'tidak terdeteksi'}. Kepemilikan proses diperiksa saat deploy.</p></div></div>
-			<details><summary>Panduan pemeriksaan server</summary>
-				<p>Operator server memeriksa unit API, unit worker, dan listener API dengan skrip <code>ops/check-sync-host.sh</code>.</p>
-			</details>
-			<details><summary>Panduan monitor eksternal</summary>
-				<p>Jalankan <code>ops/check-public-health.sh</code> dari server pemantau terpisah. Atur notifikasi gagal dan pulih pada layanan monitor.</p>
-			</details>
-		</section>
-		<section class="panel runtime-panel" aria-labelledby="runtime-heading">
-			<div class="panel-heading"><div><h2 id="runtime-heading">Kondisi runtime · 24 jam</h2><p>Agregat aktivitas worker dan waktu yang digunakan. Data diperbarui otomatis tiap 15 detik.</p></div><span class="runtime-updated">Snapshot {formatTimestamp(status.asOf)}</span></div>
-			<div class="runtime-grid">
-				<div class="runtime-stat"><span>Run</span><strong>{status.summary24h.runs}</strong><small>{status.summary24h.partialRuns} parsial · {status.summary24h.failedRuns} gagal</small></div>
-				<div class="runtime-stat"><span>Ticket berubah</span><strong>+{formatCount(status.summary24h.inserted)} / ~{formatCount(status.summary24h.updated)}</strong><small>baru / diperbarui</small></div>
-				<div class="runtime-stat"><span>Request upstream</span><strong>{status.summary24h.upstreamAttempts}</strong><small>{status.summary24h.http429} rate limit · {status.summary24h.httpNetworkErrors + status.summary24h.httpServerErrors} gangguan</small></div>
-				<div class="runtime-stat"><span>Waktu kumulatif</span><strong>{formatMsTotal(status.summary24h.httpResponseMs)}</strong><small>respons provider · gate DB {formatMsTotal(status.summary24h.gateDatabaseMs)}</small></div>
-			</div>
-			<div class="worker-runtime"><span>Worker</span><strong>RSS {formatBytesMb(status.worker.workerRssMb)}</strong><span>Heap {formatBytesMb(status.worker.workerHeapUsedMb)}</span><span>External {formatBytesMb(status.worker.workerExternalMb)}</span><span>Uptime {formatDuration((status.worker.workerUptimeSeconds ?? 0) * 1000)}</span></div>
-		</section>
-
-		<IncidentFocusPanel pollingEnabled={status.control.pollingEnabled} workerConnected={status.worker.connected}
-			authGatePaused={authGatePaused} circuitUntil={circuitUntil} />
-
-		<section class="panel alert-panel" aria-labelledby="reconciliation-heading">
-			<div class="panel-heading"><div><h2 id="reconciliation-heading">Rekonsiliasi tiket NOSSA</h2>
-				<p>Worker memeriksa ulang tiket yang dipantau sampai sumber mengonfirmasi status CLOSED.</p></div>
-				{#if reconciliation}<span class="run-state" class:run-success={reconciliation.enabled} class:run-warning={!reconciliation.enabled}>{reconciliation.enabled ? 'Aktif' : 'Dijeda'}</span>{/if}
-			</div>
-			{#if reconciliation}
-				<div class="alert-history">
-					<ul>
-						<li><strong>{formatCount(String(reconciliation.due))} tiket jatuh tempo</strong><span>{formatCount(String(reconciliation.unverified))} tiket belum pernah diverifikasi dalam antrean ini</span></li>
-						<li><strong>Jatuh tempo tertua {formatTimestamp(reconciliation.oldestDueAt)}</strong><span>{formatCount(String(reconciliation.completedLastDay))} tiket terkonfirmasi CLOSED dalam 24 jam terakhir</span></li>
-						<li><strong>Verifikasi tertua {formatTimestamp(reconciliation.oldestVerifiedAt)}</strong><span>{formatCount(String(reconciliation.verifiedLastHour))} tiket aktif tersentuh polling atau rekonsiliasi dalam satu jam terakhir</span></li>
-						<li><strong>Rekonsiliasi targeted {formatCount(String(reconciliation.reconciledLastHour))} tiket/jam</strong><span>{formatCount(String(reconciliation.completedLastHour))} tiket terkonfirmasi CLOSED dalam satu jam · {formatCount(String(reconciliation.completed))} selesai total</span></li>
-						{#if reconciliation.enabled && reconciliation.seedComplete && reconciliation.due > 0 && reconciliation.reconciledLastHour > 0}
-							<li><strong>Proyeksi antrean {formatReconciliationEstimate(reconciliation.due / reconciliation.reconciledLastHour)}</strong><span>Estimasi dari exact lookup satu jam terakhir; polling rutin juga dapat mengurangi antrean</span></li>
-						{/if}
-						{#each reconciliation.deferred.slice(0, 3) as item (item.reason)}
-							<li><strong>{reconciliationReason(item.reason)}</strong><span>{formatCount(String(item.count))} tiket menunggu pemeriksaan ulang</span></li>
-						{/each}
-					</ul>
-					{#if reconciliation.deferred.length > 3}
-					<details>
-						<summary>Alasan penundaan lainnya</summary>
-						<ul>{#each reconciliation.deferred.slice(3) as item (item.reason)}
-							<li>{reconciliationReason(item.reason)} · {formatCount(String(item.count))} tiket</li>
-						{/each}</ul>
-					</details>
-				{/if}
-				{#if reconciliation.enabled && !reconciliation.seedComplete}<p>Worker sedang mendaftarkan tiket yang sudah ada.</p>{/if}
-					{#if reconciliation.gaps.length}
-						<h3>Pemulihan rentang perubahan</h3>
-						<ul>
-							{#each reconciliation.gaps as gap (`${gap.stream}-${gap.endAt}`)}
-								<li><strong>{gap.stream === 'open' ? 'Open' : 'Closed'} · {formatTimestamp(gap.startAt)} – {formatTimestamp(gap.endAt)}</strong>
-									<span>{recoveryState(gap.state)} · {Date.parse(gap.cursorAt) < Date.parse(gap.endAt) ? `Posisi pindai ${formatTimestamp(gap.cursorAt)}` : 'Pemindaian selesai'} · {gap.unresolved} subrentang perlu verifikasi{gap.lastRunId ? ` · run ${gap.lastRunId}` : ''}</span></li>
-							{/each}
-						</ul>
-					{/if}
 				</div>
-				<form class="alert-settings-form" onsubmit={toggleReconciliation}>
-					<label>Konfirmasi password superadmin<input type="password" autocomplete="current-password" bind:value={reconciliationPassword} required maxlength="1024" /></label>
-					<button class="primary-button" type="submit" disabled={reconciliationBusy || !reconciliationPassword}>{reconciliation.enabled ? 'Jeda rekonsiliasi' : 'Aktifkan rekonsiliasi'}</button>
-				</form>
-			{/if}
-			{#if reconciliationMessage}<p role="status">{reconciliationMessage}</p>{/if}
-		</section>
-
-		<HistoricalScanPanel snapshot={historicalSnapshot} unavailable={historicalUnavailable} submit={submitHistorical} />
-		<section class="panel alert-panel" aria-labelledby="alert-heading">
-			<div class="panel-heading"><div><h2 id="alert-heading">Monitoring dan alert Telegram</h2><p>Watchdog pada proses API tetap memeriksa worker saat proses worker berhenti. Pemeriksaan berjalan setiap 30 detik.</p></div><span class:run-success={alertSettings.enabled && telegramConfigured} class:run-warning={!alertSettings.enabled || !telegramConfigured} class="run-state">{alertSettings.enabled && telegramConfigured ? 'Alert aktif' : 'Belum aktif'}</span></div>
-			{#if alertMessage}<p class:message-error={alertTone === 'error'} class:message-success={alertTone === 'success'} class="message" role={alertTone === 'error' ? 'alert' : 'status'}>{alertMessage}</p>{/if}
-			<div class="alert-config-state"><span>Token bot</span><strong>{tokenLabel}</strong><small>Token tidak disimpan di database dan tidak ditampilkan di browser. Gunakan bot DOMPIS yang sama dengan V2.</small></div>
-			<form class="alert-settings-form" oninput={() => { editingAlerts = true; }} onsubmit={saveAlertSettings}>
-				<label class="toggle-row"><input type="checkbox" bind:checked={alertSettings.enabled} /><span><strong>Aktifkan notifikasi Telegram</strong><small>Alert baru, pengingat berkala, dan notifikasi saat kondisi pulih.</small></span></label>
-				<div class="alert-fields">
-					<label for="alert-chat">Chat ID Telegram<input id="alert-chat" bind:value={alertSettings.telegramChatId} maxlength="128" autocomplete="off" placeholder="Contoh: -100… atau ID pengguna" /></label>
-					<label for="open-stale">Open dianggap terlambat (menit)<input id="open-stale" bind:value={alertSettings.openStaleMinutes} type="number" min="4" max="1440" step="1" /></label>
-					<label for="closed-stale">Closed dianggap terlambat (menit)<input id="closed-stale" bind:value={alertSettings.closedStaleMinutes} type="number" min="5" max="1440" step="1" /></label>
-					<label for="worker-stale">Heartbeat worker terlambat (detik)<input id="worker-stale" bind:value={alertSettings.workerStaleSeconds} type="number" min="45" max="3600" step="1" /></label>
-					<label for="repeat-alert">Pengingat ulang (menit)<input id="repeat-alert" bind:value={alertSettings.repeatMinutes} type="number" min="5" max="1440" step="1" /></label>
-				</div>
-				<label for="alert-password">Konfirmasi password superadmin<input id="alert-password" bind:value={alertPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label>
-				<div class="form-actions"><button class="primary-button" type="submit" disabled={alertBusy || !alertPassword}>{alertBusy ? 'Menyimpan…' : 'Simpan pengaturan alert'}</button><button class="secondary-button" type="button" onclick={sendTestAlert} disabled={alertBusy || !telegramConfigured || !alertSettings.telegramChatId}>Kirim pesan uji</button></div>
-			</form>
-			<div class="alert-history"><h3>Status setiap kondisi</h3><ul>{#each ['worker_missing', 'auth_paused', 'open_stale', 'closed_stale', 'reconciliation_stale'] as key (key)}{@const item = alertState(key)}<li><strong>{alertLabel(key)} · {item?.active ? 'Aktif' : 'Normal'}</strong><span>{item?.active ? `Sejak ${formatTimestamp(item.firstDetectedAt)}` : 'Tidak ada kondisi alarm aktif'} · delivery terakhir {formatTimestamp(item?.lastNotifiedAt ?? null)}</span>{#if item?.lastDeliveryErrorCode}<small>Delivery terakhir gagal: {item.lastDeliveryErrorCode}</small>{/if}</li>{/each}</ul></div>
-			<p class="fine-print">Alert keterlambatan polling hanya berlaku ketika polling aktif. Alert gate dan heartbeat tetap diperiksa saat polling dijeda. Jika API/server ikut mati, diperlukan monitor eksternal.</p>
-		</section>
-
-		<section class="panel inventory-panel" aria-labelledby="inventory-heading">
-			<div class="panel-heading"><div><h2 id="inventory-heading">Inventory ticket open lama</h2><p>Pemeriksaan bertahap tiket open dengan rentang historis 90 hari.</p></div>
-				{#if !status.inventory}<span class="inventory-state">Belum dimulai</span>{:else if status.inventory.nextCycleAt && status.inventory.nextCycleAt * 1000 > Date.now()}<span class="inventory-state">Menunggu jadwal berikutnya</span>{:else}<span class="inventory-state">Siklus berjalan</span>{/if}
-			</div>
-			{#if status.inventory}
-				<div class="inventory-grid"><div><span>Hasil siklus terakhir</span><strong>{status.inventory.lastCycleWindowsCompleted ?? '—'} jendela selesai</strong><small>{status.inventory.lastCycleUnresolvedWindows ?? 0} jendela perlu dicoba ulang</small></div>
-					<div><span>Posisi siklus aktif</span><strong>{status.inventory.windowsCompleted ?? 0} jendela selesai</strong><small>Mulai {status.inventory.cycleStartedAt ? formatTimestamp(new Date(status.inventory.cycleStartedAt * 1000).toISOString()) : '—'}</small></div>
-					<div><span>Jadwal / jeda retry</span><strong>{status.inventory.nextCycleAt ? formatTimestamp(new Date(status.inventory.nextCycleAt * 1000).toISOString()) : 'Belum dijadwalkan'}</strong><small>{status.inventory.retryAfter ? `Retry setelah ${formatTimestamp(new Date(status.inventory.retryAfter * 1000).toISOString())}` : 'Tidak ada retry tertunda'}</small></div>
-				</div>
-			{:else}<p class="empty-run">Belum ada checkpoint inventory. Data akan tampil setelah worker menjalankan siklus inventory.</p>{/if}
-		</section>
-
-		<div class="control-grid">
-			<section class="panel polling-panel" aria-labelledby="polling-heading">
-				<div class="panel-heading"><div><h2 id="polling-heading">Polling</h2><p>Jadwal sinkronisasi yang berjalan saat worker terhubung.</p></div></div>
-				<dl class="cadence-list"><div><dt>Ticket open</dt><dd>Setiap {status.cadenceMinutes.open} menit</dd></div><div><dt>Ticket closed</dt><dd>Setiap {status.cadenceMinutes.closed} menit</dd></div></dl>
-				{#if status.control.pollingEnabled}
-					<button class="danger-button" type="button" onclick={pausePolling} disabled={isSaving}>{isSaving ? 'Menyimpan…' : 'Jeda polling'}</button>
-				{:else if resumeConfirmation}
-					<form class="resume-form" onsubmit={confirmResume}>
-						<label for="resume-password">Konfirmasi password superadmin</label>
-						<input id="resume-password" bind:value={currentPassword} type="password" autocomplete="current-password" required maxlength="1024" />
-						<div class="form-actions"><button class="primary-button" type="submit" disabled={isSaving || !currentPassword}>{isSaving ? 'Menyimpan…' : 'Konfirmasi lanjutkan'}</button><button class="quiet-button" type="button" onclick={() => { resumeConfirmation = false; currentPassword = ''; }}>Batal</button></div>
+				{#if recoveryMessage}<p class="message" role="status">{recoveryMessage}</p>{/if}
+				{#if authGatePaused === true}
+					<form class="recover-form" onsubmit={(event) => { event.preventDefault(); void recoverAuthGate(); }}>
+						<label class="toggle-row"><input type="checkbox" bind:checked={confirmGateRecovery} /><span>Kredensial NOSSA pada worker sudah diperiksa.</span></label>
+						<label for="recover-password">Password superadmin<input id="recover-password" bind:value={recoverPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label>
+						<button class="danger-button" type="submit" disabled={alertBusy || !recoverPassword || !confirmGateRecovery}>{alertBusy ? 'Memulihkan…' : 'Buka kembali gate NOSSA'}</button>
 					</form>
-				{:else}
-					<button class="primary-button" type="button" onclick={beginResume} disabled={!status.worker.connected || authGatePaused === true}>Lanjutkan polling</button>
-					{#if !status.worker.connected}<p class="fine-print">Worker harus terhubung sebelum polling dapat dilanjutkan.</p>{/if}
+				{:else if authGatePaused === false && !status.control.pollingEnabled && status.worker.connected}
+					<a class="quiet-button" href="?tab=polling#polling-heading" onclick={beginResume}>Lanjutkan polling</a>
 				{/if}
-				{#if authGatePaused === true}<p class="fine-print">Buka kembali gate NOSSA untuk mengirim request baru.</p>{/if}
-				<p class="fine-print">Pause menghentikan request berikutnya setelah request yang sedang berjalan selesai. Systemd tetap mengelola proses worker.</p>
+				<div class="runtime-grid">
+					{#each pollingStreams as stream (stream)}
+						<div class="runtime-stat">
+							<span>Tiket {stream}</span>
+							<strong>{formatTimestamp(status.latestRuns[stream]?.lastSuccessfulAt ?? null)}</strong>
+							<small>Polling terakhir berhasil</small>
+							{#if authGatePaused === false && authRecovery}
+								<small>{authRecovery[stream] ? 'Berhasil setelah gate dibuka' : 'Menunggu verifikasi setelah gate dibuka'}</small>
+							{/if}
+						</div>
+					{/each}
+				</div>
 			</section>
 
-			<section class="panel rate-panel" aria-labelledby="rate-heading">
-				<div class="panel-heading"><div><h2 id="rate-heading">Batas request</h2><p>Batas bersama untuk request ke provider NOSSA.</p></div></div>
-				<form class="rate-form" onsubmit={saveRate}>
-					<label for="request-rate">Request per menit</label>
-					<div class="rate-input-row"><input id="request-rate" bind:value={requestedRate} type="number" min="1" max={nossaManagedRequestLimit} step="1" inputmode="numeric" required /><span>request/menit</span><button class="secondary-button" type="submit" disabled={isSaving || Number(requestedRate) === status.control.requestsPerMinute}>{isSaving ? 'Menyimpan…' : 'Simpan'}</button></div>
-					<p class="fine-print">Batas efektif {effectiveNossaRequestLimit(status.control.requestsPerMinute)} request/menit. Polling Open dan Closed didahulukan. Pekerjaan latar memakai slot tersisa, maksimal {nossaBackgroundRequestLimit} request/menit.</p>
-					{#if status.summary24h.pollingAttempts !== undefined && status.summary24h.backgroundAttempts !== undefined}
-						<p class="fine-print">24 jam terakhir · {formatCount(String(status.summary24h.pollingAttempts))} request polling · {formatCount(String(status.summary24h.backgroundAttempts))} request latar.</p>
-					{/if}
-					{#if authGatePaused === true}
-						<p class="fine-print">Request ditahan sampai gate autentikasi dibuka.</p>
-					{:else if !status.control.pollingEnabled}
-						<p class="fine-print">Polling dan request latar sedang dijeda.</p>
-					{:else if status.latestRuns.open?.status === 'running' || status.latestRuns.closed?.status === 'running'}
-						<p class="fine-print">Pekerjaan latar menunggu polling yang sedang berjalan.</p>
-					{:else if [status.latestRuns.open, status.latestRuns.closed].some((run) => run?.errorCode === 'rate_limited' || run?.errorCode === 'circuit_open')}
-						<p class="fine-print">Polling terakhir tertahan oleh pembatas provider atau circuit breaker. Pekerjaan latar menunggu polling sehat kembali.</p>
-					{/if}
-				</form>
+			<section class="panel runtime-panel" aria-labelledby="runtime-heading">
+				<div class="panel-heading"><div><h2 id="runtime-heading">Kondisi runtime · 24 jam</h2><p>Agregat aktivitas worker dan waktu yang digunakan. Data diperbarui otomatis tiap 15 detik.</p></div><span class="runtime-updated">Snapshot {formatTimestamp(status.asOf)}</span></div>
+				<div class="runtime-grid">
+					<div class="runtime-stat"><span>Run</span><strong>{status.summary24h.runs}</strong><small>{status.summary24h.partialRuns} parsial · {status.summary24h.failedRuns} gagal</small></div>
+					<div class="runtime-stat"><span>Ticket berubah</span><strong>+{formatCount(status.summary24h.inserted)} / ~{formatCount(status.summary24h.updated)}</strong><small>baru / diperbarui</small></div>
+					<div class="runtime-stat"><span>Request upstream</span><strong>{status.summary24h.upstreamAttempts}</strong><small>{status.summary24h.http429} rate limit · {status.summary24h.httpNetworkErrors + status.summary24h.httpServerErrors} gangguan</small></div>
+					<div class="runtime-stat"><span>Waktu kumulatif</span><strong>{formatMsTotal(status.summary24h.httpResponseMs)}</strong><small>respons provider · gate DB {formatMsTotal(status.summary24h.gateDatabaseMs)}</small></div>
+				</div>
+				<div class="worker-runtime"><span>Worker</span><strong>RSS {formatBytesMb(status.worker.workerRssMb)}</strong><span>Heap {formatBytesMb(status.worker.workerHeapUsedMb)}</span><span>External {formatBytesMb(status.worker.workerExternalMb)}</span><span>Uptime {formatDuration((status.worker.workerUptimeSeconds ?? 0) * 1000)}</span></div>
 			</section>
 		</div>
 
-		<section class="panel runs-panel" aria-labelledby="runs-heading">
-			<div class="panel-heading runs-heading"><div><h2 id="runs-heading">Siklus terbaru</h2><p>Ringkasan per stream; data ticket dan payload provider tidak ditampilkan.</p></div><span class="best-effort">Sinkronisasi best-effort</span></div>
-			<div class="run-grid">
-				{#each [{ key: 'open', label: 'Ticket open', run: status.latestRuns.open }, { key: 'closed', label: 'Ticket closed', run: status.latestRuns.closed }] as item (item.key)}
-					<article class="run-section">
-						<div class="run-title"><h3>{item.label}</h3>{#if item.run}<span class:run-success={item.run.status === 'succeeded'} class:run-warning={item.run.status === 'partial' || item.run.status === 'running'} class:run-error={item.run.status === 'failed'} class="run-state">{runLabel(item.run.status)}</span>{/if}</div>
-						{#if item.run}
-							<p class="run-time">Mulai {formatTimestamp(item.run.startedAt)}{#if item.run.finishedAt} · selesai {formatTimestamp(item.run.finishedAt)}{/if}</p>
-							<p class="run-freshness" class:run-stale={item.run.freshness === 'stale'}>{item.run.freshness === 'stale' ? 'Siklus terlambat' : 'Siklus terkini'} · terakhir sukses {formatTimestamp(item.run.lastSuccessfulAt)}</p>
-							<dl class="run-metrics"><div><dt>Halaman</dt><dd>{item.run.pages}</dd></div><div><dt>Diambil</dt><dd>{formatCount(item.run.fetched)}</dd></div><div><dt>Ditambahkan</dt><dd>{formatCount(item.run.inserted)}</dd></div><div><dt>Diubah</dt><dd>{formatCount(item.run.updated)}</dd></div><div><dt>Tetap</dt><dd>{formatCount(item.run.unchanged)}</dd></div><div><dt>Ditolak</dt><dd>{formatCount(item.run.rejected)}</dd></div></dl>
-							{#if item.run.errorCode}<p class="run-error-code">Kode: {item.run.errorCode}</p>{/if}
-						{:else}<p class="empty-run">Belum ada siklus tersimpan.</p>{/if}
-					</article>
-				{/each}
-			</div>
-			<p class="coverage-note">Status sukses menunjukkan siklus selesai, bukan jaminan bahwa seluruh data provider telah tercakup.</p>
-		</section>
+		<div hidden={activeTab !== 'polling'}>
+			<div class="control-grid">
+				<section class="panel polling-panel" aria-labelledby="polling-heading">
+					<div class="panel-heading"><div><h2 id="polling-heading">Polling</h2><p>Jadwal sinkronisasi yang berjalan saat worker terhubung.</p></div></div>
+					<dl class="cadence-list"><div><dt>Ticket open</dt><dd>Setiap {status.cadenceMinutes.open} menit</dd></div><div><dt>Ticket closed</dt><dd>Setiap {status.cadenceMinutes.closed} menit</dd></div></dl>
+					{#if status.control.pollingEnabled}
+						<button class="danger-button" type="button" onclick={pausePolling} disabled={isSaving}>{isSaving ? 'Menyimpan…' : 'Jeda polling'}</button>
+					{:else if resumeConfirmation}
+						<form class="resume-form" onsubmit={confirmResume}>
+							<label for="resume-password">Konfirmasi password superadmin</label>
+							<input id="resume-password" bind:value={currentPassword} type="password" autocomplete="current-password" required maxlength="1024" />
+							<div class="form-actions"><button class="primary-button" type="submit" disabled={isSaving || !currentPassword}>{isSaving ? 'Menyimpan…' : 'Konfirmasi lanjutkan'}</button><button class="quiet-button" type="button" onclick={() => { resumeConfirmation = false; currentPassword = ''; }}>Batal</button></div>
+						</form>
+					{:else}
+						<button class="primary-button" type="button" onclick={beginResume} disabled={!status.worker.connected || authGatePaused === true}>Lanjutkan polling</button>
+						{#if !status.worker.connected}<p class="fine-print">Worker harus terhubung sebelum polling dapat dilanjutkan.</p>{/if}
+					{/if}
+					{#if authGatePaused === true}<p class="fine-print">Pulihkan gate NOSSA di <a href="?tab=ringkasan#gate-heading">Ringkasan</a> untuk mengirim request baru.</p>{/if}
+					<p class="fine-print">Pause menghentikan request berikutnya setelah request yang sedang berjalan selesai. Systemd tetap mengelola proses worker.</p>
+				</section>
 
-		<section class="panel activity-panel" aria-labelledby="activity-heading">
-			<div class="panel-heading"><div><h2 id="activity-heading">Aktivitas sinkronisasi</h2><p>50 run terakhir, termasuk polling, review tiket, dan inventory open.</p></div><span class="runtime-updated">{status.recentRuns.length} aktivitas</span></div>
-			<div class="activity-table-wrap"><table class="activity-table"><thead><tr><th>Mulai</th><th>Jenis</th><th>Status</th><th>Durasi</th><th>Diambil</th><th>Baru / diubah</th><th>Request</th><th>Respons avg / max</th><th>Gate avg / max</th></tr></thead><tbody>
-				{#each status.recentRuns as run (run.id)}
-					<tr><td>{formatTimestamp(run.startedAt)}</td><td>{streamLabel(run.stream)}<small>{originLabel(run.origin)}</small></td><td><span class:run-success={run.status === 'succeeded'} class:run-warning={run.status === 'partial' || run.status === 'running'} class:run-error={run.status === 'failed'} class="run-state">{runLabel(run.status)}</span></td><td>{formatDuration(run.durationMs)}</td><td>{formatCount(run.fetched)}</td><td>+{formatCount(run.inserted)} / ~{formatCount(run.updated)}</td><td>{run.upstreamAttempts}<small>{run.http429}× 429 · {run.httpNetworkErrors + run.httpServerErrors} error</small></td><td>{run.upstreamAttempts ? formatDuration(Number(run.httpResponseMs) / run.upstreamAttempts) : '—'} / {formatDuration(run.httpResponseMaxMs)}</td><td>{run.upstreamAttempts ? formatDuration(Number(run.gateWaitMs) / run.upstreamAttempts) : '—'} / {formatDuration(run.gateWaitMaxMs)}</td></tr>
-				{:else}<tr><td colspan="9" class="empty-cell">Belum ada aktivitas sinkronisasi.</td></tr>{/each}
-			</tbody></table></div>
-		</section>
+				<section class="panel rate-panel" aria-labelledby="rate-heading">
+					<div class="panel-heading"><div><h2 id="rate-heading">Batas request</h2><p>Batas bersama untuk request ke provider NOSSA.</p></div></div>
+					<form class="rate-form" onsubmit={saveRate}>
+						<label for="request-rate">Request per menit</label>
+						<div class="rate-input-row"><input id="request-rate" bind:value={requestedRate} type="number" min="1" max={nossaManagedRequestLimit} step="1" inputmode="numeric" required /><span>request/menit</span><button class="secondary-button" type="submit" disabled={isSaving || Number(requestedRate) === status.control.requestsPerMinute}>{isSaving ? 'Menyimpan…' : 'Simpan'}</button></div>
+						<p class="fine-print">Batas efektif {effectiveNossaRequestLimit(status.control.requestsPerMinute)} request/menit. Polling Open dan Closed didahulukan. Pekerjaan latar memakai slot tersisa, maksimal {nossaBackgroundRequestLimit} request/menit.</p>
+						{#if status.summary24h.pollingAttempts !== undefined && status.summary24h.backgroundAttempts !== undefined}
+							<p class="fine-print">24 jam terakhir · {formatCount(String(status.summary24h.pollingAttempts))} request polling · {formatCount(String(status.summary24h.backgroundAttempts))} request latar.</p>
+						{/if}
+						{#if authGatePaused === true}
+							<p class="fine-print">Request ditahan sampai gate autentikasi dibuka.</p>
+						{:else if !status.control.pollingEnabled}
+							<p class="fine-print">Polling dan request latar sedang dijeda.</p>
+						{:else if status.latestRuns.open?.status === 'running' || status.latestRuns.closed?.status === 'running'}
+							<p class="fine-print">Pekerjaan latar menunggu polling yang sedang berjalan.</p>
+						{:else if [status.latestRuns.open, status.latestRuns.closed].some((run) => run?.errorCode === 'rate_limited' || run?.errorCode === 'circuit_open')}
+							<p class="fine-print">Polling terakhir tertahan oleh pembatas provider atau circuit breaker. Pekerjaan latar menunggu polling sehat kembali.</p>
+						{/if}
+					</form>
+				</section>
+			</div>
+
+			<section class="panel runs-panel" aria-labelledby="runs-heading">
+				<div class="panel-heading runs-heading"><div><h2 id="runs-heading">Siklus terbaru</h2><p>Ringkasan per stream; data ticket dan payload provider tidak ditampilkan.</p></div><span class="best-effort">Sinkronisasi best-effort</span></div>
+				<div class="run-grid">
+					{#each [{ key: 'open', label: 'Ticket open', run: status.latestRuns.open }, { key: 'closed', label: 'Ticket closed', run: status.latestRuns.closed }] as item (item.key)}
+						<article class="run-section">
+							<div class="run-title"><h3>{item.label}</h3>{#if item.run}<span class:run-success={item.run.status === 'succeeded'} class:run-warning={item.run.status === 'partial' || item.run.status === 'running'} class:run-error={item.run.status === 'failed'} class="run-state">{runLabel(item.run.status)}</span>{/if}</div>
+							{#if item.run}
+								<p class="run-time">Mulai {formatTimestamp(item.run.startedAt)}{#if item.run.finishedAt} · selesai {formatTimestamp(item.run.finishedAt)}{/if}</p>
+								<p class="run-freshness" class:run-stale={item.run.freshness === 'stale'}>{item.run.freshness === 'stale' ? 'Siklus terlambat' : 'Siklus terkini'} · terakhir sukses {formatTimestamp(item.run.lastSuccessfulAt)}</p>
+								<dl class="run-metrics"><div><dt>Halaman</dt><dd>{item.run.pages}</dd></div><div><dt>Diambil</dt><dd>{formatCount(item.run.fetched)}</dd></div><div><dt>Ditambahkan</dt><dd>{formatCount(item.run.inserted)}</dd></div><div><dt>Diubah</dt><dd>{formatCount(item.run.updated)}</dd></div><div><dt>Tetap</dt><dd>{formatCount(item.run.unchanged)}</dd></div><div><dt>Ditolak</dt><dd>{formatCount(item.run.rejected)}</dd></div></dl>
+								{#if item.run.errorCode}<p class="run-error-code">Kode: {item.run.errorCode}</p>{/if}
+							{:else}<p class="empty-run">Belum ada siklus tersimpan.</p>{/if}
+						</article>
+					{/each}
+				</div>
+				<p class="coverage-note">Status sukses menunjukkan siklus selesai, bukan jaminan bahwa seluruh data provider telah tercakup.</p>
+			</section>
+		</div>
+
+		<div hidden={activeTab !== 'incident'}>
+			<IncidentFocusPanel pollingEnabled={status.control.pollingEnabled} workerConnected={status.worker.connected}
+				authGatePaused={authGatePaused} circuitUntil={circuitUntil} />
+		</div>
+
+		<div hidden={activeTab !== 'pemeriksaan'}>
+			<section class="panel alert-panel" aria-labelledby="reconciliation-heading">
+				<div class="panel-heading"><div><h2 id="reconciliation-heading">Rekonsiliasi tiket NOSSA</h2>
+					<p>Worker memeriksa ulang tiket yang dipantau sampai sumber mengonfirmasi status CLOSED.</p></div>
+					{#if reconciliation}<span class="run-state" class:run-success={reconciliation.enabled} class:run-warning={!reconciliation.enabled}>{reconciliation.enabled ? 'Aktif' : 'Dijeda'}</span>{/if}
+				</div>
+				{#if reconciliation}
+					<div class="alert-history">
+						<ul>
+							<li><strong>{formatCount(String(reconciliation.due))} tiket jatuh tempo</strong><span>{formatCount(String(reconciliation.unverified))} tiket belum pernah diverifikasi dalam antrean ini</span></li>
+							<li><strong>Jatuh tempo tertua {formatTimestamp(reconciliation.oldestDueAt)}</strong><span>{formatCount(String(reconciliation.completedLastDay))} tiket terkonfirmasi CLOSED dalam 24 jam terakhir</span></li>
+							<li><strong>Verifikasi tertua {formatTimestamp(reconciliation.oldestVerifiedAt)}</strong><span>{formatCount(String(reconciliation.verifiedLastHour))} tiket aktif tersentuh polling atau rekonsiliasi dalam satu jam terakhir</span></li>
+							<li><strong>Rekonsiliasi targeted {formatCount(String(reconciliation.reconciledLastHour))} tiket/jam</strong><span>{formatCount(String(reconciliation.completedLastHour))} tiket terkonfirmasi CLOSED dalam satu jam · {formatCount(String(reconciliation.completed))} selesai total</span></li>
+							{#if reconciliation.enabled && reconciliation.seedComplete && reconciliation.due > 0 && reconciliation.reconciledLastHour > 0}
+								<li><strong>Proyeksi antrean {formatReconciliationEstimate(reconciliation.due / reconciliation.reconciledLastHour)}</strong><span>Estimasi dari exact lookup satu jam terakhir; polling rutin juga dapat mengurangi antrean</span></li>
+							{/if}
+							{#each reconciliation.deferred.slice(0, 3) as item (item.reason)}
+								<li><strong>{reconciliationReason(item.reason)}</strong><span>{formatCount(String(item.count))} tiket menunggu pemeriksaan ulang</span></li>
+							{/each}
+						</ul>
+						{#if reconciliation.deferred.length > 3}
+						<details>
+							<summary>Alasan penundaan lainnya</summary>
+							<ul>{#each reconciliation.deferred.slice(3) as item (item.reason)}
+								<li>{reconciliationReason(item.reason)} · {formatCount(String(item.count))} tiket</li>
+							{/each}</ul>
+						</details>
+					{/if}
+					{#if reconciliation.enabled && !reconciliation.seedComplete}<p>Worker sedang mendaftarkan tiket yang sudah ada.</p>{/if}
+						{#if reconciliation.gaps.length}
+							<h3>Pemulihan rentang perubahan</h3>
+							<ul>
+								{#each reconciliation.gaps as gap (`${gap.stream}-${gap.endAt}`)}
+									<li><strong>{gap.stream === 'open' ? 'Open' : 'Closed'} · {formatTimestamp(gap.startAt)} – {formatTimestamp(gap.endAt)}</strong>
+										<span>{recoveryState(gap.state)} · {Date.parse(gap.cursorAt) < Date.parse(gap.endAt) ? `Posisi pindai ${formatTimestamp(gap.cursorAt)}` : 'Pemindaian selesai'} · {gap.unresolved} subrentang perlu verifikasi{gap.lastRunId ? ` · run ${gap.lastRunId}` : ''}</span></li>
+								{/each}
+							</ul>
+						{/if}
+					</div>
+					<form class="alert-settings-form" onsubmit={toggleReconciliation}>
+						<label>Konfirmasi password superadmin<input type="password" autocomplete="current-password" bind:value={reconciliationPassword} required maxlength="1024" /></label>
+						<button class="primary-button" type="submit" disabled={reconciliationBusy || !reconciliationPassword}>{reconciliation.enabled ? 'Jeda rekonsiliasi' : 'Aktifkan rekonsiliasi'}</button>
+					</form>
+				{/if}
+				{#if reconciliationMessage}<p role="status">{reconciliationMessage}</p>{/if}
+			</section>
+
+			<HistoricalScanPanel snapshot={historicalSnapshot} unavailable={historicalUnavailable} submit={submitHistorical} />
+
+			<section class="panel inventory-panel" aria-labelledby="inventory-heading">
+				<div class="panel-heading"><div><h2 id="inventory-heading">Inventory ticket open lama</h2><p>Pemeriksaan bertahap tiket open dengan rentang historis 90 hari.</p></div>
+					{#if !status.inventory}<span class="inventory-state">Belum dimulai</span>{:else if status.inventory.nextCycleAt && status.inventory.nextCycleAt * 1000 > Date.now()}<span class="inventory-state">Menunggu jadwal berikutnya</span>{:else}<span class="inventory-state">Siklus berjalan</span>{/if}
+				</div>
+				{#if status.inventory}
+					<div class="inventory-grid"><div><span>Hasil siklus terakhir</span><strong>{status.inventory.lastCycleWindowsCompleted ?? '—'} jendela selesai</strong><small>{status.inventory.lastCycleUnresolvedWindows ?? 0} jendela perlu dicoba ulang</small></div>
+						<div><span>Posisi siklus aktif</span><strong>{status.inventory.windowsCompleted ?? 0} jendela selesai</strong><small>Mulai {status.inventory.cycleStartedAt ? formatTimestamp(new Date(status.inventory.cycleStartedAt * 1000).toISOString()) : '—'}</small></div>
+						<div><span>Jadwal / jeda retry</span><strong>{status.inventory.nextCycleAt ? formatTimestamp(new Date(status.inventory.nextCycleAt * 1000).toISOString()) : 'Belum dijadwalkan'}</strong><small>{status.inventory.retryAfter ? `Retry setelah ${formatTimestamp(new Date(status.inventory.retryAfter * 1000).toISOString())}` : 'Tidak ada retry tertunda'}</small></div>
+					</div>
+				{:else}<p class="empty-run">Belum ada checkpoint inventory. Data akan tampil setelah worker menjalankan siklus inventory.</p>{/if}
+			</section>
+		</div>
+
+		<div hidden={activeTab !== 'notifikasi'}>
+			<section class="panel alert-panel" aria-labelledby="alert-heading">
+				<div class="panel-heading"><div><h2 id="alert-heading">Monitoring dan alert Telegram</h2><p>Watchdog pada proses API tetap memeriksa worker saat proses worker berhenti. Pemeriksaan berjalan setiap 30 detik.</p></div><span class:run-success={alertSettings.enabled && telegramConfigured} class:run-warning={!alertSettings.enabled || !telegramConfigured} class="run-state">{alertSettings.enabled && telegramConfigured ? 'Alert aktif' : 'Belum aktif'}</span></div>
+				{#if alertMessage}<p class:message-error={alertTone === 'error'} class:message-success={alertTone === 'success'} class="message" role={alertTone === 'error' ? 'alert' : 'status'}>{alertMessage}</p>{/if}
+				<div class="alert-config-state"><span>Token bot</span><strong>{tokenLabel}</strong><small>Token tidak disimpan di database dan tidak ditampilkan di browser. Gunakan bot DOMPIS yang sama dengan V2.</small></div>
+				<form class="alert-settings-form" oninput={() => { editingAlerts = true; }} onsubmit={saveAlertSettings}>
+					<label class="toggle-row"><input type="checkbox" bind:checked={alertSettings.enabled} /><span><strong>Aktifkan notifikasi Telegram</strong><small>Alert baru, pengingat berkala, dan notifikasi saat kondisi pulih.</small></span></label>
+					<div class="alert-fields">
+						<label for="alert-chat">Chat ID Telegram<input id="alert-chat" bind:value={alertSettings.telegramChatId} maxlength="128" autocomplete="off" placeholder="Contoh: -100… atau ID pengguna" /></label>
+						<label for="open-stale">Open dianggap terlambat (menit)<input id="open-stale" bind:value={alertSettings.openStaleMinutes} type="number" min="4" max="1440" step="1" /></label>
+						<label for="closed-stale">Closed dianggap terlambat (menit)<input id="closed-stale" bind:value={alertSettings.closedStaleMinutes} type="number" min="5" max="1440" step="1" /></label>
+						<label for="worker-stale">Heartbeat worker terlambat (detik)<input id="worker-stale" bind:value={alertSettings.workerStaleSeconds} type="number" min="45" max="3600" step="1" /></label>
+						<label for="repeat-alert">Pengingat ulang (menit)<input id="repeat-alert" bind:value={alertSettings.repeatMinutes} type="number" min="5" max="1440" step="1" /></label>
+					</div>
+					<label for="alert-password">Konfirmasi password superadmin<input id="alert-password" bind:value={alertPassword} type="password" autocomplete="current-password" required maxlength="1024" /></label>
+					<div class="form-actions"><button class="primary-button" type="submit" disabled={alertBusy || !alertPassword}>{alertBusy ? 'Menyimpan…' : 'Simpan pengaturan alert'}</button><button class="secondary-button" type="button" onclick={sendTestAlert} disabled={alertBusy || !telegramConfigured || !alertSettings.telegramChatId}>Kirim pesan uji</button></div>
+				</form>
+				<div class="alert-history"><h3>Status setiap kondisi</h3><ul>{#each ['worker_missing', 'auth_paused', 'open_stale', 'closed_stale', 'reconciliation_stale'] as key (key)}{@const item = alertState(key)}<li><strong>{alertLabel(key)} · {item?.active ? 'Aktif' : 'Normal'}</strong><span>{item?.active ? `Sejak ${formatTimestamp(item.firstDetectedAt)}` : 'Tidak ada kondisi alarm aktif'} · delivery terakhir {formatTimestamp(item?.lastNotifiedAt ?? null)}</span>{#if item?.lastDeliveryErrorCode}<small>Delivery terakhir gagal: {item.lastDeliveryErrorCode}</small>{/if}</li>{/each}</ul></div>
+				<p class="fine-print">Alert keterlambatan polling hanya berlaku ketika polling aktif. Alert gate dan heartbeat tetap diperiksa saat polling dijeda. Jika API/server ikut mati, diperlukan monitor eksternal.</p>
+			</section>
+
+			<section class="panel alert-panel" aria-labelledby="monitor-heading">
+				<div class="panel-heading"><div><h2 id="monitor-heading">Server dan pemantauan eksternal</h2>
+				<p>Heartbeat worker {status.worker.connected ? 'diterima' : 'tidak terdeteksi'}. Kepemilikan proses diperiksa saat deploy.</p></div></div>
+				<details><summary>Panduan pemeriksaan server</summary>
+					<p>Operator server memeriksa unit API, unit worker, dan listener API dengan skrip <code>ops/check-sync-host.sh</code>.</p>
+				</details>
+				<details><summary>Panduan monitor eksternal</summary>
+					<p>Jalankan <code>ops/check-public-health.sh</code> dari server pemantau terpisah. Atur notifikasi gagal dan pulih pada layanan monitor.</p>
+				</details>
+			</section>
+		</div>
+
+		<div hidden={activeTab !== 'riwayat'}>
+			<section class="panel activity-panel" aria-labelledby="activity-heading">
+				<div class="panel-heading"><div><h2 id="activity-heading">Aktivitas sinkronisasi</h2><p>Hingga 50 siklus terbaru dari polling dan pekerjaan latar.</p></div><span class="runtime-updated">{status.recentRuns.length} aktivitas</span></div>
+				<div class="activity-table-wrap"><table class="activity-table"><thead><tr><th>Mulai</th><th>Jenis</th><th>Status</th><th>Durasi</th><th>Diambil</th><th>Baru / diubah</th><th>Request</th><th>Respons avg / max</th><th>Gate avg / max</th></tr></thead><tbody>
+					{#each visibleRuns as run (run.id)}
+						<tr><td>{formatTimestamp(run.startedAt)}</td><td>{streamLabel(run.stream)}<small>{originLabel(run.origin)}</small></td><td><span class:run-success={run.status === 'succeeded'} class:run-warning={run.status === 'partial' || run.status === 'running'} class:run-error={run.status === 'failed'} class="run-state">{runLabel(run.status)}</span></td><td>{formatDuration(run.durationMs)}</td><td>{formatCount(run.fetched)}</td><td>+{formatCount(run.inserted)} / ~{formatCount(run.updated)}</td><td>{run.upstreamAttempts}<small>{run.http429}× 429 · {run.httpNetworkErrors + run.httpServerErrors} error</small></td><td>{run.upstreamAttempts ? formatDuration(Number(run.httpResponseMs) / run.upstreamAttempts) : '—'} / {formatDuration(run.httpResponseMaxMs)}</td><td>{run.upstreamAttempts ? formatDuration(Number(run.gateWaitMs) / run.upstreamAttempts) : '—'} / {formatDuration(run.gateWaitMaxMs)}</td></tr>
+					{:else}<tr><td colspan="9" class="empty-cell">Belum ada aktivitas sinkronisasi.</td></tr>{/each}
+				</tbody></table></div>
+				{#if activityPageCount > 1}
+					<nav class="activity-pager" aria-label="Halaman riwayat">
+						<span aria-live="polite">{activityStart + 1}–{activityStart + visibleRuns.length} dari {status.recentRuns.length}</span>
+						<div class="form-actions">
+							<button class="quiet-button" type="button" disabled={visibleActivityPage === 1} onclick={() => { activityPage = visibleActivityPage - 1; }}>Sebelumnya</button>
+							<button class="quiet-button" type="button" disabled={visibleActivityPage === activityPageCount} onclick={() => { activityPage = visibleActivityPage + 1; }}>Berikutnya</button>
+						</div>
+					</nav>
+				{/if}
+			</section>
+		</div>
 	{:else}
 		<section class="notice" role="alert">{pageMessage || 'Status sinkronisasi belum tersedia.'}</section>
 	{/if}
@@ -689,6 +737,18 @@
 	.page-heading p,.panel-heading p{color:var(--muted);font-size:13px;margin:0}
 	.refresh-button,.quiet-button{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:8px;padding:9px 13px;font-size:12px;font-weight:650;cursor:pointer}
 	.refresh-button:disabled,.quiet-button:disabled{opacity:.5;cursor:wait}
+	.sync-tabs { display: flex; flex-wrap: wrap; gap: 4px 12px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+	.sync-tabs a { padding: 12px 10px; color: var(--muted); border-bottom: 2px solid transparent; text-decoration: none; font-size: 13px; font-weight: 650; }
+	.sync-tabs a:hover { color: var(--text); background: var(--raised); }
+	.sync-tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--primary); }
+	.sync-tabs a:focus-visible, .activity-pager button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+	.activity-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; font-size: 12px; color: var(--muted); }
+	.activity-pager button:disabled { cursor: default; }
+	#gate-heading, #polling-heading { scroll-margin-top: 80px; }
+	@media (max-width: 600px) {
+		.sync-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+		.sync-tabs a { display: flex; align-items: center; justify-content: center; text-align: center; }
+	}
 	.status-strip{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:17px 20px;background:var(--surface);border:1px solid var(--line);border-radius:14px;margin-bottom:17px}
 	.runtime-panel,.inventory-panel,.activity-panel{margin-bottom:17px}.runtime-updated,.inventory-state{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:5px 9px;white-space:nowrap}.inventory-state{color:var(--accent-text)}
 	.runtime-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.runtime-stat,.inventory-grid>div{display:grid;gap:5px;min-width:0;padding:13px;background:var(--canvas);border:1px solid var(--line);border-radius:10px}.runtime-stat span,.inventory-grid span,.worker-runtime>span:first-child{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}.runtime-stat strong,.inventory-grid strong{font-size:17px;letter-spacing:-.02em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.runtime-stat small,.inventory-grid small{font-size:10px;color:var(--muted);line-height:1.45}.worker-runtime{display:flex;align-items:center;gap:20px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:13px;margin-top:14px;font-size:11px;color:var(--muted)}.worker-runtime strong{color:var(--text)}

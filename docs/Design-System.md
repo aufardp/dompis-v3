@@ -44,6 +44,8 @@ Sidebar: Ticket Management (Overview dengan tujuh tautan halaman bucket: Custome
 
 Overview menampilkan ringkasan lintas bucket dan pintasan ke tiap halaman bucket. Setiap halaman bucket memakai tabel bersama dengan bucket yang dikunci dari route. Tab Semua/B2C/B2B menyaring `kpi_seg` di server. Tab Validasi memakai `needs_validation` dari aturan v3 dan membaca semua lifecycle; pemilihan populasi lain tetap tersedia pada tab lain. Filter URL, scope, pagination, detail, dan pembaruan SSE tetap memakai perilaku Ticket Management yang sama.
 
+Halaman Sinkronisasi NOSSA membuka Ringkasan secara bawaan dan menampilkan status worker serta polling di atas navigasi. Tab Polling berisi jadwal, batas request, dan siklus terbaru. Tab Tarik Incident berisi kontrol fokus dan tautan ke antrean. Tab Pemeriksaan Tiket berisi rekonsiliasi, pemeriksaan historis, dan inventory Open. Tab Notifikasi berisi alert Telegram dan pemantauan eksternal. Tab Riwayat menampilkan sepuluh aktivitas per halaman. Pilihan tab mengikuti parameter URL `tab`, dan navigasi di layar sempit memakai dua kolom.
+
 ## Components & interactions
 - `AppShell`, `SidebarNav`, `FreshnessIndicator`, `MetricCard`, `OperationalFilters`, `TicketTable`, `StatusBadge`, `TicketDrawer`, `CursorPager`, `EmptyState`, `ErrorState`, `ExportDialog`, `RekapMatrix`, `TrendChart`. Svelte typed props; no arbitrary HTML from source payload.
 - Filter chips reflect active filter; dependent workzone choices from allowed scope; URL query state; debounce search 300ms and cancel stale requests; change filters resets cursor. Exact incident/service number search; no sensitive contact info as default list.

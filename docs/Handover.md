@@ -7582,3 +7582,14 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Unit `bun test packages/contracts/src/mttr-cnop.test.ts` lulus (2 tes, 8 asersi). Integrasi `apps/api/src/pengawalan.integration.test.ts` lulus pada `dompis_v3_test_mttr_cnop` (1 tes, 39 asersi) melalui role PostgreSQL lokal. Tes mencakup batas Minor, Premium, scope dan topik diarsipkan. Perbaiki juga asersi Balnus yang tidak mengikuti hasil Comply dan kardinalitas grup saat ini.
 - `bun run typecheck`, `bun run build`, dan `git diff --check` lulus. Warning CSS login lama tetap muncul. Kueri dasar kandidat Desember pada DB lokal memakai `tickets_history_date`, mengembalikan 1.074 tiket keluarga TSEL dalam sekitar 651 ms. Angka ini mengukur filter dan agregasi dasar, tanpa join otorisasi dan permintaan HTTP.
 - Belum ada pemeriksaan visual browser terautentikasi atau perbandingan resmi terhadap angka workbook. Workbook dan laporan aplikasi memakai populasi berbeda sesuai aturan yang disetujui. Belum deploy.
+
+## 2026-12-23 — Navigasi tab Sinkronisasi NOSSA
+
+- Kelompokkan panel halaman admin Sinkronisasi ke Ringkasan, Polling, Tarik Incident, Pemeriksaan Tiket, Notifikasi, dan Riwayat. Status worker dan polling tampil pada semua tab. URL menyimpan tab aktif dan riwayat tampil sepuluh baris per halaman.
+- Pertahankan formulir selama berpindah tab. Tautan pemulihan gate dan lanjut polling membuka tab tujuan. Perubahan terbatas pada tampilan dan dokumentasi.
+- `bun run typecheck:web`, `bun run build:web`, dan `git diff --check` lulus. Peringatan CSS lama `.caption-rule` pada halaman login masih muncul. Tampilan belum diperiksa melalui browser terautentikasi.
+
+## 2026-12-23 — Penataan tab laporan MTTR Pengawalan
+
+- Rapikan pilihan laporan pada halaman Pemenangan Balnus. Tab, heading laporan, dan judul browser menggunakan MTTR B2C. Pemilih laporan menampilkan cakupan Tiket Customer dan Tiket TSEL serta satu tautan kembali ke Pengawalan.
+- `bun run typecheck:web` dan `git diff --check` lulus. Warning lama CSS login tetap muncul. Tampilan belum diperiksa melalui browser terautentikasi.
