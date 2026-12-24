@@ -20,10 +20,17 @@ const password = t.String({ minLength: 1, maxLength: 1024 });
 const jobs = schema.nossaFullOpenRecoveryJobs;
 const windows = schema.nossaFullOpenRecoveryWindows;
 
-function safePostgresCode(error: unknown): string {
-	if (!error || typeof error !== 'object') return 'unknown';
-	const candidate = 'errno' in error ? error.errno : 'code' in error ? error.code : undefined;
-	return typeof candidate === 'string' && /^[0-9A-Z]{5}$/.test(candidate) ? candidate : 'unknown';
+export function safePostgresCode(error: unknown): string {
+	let current = error;
+	for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth++) {
+		const record = current as Record<string, unknown>;
+		for (const key of ['errno', 'code']) {
+			const candidate = record[key];
+			if (typeof candidate === 'string' && /^[0-9A-Z]{5}$/.test(candidate)) return candidate;
+		}
+		current = record.cause;
+	}
+	return 'unknown';
 }
 
 function logMutationFailure(action: string, id: string, requestId: string, error: unknown) {
