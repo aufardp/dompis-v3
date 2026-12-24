@@ -7631,3 +7631,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Request retry dari produksi mengembalikan SQLSTATE `23514`. Kasus tersebut direproduksi pada database disposable lokal dan mengidentifikasi constraint `nossa_full_open_window_state` ketika ORM mengirim reset kolom JSONB `history` pada update jendela.
 - Reset jendela unresolved menjadi pending kini menggunakan SQL eksplisit dengan `history='[]'::jsonb`; perubahan tetap berada dalam transaksi kontrol job dan mempertahankan reset offset, retry, failure, reason, serta flag review. Log kegagalan turut mencatat nama constraint yang tersanitasi untuk diagnosis lanjutan.
 - Tes integrasi menambahkan skenario retry jendela unresolved di bawah role `dompis_api`. Tes integrasi lulus (1 tes, 14 asersi), tes unit SQLSTATE lulus (1 tes, 4 asersi), typecheck API, build API, dan `git diff --check` lulus. Tidak ada migration atau perubahan database production. Perlu deploy API untuk memakai perbaikan; setelah deploy, ulangi rentang yang sama lewat UI.
+
+## 2026-12-24 — Tambah sumber NOSSA Closed pada pemeriksaan inventaris
+
+- Worker sebelumnya selalu membaca /nossa. Migrasi 0048 menyimpan sumber per job dan mempertahankan sumber NOSSA Open untuk job lama.
+- Sumber NOSSA Closed memperbarui tiket yang masih open di DOMPIS apabila respons sumber mengonfirmasi CLOSED dan lolos pemeriksaan versi. Seleksi dilakukan saat penulisan batch. Panel menampilkan jumlah di luar target, hasil tanpa perubahan, dan akses ke Tarik Incident NOSSA.
+- Migrasi penuh dan 4 tes dengan 51 asersi lulus pada PostgreSQL 18 disposable. Integrasi API memakai role dompis_api. Fixture worker menguji perubahan tiket open lama ke CLOSED dan melewati incident yang belum ada. Typecheck dan build lulus dengan peringatan CSS login yang sudah ada. Kontrak endpoint Closed belum diuji live pada perubahan ini. Produksi belum diubah.

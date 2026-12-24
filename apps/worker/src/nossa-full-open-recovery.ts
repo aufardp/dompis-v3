@@ -3,7 +3,7 @@ import type { SQL, TransactionSQL } from 'bun';
 import {
 	emptyFullOpenRecoveryCounters, fullOpenRecoveryPageLimit, fullOpenRecoveryProfiles,
 	inspectNossaWindowScan, parseSourceTimestamp, projectNossaTicketSourceFields, splitNossaWindowAtMaximumOffset,
-	type FullOpenRecoveryCounters, type FullOpenRecoveryProfile, type NossaWindowPage
+	type FullOpenRecoveryCounters, type FullOpenRecoveryProfile, type FullOpenRecoveryResource, type NossaWindowPage
 } from '@dompis/contracts';
 import { writeNossaRejections, writeNossaTicketBatch, type NossaRejection, type NossaTicketWriteObservation } from '@dompis/db';
 import { formatNossaWibSecond } from './nossa-adaptive-window';
@@ -19,7 +19,7 @@ type Window = {
 	id: string; job_id: string; start_at: Date; end_at: Date; root_start_at: Date;
 	depth: number; page_offset: number; failures: number; has_issues: boolean; history: NossaWindowPage[];
 };
-type Job = { id: string; frontier_at: Date; end_at: Date; width_seconds: number; profile: FullOpenRecoveryProfile; counters: Partial<FullOpenRecoveryCounters> };
+type Job = { id: string; frontier_at: Date; end_at: Date; width_seconds: number; profile: FullOpenRecoveryProfile; resource: FullOpenRecoveryResource; counters: Partial<FullOpenRecoveryCounters> };
 type Slot = {
 	maxRate?: 1 | 2 | 4;
 	canStart(): boolean;
@@ -55,7 +55,7 @@ export async function canRunFullOpenRecovery(database: SQL): Promise<boolean> {
 async function claim(database: SQL, token: string, canStart: () => boolean, maxRate: number) {
 	return database.begin(async tx => {
 		await bound(tx, 'claim');
-		const [job] = await tx<Job[]>`SELECT id,frontier_at,end_at,width_seconds,profile,counters FROM public.nossa_full_open_recovery_jobs
+		const [job] = await tx<Job[]>`SELECT id,frontier_at,end_at,width_seconds,profile,resource,counters FROM public.nossa_full_open_recovery_jobs
 			WHERE status IN ('queued','running') AND COALESCE(lease_until,'-infinity') <= clock_timestamp()
 				AND COALESCE(next_request_at,'-infinity') <= clock_timestamp()
 			LIMIT 1 FOR UPDATE SKIP LOCKED`;
@@ -174,10 +174,11 @@ export async function processNossaFullOpenRecoverySlot(database: SQL, slot: Slot
 	if (!claimed) return 'idle';
 	if (claimed === 'progress') return 'progress';
 	const { job, window, spacing } = claimed;
+	const stream = job.resource === 'nossa_closed' ? 'closed' : 'open';
 	const startedAt = new Date();
 	try {
 		const response = slot.canStart() ? await slot.fetch({
-			resource: 'nossa', limit, offset: window.page_offset,
+			resource: job.resource, limit, offset: window.page_offset,
 			dateFrom: formatNossaWibSecond(window.start_at.getTime() / 1000),
 			dateTo: formatNossaWibSecond(window.end_at.getTime() / 1000)
 		}) : { ok: false, reason: 'waiting_for_poll_slot' } as const;
@@ -201,7 +202,7 @@ export async function processNossaFullOpenRecoverySlot(database: SQL, slot: Slot
 			const counters = { ...emptyFullOpenRecoveryCounters, ...current.counters };
 			counters.requests += telemetry.upstreamAttempts;
 			const [run] = await tx<{ id: string }[]>`INSERT INTO public.sync_runs(stream,origin,status,window_from,window_to,started_at)
-				VALUES('open','full_open_recovery','running',${window.start_at},${window.end_at},${startedAt}) RETURNING id`;
+				VALUES(${stream},'full_open_recovery','running',${window.start_at},${window.end_at},${startedAt}) RETURNING id`;
 			if (!run) throw new Error('full_open_run_missing');
 			let state = 'pending';
 			let reason = page?.result.kind ?? (response.ok ? 'coverage_unproven' : response.reason);
@@ -215,18 +216,20 @@ export async function processNossaFullOpenRecoverySlot(database: SQL, slot: Slot
 			if (response.ok) counters.fetched += response.page.rowCount;
 			if (valid && page) {
 				const written = page.observations.length ? await writeNossaTicketBatch(database, {
-					runId: run.id, stream: 'open', sourceEndpoint: 'nossa', observations: page.observations,
+					runId: run.id, stream, sourceEndpoint: job.resource, observations: page.observations,
 					derive: (await loadNossaCatalogSnapshot(tx)).derive, countPage: false, fullOpenRecovery: true
 				}, tx) : null;
 				if (page.rejections.length) {
-					await writeNossaRejections(database, { runId: run.id, stream: 'open', rejections: page.rejections }, tx);
+					await writeNossaRejections(database, { runId: run.id, stream, rejections: page.rejections }, tx);
 				}
 				counters.rejected += page.rejections.length;
 				const stale = written?.recoverySkipped?.stale ?? 0;
 				const conflicts = written?.recoverySkipped?.conflicts ?? 0;
 				counters.inserted += written?.inserted ?? 0;
 				counters.updated += written?.updated ?? 0;
-				counters.unchanged += (written?.unchanged ?? 0) - stale - conflicts;
+				const outsideTarget = written?.recoverySkipped?.outsideTarget ?? 0;
+				counters.unchanged += (written?.unchanged ?? 0) - stale - conflicts - outsideTarget;
+				counters.outsideTarget += outsideTarget;
 				counters.stale += stale;
 				counters.conflicts += conflicts;
 				hasIssues ||= page.rejections.length > 0 || conflicts > 0;

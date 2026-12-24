@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { fullOpenRecoveryFloor, type FullOpenRecoveryAction, type FullOpenRecoveryCounters,
-		type FullOpenRecoveryProfile, type FullOpenRecoveryStatus } from '@dompis/contracts';
+		type FullOpenRecoveryProfile, type FullOpenRecoveryResource, type FullOpenRecoveryStatus } from '@dompis/contracts';
 
 	type Window = { id: string; startAt: string; endAt: string; reason: string | null };
 	type Job = {
-		id: string; revision: number; status: FullOpenRecoveryStatus; startAt: string; endAt: string; cutoffAt: string;
+		id: string; revision: number; resource: FullOpenRecoveryResource; status: FullOpenRecoveryStatus; startAt: string; endAt: string; cutoffAt: string;
 		frontierAt: string; lastCommitAt: string | null; nextRequestAt: string | null; waitReason: string | null;
 		currentWindow: { startAt: string; endAt: string; offset: number } | null; counters: FullOpenRecoveryCounters;
 	};
@@ -34,6 +34,7 @@
 
 	let fromDate = $state(fullOpenRecoveryFloor);
 	let toDate = $state('');
+	let resource = $state<FullOpenRecoveryResource>('nossa');
 	let profile = $state<FullOpenRecoveryProfile>('safe');
 	let mode = $state<'recovery' | 'audit'>('recovery');
 	let password = $state('');
@@ -128,7 +129,7 @@
 		let retriedWindow = false;
 		try {
 			const { csrfToken } = await request<{ csrfToken: string }>('/auth/csrf');
-			const configuration = JSON.stringify({ fromDate, ...(toDate ? { toDate } : {}), profile, mode });
+			const configuration = JSON.stringify({ fromDate, ...(toDate ? { toDate } : {}), profile, mode, resource });
 			if (action === 'start' && (requestKey !== configuration || !requestId)) { requestId = crypto.randomUUID(); requestKey = configuration; }
 			const body = action === 'start' ? { ...JSON.parse(configuration), requestId, currentPassword: password }
 				: { action, revision: current?.revision, windowId, currentPassword: password };
@@ -153,7 +154,7 @@
 	<section class="recovery-panel" aria-labelledby="full-open-heading">
 		<header>
 			<div><h2 id="full-open-heading">Full Open Inventory Recovery</h2>
-				<p>Cari tiket historis menurut Status Date (WIB), termasuk incident yang belum tersimpan di DOMPIS.</p></div>
+				<p>Perbarui tiket berdasarkan Status Date (WIB). Jika nomor tiket sudah diketahui, gunakan <a href="/admin/nossa-ingestion">Tarik Incident NOSSA</a> untuk mencarinya langsung.</p></div>
 			{#if job}<strong class="state">{statusText[job.status]}</strong>{/if}
 		</header>
 		{#if !snapshot && !error}<p role="status">Memuat status recovery…</p>{/if}
@@ -163,14 +164,18 @@
 			<p class="runtime">Polling {snapshot.pollingEnabled ? 'aktif' : 'dijeda'} · Worker {snapshot.workerConnected ? 'terhubung' : 'belum terhubung'}</p>
 		{/if}
 		{#if job}
-			<p>{when(job.startAt)} – {when(job.endAt)} WIB <small>· Cutoff {when(job.cutoffAt)} WIB</small></p>
+			<p><strong>{job.resource === 'nossa_closed' ? 'NOSSA Closed' : 'NOSSA Open'}</strong> · {when(job.startAt)} – {when(job.endAt)} WIB <small>· Cutoff {when(job.cutoffAt)} WIB</small></p>
 			<div class="progress-layout">
 				<div><strong>{progress}% rentang terbaca</strong><p>Cakupan upstream belum terverifikasi</p></div>
 				<progress aria-label="Persentase rentang terbaca" max="100" value={progress}></progress>
 			</div>
 			<div class="stats">
 				{#each metrics as metric (metric.id)}<div><small>{metric.label}</small><strong>{number.format(job.counters[metric.id])}</strong></div>{/each}
+				{#if job.resource === 'nossa_closed'}<div><small>Di luar target pemulihan</small><strong>{number.format(job.counters.outsideTarget)}</strong></div>{/if}
 			</div>
+			{#if terminal && job.status !== 'cancelled' && job.counters.inserted + job.counters.updated === 0}
+				<p>Tidak ada perubahan tiket yang tersimpan dari pemeriksaan ini.</p>
+			{/if}
 			<div class="context">
 				<p>{job.counters.windowsObserved} jendela terbaca · {job.counters.windowsPending} menunggu · {job.counters.windowsUnresolved} perlu ditinjau</p>
 				<p>Commit terakhir: {job.lastCommitAt ? when(job.lastCommitAt) + ' WIB' : 'Belum ada'}</p>
@@ -199,15 +204,21 @@
 				</div>
 			{/if}
 		{/if}
-		{#if snapshot?.enabled && terminal && !(job?.status === 'partial' && unresolved.length)}
+		{#if snapshot?.enabled && terminal}
 			<form onsubmit={(event) => { event.preventDefault(); void mutate('start'); }}>
 				<div class="fields">
 					<label>Tanggal awal<input type="date" min={fullOpenRecoveryFloor} bind:value={fromDate} required /></label>
 					<label>Tanggal akhir (opsional)<input type="date" min={fromDate} bind:value={toDate} /></label>
+					<label>Sumber<select bind:value={resource}><option value="nossa">NOSSA Open</option><option value="nossa_closed">NOSSA Closed</option></select></label>
 					<label>Tujuan<select bind:value={mode}><option value="recovery">Pemulihan historis</option><option value="audit">Audit ulang rentang (maks. 7 hari)</option></select></label>
 					<label>Profil<select bind:value={profile}>{#each snapshot.profiles as item}<option value={item}>{speedText[item]}</option>{/each}</select></label>
 				</div>
-				<label>Konfirmasi password superadmin<input type="password" autocomplete="current-password" maxlength="1024" bind:value={password} required /></label>
+				<p>{resource === 'nossa_closed'
+					? 'Memperbarui tiket yang masih terbuka di DOMPIS jika NOSSA mengonfirmasi CLOSED. Pilih rentang tanggal perubahan status.'
+					: 'Menambahkan tiket yang ditemukan dan memperbarui data yang lebih baru dari NOSSA Open.'}</p>
+				{#if !(job?.status === 'partial' && unresolved.length)}
+					<label>Konfirmasi password superadmin<input type="password" autocomplete="current-password" maxlength="1024" bind:value={password} required /></label>
+				{/if}
 				<div class="actions"><button class="primary" type="submit" disabled={pending || !password}>{pending ? 'Menyimpan…' : 'Mulai pemeriksaan'}</button></div>
 			</form>
 		{/if}

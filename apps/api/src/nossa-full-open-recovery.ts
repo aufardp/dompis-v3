@@ -80,7 +80,7 @@ export function createNossaFullOpenRecoveryRoutes(db: Store | undefined, appOrig
 			if (!authorization.globalScope || !await isCurrentSyncManager(db, authorization.userId)) return status(403, { error: 'forbidden' });
 			if (!enabled) return { enabled: false, job: null, profiles: [] };
 			const [job] = await db.select({
-				id: jobs.id, status: jobs.status, revision: jobs.revision, mode: jobs.mode, profile: jobs.profile,
+				id: jobs.id, status: jobs.status, revision: jobs.revision, mode: jobs.mode, profile: jobs.profile, resource: jobs.resource,
 				startAt: jobs.startAt, endAt: jobs.endAt, cutoffAt: jobs.cutoffAt, frontierAt: jobs.frontierAt,
 				nextRequestAt: jobs.nextRequestAt, lastCommitAt: jobs.lastCommitAt, lastError: jobs.lastError, counters: jobs.counters,
 				currentWindowId: jobs.currentWindowId
@@ -134,10 +134,11 @@ export function createNossaFullOpenRecoveryRoutes(db: Store | undefined, appOrig
 					const error = await authenticateMutation(tx, authorization.userId, body.currentPassword);
 					if (error) return status(403, { error });
 					const mode = body.mode ?? 'recovery';
+					const resource = body.resource ?? 'nossa';
 					const [previous] = await tx.select().from(jobs).where(eq(jobs.requestId, body.requestId)).limit(1);
 					if (previous) {
 						if (previous.createdBy !== authorization.userId || previous.fromDate !== body.fromDate ||
-							previous.toDate !== (body.toDate ?? null) || previous.mode !== mode || previous.profile !== body.profile) {
+							previous.toDate !== (body.toDate ?? null) || previous.mode !== mode || previous.profile !== body.profile || previous.resource !== resource) {
 							return status(409, { error: 'request_id_conflict' });
 						}
 						return { id: previous.id, status: previous.status };
@@ -148,14 +149,14 @@ export function createNossaFullOpenRecoveryRoutes(db: Store | undefined, appOrig
 					// List only writable columns so PostgreSQL enforces the runtime role's INSERT grants.
 					const [job] = await tx.execute<{ id: string; status: string }>(sql`
 						INSERT INTO public.nossa_full_open_recovery_jobs
-							(request_id,created_by,from_date,to_date,start_at,end_at,cutoff_at,frontier_at,profile,mode)
+							(request_id,created_by,from_date,to_date,start_at,end_at,cutoff_at,frontier_at,profile,mode,resource)
 						VALUES (${body.requestId},${authorization.userId},${body.fromDate},${body.toDate ?? null},
 							${range.start.toISOString()},${range.end.toISOString()},${range.cutoff.toISOString()},${range.start.toISOString()},
-							${body.profile},${mode})
+							${body.profile},${mode},${resource})
 						ON CONFLICT DO NOTHING RETURNING id,status`);
 					if (!job) return status(409, { error: 'recovery_already_active' });
 					await appendAuditEvent(tx, { actorId: authorization.userId, action: 'sync.full_open_recovery_started', targetId: job.id,
-						requestId: String(set.headers['x-request-id'] ?? 'unknown'), metadata: { mode, profile: body.profile, fromDate: body.fromDate, toDate: body.toDate ?? null } });
+						requestId: String(set.headers['x-request-id'] ?? 'unknown'), metadata: { mode, resource, profile: body.profile, fromDate: body.fromDate, toDate: body.toDate ?? null } });
 					return status(202, job);
 				});
 			} catch {
@@ -164,6 +165,7 @@ export function createNossaFullOpenRecoveryRoutes(db: Store | undefined, appOrig
 		}, { requirePermission: 'sync.manage', cookie, body: t.Object({ requestId: uuid,
 			fromDate: t.String({ minLength: 10, maxLength: 10 }), toDate: t.Optional(t.String({ minLength: 10, maxLength: 10 })),
 			profile: t.Union([t.Literal('safe'),t.Literal('balanced'),t.Literal('accelerated')]),
+			resource: t.Optional(t.Union([t.Literal('nossa'), t.Literal('nossa_closed')])),
 			mode: t.Optional(t.Union([t.Literal('recovery'),t.Literal('audit')])), currentPassword: password }) })
 		.patch(prefix + '/:id', async ({ authorization, request, cookie: cookies, params, body, set }) => {
 			if (!db || !enabled) return status(503, { error: 'recovery_unavailable' });

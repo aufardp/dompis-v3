@@ -191,6 +191,12 @@ BEGIN
             ON public.nossa_full_open_recovery_windows TO dompis_api;
         GRANT INSERT (request_id,created_by,from_date,to_date,start_at,end_at,cutoff_at,frontier_at,profile,mode)
             ON public.nossa_full_open_recovery_jobs TO dompis_api;
+        IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'nossa_full_open_recovery_jobs' AND column_name = 'resource'
+        ) THEN
+            GRANT INSERT (resource) ON public.nossa_full_open_recovery_jobs TO dompis_api;
+        END IF;
         GRANT UPDATE (status,revision,lease_token,lease_until,current_window_id,last_error,next_request_at,counters)
             ON public.nossa_full_open_recovery_jobs TO dompis_api;
         GRANT UPDATE (state,page_offset,failures,retry_at,reason,has_issues,history)

@@ -3,6 +3,7 @@ import { parseSourceTimestamp } from './source-timestamp';
 export const fullOpenRecoveryFloor = '2026-01-01';
 export const fullOpenRecoveryPageLimit = 250;
 export const fullOpenRecoveryProfiles = { safe: 1, balanced: 2, accelerated: 4 } as const;
+export type FullOpenRecoveryResource = 'nossa' | 'nossa_closed';
 export type FullOpenRecoveryProfile = keyof typeof fullOpenRecoveryProfiles;
 export type FullOpenRecoveryStatus = 'queued' | 'running' | 'paused' | 'finished' | 'partial' | 'cancelled';
 export type FullOpenRecoveryAction = 'pause' | 'resume' | 'cancel' | 'retry';
@@ -31,11 +32,11 @@ export function fullOpenRecoveryRange(fromDate: string, toDate: string | undefin
 
 export type FullOpenRecoveryCounters = {
 	requests: number; retries: number; fetched: number; inserted: number; updated: number; unchanged: number;
-	rejected: number; stale: number; conflicts: number; windowsPending: number; windowsObserved: number; windowsUnresolved: number; secondsObserved: number;
+	rejected: number; outsideTarget: number; stale: number; conflicts: number; windowsPending: number; windowsObserved: number; windowsUnresolved: number; secondsObserved: number;
 };
 export const emptyFullOpenRecoveryCounters: FullOpenRecoveryCounters = {
 	requests: 0, retries: 0, fetched: 0, inserted: 0, updated: 0, unchanged: 0, rejected: 0,
-	stale: 0, conflicts: 0, windowsPending: 0, windowsObserved: 0, windowsUnresolved: 0, secondsObserved: 0
+	outsideTarget: 0, stale: 0, conflicts: 0, windowsPending: 0, windowsObserved: 0, windowsUnresolved: 0, secondsObserved: 0
 };
 
 export function nextFullOpenRecoveryStatus(status: FullOpenRecoveryStatus, action: FullOpenRecoveryAction): FullOpenRecoveryStatus | null {

@@ -337,6 +337,13 @@
       "when": 1798069673589,
       "tag": "0047_full_open_inventory_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798121018651,
+      "tag": "0048_nossa_recovery_resource",
+      "breakpoints": true
     }
   ]
 }

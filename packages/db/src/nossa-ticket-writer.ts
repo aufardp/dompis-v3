@@ -50,7 +50,7 @@ export interface NossaTicketWriteBatchResult {
 	readonly unchanged: number;
 	readonly revision: number | null;
 	readonly revisionAdvanced: boolean;
-	readonly recoverySkipped?: { readonly stale: number; readonly conflicts: number };
+	readonly recoverySkipped?: { readonly stale: number; readonly conflicts: number; readonly outsideTarget: number };
 	readonly historicalAccepted?: readonly string[];
 }
 
@@ -230,11 +230,17 @@ export async function writeNossaTicketBatch(
 		}
 
 		const observedAt = new Date();
-		const skipped = { stale: 0, conflicts: 0 };
+		const skipped = { stale: 0, conflicts: 0, outsideTarget: 0 };
 		const recoveryResult = input.fullOpenRecovery ? { recoverySkipped: skipped } : {};
 		const accepted = input.observations.filter((observation) => {
 			const previous = existingByIncident.get(observation.incident) ?? null;
 			if (input.fullOpenRecovery) {
+				// Closed recovery repairs tickets that are still open locally.
+				if (input.sourceEndpoint === 'nossa_closed' &&
+					(previous?.lifecycle !== 'open' || observation.status !== 'CLOSED')) {
+					skipped.outsideTarget++;
+					return false;
+				}
 				const decision = decideNossaFullOpenRecoveryWrite(previous, observation);
 				if (decision === 'stale') skipped.stale++;
 				if (decision === 'conflict') skipped.conflicts++;

@@ -35,7 +35,7 @@ test('guards recovery controls and handles idempotency and optimistic revisions'
 		const get = (authenticated = true) => new Request(origin + path + '/current', { headers: authenticated ? headers : {} });
 		const start = (currentPassword = pass, csrfHeader = csrf) => app.handle(new Request(origin + path, {
 			method: 'POST', headers: { ...headers, 'x-csrf-token': csrfHeader },
-			body: JSON.stringify({ requestId, fromDate: '2026-01-01', toDate: '2026-01-02', profile: 'safe', currentPassword })
+			body: JSON.stringify({ requestId, fromDate: '2026-01-01', toDate: '2026-01-02', profile: 'safe', resource: 'nossa_closed', currentPassword })
 		}));
 		const change = (action: 'pause' | 'resume' | 'cancel' | 'retry', revision: number, windowId?: string) => app.handle(new Request(origin + path + '/' + jobId, {
 			method: 'PATCH', headers, body: JSON.stringify({ action, revision, windowId, currentPassword: pass })
@@ -50,7 +50,7 @@ test('guards recovery controls and handles idempotency and optimistic revisions'
 		expect(response.status).toBe(202);
 		jobId = ((await response.json()) as { id: string }).id;
 		expect(await (await start()).json()).toMatchObject({ id: jobId, status: 'queued' });
-		expect(await (await app.handle(get())).json()).toMatchObject({ job: { id: jobId, revision: 1 }, coverage: 'unverified' });
+		expect(await (await app.handle(get())).json()).toMatchObject({ job: { id: jobId, revision: 1, resource: 'nossa_closed' }, coverage: 'unverified' });
 		expect(await (await change('pause', 1)).json()).toMatchObject({ status: 'paused' });
 		expect((await change('resume', 1)).status).toBe(409);
 		expect(await (await change('cancel', 2)).json()).toMatchObject({ status: 'cancelled' });

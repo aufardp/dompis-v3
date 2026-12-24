@@ -1,4 +1,4 @@
-import type { FullOpenRecoveryCounters } from '../../contracts/src/nossa-full-open-recovery';
+import type { FullOpenRecoveryCounters, FullOpenRecoveryResource } from '../../contracts/src/nossa-full-open-recovery';
 import { sql } from 'drizzle-orm';
 import type { NossaTicketDisplayDetails } from '../../contracts/src/nossa-ticket-projection';
 import type { LegacyTicketArchiveEnvelope } from './legacy-ticket-archive-encryption';
@@ -783,6 +783,7 @@ export const nossaFullOpenRecoveryJobs = pgTable('nossa_full_open_recovery_jobs'
 	widthSeconds: integer('width_seconds').notNull().default(86400),
 	status: text('status').notNull().default('queued'),
 	mode: text('mode').notNull().default('recovery'),
+	resource: text('resource').$type<FullOpenRecoveryResource>().notNull().default('nossa'),
 	profile: text('profile').notNull().default('safe'),
 	revision: integer('revision').notNull().default(1),
 	leaseToken: uuid('lease_token'),
@@ -797,6 +798,7 @@ export const nossaFullOpenRecoveryJobs = pgTable('nossa_full_open_recovery_jobs'
 	index('nossa_full_open_latest').on(t.createdAt.desc(), t.id.desc()),
 	check('nossa_full_open_job_range', sql`${t.startAt} < ${t.endAt} AND ${t.endAt} <= ${t.cutoffAt} AND ${t.frontierAt} BETWEEN ${t.startAt} AND ${t.endAt}`),
 	check('nossa_full_open_job_controls', sql`${t.status} IN ('queued','running','paused','finished','partial','cancelled') AND ${t.profile} IN ('safe','balanced','accelerated') AND ${t.mode} IN ('recovery','audit') AND ${t.widthSeconds} BETWEEN 1 AND 604800 AND ${t.revision} > 0`),
+	check('nossa_full_open_job_resource', sql`${t.resource} IN ('nossa','nossa_closed')`),
 	check('nossa_full_open_job_lease', sql`(${t.leaseToken} IS NULL AND ${t.leaseUntil} IS NULL) OR (${t.leaseToken} IS NOT NULL AND ${t.leaseUntil} IS NOT NULL AND ${t.currentWindowId} IS NOT NULL AND ${t.status} = 'running')`)
 ]);
 

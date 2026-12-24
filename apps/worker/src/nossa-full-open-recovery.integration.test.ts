@@ -30,6 +30,7 @@ test('discovers historical incidents, rejects stale rewrites and resumes the dur
 		let pauseDuringFetch = false;
 		let stale = false;
 		let malformed = false;
+		const outsideTarget = 'REC-OTHER-' + suffix;
 		const step = async () => {
 			const telemetry = createNossaRunTelemetry();
 			return processNossaFullOpenRecoverySlot(database, {
@@ -37,18 +38,27 @@ test('discovers historical incidents, rejects stale rewrites and resumes the dur
 				fetch: async request => {
 					if (fail) return { ok: false, reason: 'transport_timeout' };
 					const isJanuary = request.dateFrom.startsWith('2026-01');
+					const closedSource = request.resource === 'nossa_closed';
 					const statusAt = isJanuary ? (stale ? '2026-01-31 21:00:00' : '2026-01-31 23:59:59.999999') : '2026-02-01 00:00:00';
 					const data: unknown[] = [{
 						Incident: isJanuary ? jan : feb, Status: 'BACKEND', Source: 'CUSTOMER',
 						Reported_Date: '2026-01-02 07:00:00', Status_Date: statusAt, Last_Update_Ticket: statusAt
 					}];
-					if (isJanuary) data.push({ Incident: closed, Status: 'CLOSED', Source: 'CUSTOMER',
+					if (closedSource) {
+						expect(request.resource).toBe('nossa_closed');
+						const closedAt = '2026-03-01 08:00:00';
+						data.splice(0, data.length, ...[jan, outsideTarget].map(Incident => ({
+							Incident, Status: 'CLOSED', Source: 'CUSTOMER',
+							Reported_Date: '2026-01-02 07:00:00', Status_Date: closedAt, Last_Update_Ticket: closedAt
+						})));
+					}
+					if (!closedSource && isJanuary) data.push({ Incident: closed, Status: 'CLOSED', Source: 'CUSTOMER',
 						Reported_Date: '2026-01-02 07:00:00', Status_Date: statusAt, Last_Update_Ticket: statusAt });
 					if (malformed) data.push({ Incident: 'REC-BAD-' + suffix, Status: null });
 					if (pauseDuringFetch) await database`UPDATE nossa_full_open_recovery_jobs SET status='paused',lease_token=NULL,lease_until=NULL
 						WHERE id=${job.id}::uuid`;
 					telemetry.record({ type: 'request_http_finished', status: 200, http_response_ms: 1 });
-					const page = validateNossaWindowPageResponse(request, { ok: true, resource: 'nossa',
+					const page = validateNossaWindowPageResponse(request, { ok: true, resource: request.resource,
 						filters: { date_from: request.dateFrom, date_to: request.dateTo }, generated_at: 'synthetic',
 						meta: { limit: request.limit, offset: request.offset, count: data.length }, data });
 					if (!page.ok) throw new Error(page.reason);
@@ -120,6 +130,20 @@ test('discovers historical incidents, rejects stale rewrites and resumes the dur
 		expect(await step()).toBe('progress');
 		const [terminal] = await database`SELECT status,counters FROM nossa_full_open_recovery_jobs WHERE id=${job.id}::uuid`;
 		expect(terminal).toMatchObject({ status: 'partial', counters: { inserted: 3, unchanged: 2, stale: 2, rejected: 1, windowsPending: 0, windowsUnresolved: 1 } });
+		malformed = false;
+		const [closedJob] = await database`INSERT INTO nossa_full_open_recovery_jobs
+			(request_id,created_by,from_date,start_at,end_at,cutoff_at,frontier_at,resource)
+			VALUES(${randomUUID()}::uuid,${actor.id}::uuid,'2026-03-01','2026-03-01 00:00+07','2026-03-02 00:00+07',
+				'2026-03-02 00:00+07','2026-03-01 00:00+07','nossa_closed') RETURNING id`;
+		jobId = closedJob.id;
+		expect(await step()).toBe('processed');
+		const [recovered] = await database`SELECT id, status, lifecycle, source_endpoint FROM tickets WHERE incident=${jan}`;
+		expect(recovered).toEqual({ id: original.id, status: 'CLOSED', lifecycle: 'closed', source_endpoint: 'nossa_closed' });
+		expect(await database`SELECT id FROM tickets WHERE incident=${outsideTarget}`).toHaveLength(0);
+		await database`UPDATE nossa_full_open_recovery_jobs SET next_request_at=NULL WHERE id=${jobId}::uuid`;
+		expect(await step()).toBe('progress');
+		const [closedResult] = await database`SELECT status, counters FROM nossa_full_open_recovery_jobs WHERE id=${jobId}::uuid`;
+		expect(closedResult).toMatchObject({ status: 'finished', counters: { inserted: 0, updated: 1, unchanged: 0, outsideTarget: 1 } });
 		expect((await database`SELECT id FROM sync_checkpoints`).length).toBe(0);
 	} finally {
 		if (jobId) await database`UPDATE nossa_full_open_recovery_jobs SET status='cancelled',lease_token=NULL,lease_until=NULL
