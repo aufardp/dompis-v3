@@ -59,11 +59,13 @@
 	async function request<T>(url: string, init?: RequestInit): Promise<T> {
 		const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init });
 		if (!response.ok) {
-			const body = await response.json().catch(() => ({})) as { error?: string };
+			const body = await response.json().catch(() => ({})) as { error?: string; requestId?: string };
 			throw new Error(body.error === 'reauthentication_required' ? 'Password superadmin tidak cocok.'
 				: body.error === 'invalid_recovery_range' ? 'Periksa rentang tanggal. Audit ulang dibatasi tujuh hari.'
 				: response.status === 409 ? 'Posisi job berubah atau sudah ada pekerjaan aktif. Muat status terbaru.'
 				: response.status === 429 ? 'Terlalu banyak perubahan. Coba lagi dalam satu menit.'
+				: body.error === 'recovery_write_unavailable' ? 'Aksi gagal disimpan. Kirim ID referensi kepada administrator.'
+					+ (body.requestId ? ` Referensi: ${body.requestId}.` : '')
 				: 'Status recovery belum dapat dimuat atau perubahan belum tersimpan.');
 		}
 		return response.json() as Promise<T>;

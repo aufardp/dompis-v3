@@ -4,6 +4,7 @@ import {
 } from '@dompis/contracts';
 import { appendAuditEvent, database, schema } from '@dompis/db';
 import { and, eq, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import { Elysia, status, t } from 'elysia';
 import { validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
@@ -18,6 +19,17 @@ const uuid = t.String({ format: 'uuid' });
 const password = t.String({ minLength: 1, maxLength: 1024 });
 const jobs = schema.nossaFullOpenRecoveryJobs;
 const windows = schema.nossaFullOpenRecoveryWindows;
+
+function safePostgresCode(error: unknown): string {
+	if (!error || typeof error !== 'object') return 'unknown';
+	const candidate = 'errno' in error ? error.errno : 'code' in error ? error.code : undefined;
+	return typeof candidate === 'string' && /^[0-9A-Z]{5}$/.test(candidate) ? candidate : 'unknown';
+}
+
+function logMutationFailure(action: string, id: string, requestId: string, error: unknown) {
+	console.error({ event: 'nossa_full_open_recovery_mutation_failed', action, job_id: id,
+		request_id: requestId, sql_state: safePostgresCode(error) });
+}
 
 async function authenticateMutation(tx: Tx, userId: string, currentPassword: string) {
 	// Match the lock used by existing user and sync management paths.
@@ -166,8 +178,10 @@ export function createNossaFullOpenRecoveryRoutes(db: Store | undefined, appOrig
 						requestId: String(set.headers['x-request-id'] ?? 'unknown'), metadata: { windowId: body.windowId ?? null } });
 					return { id: params.id, status: next };
 				});
-			} catch {
-				return status(503, { error: 'recovery_write_unavailable' });
+			} catch (error) {
+				const requestId = String(set.headers['x-request-id'] ?? randomUUID());
+				logMutationFailure(body.action, params.id, requestId, error);
+				return status(503, { error: 'recovery_write_unavailable', requestId });
 			}
 		}, { requirePermission: 'sync.manage', cookie, params: t.Object({ id: uuid }),
 			body: t.Object({ revision: t.Integer({ minimum: 1 }), windowId: t.Optional(uuid), currentPassword: password,
