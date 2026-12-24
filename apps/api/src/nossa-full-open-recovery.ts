@@ -33,9 +33,22 @@ export function safePostgresCode(error: unknown): string {
 	return 'unknown';
 }
 
+function safeConstraintName(error: unknown): string | undefined {
+	let current = error;
+	for (let depth = 0; depth < 5 && current && typeof current === 'object'; depth++) {
+		const record = current as Record<string, unknown>;
+		for (const key of ['constraint_name', 'constraint']) {
+			const candidate = record[key];
+			if (typeof candidate === 'string' && /^[a-z0-9_]{1,100}$/.test(candidate)) return candidate;
+		}
+		current = record.cause;
+	}
+	return undefined;
+}
+
 function logMutationFailure(action: string, id: string, requestId: string, error: unknown) {
 	console.error({ event: 'nossa_full_open_recovery_mutation_failed', action, job_id: id,
-		request_id: requestId, sql_state: safePostgresCode(error) });
+		request_id: requestId, sql_state: safePostgresCode(error), constraint: safeConstraintName(error) });
 }
 
 async function authenticateMutation(tx: Tx, userId: string, currentPassword: string) {
@@ -172,9 +185,12 @@ export function createNossaFullOpenRecoveryRoutes(db: Store | undefined, appOrig
 						const [active] = await tx.select({ id: jobs.id }).from(jobs)
 							.where(sql`${jobs.status} IN ('queued','running','paused')`).limit(1);
 						if (active) return status(409, { error: 'recovery_already_active' });
-						const [window] = await tx.update(windows).set({
-							state: 'pending', offset: 0, failures: 0, retryAt: new Date(), reason: null, hasIssues: false, history: []
-						}).where(and(eq(windows.jobId, params.id),eq(windows.id, body.windowId),eq(windows.state,'unresolved'))).returning({ id: windows.id });
+						const [window] = await tx.execute<{ id: string }>(sql`
+							UPDATE public.nossa_full_open_recovery_windows
+							SET state='pending', page_offset=0, failures=0, retry_at=clock_timestamp(),
+								reason=NULL, has_issues=false, history='[]'::jsonb
+							WHERE job_id=${params.id}::uuid AND id=${body.windowId}::uuid AND state='unresolved'
+							RETURNING id`);
 						if (!window) return status(409, { error: 'recovery_window_state_changed' });
 						counters.windowsPending++;
 						counters.windowsUnresolved = Math.max(0, counters.windowsUnresolved - 1);

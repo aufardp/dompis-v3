@@ -28,6 +28,7 @@ test('guards recovery controls and handles idempotency and optimistic revisions'
 		if (apiRole) await api`SET ROLE dompis_api`;
 		const db = drizzle({ client: api, schema });
 		const app = new Elysia().use(createNossaFullOpenRecoveryRoutes(db, origin, { NOSSA_FULL_OPEN_INVENTORY_RECOVERY_ENABLED: 'true' }));
+		const retryApp = new Elysia().use(createNossaFullOpenRecoveryRoutes(db, origin, { NOSSA_FULL_OPEN_INVENTORY_RECOVERY_ENABLED: 'true' }));
 		const disabled = new Elysia().use(createNossaFullOpenRecoveryRoutes(db, origin, {}));
 		const headers = { cookie: `__Host-dompis_session=${token}; __Host-dompis_csrf=${csrf}`,
 			origin, 'x-csrf-token': csrf, 'content-type': 'application/json' };
@@ -36,8 +37,8 @@ test('guards recovery controls and handles idempotency and optimistic revisions'
 			method: 'POST', headers: { ...headers, 'x-csrf-token': csrfHeader },
 			body: JSON.stringify({ requestId, fromDate: '2026-01-01', toDate: '2026-01-02', profile: 'safe', currentPassword })
 		}));
-		const change = (action: 'pause' | 'resume' | 'cancel', revision: number) => app.handle(new Request(origin + path + '/' + jobId, {
-			method: 'PATCH', headers, body: JSON.stringify({ action, revision, currentPassword: pass })
+		const change = (action: 'pause' | 'resume' | 'cancel' | 'retry', revision: number, windowId?: string) => app.handle(new Request(origin + path + '/' + jobId, {
+			method: 'PATCH', headers, body: JSON.stringify({ action, revision, windowId, currentPassword: pass })
 		}));
 		expect((await app.handle(get(false))).status).toBe(401);
 		expect((await app.handle(get())).status).toBe(403);
@@ -53,6 +54,21 @@ test('guards recovery controls and handles idempotency and optimistic revisions'
 		expect(await (await change('pause', 1)).json()).toMatchObject({ status: 'paused' });
 		expect((await change('resume', 1)).status).toBe(409);
 		expect(await (await change('cancel', 2)).json()).toMatchObject({ status: 'cancelled' });
+		const [window] = await owner`INSERT INTO public.nossa_full_open_recovery_windows
+			(job_id,start_at,end_at,root_start_at,state,reason,has_issues,history)
+			SELECT id,start_at,end_at,start_at,'unresolved','fixture_failure',true,'[]'::jsonb
+			FROM public.nossa_full_open_recovery_jobs WHERE id=${jobId}::uuid RETURNING id`;
+		await owner`UPDATE public.nossa_full_open_recovery_jobs
+			SET status='partial',revision=3,counters='{"windowsPending":0,"windowsUnresolved":1}'::jsonb
+			WHERE id=${jobId}::uuid`;
+		const retry = await retryApp.handle(new Request(origin + path + '/' + jobId, {
+			method: 'PATCH', headers, body: JSON.stringify({ action: 'retry', revision: 3, windowId: window.id, currentPassword: pass })
+		}));
+		expect(retry.status).toBe(200);
+		expect(await retry.json()).toMatchObject({ id: jobId, status: 'queued' });
+		const [retriedWindow] = await owner`SELECT state,page_offset,failures,reason,has_issues,history
+			FROM public.nossa_full_open_recovery_windows WHERE id=${window.id}::uuid`;
+		expect(retriedWindow).toMatchObject({ state: 'pending', page_offset: 0, failures: 0, reason: null, has_issues: false, history: [] });
 	} finally {
 		if (jobId) await owner`UPDATE public.nossa_full_open_recovery_jobs SET status='cancelled'
 			WHERE id=${jobId}::uuid AND status IN ('queued','running','paused')`;
