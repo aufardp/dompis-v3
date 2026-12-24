@@ -1,3 +1,5 @@
+import { fullOpenRecoveryFlag, fullOpenRecoveryProfileCap, fullOpenRecoveryRateFlag } from '@dompis/contracts';
+
 export type NossaRuntimeConfigResult =
 	| { readonly ok: true; readonly enabled: false }
 	| {
@@ -9,6 +11,8 @@ export type NossaRuntimeConfigResult =
 			readonly apiKeyHeader: 'Authorization';
 			readonly apiKeyPrefix: 'Bearer ';
 			readonly requestsPerMinute: number;
+			readonly fullOpenRecovery?: true;
+			readonly fullOpenRecoveryRate?: 1 | 2 | 4;
 			readonly discoveryMode?: 'off' | 'shadow' | 'canary';
 		}
 	| { readonly ok: false; readonly reason: 'runtime_config_invalid' };
@@ -75,6 +79,7 @@ export function readNossaRuntimeConfig(environment: RuntimeEnvironment): NossaRu
 		apiKeyHeader,
 		apiKeyPrefix,
 		discoveryMode,
+		...(environment[fullOpenRecoveryFlag] === 'true' ? { fullOpenRecovery: true as const, fullOpenRecoveryRate: fullOpenRecoveryProfileCap(environment[fullOpenRecoveryRateFlag]) } : {}),
 		requestsPerMinute
 	};
 }

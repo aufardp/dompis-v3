@@ -330,6 +330,13 @@
       "when": 1798004832944,
       "tag": "0046_role_page_denials",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798069673589,
+      "tag": "0047_full_open_inventory_recovery",
+      "breakpoints": true
     }
   ]
 }

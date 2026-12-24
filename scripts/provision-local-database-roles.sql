@@ -179,3 +179,21 @@ BEGIN
     END IF;
 END;
 $$;
+
+-- Full Open Inventory Recovery can be migrated before creating the runtime roles.
+DO $$
+BEGIN
+    IF to_regclass('public.nossa_full_open_recovery_jobs') IS NOT NULL THEN
+        GRANT SELECT, UPDATE ON public.nossa_full_open_recovery_jobs TO dompis_worker;
+        GRANT SELECT, INSERT, UPDATE ON public.nossa_full_open_recovery_windows TO dompis_worker;
+        GRANT SELECT ON public.nossa_full_open_recovery_jobs TO dompis_api;
+        GRANT SELECT (id,job_id,start_at,end_at,state,reason,retry_at,pages,page_offset,failures,depth)
+            ON public.nossa_full_open_recovery_windows TO dompis_api;
+        GRANT INSERT (request_id,created_by,from_date,to_date,start_at,end_at,cutoff_at,frontier_at,profile,mode)
+            ON public.nossa_full_open_recovery_jobs TO dompis_api;
+        GRANT UPDATE (status,revision,lease_token,lease_until,current_window_id,last_error,next_request_at,counters)
+            ON public.nossa_full_open_recovery_jobs TO dompis_api;
+        GRANT UPDATE (state,page_offset,failures,retry_at,reason,has_issues,history)
+            ON public.nossa_full_open_recovery_windows TO dompis_api;
+    END IF;
+END $$;

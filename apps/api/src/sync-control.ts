@@ -159,7 +159,7 @@ async function loadRuntimeSummary(databaseConnection: SyncControlDatabase, asOf:
 		upstreamAttempts: sql<number>`COALESCE(sum(${schema.syncRuns.upstreamAttempts}),0)::int`,
 		pollingAttempts: sql<number>`COALESCE(sum(${schema.syncRuns.upstreamAttempts}) FILTER (WHERE ${schema.syncRuns.origin}='scheduled_poll'),0)::int`,
 		backgroundAttempts: sql<number>`COALESCE(sum(${schema.syncRuns.upstreamAttempts}) FILTER (
-			WHERE ${schema.syncRuns.origin} IN ('reconciliation','incident_review','weekly_review','open_inventory','historical_review')),0)::int`,
+			WHERE ${schema.syncRuns.origin} IN ('reconciliation','incident_review','weekly_review','open_inventory','historical_review','full_open_recovery')),0)::int`,
 		http429: sql<number>`COALESCE(sum(${schema.syncRuns.http429}),0)::int`,
 		httpNetworkErrors: sql<number>`COALESCE(sum(${schema.syncRuns.httpNetworkErrors}),0)::int`,
 		httpServerErrors: sql<number>`COALESCE(sum(${schema.syncRuns.httpServerErrors}),0)::int`,

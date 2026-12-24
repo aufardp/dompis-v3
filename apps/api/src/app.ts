@@ -10,6 +10,7 @@ import { createOrganizationImpactRoutes } from './organization-impact';
 import { createAuditRoutes } from './audit';
 import { createOrganizationMoveRoutes } from './organization-move';
 import { createOrganizationAdminRoutes } from './organization-admin';
+import { createNossaFullOpenRecoveryRoutes } from './nossa-full-open-recovery';
 import { createNossaHistoricalScanRoutes } from './nossa-historical-scan';
 import { createSyncControlRoutes } from './sync-control';
 import { createSyncAlertRoutes } from './sync-alerts';
@@ -128,6 +129,7 @@ export function createApp() {
 		.use(createSyncControlRoutes(database, appOrigin))
 		.use(createNossaIncidentFocusRoutes(database, appOrigin))
 		.use(createNossaHistoricalScanRoutes(database, appOrigin))
+		.use(createNossaFullOpenRecoveryRoutes(database, appOrigin))
 		.use(createSyncAlertRoutes(database, appOrigin))
 		.use(createNossaIncidentBatchRoutes(database, appOrigin))
 		.onStop(async () => {

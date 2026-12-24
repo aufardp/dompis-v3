@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import type { SQL } from 'bun';
+import type { SQL, TransactionSQL } from 'bun';
 import { normalizeIncident } from '../../contracts/src/incident';
 
 export type NossaRejectionReason = 'invalid_source_field' | 'invalid_incident' | 'invalid_alias' | 'stream_lifecycle_mismatch';
@@ -16,7 +16,8 @@ const maximumRejectionBatchSize = 500;
 /** Persist only a reason, optional canonical incident, and digest. This never stores payload or advances coverage. */
 export async function writeNossaRejections(
 	database: SQL,
-	input: { readonly runId: string; readonly stream: 'open' | 'closed' | 'backfill' | 'lookup'; readonly rejections: readonly NossaRejection[] }
+	input: { readonly runId: string; readonly stream: 'open' | 'closed' | 'backfill' | 'lookup'; readonly rejections: readonly NossaRejection[] },
+	outerTransaction?: TransactionSQL
 ): Promise<{ readonly inserted: number }> {
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.runId) ||
 		!['open', 'closed', 'backfill', 'lookup'].includes(input.stream) || input.rejections.length < 1 ||
@@ -28,7 +29,7 @@ export async function writeNossaRejections(
 			throw new Error('invalid_nossa_rejection');
 		}
 	}
-	return database.begin(async (transaction) => {
+	const apply = async (transaction: TransactionSQL) => {
 		const [lock] = await transaction`SELECT pg_try_advisory_xact_lock(hashtextextended('dompis-ticket-writer',0)) AS acquired`;
 		if (!lock?.acquired) throw new Error('ticket_writer_busy');
 		const [run] = await transaction`SELECT id FROM public.sync_runs WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' FOR UPDATE`;
@@ -43,5 +44,6 @@ export async function writeNossaRejections(
 		const updated = await transaction`UPDATE public.sync_runs SET fetched=fetched+${input.rejections.length},rejected=rejected+${inserted.length} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
 		if (updated.length !== 1) throw new Error('nossa_sync_run_changed');
 		return { inserted: inserted.length };
-	});
+	};
+	return outerTransaction ? apply(outerTransaction) : database.begin(apply);
 }

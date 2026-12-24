@@ -113,6 +113,10 @@
 				updateCapabilities(payload);
 				const destination = mustChangePassword ? '/password-change' : workspace;
 				if (destination !== '/') await goto(destination, { replaceState: true });
+				else {
+					messageKind = 'info';
+					message = 'Belum ada halaman yang bisa dibuka dengan izin akun Anda.';
+				}
 			}
 			else if (response.status >= 500) {
 				const requestId = readRequestId(response);
@@ -188,13 +192,23 @@
 			currentUser = typeof displayName === 'string' && displayName.trim().length > 0
 				? displayName
 				: 'Pengguna DOMPIS';
-			await loadUserCapabilities();
 			password = '';
 			showPassword = false;
-			messageKind = 'success';
-			message = 'Sesi DOMPIS Anda sudah aktif.';
+			try {
+				await loadUserCapabilities();
+			} catch (error: unknown) {
+				const reference = error instanceof HttpResponseError ? error.requestId : null;
+				messageKind = 'error';
+				message = 'Berhasil masuk, tetapi izin halaman belum dapat dimuat. Muat ulang halaman.'
+					+ (reference ? ` Referensi: ${reference}.` : '');
+				return;
+			}
 			const destination = mustChangePassword ? '/password-change' : workspace;
 			if (destination !== '/') await goto(destination);
+			else {
+				messageKind = 'info';
+				message = 'Belum ada halaman yang bisa dibuka dengan izin akun Anda.';
+			}
 		} catch (error: unknown) {
 			messageKind = 'error';
 			const failureRequestId = error instanceof HttpResponseError ? error.requestId : requestId;
@@ -219,14 +233,10 @@
 		canReadAudit = payload.globalScope === true && permissions.includes('audit.read') && !denials.includes('audit');
 	}
 
-	async function loadUserCapabilities(): Promise<boolean> {
-		try {
-			const response = await fetch('/auth/me', { credentials: 'same-origin', cache: 'no-store' });
-			if (!response.ok) return false;
-			const payload = await response.json() as SessionResponse;
-			updateCapabilities(payload);
-			return canReadTickets;
-		} catch { workspace = '/'; canReadTickets = false; mustChangePassword = false; canManageUsers = false; canManageOrganization = false; canReadAudit = false; return false; }
+	async function loadUserCapabilities(): Promise<void> {
+		const response = await fetch('/auth/me', { credentials: 'same-origin', cache: 'no-store' });
+		if (!response.ok) throw new HttpResponseError('session_permissions_unavailable', readRequestId(response));
+		updateCapabilities(await response.json() as SessionResponse);
 	}
 
 	async function logout(): Promise<void> {

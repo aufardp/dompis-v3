@@ -1,0 +1,36 @@
+# Proteksi database dan kebaruan observasi
+
+## Metadata, transaksi, dan query plan yang harus dibuktikan
+
+- Job menyimpan UUID, actor, request key unik, mode, range, cutoff, frontier, state/revision, lease/token/expiry, retry time, last progress/error ringkas, counters dan cooldown. Partial unique index untuk satu job nonterminal per scope provider, termasuk paused. Window menyimpan UUID/FK, `start_at,end_at,offset,depth,state,retry_at,attempts,last_error`, ringkasan fingerprint yang sementara, dan counters. CHECK untuk range, offset, status/lease dan counter nonnegatif. Tabel tidak berisi salinan tiket.
+- Query claim dengan `WHERE job_id=? AND state IN (...) AND retry_at<=clock_timestamp() ORDER BY ready_at,start_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`. Uji indeks kecil `(job_id, ready_at, start_at,id)` parsial pending/retry untuk claim; pilih exact query dan kolom yang sama saat implementasi. Query daftar gunakan keyset `(start_at,id)` dan limit 50; uji apakah PK komposit/indeks status dibutuhkan pada ukuran maksimal. Tidak menambah indeks tiket. Pilih leaf tertua di antara yang siap, dead-letter pada ceiling atau limit terukur (maksimal awal 22 split per root hari dengan minimum satu detik dan cap 512 leaf per hari, perlu benchmark). Saat cap tercapai, simpan range belum selesai, jangan melompati tanpa catatan.
+- Claim singkat dan commit terpisah. Jangan memegang writer lock saat request atau menunggu Telegram. Setelah fetch dan proyeksi, satu transaksi aplikasi mengambil lease aktif, melindungi writer dan checkpoint. Gunakan bounded batch satu halaman, max awal 250. Reuse `incident=ANY` dan `FOR UPDATE`, `ON CONFLICT ... WHERE IS DISTINCT FROM ...`, pegangan transaksi kanonis. Catalog/organization mapper tetap set-based. Uji cara membaca hanya kolom yang benar-benar dibutuhkan sebelum mengganti `to_jsonb(t)`, karena memuat row besar dan source snapshot lama dapat menambah biaya.
+- Anggaran staging usulan: lock worker 100 ms, statement ≤1,2 s, transaksi page ≤1,7 s dan claim ≤250 ms, all SET LOCAL. Headroom commit ≥2 s ditambah jarak gate sebelum polling. Kode deteksi PG18 memastikan recovery fail closed pada DB yang tak mendukung. Deadline tidak membatalkan transaksi yang sudah commit; worker tidak meneruskan checkpoint jika write reject rollback. Bila settle status gagal setelah rollback, lease kedaluwarsa dan posisi lama tetap retryable. Ukur query sequence, buffers, ukuran fingerprint dan WAL dengan EXPLAIN dahulu, ANALYZE pada disposable.
+- Retention awal 30 hari metadata job terminal setelah tidak ada retry tertunda. Hapus metadata dalam batch kecil dengan keyset dan cap waktu, memakai slot housekeeping rendah; belum aktif pada rollout awal. Jangan purge paused/unresolved secara otomatis tanpa keputusan operator. Audit, tiket, quarantine dan sync history mengikuti aturan existing.
+
+## Kebijakan writer recovery saja
+
+Kebijakan existing pada scheduled poll tidak diubah. Untuk recovery, validasi dan bandingkan `Status_Date` dan `Last_Update_Ticket` terhadap row yang sudah dikunci, dengan presisi mikrodetik. Ticket writer sudah memiliki canonical mapping dan proteksi berbeda untuk observasi Watch maupun kandidat Historical Scan; terapkan opsi khusus, bukan membuat jalur update SQL paralel.
+
+- Incident baru dengan observasi valid dan in-bounds masuk melalui canonical writer. Lifecycle dan GAMAS berasal dari aturan existing. Observasi malformed, tanpa jam Status Date yang dibutuhkan untuk penempatan window, atau kontradiksi alias masuk karantina/needs review sesuai kontrak.
+- Tolak observasi lebih lama secara bersih. Untuk status berubah pada Status Date yang sama, tandai konflik. Untuk status sama pada waktu yang sama, hanya izinkan perubahan material bila Last Update yang valid lebih baru. Hash sama tidak menghasilkan perubahan isi, versi, event atau SSE tambahan.
+- Status Date meningkat mengizinkan update setelah cek kemunduran Last Update; jika clock tersimpan valid tetapi nilai incoming tidak dapat dipastikan atau dua clock berlawanan, tunda ke review. Bila row legacy tanpa clock valid, default konservatif untuk update existing adalah menandainya perlu verifikasi; exact lookup/Watch atau aturan yang disetujui dapat menuntaskannya. Status baru CLOSED/reopen tetap harus lolos proteksi existing. Absence/failure tidak menutup atau menghapus tiket.
+- Watch tetap menerima hasil eligible lewat writer. Writer sekarang dapat menyentuh Watch pada observasi identik. Usulan recovery menekan touch Watch yang belum jatuh tempo bila observasi tidak mengubah isi dan row Watch sudah ada, sambil tetap membuat Watch yang belum ada dan mengizinkan update verifikasi yang memang diperlukan. Buktikan dengan replay test dan WAL. Prioritaskan perilaku benar bila pengurangan touch mengubah makna verifikasi.
+- Data lokal dan source fields mengikuti [Field Mapping](../../Field-Mapping.md), [Business Rules](../../Business-Rules.md), [proteksi writer aktual](../../../packages/db/src/nossa-ticket-writer.ts#L185). Validasi idempotensi source hash, update bersyarat, user-managed fields, dan perlakuan status event dengan fixture sebelum rollout.
+
+## Backpressure dan hysteresis
+
+Gunakan polling health/lateness existing, durasi, gate wait, status auth/circuit/429/Retry-After, hasil DB transaksi, RSS worker dan ketersediaan slot. Backlog fokus atau export yang sudah berjalan memberi sinyal dari state/telemetry yang sudah ada atau state in-process, tanpa query `pg_stat_*` berfrekuensi tinggi. Batasi ke satu sampel latensi DB per slot recovery.
+
+| Sinyal | Usulan respons awal |
+| --- | --- |
+| Polling belum sehat atau jadwal terlalu dekat | Tidak klaim; gunakan ambang existing 15 detik untuk late, tunggu kedua stream sehat kembali. |
+| 401, 429, circuit, gate unavailable, 5xx | Hormati pause/cooldown gate. Kegagalan transient retry dengan backoff mulai 60 detik, eksponen berjitter dan maksimum 15 menit. Jangan hitung deferral tanpa request sebagai kegagalan provider. Tidak ada retry langsung di slot. |
+| Lock/statement/transaction timeout atau DB lambat | Stop recovery setelah satu timeout/busy; tahan minimal dua menit. Dua write-attempt di atas 1 detik secara beruntun menahan lane. Resume setelah cooldown, dua amatan polling sehat, dan satu trial halaman kecil. Kondisi berulang memperpanjang cooldown. |
+| Worker RSS/ekspor/backlog | Ukur batas RSS terhadap baseline host & export fixture. Setelah melewati batas disepakati, profil kembali ke aman atau ditahan. Export aktif pada pilot dapat memaksa profil aman; jangan turunkan resource polling atau ubah output ekspor. |
+
+Batas akhir diputuskan sesudah benchmark. Sinyal observability sendiri harus kecil dan tidak menambah banyak writes.
+
+## Batas yang diterapkan
+
+Worker memakai maksimum 250 observasi per halaman dan 8 MiB body decoded. Riwayat menyimpan hash SHA-256 dalam Base64 dan timestamp terakhir, hingga 21 deskripsi halaman dengan maksimum 250 hash per deskripsi. Ukuran logis riwayat sekitar 250 KiB pada batas tersebut. Riwayat dikosongkan saat leaf menjadi observed, split atau unresolved. Cooldown tambahan dua menit mengikuti transaksi gagal atau commit yang memakan minimal satu detik, lalu worker menunggu dua hasil polling sehat. Telemetry provider dari percobaan yang kehilangan lease sebelum commit dapat terlihat pada gate tanpa menambah counter job yang persisten.

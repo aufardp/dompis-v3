@@ -1,5 +1,5 @@
 import {
-	buildNossaWindowPageRequestTarget,
+	buildNossaWindowPageRequestTarget, parseSourceTimestamp,
 	validateNossaWindowPageResponse,
 	validateNossaExactIncidentResponse
 } from '@dompis/contracts';
@@ -12,7 +12,7 @@ import type {
 } from '@dompis/contracts';
 
 export type NossaPageFetchFailureReason = 'invalid_config' | 'unauthorized' | 'upstream_rejected' |
-	'invalid_json' | 'circuit_open' | 'request_gate_unavailable' | 'transport_exhausted' | 'transport_timeout' | 'transport_dns' |
+	'invalid_json' | 'response_too_large' | 'circuit_open' | 'request_gate_unavailable' | 'transport_exhausted' | 'transport_timeout' | 'transport_dns' |
 	'transport_connection' | 'transport_tls' | 'review_page_budget' | 'waiting_for_poll_slot' |
 	NossaWindowPageResponseError | `exact_${NossaExactIncidentResponseError}`;
 
@@ -64,6 +64,7 @@ export interface NossaPageFetchOptions {
 	readonly fetchImpl?: NossaFetch;
 	readonly headers?: HeadersInit;
 	readonly discoveryHead?: boolean;
+	readonly recoveryBodyLimit?: number;
 	readonly wait?: (milliseconds: number) => Promise<void>;
 	readonly maxAttempts?: number;
 	readonly timeoutMs?: number;
@@ -127,6 +128,41 @@ function classifyTransportFailure(error: unknown): Extract<NossaPageFetchFailure
 		current = record.cause;
 	}
 	return 'transport_exhausted';
+}
+
+async function readRecoveryBody(response: Response, maximumBytes: number): Promise<unknown> {
+	const reader = response.body?.getReader();
+	if (!reader) throw new Error('invalid_json');
+	const decoder = new TextDecoder('utf-8', { fatal: true });
+	let bytes = 0;
+	const fragments: string[] = [];
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			bytes += value.byteLength;
+			if (bytes > maximumBytes) throw new Error('response_too_large');
+			fragments.push(decoder.decode(value, { stream: true }));
+		}
+		fragments.push(decoder.decode());
+		return JSON.parse(fragments.join('')) as unknown;
+	} finally {
+		void reader.cancel().catch(() => undefined);
+		reader.releaseLock();
+	}
+}
+
+function recoveryFiltersMatch(payload: unknown, request: NossaPageFetchInput): boolean {
+	if (!payload || typeof payload !== 'object' || !('filters' in payload)) return false;
+	const filters = payload.filters;
+	if (!filters || typeof filters !== 'object' || Array.isArray(filters)) return false;
+	const echo = filters as Record<string, unknown>;
+	return (['date_from', 'date_to'] as const).every((key) => {
+		if (!Object.hasOwn(echo, key)) return false;
+		const actual = parseSourceTimestamp(echo[key]);
+		const expected = parseSourceTimestamp(key === 'date_from' ? request.dateFrom : request.dateTo);
+		return actual.ok && expected.ok && actual.utcTimestamp === expected.utcTimestamp;
+	});
 }
 
 /** Bounded HTTP adapter; source payloads and headers are never logged or returned in errors. */
@@ -216,10 +252,13 @@ export async function fetchNossaWindowPage(
 
 		let payload: unknown;
 		try {
-			payload = await response.json();
-		} catch {
-			return { ok: false, reason: 'invalid_json' };
+			payload = options.recoveryBodyLimit === undefined ? await response.json() : await readRecoveryBody(response, options.recoveryBodyLimit);
+		} catch (error) {
+			const reason = options.recoveryBodyLimit === undefined ? 'invalid_json' : error instanceof Error && error.message === 'response_too_large' ? 'response_too_large'
+				: error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError') ? 'transport_timeout' : 'invalid_json';
+			return { ok: false, reason };
 		}
+		if (options.recoveryBodyLimit !== undefined && !recoveryFiltersMatch(payload, request)) return { ok: false, reason: 'invalid_filters' };
 		if (request.incident !== undefined) {
 			const exact = validateNossaExactIncidentResponse({ ...responseRequest, incident: request.incident }, payload);
 			if (!exact.ok) return { ok: false, reason: `exact_${exact.reason}` };

@@ -36,6 +36,8 @@ export interface NossaTicketWriteBatchInput {
 	readonly observations: readonly NossaTicketWriteObservation[];
 	/** Set false when the caller records the actual provider-page count after a multi-page scan. */
 	readonly countPage?: boolean;
+	/** Apply the conservative source clock comparison for historical discovery. */
+	readonly fullOpenRecovery?: boolean;
 	/** Historical scans may update only the ticket IDs enrolled before scanning. */
 	readonly historicalCandidates?: ReadonlyMap<string, string>;
 	/** Resolve all derived columns from merged state and the approved reference snapshot. */
@@ -48,6 +50,7 @@ export interface NossaTicketWriteBatchResult {
 	readonly unchanged: number;
 	readonly revision: number | null;
 	readonly revisionAdvanced: boolean;
+	readonly recoverySkipped?: { readonly stale: number; readonly conflicts: number };
 	readonly historicalAccepted?: readonly string[];
 }
 
@@ -182,6 +185,27 @@ function watchedObservationRejection(previous: Readonly<Record<string, unknown>>
 	return 'observation_conflict';
 }
 
+/** Historical discovery may advance a canonical row only with compatible source clocks. */
+function decideNossaFullOpenRecoveryWrite(previous: Readonly<Record<string, unknown>> | null, observation: NossaTicketWriteObservation): 'accept' | 'stale' | 'conflict' {
+	const incoming = parseSourceTimestamp(observation.fields.statusAt);
+	if (!incoming.ok) return 'conflict';
+	if (!previous) return 'accept';
+	const stored = parseSourceTimestamp(previous.statusAt);
+	if (!stored.ok) return 'conflict';
+	if (incoming.utcTimestamp < stored.utcTimestamp) return 'stale';
+	const beforeUpdate = parseSourceTimestamp(previous.sourceUpdatedAt);
+	const incomingUpdate = parseSourceTimestamp(observation.fields.sourceUpdatedAt);
+	const sameStatusTime = incoming.utcTimestamp === stored.utcTimestamp;
+	if (sameStatusTime && previous.status !== observation.status) return 'conflict';
+	const sameHash = previous.sourceHash === `\\x${sourceHash(observation).toString('hex')}`;
+	if (sameHash) return 'accept';
+	if (beforeUpdate.ok && (!incomingUpdate.ok || incomingUpdate.utcTimestamp < beforeUpdate.utcTimestamp)) {
+		return sameStatusTime && incomingUpdate.ok ? 'stale' : 'conflict';
+	}
+	if (sameStatusTime && (!incomingUpdate.ok || (beforeUpdate.ok && incomingUpdate.utcTimestamp <= beforeUpdate.utcTimestamp))) return 'conflict';
+	return 'accept';
+}
+
 /** Apply a bounded canonical batch under the migration/sync writer lock. This function never advances coverage. */
 export async function writeNossaTicketBatch(
 	database: SQL,
@@ -206,8 +230,16 @@ export async function writeNossaTicketBatch(
 		}
 
 		const observedAt = new Date();
+		const skipped = { stale: 0, conflicts: 0 };
+		const recoveryResult = input.fullOpenRecovery ? { recoverySkipped: skipped } : {};
 		const accepted = input.observations.filter((observation) => {
 			const previous = existingByIncident.get(observation.incident) ?? null;
+			if (input.fullOpenRecovery) {
+				const decision = decideNossaFullOpenRecoveryWrite(previous, observation);
+				if (decision === 'stale') skipped.stale++;
+				if (decision === 'conflict') skipped.conflicts++;
+				return decision === 'accept';
+			}
 			if (input.historicalCandidates) {
 				if (!previous || previous.id !== input.historicalCandidates.get(observation.incident)) return false;
 				const incoming = parseSourceTimestamp(observation.fields.statusAt);
@@ -229,13 +261,13 @@ export async function writeNossaTicketBatch(
 			return watched.has(observation.incident) && previous !== undefined && !acceptNossaWatchedStatus(previous, observation);
 		}).map(observation => ({ incident: observation.incident,
 			reason: watchedObservationRejection(existingByIncident.get(observation.incident)!, observation) }));
-		if (!input.historicalCandidates && rejectedWatched.length > 0) await transaction.unsafe(`UPDATE public.nossa_ticket_watch w SET reason=v.reason
+		if (!input.fullOpenRecovery && !input.historicalCandidates && rejectedWatched.length > 0) await transaction.unsafe(`UPDATE public.nossa_ticket_watch w SET reason=v.reason
 			FROM jsonb_to_recordset($1::jsonb) AS v(incident text,reason text)
 			JOIN public.tickets t ON t.incident=v.incident WHERE w.ticket_id=t.id`, [rejectedWatched]);
 		if (accepted.length === 0) {
 			await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},
 				fetched=fetched+${incidents.length},unchanged=unchanged+${incidents.length} WHERE id=${input.runId}::uuid`;
-			return { inserted: 0, updated: 0, unchanged: incidents.length, revision: null, revisionAdvanced: false, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
+			return { inserted: 0, updated: 0, unchanged: incidents.length, revision: null, revisionAdvanced: false, ...recoveryResult, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
 		}
 		const mergedRows = accepted.map((observation) => {
 			const previous = existingByIncident.get(observation.incident) ?? null;
@@ -278,7 +310,7 @@ export async function writeNossaTicketBatch(
 		const mutableColumns = insertProperties.filter((name) => !['incident', 'first_source_seen_at'].includes(name));
 		const setClause = mutableColumns.map((name) => `${quoteIdentifier(name)} = EXCLUDED.${quoteIdentifier(name)}`).join(', ');
 		const comparison = [...mutableColumns.map((name) => `public.tickets.${quoteIdentifier(name)} IS DISTINCT FROM EXCLUDED.${quoteIdentifier(name)}`), 'public.tickets."first_source_seen_at" IS NULL'].join(' OR ');
-		const insertSql = `INSERT INTO public.tickets (${insertColumns}) SELECT ${selectColumns} FROM jsonb_array_elements($1::jsonb) AS payload(value) CROSS JOIN LATERAL jsonb_populate_record(NULL::public.tickets,payload.value) AS incoming ORDER BY incoming."incident" ON CONFLICT ("incident") DO UPDATE SET ${setClause}, "version"=public.tickets."version"+1, "updated_at"=transaction_timestamp(), "first_source_seen_at"=COALESCE(public.tickets."first_source_seen_at",EXCLUDED."first_source_seen_at") WHERE ${comparison} RETURNING id,incident,status,lifecycle,status_at,version`;
+		const insertSql = `INSERT INTO public.tickets (${insertColumns}) SELECT ${selectColumns} FROM jsonb_array_elements($1::jsonb) AS payload(value) CROSS JOIN LATERAL jsonb_populate_record(NULL::public.tickets,payload.value) AS incoming ORDER BY incoming."incident" ON CONFLICT ("incident") DO UPDATE SET ${setClause}, "version"=public.tickets."version"+1, "updated_at"=transaction_timestamp(), "first_source_seen_at"=COALESCE(public.tickets."first_source_seen_at",EXCLUDED."first_source_seen_at") WHERE (${comparison}) ${input.fullOpenRecovery ? 'AND public.tickets.source_hash IS DISTINCT FROM EXCLUDED.source_hash' : ''} RETURNING id,incident,status,lifecycle,status_at,version`;
 		const returned = await transaction.unsafe(insertSql, [rows]) as Array<{
 			id: string;
 			incident: string;
@@ -312,7 +344,8 @@ export async function writeNossaTicketBatch(
 		WHERE v.confirmable AND v.watch
 		ON CONFLICT (ticket_id) DO UPDATE SET due_at=EXCLUDED.due_at,verified_at=EXCLUDED.verified_at,
 			reconciled_at=COALESCE(EXCLUDED.reconciled_at,public.nossa_ticket_watch.reconciled_at),
-			completed_at=EXCLUDED.completed_at,failures=0,reason=NULL`, [verified]);
+			completed_at=EXCLUDED.completed_at,failures=0,reason=NULL
+		WHERE ${input.fullOpenRecovery ? "public.nossa_ticket_watch.due_at <= transaction_timestamp() OR public.nossa_ticket_watch.verified_at IS NULL OR (public.nossa_ticket_watch.completed_at IS NULL) <> (EXCLUDED.completed_at IS NULL)" : "true"}`, [verified]);
 		if (returned.length > 0) {
 			const events = returned.flatMap((row) => {
 				const previous = existingByIncident.get(String(row.incident));
@@ -336,11 +369,11 @@ export async function writeNossaTicketBatch(
 			await transaction`SELECT pg_notify('tickets_changed',${String(revision.revision)})`;
 			const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${incidents.length},inserted=inserted+${inserted},updated=updated+${updated},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
 			if (updatedRun.length !== 1) throw new Error('nossa_sync_run_changed');
-			return { inserted, updated, unchanged, revision: Number(revision.revision), revisionAdvanced: true, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
+			return { inserted, updated, unchanged, revision: Number(revision.revision), revisionAdvanced: true, ...recoveryResult, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
 		}
 		const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${incidents.length},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
 		if (updatedRun.length !== 1) throw new Error('nossa_sync_run_changed');
-		return { inserted, updated, unchanged, revision: null, revisionAdvanced: false, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
+		return { inserted, updated, unchanged, revision: null, revisionAdvanced: false, ...recoveryResult, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
 	};
 	return outerTransaction ? apply(outerTransaction) : database.begin(apply);
 }

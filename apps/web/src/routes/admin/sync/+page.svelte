@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { effectiveNossaRequestLimit, nossaBackgroundRequestLimit, nossaManagedRequestLimit } from '@dompis/contracts';
 	import type { HistoricalScanSnapshot } from '@dompis/contracts';
+	import FullOpenInventoryRecoveryPanel from './FullOpenInventoryRecoveryPanel.svelte';
 	import HistoricalScanPanel from './HistoricalScanPanel.svelte';
 	import IncidentFocusPanel from './IncidentFocusPanel.svelte';
 	import { onDestroy, onMount } from 'svelte';
@@ -446,6 +447,7 @@
 	function originLabel(origin: string | null): string {
 		if (origin === 'open_inventory') return 'Inventory open';
 		if (origin === 'weekly_review') return 'Review mingguan';
+		if (origin === 'full_open_recovery') return 'Full Open Inventory Recovery';
 		if (origin === 'historical_review') return 'Pemeriksaan tiket lama';
 		if (origin === 'incident_review') return 'Review tiket';
 		if (origin === 'reconciliation') return 'Rekonsiliasi targeted';
@@ -658,6 +660,7 @@
 				{#if reconciliationMessage}<p role="status">{reconciliationMessage}</p>{/if}
 			</section>
 
+			<FullOpenInventoryRecoveryPanel active={activeTab === 'pemeriksaan'} />
 			<HistoricalScanPanel snapshot={historicalSnapshot} unavailable={historicalUnavailable} submit={submitHistorical} />
 
 			<section class="panel inventory-panel" aria-labelledby="inventory-heading">

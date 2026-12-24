@@ -7606,3 +7606,22 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Migrasi 0046 menyimpan pembatasan role per halaman. Akses lama menjadi default, perubahan memakai konfirmasi password, CSRF, pemeriksaan benturan, serta audit. Pengawalan tetap memakai izin baca tersendiri. Halaman lain memerlukan izin dasar yang sudah berlaku, dengan scope akun tetap diperiksa.
 - Pembatasan digunakan untuk menu, URL langsung, API terkait, dan operasi ekspor berdasarkan jenis laporan. Beranda setelah login memilih halaman pertama yang dapat dibuka. Render browser terautentikasi belum diperiksa.
 - Tes integrasi Akses Halaman dan Pengawalan pada database disposable lulus (2 tes, 63 asersi). Termasuk pencabutan Ticket Management yang tidak mencabut Monitoring GAMAS. Typecheck, build, dan `git diff --check` lulus. Drizzle tidak menemukan selisih schema setelah pemasangan snapshot. Terapkan migrasi 0045 dan 0046 yang masih tertunda sebelum menjalankan versi baru di database aplikasi.
+
+## 2026-12-24 — Audit dan rancangan Full Open Inventory Recovery
+
+- Audit read-only pada main lokal `30f88e3` memetakan polling, open inventory 90 hari, watch, historical kandidat Customer, batch/focus, gate, worker heartbeat dan ekspor bersama. Fixture menunjukkan kontrak offset bisa kehilangan observasi tanpa terdeteksi. Bulk Open historis belum terverifikasi live.
+- Baseline PostgreSQL lokal 18.7: 1.235.525 tiket, 128.530 open, 69.066 open ber-Status Date di luar 90 hari. Polling lokal dijeda, sehingga statistik tidak mewakili beban produksi. Dua EXPLAIN tanpa eksekusi memeriksa lookup incident dan Watch. 63 tes existing offline lulus (215 asersi).
+- Dokumen audit, desain, proteksi DB, tes, benchmark, deployment/rollback dan runbook berada di `docs/synchronization/full-open-inventory-recovery/`. Usulan satu lane opsional, maksimal satu request per slot, default 1/menit, pool worker 2, state persisten dan canonical writer. Tidak ada migrasi, environment, perubahan source runtime atau aktivitas produksi. Menunggu persetujuan rencana sebelum Fase 4.
+
+## 2026-12-24 — Implementasi Full Open Inventory Recovery
+
+- Menambahkan lane opt-in pada scheduler NOSSA dengan prioritas polling, gate bersama, satu halaman bounded per slot, cutoff Status Date WIB, dan job yang dapat dilanjutkan. Rilis awal memakai batas aman satu request recovery per menit. Kondisi antrean, interval dan pool proses existing dipertahankan.
+- Migrasi 0047 menambah job/window dan origin telemetry. Canonical writer dan quarantine memakai commit yang sama dengan checkpoint. UI Pemeriksaan Tiket dan API superadmin global menyediakan mulai, jeda, lanjut, batal dan ulang jendela unresolved. Panel menyatakan cakupan upstream belum terverifikasi.
+- Verifikasi lokal menggunakan transport fixture, PostgreSQL disposable 18.7 dan role runtime API. Perintah dan hasil terinci ada di `docs/synchronization/full-open-inventory-recovery/08-Testing-Report.md`, benchmark di `09-Performance-Benchmark.md`, dan daftar perubahan di `13-Final-Handover.md`.
+- Flag API/worker default mati. Belum ada akses live provider ataupun aktivitas produksi. Benchmark matched, QA browser, verifikasi kontrak upstream dan pembatasan profil di atas Aman tetap menjadi bagian validasi sebelum aktivasi produksi.
+
+## 2026-12-24 — Pulihkan pemuatan izin setelah login lokal
+
+- Login sukses, tetapi beranda hanya menampilkan status sesi. PostgreSQL lokal berhenti di migrasi 0044 dan belum memiliki `public.role_page_denials`. API membutuhkan tabel itu untuk memuat izin halaman. Role akun yang terdampak tetap aktif, global, dan memiliki 14 izin dasar.
+- Migrasi resmi 0045 dan 0046 dari HEAD diterapkan lewat Drizzle pada database lokal `dompis_v3` melalui Unix socket. Migrasi 0047 tidak diterapkan. Verifikasi dengan DSN role `dompis_api` dan sesi lokal yang aktif mengembalikan 14 izin, 0 pembatasan halaman, dan tujuan `/ticket-management`.
+- `apps/web/src/routes/+page.svelte` sekarang menampilkan kegagalan membaca izin dan referensi request bila tersedia. Sesi yang izin halamannya berhasil dimuat tetapi tidak memiliki tujuan akan menampilkan pesan akses yang sesuai. Typecheck web, build web, dan `git diff --check` lulus dengan peringatan CSS login yang sudah ada. Produksi tidak diubah.

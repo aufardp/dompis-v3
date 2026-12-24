@@ -349,3 +349,17 @@ test('keeps a validated parent fallback as child incidents with their parent rel
 	}
 	expect(requestedPaths).toEqual(['/api/metabase-bridge/nossa', '/api/metabase-bridge/nossa-closed']);
 });
+
+test('recovery enforces its own decoded body cap and matching echoed time bounds', async () => {
+	const request = { baseUrl: 'https://bridge.example', resource: 'nossa' as const, limit: 250, offset: 0,
+		dateFrom: '2026-02-01 00:00:00', dateTo: '2026-02-02 00:00:00' };
+	const response = { ok: true, resource: 'nossa', generated_at: 'synthetic',
+		meta: { count: 0, limit: 250, offset: 0 }, data: [] };
+	const fetchPage = (dateTo: string, recoveryBodyLimit: number) => fetchNossaWindowPage(request, {
+		recoveryBodyLimit, fetchImpl: async () => Response.json({ ...response,
+			filters: { date_from: request.dateFrom, date_to: dateTo } })
+	});
+	expect((await fetchPage(request.dateTo, 1024)).ok).toBe(true);
+	expect(await fetchPage(request.dateTo, 64)).toEqual({ ok: false, reason: 'response_too_large' });
+	expect(await fetchPage('2026-02-03 00:00:00', 1024)).toEqual({ ok: false, reason: 'invalid_filters' });
+});

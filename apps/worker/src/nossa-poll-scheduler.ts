@@ -1,3 +1,4 @@
+import { canRunFullOpenRecovery, processNossaFullOpenRecoverySlot } from './nossa-full-open-recovery';
 import { discoverNossaRecoveryWindows, readNossaBackgroundState, reviewNossaRecoveryWindow, reviewNossaWatchedTicket, seedNossaTicketWatch } from './nossa-reconciliation';
 import { nextBackgroundReviewDelay, shouldPrioritizeManualIncident } from './nossa-incident-focus-priority';
 import { reviewOpenInventory, reviewWeek, type ReviewRequest } from './nossa-review';
@@ -243,6 +244,10 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	let nextLegacyReviewAt = 0;
 	let backgroundTurn = 0;
 	let nextQueueMaintenanceAt = 0;
+	let fullRecoveryTurns = 0;
+	let nextFullRecoveryAt = 0;
+	let fullRecoveryReady = false;
+	let fullRecoveryHealthRequired = 0;
 
 	let exactTurn = 0;
 	let closedLookup = { timeouts: 0, retryAt: 0 };
@@ -315,6 +320,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		const startedAt = now();
 		const result = await run(request, 'scheduled_poll', maxAttempts);
 		pollHealthy[stream] = isNossaPollHealthy(result);
+		if (pollHealthy[stream] && fullRecoveryHealthRequired > 0) fullRecoveryHealthRequired--;
 		const cadence = stream === 'open' ? openPollIntervalMs : closedPollIntervalMs;
 		const delayed = (dueAt > 0 && startedAt - dueAt > pollLatenessToleranceMs) ||
 			now() - startedAt > cadence + pollLatenessToleranceMs;
@@ -376,6 +382,58 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 					fetchImpl: (input, init) => requestGate.tryBackground(input, init, canStart)
 				})
 			});
+		} finally {
+			activeTelemetry = null;
+			const snapshot = telemetry.snapshot();
+			if (snapshot.upstreamAttempts > 0) nextBackgroundRequestAt = now() + backgroundSpacingMs;
+			if (snapshot.httpServerErrors > 0) backgroundHeldUntil = Math.max(backgroundHeldUntil, now() + nossaRateLimitFallbackMs);
+		}
+	};
+
+	const runFullRecoverySlot = async (configuredRate: number) => {
+		if (now() < nextFullRecoveryAt || fullRecoveryHealthRequired > 0) return false;
+		if (process.memoryUsage.rss() > 512 * 1024 * 1024) {
+			nextFullRecoveryAt = now() + 120_000;
+			return false;
+		}
+		if (!fullRecoveryReady) {
+			try { fullRecoveryReady = await canRunFullOpenRecovery(options.database); }
+			catch { /* Disabled for this interval; foreground polling keeps its turn. */ }
+			if (!fullRecoveryReady) {
+				nextFullRecoveryAt = now() + 60_000;
+				console.warn({ event: 'nossa_full_open_recovery_not_ready' });
+				return false;
+			}
+		}
+		const timeout = backgroundTimeout(configuredRate);
+		if (timeout === null || !backgroundReady()) return false;
+		const deadline = now() + timeout;
+		const canStart = () => !options.signal.aborted && backgroundReady() &&
+			now() < deadline && backgroundTimeout(configuredRate) !== null;
+		const telemetry = createNossaRunTelemetry();
+		activeTelemetry = telemetry;
+		try {
+			const result = await processNossaFullOpenRecoverySlot(options.database, {
+				maxRate: options.config.fullOpenRecoveryRate ?? 1,
+				canStart, canCommit: () => !options.signal.aborted && timeUntilPoll() >= catchUpSafetyMs,
+				telemetry: telemetry.snapshot,
+				fetch: (request) => fetchNossaWindowPage({ ...request, baseUrl: options.config.baseUrl }, {
+					headers, maxAttempts: 1, retryRateLimited: false, recoveryBodyLimit: 8 * 1024 * 1024,
+					timeoutMs: Math.max(1, Math.floor(deadline - now())),
+					fetchImpl: (input, init) => requestGate.tryBackground(input, init, canStart)
+				})
+			});
+			if (result === 'idle') nextFullRecoveryAt = now() + 30_000;
+			if (result === 'database_held') {
+				nextFullRecoveryAt = now() + 120_000;
+				fullRecoveryHealthRequired = 2;
+			}
+			return result !== 'idle';
+		} catch {
+			nextFullRecoveryAt = now() + 120_000;
+			fullRecoveryHealthRequired = 2;
+			console.warn({ event: 'nossa_full_open_recovery_slot_failed' });
+			return false;
 		} finally {
 			activeTelemetry = null;
 			const snapshot = telemetry.snapshot();
@@ -450,7 +508,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				if (background.admitted && backgroundReady()) {
 					const runReview = async (request: ReviewRequest, origin: NossaSyncRunOrigin) =>
 						(await runBackground(request, origin, control.requestsPerMinute)) ?? undefined;
-					const turn = backgroundTurn++ % 5;
+					const turn = backgroundTurn % 5;
 					const focusActive = control.incidentFocusUntil !== null && control.incidentFocusUntil.getTime() > currentTime;
 					const prioritizeManual = shouldPrioritizeManualIncident({ focusActive, turn, now: currentTime,
 						nextManualQueueAt, backgroundReady: backgroundReady() });
@@ -462,7 +520,17 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 						});
 						nextManualQueueAt = now() + 5_000;
 					}
-					if (!processed && turn === 4) processed = await runHistoricalSlot(control.requestsPerMinute);
+					if (!processed && options.config.fullOpenRecovery && fullRecoveryTurns >= 5 &&
+							now() >= nextFullRecoveryAt && fullRecoveryHealthRequired === 0) {
+							fullRecoveryTurns = 0;
+							if (await runFullRecoverySlot(control.requestsPerMinute)) {
+								nextReviewAt = now() + nextBackgroundReviewDelay(background.enabled, focusActive);
+								continue;
+							}
+						}
+						backgroundTurn++;
+						if (options.config.fullOpenRecovery) fullRecoveryTurns = Math.min(5, fullRecoveryTurns + 1);
+						if (!processed && turn === 4) processed = await runHistoricalSlot(control.requestsPerMinute);
 					if (!processed && !prioritizeManual && turn === 2 && currentTime >= nextManualQueueAt) {
 						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
 							const bound = formatNossaWibSecond(Math.floor(now() / 1000));

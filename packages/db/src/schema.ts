@@ -1,3 +1,4 @@
+import type { FullOpenRecoveryCounters } from '../../contracts/src/nossa-full-open-recovery';
 import { sql } from 'drizzle-orm';
 import type { NossaTicketDisplayDetails } from '../../contracts/src/nossa-ticket-projection';
 import type { LegacyTicketArchiveEnvelope } from './legacy-ticket-archive-encryption';
@@ -363,7 +364,7 @@ export const syncRuns = pgTable('sync_runs', {
 	discoverySummary: jsonb('discovery_summary').$type<Record<string, unknown> | null>().default(null)
 }, (table) => [
 	check('sync_runs_stream_check', sql`${table.stream} IN ('open','closed','backfill','lookup','legacy_migration')`),
-	check('sync_runs_origin_check', sql`${table.origin} IS NULL OR ${table.origin} IN ('scheduled_poll','weekly_review','incident_review','open_inventory','reconciliation','historical_review')`),
+	check('sync_runs_origin_check', sql`${table.origin} IS NULL OR ${table.origin} IN ('scheduled_poll','weekly_review','incident_review','open_inventory','reconciliation','historical_review','full_open_recovery')`),
 	check('sync_runs_status_check', sql`${table.status} IN ('running','succeeded','partial','failed')`),
 	check('sync_runs_window_check', sql`${table.windowTo} IS NULL OR ${table.windowFrom}<${table.windowTo}`),
 	index('sync_runs_stream_started').on(table.stream, table.startedAt.desc())
@@ -766,4 +767,58 @@ export const pengawalanTopics = pgTable('pengawalan_topics', {
 	check('pengawalan_topic_publication', sql`${table.publication} IN ('draft','published','archived')`),
 	check('pengawalan_topic_internal_path_kind', sql`${table.internalPath} IS NULL OR ${table.destination} = 'cnop'`),
 	check('pengawalan_topic_destination', sql`(${table.destination} = 'cnop' AND ${table.externalUrl} IS NULL) OR (${table.destination} = 'external' AND ${table.externalUrl} IS NOT NULL)`)
+]);
+
+export const nossaFullOpenRecoveryJobs = pgTable('nossa_full_open_recovery_jobs', {
+	id: id(),
+	requestId: uuid('request_id').notNull().unique(),
+	createdBy: uuid('created_by').notNull().references(() => users.id),
+	createdAt: timestamptz('created_at').notNull().defaultNow(),
+	fromDate: text('from_date').notNull(),
+	toDate: text('to_date'),
+	startAt: timestamptz('start_at').notNull(),
+	endAt: timestamptz('end_at').notNull(),
+	cutoffAt: timestamptz('cutoff_at').notNull(),
+	frontierAt: timestamptz('frontier_at').notNull(),
+	widthSeconds: integer('width_seconds').notNull().default(86400),
+	status: text('status').notNull().default('queued'),
+	mode: text('mode').notNull().default('recovery'),
+	profile: text('profile').notNull().default('safe'),
+	revision: integer('revision').notNull().default(1),
+	leaseToken: uuid('lease_token'),
+	leaseUntil: timestamptz('lease_until'),
+	currentWindowId: uuid('current_window_id'),
+	nextRequestAt: timestamptz('next_request_at'),
+	lastCommitAt: timestamptz('last_commit_at'),
+	lastError: text('last_error'),
+	counters: jsonb('counters').$type<FullOpenRecoveryCounters>().notNull().default(sql`'{}'::jsonb`)
+}, (t) => [
+	uniqueIndex('nossa_full_open_one_active').on(sql`(1)`).where(sql`${t.status} IN ('queued','running','paused')`),
+	index('nossa_full_open_latest').on(t.createdAt.desc(), t.id.desc()),
+	check('nossa_full_open_job_range', sql`${t.startAt} < ${t.endAt} AND ${t.endAt} <= ${t.cutoffAt} AND ${t.frontierAt} BETWEEN ${t.startAt} AND ${t.endAt}`),
+	check('nossa_full_open_job_controls', sql`${t.status} IN ('queued','running','paused','finished','partial','cancelled') AND ${t.profile} IN ('safe','balanced','accelerated') AND ${t.mode} IN ('recovery','audit') AND ${t.widthSeconds} BETWEEN 1 AND 604800 AND ${t.revision} > 0`),
+	check('nossa_full_open_job_lease', sql`(${t.leaseToken} IS NULL AND ${t.leaseUntil} IS NULL) OR (${t.leaseToken} IS NOT NULL AND ${t.leaseUntil} IS NOT NULL AND ${t.currentWindowId} IS NOT NULL AND ${t.status} = 'running')`)
+]);
+
+export const nossaFullOpenRecoveryWindows = pgTable('nossa_full_open_recovery_windows', {
+	id: id(),
+	jobId: uuid('job_id').notNull().references(() => nossaFullOpenRecoveryJobs.id),
+	startAt: timestamptz('start_at').notNull(),
+	endAt: timestamptz('end_at').notNull(),
+	rootStartAt: timestamptz('root_start_at').notNull(),
+	depth: integer('depth').notNull().default(0),
+	state: text('state').notNull().default('pending'),
+	offset: integer('page_offset').notNull().default(0),
+	pages: integer('pages').notNull().default(0),
+	failures: integer('failures').notNull().default(0),
+	retryAt: timestamptz('retry_at').notNull().default(sql`'-infinity'::timestamptz`),
+	reason: text('reason'),
+	hasIssues: boolean('has_issues').notNull().default(false),
+	history: jsonb('history').notNull().default(sql`'[]'::jsonb`)
+}, (t) => [
+	index('nossa_full_open_ready').on(t.jobId, t.retryAt, t.startAt, t.id).where(sql`${t.state} = 'pending'`),
+	index('nossa_full_open_unresolved').on(t.jobId, t.startAt, t.id).where(sql`${t.state} = 'unresolved'`),
+	index('nossa_full_open_root').on(t.jobId, t.rootStartAt),
+	check('nossa_full_open_window_range', sql`${t.rootStartAt} <= ${t.startAt} AND ${t.startAt} < ${t.endAt} AND ${t.depth} BETWEEN 0 AND 22`),
+	check('nossa_full_open_window_state', sql`${t.state} IN ('pending','observed','split','unresolved') AND ${t.offset} BETWEEN 0 AND 5000 AND ${t.offset} % 250 = 0 AND ${t.pages} >= 0 AND ${t.failures} >= 0 AND jsonb_typeof(${t.history}) = 'array' AND jsonb_array_length(${t.history}) <= 21`)
 ]);
