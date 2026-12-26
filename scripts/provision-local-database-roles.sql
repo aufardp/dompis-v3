@@ -201,5 +201,22 @@ BEGIN
             ON public.nossa_full_open_recovery_jobs TO dompis_api;
         GRANT UPDATE (state,page_offset,failures,retry_at,reason,has_issues,history)
             ON public.nossa_full_open_recovery_windows TO dompis_api;
+        IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='nossa_full_open_recovery_windows' AND column_name='issue_samples'
+        ) THEN
+            GRANT SELECT (issue_samples), UPDATE (issue_samples) ON public.nossa_full_open_recovery_windows TO dompis_api;
+        END IF;
+    END IF;
+END $$;
+
+-- Allow explicit incident batch focus when provisioned after migration 0049.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='sync_control' AND column_name='incident_focus_batch_id'
+    ) THEN
+        GRANT UPDATE (incident_focus_batch_id) ON public.sync_control TO dompis_api;
     END IF;
 END $$;

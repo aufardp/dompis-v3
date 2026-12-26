@@ -1,6 +1,7 @@
 import { parseSourceTimestamp } from '@dompis/contracts';
 import type { NossaWindowObservation } from '@dompis/contracts';
 import type { NossaPageFetchInput } from './nossa-client';
+import { resolveNossaObservations } from './nossa-observation-resolution';
 import { scanNossaWindowPages } from './nossa-window-driver';
 import type { NossaPageFetcher, NossaWindowDriverResult, NossaWindowDriverState } from './nossa-window-driver';
 
@@ -47,12 +48,6 @@ export function formatNossaWibSecond(epochSecond: number): string {
 	return `${year}-${month}-${day} ${hour}:${minute}:${second}`;
 }
 
-function keepLatestByIncident(items: readonly NossaWindowObservation[]): readonly NossaWindowObservation[] {
-	const latest = new Map<string, NossaWindowObservation>();
-	for (const item of items) latest.set(item.incident, item);
-	return [...latest.values()];
-}
-
 function result(
 	scanState: NossaWindowDriverState,
 	observations: readonly NossaWindowObservation[],
@@ -62,7 +57,7 @@ function result(
 ): NossaWindowDriverResult {
 	return {
 		scanState,
-		observations: keepLatestByIncident(observations),
+		observations,
 		rejections,
 		pagesFetched,
 		coverageProven: false,
@@ -117,5 +112,13 @@ export async function scanNossaAdaptiveWindowPages(
 		return result('observed_end', observations, pagesFetched, rejections.length > 0 ? 'row_rejected' : undefined, rejections);
 	};
 
-	return scanWindow(bounds);
+	const scanned = await scanWindow(bounds);
+	const unresolvedIncidents = new Set(scanned.rejections.filter(row => row.reason === 'conflicting_observation').map(row => row.incident));
+	const resolved = resolveNossaObservations(scanned.observations.filter(row => !unresolvedIncidents.has(row.incident)));
+	return {
+		...scanned,
+		observations: resolved.observations,
+		rejections: [...scanned.rejections, ...resolved.rejections],
+		...(scanned.scanState === 'observed_end' && resolved.rejections.length ? { failureReason: 'row_rejected' } : {})
+	};
 }

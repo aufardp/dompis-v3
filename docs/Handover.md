@@ -7637,3 +7637,16 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Worker sebelumnya selalu membaca /nossa. Migrasi 0048 menyimpan sumber per job dan mempertahankan sumber NOSSA Open untuk job lama.
 - Sumber NOSSA Closed memperbarui tiket yang masih open di DOMPIS apabila respons sumber mengonfirmasi CLOSED dan lolos pemeriksaan versi. Seleksi dilakukan saat penulisan batch. Panel menampilkan jumlah di luar target, hasil tanpa perubahan, dan akses ke Tarik Incident NOSSA.
 - Migrasi penuh dan 4 tes dengan 51 asersi lulus pada PostgreSQL 18 disposable. Integrasi API memakai role dompis_api. Fixture worker menguji perubahan tiket open lama ke CLOSED dan melewati incident yang belum ada. Typecheck dan build lulus dengan peringatan CSS login yang sudah ada. Kontrak endpoint Closed belum diuji live pada perubahan ini. Produksi belum diubah.
+
+## 2026-12-25 — Approval Gate 1 optimasi sinkronisasi
+
+- Audit read-only source pada main ef69e21 menemukan deduplikasi bergantung urutan, outcome incident ambigu, gap detector berbasis HTTP sukses/jeda satu jam, watchdog Telegram menahan transaksi selama HTTP, dan scheduler fatal dapat tertahan task ekspor.
+- Rencana dan keputusan ada di `docs/synchronization/optimization/`. Prioritas polling, gate, pool worker 2, budget background existing dan Full Open Recovery dipertahankan. Tahap pertama mencakup integritas/outcome, gap, watchdog, dan shutdown. Tidak ada perubahan source aplikasi atau migrasi.
+- Typecheck, 120 tes terpilih, migrasi existing dan plan bentuk kueri pada PostgreSQL 18.7 disposable lulus setelah fixture dan guard diverifikasi. Harness pagination sintetis mereproduksi pergeseran offset. Tidak ada probe live atau benchmark before/after. Menunggu persetujuan implementasi.
+
+## 2026-12-25 — Implementasi bertahap optimasi sinkronisasi
+
+- Resolver observasi menggunakan timestamp presisi penuh, konflik ambigu mempertahankan tiket sah, dan hasil batch membedakan penolakan dari unchanged. Batch Fokus memilih pekerjaan dalam budget background existing. Watchdog melepas transaksi sebelum Telegram dan supervisor memberi waktu drain saat task gagal.
+- Migrasi 0049 menambah target batch Fokus, 0050 memberi sampel exception Full Open maksimal 20 incident per window. Detektor gap berbasis window ditambahkan dengan `NOSSA_COVERAGE_GAP_RECOVERY_ENABLED=false` sebagai default dan dijalankan oleh worker saja setelah aktivasi.
+- Typecheck/build, 154 unit, 17 integrasi terpilih dan Weekly Review terisolasi lulus. Gate PostgreSQL lulus dengan grant runtime yang sesuai. Tes gabungan auth/report masih gagal pada asersi DTO Rekap yang sudah tertinggal. Schema cocok dengan migrasi. Mikrobenchmark read-only memilih 25 dari 250 row target pada fixture Closed tanpa klaim kapasitas produksi.
+- Lihat `docs/synchronization/optimization/05-Implementasi-dan-Rollout.md` untuk daftar dampak, hasil, batas dan rollback. Cache katalog, fingerprint, benchmark matched dan validasi live masih tertunda. Tidak ada perubahan pada produksi.

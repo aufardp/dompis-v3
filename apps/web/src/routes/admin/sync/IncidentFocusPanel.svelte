@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 
-	type FocusStatus = { active: boolean; endsAt: string | null; updatedAt: string | null; updatedBy: string | null; asOf: string };
+	type FocusStatus = { active: boolean; endsAt: string | null; updatedAt: string | null; updatedBy: string | null; batchId?: string | null; asOf: string };
 	type QueueSummary = { activeBatches: number; totalItems: number; completedItems: number; queuedItems: number; processingItems: number };
 	type ActiveBatch = { id: string; requestId: string; status: string; totalItems: number; completedItems: number; createdAt: string };
 	type Props = { pollingEnabled: boolean; workerConnected: boolean; authGatePaused: boolean | null; circuitUntil: string | null };
@@ -10,10 +10,12 @@
 	let focus = $state<FocusStatus | null>(null);
 	let queue = $state<QueueSummary | null>(null);
 	let ownBatches = $state<ActiveBatch[]>([]);
+	let selectedBatch = $state('');
 	let durationMinutes = $state('60');
 	let password = $state('');
 	let busy = $state(false);
 	let loading = $state(true);
+	let refreshing = false;
 	let message = $state('');
 	let messageError = $state(false);
 	let now = $state(Date.now());
@@ -47,6 +49,8 @@
 	}
 
 	async function refresh(): Promise<void> {
+		if (refreshing) return;
+		refreshing = true;
 		try {
 			const [focusResult, queueResult] = await Promise.all([
 				requestJson<FocusStatus>('/api/admin/nossa/incident-focus'),
@@ -58,7 +62,7 @@
 		} catch {
 			message = 'Status fokus incident belum tersedia. Periksa koneksi atau versi API, lalu muat ulang.';
 			messageError = true;
-		} finally { loading = false; }
+		} finally { loading = false; refreshing = false; }
 	}
 
 	async function changeFocus(action: 'activate' | 'stop'): Promise<void> {
@@ -67,7 +71,7 @@
 		message = '';
 		try {
 			const token = await csrfToken();
-			const body = action === 'activate' ? { durationMinutes: Number(durationMinutes), currentPassword: password } : { currentPassword: password };
+			const body = action === 'activate' ? { durationMinutes: Number(durationMinutes), ...(selectedBatch ? { batchId: selectedBatch } : {}), currentPassword: password } : { currentPassword: password };
 			const response = await requestJson<FocusStatus>(`/api/admin/nossa/incident-focus/${action}`, {
 				method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': token }, body: JSON.stringify(body)
 			});
@@ -78,6 +82,7 @@
 		} catch (cause) {
 			const code = cause instanceof Error ? cause.message : '';
 			message = code === 'reauthentication_required' ? 'Password superadmin tidak cocok.'
+				: code === 'incident_focus_batch_unavailable' ? 'Batch yang dipilih sudah selesai atau tidak tersedia.'
 				: code === 'incident_focus_duration_invalid' ? 'Durasi fokus tidak valid.'
 				: code === 'forbidden' || code === 'request_rejected' ? 'Akses atau verifikasi permintaan ditolak.'
 				: 'Mode fokus belum berubah. Periksa koneksi dan coba lagi.';
@@ -123,6 +128,10 @@
 	{/if}
 
 	<p class="focus-operational">{operationalMessage}</p>
+	{#if active && focus?.batchId}
+		{@const selected = ownBatches.find(batch => batch.id === focus?.batchId)}
+		<p class="focus-note">{selected ? `Batch fokus ${selected.completedItems}/${selected.totalItems} incident selesai.` : 'Batch fokus sudah selesai atau tidak lagi tersedia.'}</p>
+	{/if}
 	{#if queue}
 		<div class="focus-queue" aria-label="Ringkasan antrean incident">
 			<div><strong>{queue.totalItems}</strong><span>incident aktif</span></div>
@@ -138,6 +147,14 @@
 
 	{#if message}<p class="focus-message" class:message-error={messageError} role={messageError ? 'alert' : 'status'}>{message}</p>{/if}
 	<div class="focus-actions">
+		<label for="incident-focus-batch">Batch yang diprioritaskan
+			<select id="incident-focus-batch" bind:value={selectedBatch} disabled={busy}>
+				<option value="">Antrean manual</option>
+				{#each ownBatches as batch (batch.id)}
+					<option value={batch.id}>{formatTimestamp(batch.createdAt)} · {batch.completedItems}/{batch.totalItems}</option>
+				{/each}
+			</select>
+		</label>
 		<label for="incident-focus-duration">Durasi fokus
 			<select id="incident-focus-duration" bind:value={durationMinutes} disabled={busy}>
 				<option value="15">15 menit</option><option value="30">30 menit</option><option value="60">60 menit</option><option value="120">120 menit</option>

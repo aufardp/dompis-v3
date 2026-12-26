@@ -218,19 +218,32 @@
 	}
 
 	let refreshTimer: ReturnType<typeof setInterval> | undefined;
+	let refreshingPanels = false;
+
+	async function refreshVisiblePanels() {
+		if (document.visibilityState !== 'visible' || !hasPermission || refreshingPanels) return;
+		refreshingPanels = true;
+		try {
+			const requests: Promise<unknown>[] = [];
+			if (!isSaving && ['ringkasan','polling','incident','riwayat','pemeriksaan'].includes(activeTab)) requests.push(loadControl());
+			if (!alertBusy && activeTab === 'notifikasi') requests.push(loadAlerts());
+			if (activeTab === 'pemeriksaan') {
+				if (!reconciliationBusy) requests.push(loadReconciliation());
+				requests.push(loadHistorical());
+			}
+			await Promise.allSettled(requests);
+		} finally { refreshingPanels = false; }
+	}
 
 	onMount(() => {
 		void initializePage();
-		refreshTimer = setInterval(() => {
-			if (document.visibilityState === 'visible' && hasPermission && !isSaving) void loadControl();
-			if (document.visibilityState === 'visible' && hasPermission && !alertBusy) void loadAlerts();
-			if (document.visibilityState === 'visible' && hasPermission && !reconciliationBusy) void loadReconciliation();
-			if (document.visibilityState === 'visible' && hasPermission) void loadHistorical();
-		}, 15_000);
+		refreshTimer = setInterval(() => { void refreshVisiblePanels(); }, 15_000);
+		document.addEventListener('visibilitychange', refreshVisiblePanels);
 	});
 
 	onDestroy(() => {
 		if (refreshTimer) clearInterval(refreshTimer);
+		if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', refreshVisiblePanels);
 	});
 
 	async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -525,7 +538,7 @@
 						<div class="runtime-stat">
 							<span>Tiket {stream}</span>
 							<strong>{formatTimestamp(status.latestRuns[stream]?.lastSuccessfulAt ?? null)}</strong>
-							<small>Polling terakhir berhasil</small>
+							<small>Siklus valid terakhir</small>
 							{#if authGatePaused === false && authRecovery}
 								<small>{authRecovery[stream] ? 'Berhasil setelah gate dibuka' : 'Menunggu verifikasi setelah gate dibuka'}</small>
 							{/if}

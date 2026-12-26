@@ -2,6 +2,8 @@ import { parseSourceTimestamp } from './source-timestamp';
 
 export const fullOpenRecoveryFloor = '2026-01-01';
 export const fullOpenRecoveryPageLimit = 250;
+export const fullOpenRecoveryIssueLimit = 20;
+export type FullOpenRecoveryIssue = { readonly incident: string; readonly reason: string };
 export const fullOpenRecoveryProfiles = { safe: 1, balanced: 2, accelerated: 4 } as const;
 export type FullOpenRecoveryResource = 'nossa' | 'nossa_closed';
 export type FullOpenRecoveryProfile = keyof typeof fullOpenRecoveryProfiles;

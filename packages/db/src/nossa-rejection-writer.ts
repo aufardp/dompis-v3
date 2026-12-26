@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import type { SQL, TransactionSQL } from 'bun';
 import { normalizeIncident } from '../../contracts/src/incident';
 
-export type NossaRejectionReason = 'invalid_source_field' | 'invalid_incident' | 'invalid_alias' | 'stream_lifecycle_mismatch';
+export type NossaRejectionReason = 'invalid_source_field' | 'invalid_incident' | 'invalid_alias' | 'stream_lifecycle_mismatch' | 'conflicting_observation';
 
 export interface NossaRejection {
 	readonly incident?: string;
@@ -23,7 +23,7 @@ export async function writeNossaRejections(
 		!['open', 'closed', 'backfill', 'lookup'].includes(input.stream) || input.rejections.length < 1 ||
 		input.rejections.length > maximumRejectionBatchSize) throw new Error('invalid_nossa_rejection_batch');
 	for (const rejection of input.rejections) {
-		if (!['invalid_source_field', 'invalid_incident', 'invalid_alias', 'stream_lifecycle_mismatch'].includes(rejection.reason) ||
+		if (!['invalid_source_field', 'invalid_incident', 'invalid_alias', 'stream_lifecycle_mismatch', 'conflicting_observation'].includes(rejection.reason) ||
 			!(rejection.fingerprint instanceof Uint8Array) || rejection.fingerprint.byteLength !== 32 ||
 			(rejection.incident !== undefined && !normalizeIncident(rejection.incident).ok)) {
 			throw new Error('invalid_nossa_rejection');

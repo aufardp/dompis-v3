@@ -126,6 +126,9 @@ test('discovers historical incidents, rejects stale rewrites and resumes the dur
 		expect((await database`SELECT id FROM tickets WHERE incident=${feb}`).length).toBe(1);
 		const [bad] = await database`SELECT reason,payload IS NULL AS redacted FROM sync_quarantine WHERE incident=${'REC-BAD-' + suffix}`;
 		expect(bad).toMatchObject({ redacted: true, reason: 'invalid_source_field' });
+		const [review] = await database`SELECT issue_samples FROM nossa_full_open_recovery_windows
+			WHERE job_id=${job.id}::uuid AND state='unresolved'`;
+		expect(review.issue_samples).toEqual([{ incident: 'REC-BAD-' + suffix, reason: 'invalid_source_field' }]);
 		await ready();
 		expect(await step()).toBe('progress');
 		const [terminal] = await database`SELECT status,counters FROM nossa_full_open_recovery_jobs WHERE id=${job.id}::uuid`;

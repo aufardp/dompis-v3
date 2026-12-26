@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
 import { appendAuditEvent, database, schema } from '@dompis/db';
 import { validateMutationSecurity } from './auth';
@@ -40,6 +40,7 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 		endsAt: t.Nullable(t.Date()),
 		updatedAt: t.Nullable(t.Date()),
 		updatedBy: t.Nullable(t.String()),
+		batchId: t.Nullable(t.String()),
 		asOf: t.Date()
 	});
 
@@ -54,11 +55,13 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 				const [control] = await db.select({
 					endsAt: schema.syncControl.incidentFocusUntil,
 					updatedAt: schema.syncControl.incidentFocusUpdatedAt,
-					updatedBy: schema.syncControl.incidentFocusUpdatedBy
+					updatedBy: schema.syncControl.incidentFocusUpdatedBy,
+					batchId: schema.syncControl.incidentFocusBatchId
 				}).from(schema.syncControl).where(eq(schema.syncControl.singleton, true)).limit(1);
 				if (!control) { set.status = 503; return { error: 'incident_focus_unavailable' as const }; }
 				const asOf = new Date();
-				return { active: incidentFocusIsActive(control.endsAt, asOf), ...control, asOf };
+				return { active: incidentFocusIsActive(control.endsAt, asOf), ...control,
+					batchId: control.updatedBy === authorization.userId ? control.batchId : null, asOf };
 			} catch {
 				console.error({ event: 'nossa_incident_focus_read_failed' });
 				set.status = 503;
@@ -93,9 +96,18 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 						.from(schema.syncControl).where(eq(schema.syncControl.singleton, true)).for('update').limit(1);
 					if (!before) return { error: 'incident_focus_unavailable' as const };
 					const now = new Date();
+					const batches = schema.syncIngestionBatches;
+					if (body.batchId) {
+						const [batch] = await tx.select({ id: batches.id }).from(batches).where(and(
+							eq(batches.id, body.batchId), eq(batches.createdBy, authorization.userId),
+							inArray(batches.status, ['queued', 'processing']), isNull(batches.cancelRequestedAt), gt(batches.expiresAt, now)
+						)).limit(1);
+						if (!batch) return { error: 'incident_focus_batch_unavailable' as const };
+					}
 					const endsAt = new Date(now.getTime() + durationMinutes * 60_000);
 					const [after] = await tx.update(schema.syncControl).set({
 						incidentFocusUntil: endsAt,
+						incidentFocusBatchId: body.batchId ?? null,
 						incidentFocusUpdatedBy: authorization.userId,
 						incidentFocusUpdatedAt: now,
 						updatedAt: now,
@@ -104,12 +116,12 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 					}).where(eq(schema.syncControl.singleton, true)).returning({ endsAt: schema.syncControl.incidentFocusUntil });
 					const requestId = String(set.headers['x-request-id'] ?? 'unknown');
 					await appendAuditEvent(tx, { actorId: authorization.userId, action: 'sync.incident_focus_changed', targetId: null,
-						requestId, metadata: { active: true, durationMinutes, previousEndsAt: before.endsAt?.toISOString() ?? null, endsAt: after?.endsAt?.toISOString() ?? null } });
+						requestId, metadata: { active: true, batchId: body.batchId ?? null, durationMinutes, previousEndsAt: before.endsAt?.toISOString() ?? null, endsAt: after?.endsAt?.toISOString() ?? null } });
 					return { active: incidentFocusIsActive(after?.endsAt, now), endsAt: after?.endsAt ?? null,
-						updatedAt: now, updatedBy: authorization.userId, asOf: now };
+						updatedAt: now, updatedBy: authorization.userId, batchId: body.batchId ?? null, asOf: now };
 				});
 				if ('error' in result) {
-					set.status = result.error === 'incident_focus_unavailable' ? 503 : 403;
+					set.status = result.error === 'incident_focus_unavailable' ? 503 : result.error === 'incident_focus_batch_unavailable' ? 409 : 403;
 					return { error: result.error };
 				}
 				return result;
@@ -120,8 +132,8 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 			}
 		}, {
 			requirePermission: 'sync.manage', cookie,
-			body: t.Object({ durationMinutes: t.Number(), currentPassword }),
-			response: { 200: responseSchema, 400: t.Object({ error: t.String() }), 401: t.Object({ error: t.String() }), 403: t.Object({ error: t.String() }), 429: t.Object({ error: t.String() }), 503: t.Object({ error: t.String() }) }
+			body: t.Object({ durationMinutes: t.Number(), batchId: t.Optional(t.String({ format: 'uuid' })), currentPassword }),
+			response: { 200: responseSchema, 409: t.Object({ error: t.String() }), 400: t.Object({ error: t.String() }), 401: t.Object({ error: t.String() }), 403: t.Object({ error: t.String() }), 429: t.Object({ error: t.String() }), 503: t.Object({ error: t.String() }) }
 		})
 		.post('/api/admin/nossa/incident-focus/stop', async ({ authorization, body, cookie: cookies, request, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
@@ -148,6 +160,7 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 					const now = new Date();
 					const [after] = await tx.update(schema.syncControl).set({
 						incidentFocusUntil: null,
+						incidentFocusBatchId: null,
 						incidentFocusUpdatedBy: authorization.userId,
 						incidentFocusUpdatedAt: now,
 						updatedAt: now,
@@ -157,7 +170,7 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 					const requestId = String(set.headers['x-request-id'] ?? 'unknown');
 					await appendAuditEvent(tx, { actorId: authorization.userId, action: 'sync.incident_focus_changed', targetId: null,
 						requestId, metadata: { active: false, previousEndsAt: before.endsAt?.toISOString() ?? null } });
-					return { active: false, endsAt: after?.endsAt ?? null, updatedAt: now, updatedBy: authorization.userId, asOf: now };
+					return { active: false, endsAt: after?.endsAt ?? null, updatedAt: now, updatedBy: authorization.userId, batchId: null, asOf: now };
 				});
 				if ('error' in result) {
 					set.status = result.error === 'incident_focus_unavailable' ? 503 : 403;

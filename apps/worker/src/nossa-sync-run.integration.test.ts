@@ -18,6 +18,7 @@ test('updates the same ticket to closed when /nossa reports CLOSED', async () =>
 		await database`INSERT INTO source_vlookup(value_id,jenis_tiket,customer_type_key,jenis_tiket_2_val,realm_b2b,flag_1)
 			VALUES(${catalogValueId},'REGULER',NULL,NULL,NULL,NULL)`;
 		const fetchPage = async (request: { resource: 'nossa' | 'nossa_closed'; limit: number; offset: number }): Promise<NossaPageFetchResult> => {
+			const statusDate = sourceStatus === 'CLOSED' ? '2026-12-01T01:00:00+07:00' : '2026-12-01T00:00:00+07:00';
 			const rejections = includeInvalidRow
 				? [{ incident: 'SYNC-RUNTIME-REJECTED', reason: 'invalid_source_field' as const, sourceRow: invalidSourceRow }]
 				: [];
@@ -34,11 +35,12 @@ test('updates the same ticket to closed when /nossa reports CLOSED', async () =>
 				observations: [{
 					incident,
 					status: sourceStatus,
-					sourceStatusDate: null,
+					sourceStatusDate: statusDate,
 					sourceLastUpdate: null,
 					sourceRow: {
 						Incident: incident,
 						Status: sourceStatus,
+						Status_Date: statusDate,
 						Source: 'CUSTOMER',
 						Segment: 2,
 						channel: '10',

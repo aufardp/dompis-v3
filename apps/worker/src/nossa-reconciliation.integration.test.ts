@@ -122,10 +122,12 @@ test('persists and deduplicates outages, splits dense ranges and retains unresol
 	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
 	const runs: string[] = [];
 	try {
-		await db`UPDATE nossa_reconciliation SET enabled=true,gap_checked_at=NULL`;
-		for (const hours of [4, 1]) {
-			const [run] = await db`INSERT INTO sync_runs(stream,origin,status,started_at,finished_at,http_successes)
-				VALUES ('open','scheduled_poll','partial',now()-${hours}*interval '1 hour',now()-${hours}*interval '1 hour'+interval '1 minute',1) RETURNING id`;
+		await db`UPDATE nossa_reconciliation SET enabled=true,gap_checked_at=now()-interval '5 hours'`;
+		for (const minutes of [50, 20]) {
+			const [run] = await db`INSERT INTO sync_runs(stream,origin,status,started_at,finished_at,http_successes,window_from,window_to)
+				VALUES ('open','scheduled_poll','partial',now()-${minutes}*interval '1 minute',now()-${minutes}*interval '1 minute'+interval '1 minute',1,
+					date_trunc('second',now())-${minutes}*interval '1 minute'-interval '15 minutes',
+					date_trunc('second',now())-${minutes}*interval '1 minute') RETURNING id`;
 			runs.push(String(run.id));
 		}
 		await discoverNossaRecoveryWindows(db);
@@ -136,13 +138,20 @@ test('persists and deduplicates outages, splits dense ranges and retains unresol
 		expect(await reviewNossaRecoveryWindow(db, Date.now(), dense)).toBe(true);
 		const [split] = await db`SELECT * FROM nossa_recovery_windows WHERE id=${gap.id}`;
 		expect(split.cursor_at).toEqual(gap.cursor_at);
-		expect(split.width_seconds).toBe(1800);
+		expect(split.width_seconds).toBe(Math.floor((gap.end_at.getTime() - gap.cursor_at.getTime()) / 2000));
 		expect(split.state).toBe('pending');
 		await db`UPDATE nossa_recovery_windows SET width_seconds=1 WHERE id=${gap.id}`;
 		await reviewNossaRecoveryWindow(db, Date.now(), dense);
 		const [advanced] = await db`SELECT * FROM nossa_recovery_windows WHERE id=${gap.id}`;
 		expect(advanced.cursor_at.getTime() - gap.cursor_at.getTime()).toBe(1_000);
 		expect(advanced.unresolved).toHaveLength(1);
+		const [partialRun] = await db`INSERT INTO sync_runs(stream,origin,status,started_at,finished_at,http_successes,error_code,window_from,window_to)
+			VALUES ('open','scheduled_poll','partial',now()-interval '5 minutes',now()-interval '4 minutes',1,'transport_timeout',
+				date_trunc('second',now())-interval '20 minutes',date_trunc('second',now())-interval '5 minutes') RETURNING id`;
+		runs.push(String(partialRun.id));
+		await db`UPDATE nossa_reconciliation SET gap_checked_at=now()-interval '6 minutes'`;
+		await discoverNossaRecoveryWindows(db);
+		expect(await db`SELECT id FROM nossa_recovery_windows WHERE end_at=date_trunc('second',now())-interval '5 minutes'+interval '1 second'`).toHaveLength(1);
 		const [newer] = await db`INSERT INTO nossa_recovery_windows(stream,start_at,end_at,cursor_at)
 			VALUES('closed',date_trunc('second',now())-interval '1 hour',date_trunc('second',now()),date_trunc('second',now())-interval '1 hour')
 			RETURNING id`;
@@ -219,6 +228,38 @@ test('manual batch defers blocked requests without spending attempts and resumes
 		expect(calls).toEqual(['nossa_closed']);
 		const [completed] = await db`SELECT lookup_endpoint,status FROM sync_ingestion_batch_items WHERE batch_id=${resumeBatch.id}`;
 		expect(completed).toEqual({ lookup_endpoint: null, status: 'not_found' });
+		const [conflictBatch] = await db`INSERT INTO sync_ingestion_batches (created_by,request_id,request_hash,total_items,expires_at)
+			VALUES (${userId}::uuid,uuidv7(),decode(repeat('22',32),'hex'),1,now()+interval '1 hour') RETURNING id`;
+		await db`INSERT INTO sync_ingestion_batch_items(batch_id,incident,position) VALUES (${conflictBatch.id},'TEST-BATCH-CONFLICT',0)`;
+		const [runsForConflict] = await db`INSERT INTO sync_runs(stream,origin,status) VALUES('open','incident_review','running') RETURNING id`;
+		await processOneNossaIncidentBatchItem(db, worker, Date.now(), async () => ({
+			...empty, runId: runsForConflict.id, projected: 1, unchanged: 1, incidentDecision: { kind: 'rejected', reason: 'conflicting_status_date' },
+			observations: [{ incident: 'TEST-BATCH-CONFLICT', status: 'CLOSED', sourceStatusDate: null, sourceLastUpdate: null, sourceRow: {} }]
+		}), String(conflictBatch.id));
+		const [conflict] = await db`SELECT status,error_code,outcome FROM sync_ingestion_batch_items WHERE batch_id=${conflictBatch.id}`;
+		expect(conflict).toEqual({ status: 'failed', error_code: 'conflicting_status_date', outcome: null });
+		await db`DELETE FROM sync_ingestion_batch_items WHERE batch_id=${conflictBatch.id}`;
+		await db`DELETE FROM sync_runs WHERE id=${runsForConflict.id}`;
+
+		const [gamasBatch] = await db`INSERT INTO sync_ingestion_batches (created_by,request_id,request_hash,total_items,expires_at)
+			VALUES (${userId}::uuid,uuidv7(),decode(repeat('33',32),'hex'),1,now()+interval '1 hour') RETURNING id`;
+		await db`INSERT INTO sync_ingestion_batch_items(batch_id,incident,position) VALUES (${gamasBatch.id},'TEST-GAMAS-PARENT',0)`;
+		const childrenOnly: NossaSyncRunResult = { ...empty, projected: 1, observations: [
+			{ incident: 'TEST-GAMAS-CHILD', status: 'BACKEND', sourceStatusDate: null, sourceLastUpdate: null, sourceRow: {} }
+		] };
+		await processOneNossaIncidentBatchItem(db, worker, Date.now(), async ({ resource }) => resource === 'nossa' ? childrenOnly : null);
+		const [saved] = await db`SELECT lookup_endpoint,source_endpoint FROM sync_ingestion_batch_items WHERE batch_id=${gamasBatch.id}`;
+		expect(saved).toEqual({ lookup_endpoint: 'nossa_closed', source_endpoint: 'nossa' });
+		await db`UPDATE sync_ingestion_batch_items SET lease_until=now() WHERE batch_id=${gamasBatch.id}`;
+		calls.length = 0;
+		await processOneNossaIncidentBatchItem(db, worker, Date.now(), async ({ resource }) => {
+			calls.push(resource);
+			return empty;
+		});
+		expect(calls).toEqual(['nossa_closed']);
+		const [parent] = await db`SELECT status,error_code FROM sync_ingestion_batch_items WHERE batch_id=${gamasBatch.id}`;
+		expect(parent).toEqual({ status: 'failed', error_code: 'gamas_children_only' });
+
 	} finally {
 		if (userId) await db`DELETE FROM users WHERE id=${userId}::uuid`;
 		if (roleId) await db`DELETE FROM roles WHERE id=${roleId}::uuid`;

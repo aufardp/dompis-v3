@@ -1,5 +1,5 @@
 import { canRunFullOpenRecovery, processNossaFullOpenRecoverySlot } from './nossa-full-open-recovery';
-import { discoverNossaRecoveryWindows, readNossaBackgroundState, reviewNossaRecoveryWindow, reviewNossaWatchedTicket, seedNossaTicketWatch } from './nossa-reconciliation';
+import { discoverLegacyNossaRecoveryWindows, discoverNossaRecoveryWindows, readNossaBackgroundState, reviewNossaRecoveryWindow, reviewNossaWatchedTicket, seedNossaTicketWatch } from './nossa-reconciliation';
 import { nextBackgroundReviewDelay, shouldPrioritizeManualIncident } from './nossa-incident-focus-priority';
 import { reviewOpenInventory, reviewWeek, type ReviewRequest } from './nossa-review';
 import { randomUUID } from 'node:crypto';
@@ -243,6 +243,8 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	let nextRecoveryDiscoveryAt = 0;
 	let nextLegacyReviewAt = 0;
 	let backgroundTurn = 0;
+	let consecutiveFocusTurns = 0;
+	let focusYieldTurn = 0;
 	let nextQueueMaintenanceAt = 0;
 	let fullRecoveryTurns = 0;
 	let nextFullRecoveryAt = 0;
@@ -442,6 +444,13 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		}
 	};
 
+	const maintainQueueWhenDue = async () => {
+		if (now() < nextQueueMaintenanceAt) return;
+		try { await maintainNossaIncidentBatchQueue(options.database, now()); }
+		catch { console.error({ event: 'nossa_incident_batch_queue_maintenance_failed' }); }
+		nextQueueMaintenanceAt = now() + 60_000;
+	};
+
 	while (!options.signal.aborted) {
 		let control: Awaited<ReturnType<typeof readNossaSyncControl>>;
 		try {
@@ -454,11 +463,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 			continue;
 		}
 		if (!control.pollingEnabled) {
-			if (now() >= nextQueueMaintenanceAt) {
-				try { await maintainNossaIncidentBatchQueue(options.database, now()); }
-				catch { console.error({ event: 'nossa_incident_batch_queue_maintenance_failed' }); }
-				nextQueueMaintenanceAt = now() + 60_000;
-			}
+			await maintainQueueWhenDue();
 			await wait(1000);
 			continue;
 		}
@@ -496,31 +501,35 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 			nextClosedAt = nextNossaPollAt(currentTime, now(), closedPollIntervalMs);
 		}
 		if (options.signal.aborted || requestGate.isAuthPaused()) continue;
+		if (timeUntilPoll() > 5_000) await maintainQueueWhenDue();
 		currentTime = now();
 		if (currentTime >= nextReviewAt && backgroundTimeout(control.requestsPerMinute) !== null) {
 			try {
 				const background = await readNossaBackgroundState(options.database);
 				if (background.enabled && currentTime >= nextRecoveryDiscoveryAt) {
-					await discoverNossaRecoveryWindows(options.database);
+					await (options.config.coverageGapRecovery ? discoverNossaRecoveryWindows : discoverLegacyNossaRecoveryWindows)(options.database);
 					nextRecoveryDiscoveryAt = now() + 60_000;
 				}
 				if (background.enabled && !background.seedComplete) await seedNossaTicketWatch(options.database);
 				if (background.admitted && backgroundReady()) {
 					const runReview = async (request: ReviewRequest, origin: NossaSyncRunOrigin) =>
 						(await runBackground(request, origin, control.requestsPerMinute)) ?? undefined;
-					const turn = backgroundTurn % 5;
 					const focusActive = control.incidentFocusUntil !== null && control.incidentFocusUntil.getTime() > currentTime;
-					const prioritizeManual = shouldPrioritizeManualIncident({ focusActive, turn, now: currentTime,
+					const yieldFocus = focusActive && consecutiveFocusTurns >= 4;
+					if (yieldFocus || !focusActive) consecutiveFocusTurns = 0;
+					const turn = yieldFocus ? focusYieldTurn++ % 5 : backgroundTurn % 5;
+					const prioritizeManual = !yieldFocus && shouldPrioritizeManualIncident({ focusActive, turn, now: currentTime,
 						nextManualQueueAt, backgroundReady: backgroundReady() });
 					let processed = false;
 					if (prioritizeManual) {
 						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
 							const bound = formatNossaWibSecond(Math.floor(now() / 1000));
 							return runBackground({ resource, incident, limit: pageLimit, dateFrom: bound, dateTo: bound }, 'incident_review', control.requestsPerMinute);
-						});
+						}, focusActive ? control.incidentFocusBatchId : null);
+						if (focusActive && processed) consecutiveFocusTurns++;
 						nextManualQueueAt = now() + 5_000;
 					}
-					if (!processed && options.config.fullOpenRecovery && fullRecoveryTurns >= 5 &&
+					if (!processed && !yieldFocus && options.config.fullOpenRecovery && fullRecoveryTurns >= 5 &&
 							now() >= nextFullRecoveryAt && fullRecoveryHealthRequired === 0) {
 							fullRecoveryTurns = 0;
 							if (await runFullRecoverySlot(control.requestsPerMinute)) {

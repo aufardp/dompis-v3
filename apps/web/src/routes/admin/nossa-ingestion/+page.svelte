@@ -174,6 +174,20 @@
 		return ({ queued: 'Menunggu', processing: 'Diproses', cancelling: 'Menghentikan antrean', succeeded: 'Berhasil', not_found: 'Tidak ditemukan', failed: 'Gagal', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' } as Record<string, string>)[status] ?? status;
 	}
 
+	function resultLabel(item: BatchItem): string {
+		const labels: Record<string, string> = {
+			inserted: 'Tiket ditambahkan', updated: 'Tiket diperbarui', unchanged: 'Data sama',
+			stale_status_date: 'Status sumber lebih lama', stale_source_update: 'Pembaruan sumber lebih lama',
+			stale_work_log: 'Worklog sumber lebih lama', conflicting_status_date: 'Konflik status pada waktu yang sama',
+			missing_status_date: 'Tanggal status belum cukup untuk mengonfirmasi perubahan',
+			gamas_children_only: 'Tiket anak ditemukan, induk belum terkonfirmasi',
+			incident_decision_unavailable: 'Hasil penyimpanan belum terkonfirmasi',
+			review_page_budget: 'Hasil sebagian · masih ada halaman lanjutan'
+		};
+		const value = item.errorCode ?? item.outcome;
+		return value ? labels[value] ?? value : '—';
+	}
+
 	function lookupStage(item: BatchItem): string {
 		if (item.status !== 'processing') return '—';
 		const endpoint = item.lookupEndpoint === 'nossa_closed' ? 'NOSSA Closed' : 'NOSSA Open';
@@ -246,7 +260,7 @@
 				<p class="hint">Polling rutin didahulukan. Incident yang belum ditemukan di NOSSA Open diteruskan ke NOSSA Closed. Jika request timeout, retry melanjutkan dari endpoint yang belum terkonfirmasi. Timeout tidak dihitung sebagai “tidak ditemukan”. Incident yang sedang dalam request saat pembatalan mungkin tetap selesai.</p>
 				{#if batch.failedItems > 0}<button type="button" class="secondary" onclick={() => void retryFailed()} disabled={submitting}>Coba ulang yang gagal ({batch.failedItems})</button>{/if}
 				<div class="table-wrap"><table><thead><tr><th>Incident</th><th>Status</th><th>Tahap pemeriksaan</th><th>Sumber</th><th>Hasil</th><th>Percobaan</th></tr></thead>
-					<tbody>{#each batch.items as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{lookupStage(item)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{item.errorCode === 'review_page_budget' ? 'Hasil sebagian · masih ada halaman lanjutan' : item.outcome ?? item.errorCode ?? '—'}</td><td>{item.attempts}</td></tr>{/each}</tbody>
+					<tbody>{#each batch.items as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{lookupStage(item)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{resultLabel(item)}</td><td>{item.attempts}</td></tr>{/each}</tbody>
 				</table></div>
 			</section>
 		{/if}

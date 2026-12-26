@@ -12,6 +12,7 @@ export type NossaRuntimeConfigResult =
 			readonly apiKeyPrefix: 'Bearer ';
 			readonly requestsPerMinute: number;
 			readonly fullOpenRecovery?: true;
+			readonly coverageGapRecovery?: true;
 			readonly fullOpenRecoveryRate?: 1 | 2 | 4;
 			readonly discoveryMode?: 'off' | 'shadow' | 'canary';
 		}
@@ -79,6 +80,7 @@ export function readNossaRuntimeConfig(environment: RuntimeEnvironment): NossaRu
 		apiKeyHeader,
 		apiKeyPrefix,
 		discoveryMode,
+		...(environment.NOSSA_COVERAGE_GAP_RECOVERY_ENABLED === 'true' ? { coverageGapRecovery: true as const } : {}),
 		...(environment[fullOpenRecoveryFlag] === 'true' ? { fullOpenRecovery: true as const, fullOpenRecoveryRate: fullOpenRecoveryProfileCap(environment[fullOpenRecoveryRateFlag]) } : {}),
 		requestsPerMinute
 	};

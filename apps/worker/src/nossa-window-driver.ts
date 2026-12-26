@@ -3,6 +3,8 @@ import { inspectNossaWindowScan } from '@dompis/contracts';
 import type { NossaWindowObservation, NossaWindowPage, NossaWindowRowRejectionReason } from '@dompis/contracts';
 import type { NossaPageFetchInput, NossaPageFetchResult } from './nossa-client';
 
+import { resolveNossaObservations } from './nossa-observation-resolution';
+
 export type NossaWindowDriverState = 'observed_end' | 'split_required' | 'failed' | 'invalid_sequence';
 
 export interface NossaWindowDriverResult {
@@ -17,19 +19,11 @@ export interface NossaWindowDriverResult {
 
 export interface NossaWindowRejectedObservation {
 	readonly incident: string | null;
-	readonly reason: NossaWindowRowRejectionReason;
+	readonly reason: NossaWindowRowRejectionReason | 'conflicting_observation';
 	readonly fingerprint: Uint8Array;
 }
 
 export type NossaPageFetcher = (request: NossaPageFetchInput) => Promise<NossaPageFetchResult>;
-
-function keepLatestObservationPerIncident(
-	items: readonly NossaWindowObservation[]
-): readonly NossaWindowObservation[] {
-	const latestByIncident = new Map<string, NossaWindowObservation>();
-	for (const item of items) latestByIncident.set(item.incident, item);
-	return [...latestByIncident.values()];
-}
 
 function fingerprintSourceRow(sourceRow: unknown): Uint8Array {
 	return createHash('sha256').update(JSON.stringify(sourceRow) ?? String(sourceRow)).digest();
@@ -90,8 +84,10 @@ export async function scanNossaWindowPages(
 		if (inspected.kind === 'repeated_incident' || inspected.kind === 'invalid_page_sequence' ||
 			inspected.kind === 'lookup_mode_changed' ||
 			inspected.kind === 'status_date_order_regression') {
+			const resolved = resolveNossaObservations(observations);
 			return {
-				scanState: 'invalid_sequence', observations: keepLatestObservationPerIncident(observations), rejections, pagesFetched: pages.length,
+				scanState: 'invalid_sequence', observations: resolved.observations,
+				rejections: [...rejections, ...resolved.rejections], pagesFetched: pages.length,
 				coverageProven: false, checkpointEligible: false, failureReason: inspected.kind
 			};
 		}

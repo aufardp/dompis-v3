@@ -552,13 +552,16 @@ export async function getTicketSyncHealth(database: TicketReader, includeGlobalC
 		startedAt: schema.syncRuns.startedAt,
 		finishedAt: schema.syncRuns.finishedAt,
 		rejected: sql<number>`${schema.syncRuns.rejected}::int`.as('rejected'),
-		lastSuccessfulAt: sql<Date>`MAX(${schema.syncRuns.finishedAt}) FILTER (WHERE ${schema.syncRuns.status} = 'succeeded')
+		lastSuccessfulAt: sql<Date>`MAX(${schema.syncRuns.finishedAt}) FILTER (WHERE ${schema.syncRuns.status} = 'succeeded' OR
+			(${schema.syncRuns.origin}='scheduled_poll' AND ${schema.syncRuns.httpSuccesses}>0
+				AND ${schema.syncRuns.rejected}=0 AND ${schema.syncRuns.errorCode}='coverage_unproven'))
 			OVER (PARTITION BY ${schema.syncRuns.stream})`.as('last_successful_at'),
 		runRank: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${schema.syncRuns.stream}
 			ORDER BY ${schema.syncRuns.startedAt} DESC, ${schema.syncRuns.id} DESC)`.as('run_rank')
 	})
 		.from(schema.syncRuns)
-		.where(inArray(schema.syncRuns.stream, ['open', 'closed']))
+		.where(and(inArray(schema.syncRuns.stream, ['open', 'closed']),
+			or(eq(schema.syncRuns.origin, 'scheduled_poll'), isNull(schema.syncRuns.origin))))
 		.as('ranked_sync_runs');
 	const latestRuns = await database.select({
 		stream: rankedRuns.stream,

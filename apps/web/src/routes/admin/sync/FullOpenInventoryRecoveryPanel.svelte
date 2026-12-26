@@ -2,7 +2,7 @@
 	import { fullOpenRecoveryFloor, type FullOpenRecoveryAction, type FullOpenRecoveryCounters,
 		type FullOpenRecoveryProfile, type FullOpenRecoveryResource, type FullOpenRecoveryStatus } from '@dompis/contracts';
 
-	type Window = { id: string; startAt: string; endAt: string; reason: string | null };
+	type Window = { id: string; startAt: string; endAt: string; reason: string | null; issueSamples?: { incident: string; reason: string }[] };
 	type Job = {
 		id: string; revision: number; resource: FullOpenRecoveryResource; status: FullOpenRecoveryStatus; startAt: string; endAt: string; cutoffAt: string;
 		frontierAt: string; lastCommitAt: string | null; nextRequestAt: string | null; waitReason: string | null;
@@ -19,7 +19,10 @@
 		worker_disconnected: 'Worker belum terhubung', unauthorized: 'Gate autentikasi NOSSA dijeda',
 		circuit_open: 'Menunggu jeda gate NOSSA', incident_focus: 'Antrean incident sedang diprioritaskan',
 		rate_limited: 'Menunggu batas request provider', database_write_failed: 'Penyimpanan tertunda karena database',
-		observations_need_review: 'Ada observasi yang perlu diperiksa', window_cannot_split: 'Rentang tidak dapat dipersempit lagi',
+		observations_need_review: 'Ada observasi yang perlu diperiksa',
+		conflicting_status_date: 'Status berbeda pada waktu yang sama', missing_local_status_date: 'Waktu status lokal belum tersedia',
+		missing_status_date: 'Waktu status sumber tidak valid', conflicting_source_update: 'Versi data sumber belum dapat dipastikan',
+		invalid_source_field: 'Kolom sumber tidak valid', invalid_incident: 'Nomor incident tidak valid', invalid_alias: 'Kolom sumber bertentangan', window_cannot_split: 'Rentang tidak dapat dipersempit lagi',
 		upstream_rejected: 'Provider menolak rentang atau parameter', invalid_filters: 'Filter respons tidak cocok dengan permintaan',
 		response_too_large: 'Respons melampaui batas ukuran', status_date_outside_window: 'Tanggal status berada di luar rentang',
 		transport_timeout: 'Respons provider melewati tenggat', transport_exhausted: 'Provider belum merespons dengan berhasil',
@@ -166,7 +169,7 @@
 		{#if job}
 			<p><strong>{job.resource === 'nossa_closed' ? 'NOSSA Closed' : 'NOSSA Open'}</strong> · {when(job.startAt)} – {when(job.endAt)} WIB <small>· Cutoff {when(job.cutoffAt)} WIB</small></p>
 			<div class="progress-layout">
-				<div><strong>{progress}% rentang terbaca</strong><p>Cakupan upstream belum terverifikasi</p></div>
+				<div><strong>{progress}% rentang terbaca tanpa masalah</strong><p>Cakupan upstream belum terverifikasi</p></div>
 				<progress aria-label="Persentase rentang terbaca" max="100" value={progress}></progress>
 			</div>
 			<div class="stats">
@@ -190,6 +193,14 @@
 					<div class="unresolved"><span>{when(window.startAt)} – {when(window.endAt)} WIB · {window.reason ? describe(window.reason) : 'Perlu ditinjau'}</span>
 						{#if job.status === 'partial'}<button type="button" onclick={() => void mutate('retry', window.id)} disabled={pending || !password}>Coba lagi rentang ini</button>{/if}
 					</div>
+					{#if window.issueSamples?.length}
+						<details>
+							<summary>Contoh incident yang perlu ditinjau ({window.issueSamples.length})</summary>
+							<ul>{#each window.issueSamples as issue (issue.incident)}
+								<li>{issue.incident} · {describe(issue.reason)}</li>
+							{/each}</ul>
+						</details>
+					{/if}
 				{/each}
 				{#if nextCursor}<button type="button" onclick={() => void readWindows(nextCursor ?? undefined)} disabled={loadingWindows}>Muat rentang berikutnya</button>{/if}
 			{/if}

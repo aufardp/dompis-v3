@@ -1,4 +1,4 @@
-import type { SQL } from 'bun';
+import type { SQL, TransactionSQL } from 'bun';
 import type { NossaSyncRunResult } from './nossa-sync-run';
 
 const leaseMilliseconds = 5 * 60_000;
@@ -13,35 +13,34 @@ interface ClaimedItem {
 	readonly incident: string;
 	readonly attempts: number;
 	readonly lookupEndpoint: 'nossa' | 'nossa_closed' | null;
+	readonly relatedOpen: boolean;
 }
 
-/** Expire stale work, claim at most one incident, and execute it outside all database transactions. */
-export async function processOneNossaIncidentBatchItem(database: SQL, workerId: string, now: number, lookup: ExactLookup): Promise<boolean> {
-	await expireStaleNossaIncidentBatches(database);
+/** Claim at most one eligible incident and execute it outside database transactions. */
+export async function processOneNossaIncidentBatchItem(database: SQL, workerId: string, _now: number, lookup: ExactLookup, focusBatchId: string | null = null): Promise<boolean> {
 	const item = await database.begin(async (tx) => {
 		const [claim] = await tx<ClaimedItem[]>`WITH candidate AS (
 			SELECT i.id FROM public.sync_ingestion_batch_items i JOIN public.sync_ingestion_batches b ON b.id=i.batch_id
 			WHERE b.expires_at>clock_timestamp() AND b.cancel_requested_at IS NULL AND b.status IN ('queued','processing')
 				AND (i.status='queued' OR (i.status='processing' AND i.lease_until<=clock_timestamp()))
+			AND (${focusBatchId}::uuid IS NULL OR b.id=${focusBatchId}::uuid)
 			ORDER BY i.created_at,i.position FOR UPDATE OF b,i SKIP LOCKED LIMIT 1
 		) UPDATE public.sync_ingestion_batch_items i SET status='processing',
 			lease_worker_id=${workerId}::uuid,lease_until=clock_timestamp()+(${leaseMilliseconds}::integer*interval '1 millisecond'),
 			error_code=NULL,
 			started_at=COALESCE(i.started_at,clock_timestamp()) FROM candidate c WHERE i.id=c.id
-			RETURNING i.id,i.batch_id AS "batchId",i.incident,i.attempts,i.lookup_endpoint AS "lookupEndpoint"`;
+			RETURNING i.id,i.batch_id AS "batchId",i.incident,i.attempts,i.lookup_endpoint AS "lookupEndpoint", (i.source_endpoint IS NOT DISTINCT FROM 'nossa') AS "relatedOpen"`;
 		if (!claim) return null;
 		await tx`UPDATE public.sync_ingestion_batches SET status='processing',started_at=COALESCE(started_at,clock_timestamp()) WHERE id=${claim.batchId}::uuid AND status='queued'`;
 		return claim;
 	});
-	if (!item) {
-		await purgeTerminalBatchItems(database, now);
-		return false;
-	}
+	if (!item) return false;
 
 	let selected: { result: ExactRun; endpoint: 'nossa' | 'nossa_closed' } | null = null;
 	let failureCode = 'exact_lookup_failed';
 	let bothEndpointsConfirmedMiss = true;
 	let cancellationRequested = false;
+	let relatedOnly = item.lookupEndpoint === 'nossa_closed' && item.relatedOpen;
 	let finalStatus: ItemStatus = 'failed';
 	let attempts = 0;
 	const endpoints = item.lookupEndpoint === 'nossa_closed' ? ['nossa_closed'] as const : ['nossa', 'nossa_closed'] as const;
@@ -64,13 +63,21 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 			}
 			if (result.observations.length > 0) {
 				if (result.projected < 1) { bothEndpointsConfirmedMiss = false; failureCode = 'incident_projection_rejected'; break; }
-				selected = { result, endpoint };
-				break;
+				if (result.incidentDecision) {
+					selected = { result, endpoint };
+					break;
+				}
+				if (result.observations.some(row => row.incident === item.incident)) {
+					bothEndpointsConfirmedMiss = false;
+					failureCode = 'incident_decision_unavailable';
+					break;
+				}
+				relatedOnly = true;
 			}
 			if (endpoint === 'nossa') {
-				// Persist a confirmed empty Open lookup so a Closed timeout does not
-				// make the next attempt spend another provider request on Open.
-				await database`UPDATE public.sync_ingestion_batch_items SET lookup_endpoint='nossa_closed'
+				// Remember that Open did not confirm the requested incident, including a child-only hit.
+				await database`UPDATE public.sync_ingestion_batch_items SET lookup_endpoint='nossa_closed',
+						source_endpoint=CASE WHEN ${relatedOnly} THEN 'nossa' ELSE NULL END
 					WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid`;
 			}
 		} catch {
@@ -80,17 +87,25 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 		}
 	}
 
-	if (selected) {
-		finalStatus = 'succeeded';
-		const outcome = selected.result.inserted > 0 ? 'inserted' : selected.result.updated > 0 ? 'updated' : 'unchanged';
-		await finishItem(database, workerId, item, attempts, { status: 'succeeded', endpoint: selected.endpoint, runId: selected.result.runId, outcome, errorCode: null });
+	if (bothEndpointsConfirmedMiss && relatedOnly) {
+		bothEndpointsConfirmedMiss = false;
+		failureCode = 'gamas_children_only';
+	}
+	const decision = selected?.result.incidentDecision;
+	if (selected && decision) {
+		finalStatus = decision.kind === 'rejected' ? 'failed' : 'succeeded';
+		await finishItem(database, workerId, item, attempts, {
+			status: finalStatus, endpoint: selected.endpoint, runId: selected.result.runId,
+			outcome: decision.kind === 'rejected' ? null : decision.kind,
+			errorCode: decision.kind === 'rejected' ? decision.reason : null
+		});
 	} else if (cancellationRequested || await isIncidentBatchCancellationRequested(database, item.batchId)) {
 		finalStatus = 'cancelled';
 		await finishItem(database, workerId, item, attempts, { status: 'cancelled', endpoint: null, runId: null, outcome: null, errorCode: 'cancelled_by_user' });
 	} else if (!bothEndpointsConfirmedMiss) {
 		const gated = ['waiting_for_poll_slot', 'circuit_open', 'unauthorized', 'http_429', 'rate_limited', 'request_gate_unavailable'].includes(failureCode);
 		const retryable = ['transport_timeout', 'transport_exhausted', 'transport_dns', 'transport_connection', 'transport_tls'].includes(failureCode);
-		if (gated || (retryable && attempts > 0 && item.attempts + attempts < 3) || !(await isPollingEnabled(database))) {
+		if (gated || (retryable && attempts > 0 && item.attempts + attempts < 3) || (failureCode === 'exact_lookup_failed' && !(await isPollingEnabled(database)))) {
 			await database`UPDATE public.sync_ingestion_batch_items
 				SET attempts=attempts+${attempts},lease_until=clock_timestamp()+CASE WHEN ${failureCode === 'waiting_for_poll_slot'} THEN interval '8 seconds' ELSE interval '1 minute' END,error_code=${failureCode}
 				WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid`;
@@ -106,43 +121,46 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 		await finishItem(database, workerId, item, attempts, { status: 'failed', endpoint: null, runId: null, outcome: null, errorCode: failureCode });
 	}
 	console.info({ event: 'nossa_incident_batch_item_finished', batchId: item.batchId, status: finalStatus });
-	await purgeTerminalBatchItems(database, now);
 	return true;
 }
 
+async function refreshBatchCounts(tx: TransactionSQL, batchIds: readonly string[]) {
+	if (batchIds.length === 0) return;
+	await tx`WITH counts AS (
+		SELECT batch_id, count(*) FILTER (WHERE status='succeeded')::int AS succeeded,
+			count(*) FILTER (WHERE status='not_found')::int AS not_found,
+			count(*) FILTER (WHERE status='failed')::int AS failed,
+			count(*) FILTER (WHERE status='expired')::int AS expired,
+			count(*) FILTER (WHERE status='cancelled')::int AS cancelled,
+			count(*) FILTER (WHERE status IN ('queued','processing'))::int AS pending
+		FROM public.sync_ingestion_batch_items WHERE batch_id=ANY(${batchIds}::uuid[]) GROUP BY batch_id
+	)
+	UPDATE public.sync_ingestion_batches b SET completed_items=c.succeeded+c.not_found+c.failed+c.expired+c.cancelled,
+		succeeded_items=c.succeeded, not_found_items=c.not_found, failed_items=c.failed,
+		expired_items=c.expired, cancelled_items=c.cancelled,
+		status=CASE WHEN c.pending>0 THEN CASE WHEN b.cancel_requested_at IS NULL THEN 'processing' ELSE 'cancelling' END
+			WHEN b.cancel_requested_at IS NOT NULL THEN 'cancelled' WHEN c.succeeded=b.total_items THEN 'succeeded'
+			WHEN c.failed=b.total_items THEN 'failed' WHEN c.expired=b.total_items THEN 'expired' ELSE 'partial' END,
+		finished_at=CASE WHEN c.pending=0 THEN COALESCE(b.finished_at,clock_timestamp()) ELSE NULL END
+	FROM counts c WHERE b.id=c.batch_id`;
+}
+
 export async function expireStaleNossaIncidentBatches(database: SQL): Promise<void> {
-	await database.begin(async (tx) => {
-		await tx`UPDATE public.sync_ingestion_batch_items i SET status='cancelled',lease_worker_id=NULL,lease_until=NULL,
-			finished_at=clock_timestamp(),error_code='cancelled_by_user'
-			FROM public.sync_ingestion_batches b WHERE i.batch_id=b.id AND b.cancel_requested_at IS NOT NULL
-			AND (i.status='queued' OR (i.status='processing' AND i.lease_until<=clock_timestamp()))`;
-		await tx`UPDATE public.sync_ingestion_batches b SET
-			completed_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status IN ('succeeded','not_found','failed','expired','cancelled')),
-			succeeded_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='succeeded'),
-			not_found_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='not_found'),
-			failed_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='failed'),
-			expired_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='expired'),
-			cancelled_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='cancelled'),
-			status=CASE WHEN (SELECT count(*) FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status IN ('queued','processing'))=0 THEN 'cancelled' ELSE 'cancelling' END,
-			finished_at=CASE WHEN (SELECT count(*) FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status IN ('queued','processing'))=0 THEN COALESCE(b.finished_at,clock_timestamp()) ELSE NULL END
-			WHERE b.cancel_requested_at IS NOT NULL AND b.status IN ('cancelling','cancelled') AND b.items_purged_at IS NULL`;
-		await tx`UPDATE public.sync_ingestion_batch_items i SET status='expired',lease_worker_id=NULL,lease_until=NULL,
-			finished_at=clock_timestamp(),error_code='batch_expired'
-			FROM public.sync_ingestion_batches b WHERE i.batch_id=b.id AND b.cancel_requested_at IS NULL AND b.expires_at<=clock_timestamp()
-			AND (i.status='queued' OR (i.status='processing' AND i.lease_until<=clock_timestamp()))`;
-		await tx`UPDATE public.sync_ingestion_batches b SET
-			completed_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status IN ('succeeded','not_found','failed','expired','cancelled')),
-			succeeded_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='succeeded'),
-			not_found_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='not_found'),
-			failed_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='failed'),
-			expired_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='expired'),
-			cancelled_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='cancelled'),
-			status=CASE WHEN (SELECT count(*) FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status IN ('queued','processing'))=0
-				THEN CASE WHEN (SELECT count(*) FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='expired')=b.total_items THEN 'expired'
-				WHEN (SELECT count(*) FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='succeeded')=b.total_items THEN 'succeeded' ELSE 'partial' END
-				ELSE 'processing' END,
-			finished_at=CASE WHEN (SELECT count(*) FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status IN ('queued','processing'))=0 THEN COALESCE(b.finished_at,clock_timestamp()) ELSE NULL END
-			WHERE b.cancel_requested_at IS NULL AND b.items_purged_at IS NULL AND b.expires_at<=clock_timestamp()`;
+	await database.begin(async tx => {
+		const batches = await tx<{ id: string }[]>`SELECT b.id FROM public.sync_ingestion_batches b
+			WHERE b.status IN ('queued','processing','cancelling') AND (b.cancel_requested_at IS NOT NULL OR b.expires_at<=now())
+			AND EXISTS (SELECT 1 FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id
+				AND (i.status='queued' OR (i.status='processing' AND i.lease_until<=now())))
+			ORDER BY b.expires_at,b.id LIMIT 16 FOR UPDATE SKIP LOCKED`;
+		const ids = batches.map(row => row.id);
+		if (!ids.length) return;
+		await tx`UPDATE public.sync_ingestion_batch_items i SET
+			status=CASE WHEN b.cancel_requested_at IS NULL THEN 'expired' ELSE 'cancelled' END,
+			lease_worker_id=NULL,lease_until=NULL,finished_at=clock_timestamp(),
+			error_code=CASE WHEN b.cancel_requested_at IS NULL THEN 'batch_expired' ELSE 'cancelled_by_user' END
+			FROM public.sync_ingestion_batches b WHERE i.batch_id=b.id AND b.id=ANY(${ids}::uuid[])
+				AND (i.status='queued' OR (i.status='processing' AND i.lease_until<=now()))`;
+		await refreshBatchCounts(tx, ids);
 	});
 }
 
@@ -172,41 +190,29 @@ async function finishItem(database: SQL, workerId: string, item: ClaimedItem, at
 	readonly status: ItemStatus; readonly endpoint: 'nossa' | 'nossa_closed' | null;
 	readonly runId: string | null; readonly outcome: 'inserted' | 'updated' | 'unchanged' | null; readonly errorCode: string | null;
 }): Promise<void> {
-	await database.begin(async (tx) => {
-		const updated = await tx`UPDATE public.sync_ingestion_batch_items SET status=${result.status},attempts=attempts+${attempts},lookup_endpoint=NULL,lease_worker_id=NULL,lease_until=NULL,
-			source_endpoint=${result.endpoint},run_id=${result.runId}::uuid,outcome=${result.outcome},error_code=${result.errorCode},finished_at=clock_timestamp()
+	await database.begin(async tx => {
+		const [batch] = await tx`SELECT cancel_requested_at FROM public.sync_ingestion_batches WHERE id=${item.batchId}::uuid FOR UPDATE`;
+		const updated = await tx`UPDATE public.sync_ingestion_batch_items SET status=${result.status},attempts=attempts+${attempts},
+			lookup_endpoint=NULL,lease_worker_id=NULL,lease_until=NULL,source_endpoint=${result.endpoint},run_id=${result.runId}::uuid,
+			outcome=${result.outcome},error_code=${result.errorCode},finished_at=clock_timestamp()
 			WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid RETURNING batch_id`;
 		if (updated.length !== 1) throw new Error('incident_batch_item_lease_lost');
-		const batchId = String(updated[0]!.batch_id);
-		const [batchBeforeCounts] = await tx`SELECT cancel_requested_at FROM public.sync_ingestion_batches WHERE id=${batchId}::uuid`;
-		if (batchBeforeCounts?.cancel_requested_at) {
+		if (batch?.cancel_requested_at) {
 			await tx`UPDATE public.sync_ingestion_batch_items SET status='cancelled',finished_at=clock_timestamp(),error_code='cancelled_by_user'
-				WHERE batch_id=${batchId}::uuid AND status='queued'`;
+				WHERE batch_id=${item.batchId}::uuid AND status='queued'`;
 		}
-		await tx`UPDATE public.sync_ingestion_batches b SET
-			completed_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status IN ('succeeded','not_found','failed','expired','cancelled')),
-			succeeded_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='succeeded'),
-			not_found_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='not_found'),
-			failed_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='failed'),
-			expired_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='expired'),
-			cancelled_items=(SELECT count(*)::int FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='cancelled'),
-			status=CASE WHEN (SELECT count(*) FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status IN ('queued','processing'))=0
-				THEN CASE WHEN b.cancel_requested_at IS NOT NULL THEN 'cancelled'
-				WHEN (SELECT count(*) FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='succeeded')=b.total_items THEN 'succeeded'
-				WHEN (SELECT count(*) FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status='failed')=b.total_items THEN 'failed'
-				ELSE 'partial' END WHEN b.cancel_requested_at IS NOT NULL THEN 'cancelling' ELSE 'processing' END,
-			finished_at=CASE WHEN (SELECT count(*) FROM public.sync_ingestion_batch_items i WHERE i.batch_id=b.id AND i.status IN ('queued','processing'))=0 THEN clock_timestamp() ELSE NULL END
-			WHERE b.id=${batchId}::uuid`;
+		await refreshBatchCounts(tx, [item.batchId]);
 	});
 }
 
 async function purgeTerminalBatchItems(database: SQL, now: number): Promise<void> {
-	await database.begin(async (tx) => {
-		await tx`DELETE FROM public.sync_ingestion_batch_items i USING public.sync_ingestion_batches b
-			WHERE i.batch_id=b.id AND b.finished_at IS NOT NULL
-			AND b.finished_at <= ${new Date(now - terminalRetentionMilliseconds)}
-			AND b.items_purged_at IS NULL`;
-		await tx`UPDATE public.sync_ingestion_batches SET items_purged_at=clock_timestamp()
-			WHERE finished_at IS NOT NULL AND finished_at <= ${new Date(now - terminalRetentionMilliseconds)} AND items_purged_at IS NULL`;
+	await database.begin(async tx => {
+		const batches = await tx<{ id: string }[]>`SELECT id FROM public.sync_ingestion_batches
+			WHERE finished_at <= ${new Date(now - terminalRetentionMilliseconds)} AND items_purged_at IS NULL
+			ORDER BY finished_at,id LIMIT 16 FOR UPDATE SKIP LOCKED`;
+		const ids = batches.map(row => row.id);
+		if (!ids.length) return;
+		await tx`DELETE FROM public.sync_ingestion_batch_items WHERE batch_id=ANY(${ids}::uuid[])`;
+		await tx`UPDATE public.sync_ingestion_batches SET items_purged_at=clock_timestamp() WHERE id=ANY(${ids}::uuid[])`;
 	});
 }

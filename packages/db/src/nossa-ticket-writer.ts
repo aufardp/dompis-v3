@@ -5,6 +5,7 @@ import { getTableColumns } from 'drizzle-orm';
 import type { NossaTicketSourceFields } from '../../contracts/src/nossa-ticket-projection';
 import type { NossaTicketDisplayDetails } from '../../contracts/src/nossa-ticket-projection';
 import { parseSourceTimestamp } from '../../contracts/src/source-timestamp';
+import { fullOpenRecoveryIssueLimit, type FullOpenRecoveryIssue } from '../../contracts/src/nossa-full-open-recovery';
 import { normalizeIncident } from '../../contracts/src/incident';
 import { mergeNossaTicketObservation } from '../../contracts/src/nossa-ticket-merge';
 import {
@@ -36,6 +37,7 @@ export interface NossaTicketWriteBatchInput {
 	readonly observations: readonly NossaTicketWriteObservation[];
 	/** Set false when the caller records the actual provider-page count after a multi-page scan. */
 	readonly countPage?: boolean;
+	readonly reportIncident?: string;
 	/** Apply the conservative source clock comparison for historical discovery. */
 	readonly fullOpenRecovery?: boolean;
 	/** Historical scans may update only the ticket IDs enrolled before scanning. */
@@ -44,6 +46,10 @@ export interface NossaTicketWriteBatchInput {
 	readonly derive: (state: Readonly<Record<string, unknown>>) => TicketDerivedFields;
 }
 
+export type NossaIncidentWriteDecision =
+	| { readonly kind: 'inserted' | 'updated' | 'unchanged' }
+	| { readonly kind: 'rejected'; readonly reason: string };
+
 export interface NossaTicketWriteBatchResult {
 	readonly inserted: number;
 	readonly updated: number;
@@ -51,7 +57,9 @@ export interface NossaTicketWriteBatchResult {
 	readonly revision: number | null;
 	readonly revisionAdvanced: boolean;
 	readonly recoverySkipped?: { readonly stale: number; readonly conflicts: number; readonly outsideTarget: number };
+	readonly recoveryIssueSamples?: readonly FullOpenRecoveryIssue[];
 	readonly historicalAccepted?: readonly string[];
+	readonly incidentDecision?: NossaIncidentWriteDecision;
 }
 
 const maximumWriteBatchSize = 500;
@@ -153,57 +161,56 @@ function statusClock(value: unknown): number | null {
 	return Number.isFinite(time) ? time : null;
 }
 
-export function acceptNossaWatchedStatus(previous: Readonly<Record<string, unknown>> | null, observation: NossaTicketWriteObservation): boolean {
-	if (!previous) return true;
-	const before = statusClock(previous.statusAt);
-	const incoming = statusClock(observation.fields.statusAt);
-	if (incoming !== null && before !== null && (incoming < before ||
-		(incoming === before && previous.status !== observation.status))) return false;
-	const terminalTransition = previous.status !== observation.status &&
-		(previous.status === 'CLOSED' || observation.status === 'CLOSED');
-	if (!terminalTransition) {
-		const savedUpdate = statusClock(previous.sourceUpdatedAt);
-		const sourceUpdate = statusClock(observation.fields.sourceUpdatedAt);
-		return previous.status !== observation.status || (incoming !== null && before !== null && incoming > before) ||
-			savedUpdate === null || sourceUpdate === null || sourceUpdate >= savedUpdate;
-	}
-	if (incoming === null) return before === null && observation.status === 'CLOSED';
-	return before === null || incoming > before;
+function preciseSourceClock(value: unknown): string | null {
+	const parsed = parseSourceTimestamp(value instanceof Date ? value.toISOString() : value);
+	return parsed.ok ? parsed.utcTimestamp : null;
 }
 
-function watchedObservationRejection(previous: Readonly<Record<string, unknown>>, observation: NossaTicketWriteObservation): string {
-	const before = statusClock(previous.statusAt);
-	const incoming = statusClock(observation.fields.statusAt);
-	if (incoming !== null && before !== null && incoming < before) return 'stale_status_date';
-	if (incoming !== null && before !== null && incoming === before && previous.status !== observation.status) return 'conflicting_status_date';
-	if (previous.status !== observation.status && (previous.status === 'CLOSED' || observation.status === 'CLOSED') && incoming === null)
-		return 'missing_status_date';
-	const savedUpdate = statusClock(previous.sourceUpdatedAt);
-	const sourceUpdate = statusClock(observation.fields.sourceUpdatedAt);
-	if (previous.status === observation.status && savedUpdate !== null && sourceUpdate !== null && sourceUpdate < savedUpdate)
+export function acceptNossaWatchedStatus(previous: Readonly<Record<string, unknown>> | null, observation: NossaTicketWriteObservation): boolean {
+	return !previous || watchedObservationRejection(previous, observation) === null;
+}
+
+function watchedObservationRejection(previous: Readonly<Record<string, unknown>>, observation: NossaTicketWriteObservation): string | null {
+	const before = preciseSourceClock(previous.statusAt);
+	const incoming = preciseSourceClock(observation.fields.statusAt);
+	const savedUpdate = preciseSourceClock(previous.sourceUpdatedAt);
+	const sourceUpdate = preciseSourceClock(observation.fields.sourceUpdatedAt);
+	if (incoming && before && incoming < before) return 'stale_status_date';
+	if (previous.status !== observation.status) {
+		if (!incoming) return 'missing_status_date';
+		// An imported ticket can have no provider version to defend on its first dated observation.
+		const firstLegacyObservation = previous.dataOrigin === 'legacy' && !previous.firstSourceSeenAt && !savedUpdate;
+		if (!before && !firstLegacyObservation && (!savedUpdate || incoming <= savedUpdate)) return 'missing_status_date';
+		if (incoming === before) return 'conflicting_status_date';
+		return null;
+	}
+	if (savedUpdate && sourceUpdate && sourceUpdate < savedUpdate && !(incoming && before && incoming > before))
 		return 'stale_source_update';
-	return 'observation_conflict';
+	const savedWorkLog = preciseSourceClock(previous.lastWorkLogAt);
+	const sourceWorkLog = preciseSourceClock(observation.fields.lastWorkLogAt);
+	if (savedWorkLog && sourceWorkLog && sourceWorkLog < savedWorkLog) return 'stale_work_log';
+	return null;
 }
 
 /** Historical discovery may advance a canonical row only with compatible source clocks. */
-function decideNossaFullOpenRecoveryWrite(previous: Readonly<Record<string, unknown>> | null, observation: NossaTicketWriteObservation): 'accept' | 'stale' | 'conflict' {
+function decideNossaFullOpenRecoveryWrite(previous: Readonly<Record<string, unknown>> | null, observation: NossaTicketWriteObservation): string | null {
 	const incoming = parseSourceTimestamp(observation.fields.statusAt);
-	if (!incoming.ok) return 'conflict';
-	if (!previous) return 'accept';
+	if (!incoming.ok) return 'missing_status_date';
+	if (!previous) return null;
 	const stored = parseSourceTimestamp(previous.statusAt);
-	if (!stored.ok) return 'conflict';
-	if (incoming.utcTimestamp < stored.utcTimestamp) return 'stale';
+	if (!stored.ok) return 'missing_local_status_date';
+	if (incoming.utcTimestamp < stored.utcTimestamp) return 'stale_status_date';
 	const beforeUpdate = parseSourceTimestamp(previous.sourceUpdatedAt);
 	const incomingUpdate = parseSourceTimestamp(observation.fields.sourceUpdatedAt);
 	const sameStatusTime = incoming.utcTimestamp === stored.utcTimestamp;
-	if (sameStatusTime && previous.status !== observation.status) return 'conflict';
+	if (sameStatusTime && previous.status !== observation.status) return 'conflicting_status_date';
 	const sameHash = previous.sourceHash === `\\x${sourceHash(observation).toString('hex')}`;
-	if (sameHash) return 'accept';
+	if (sameHash) return null;
 	if (beforeUpdate.ok && (!incomingUpdate.ok || incomingUpdate.utcTimestamp < beforeUpdate.utcTimestamp)) {
-		return sameStatusTime && incomingUpdate.ok ? 'stale' : 'conflict';
+		return sameStatusTime && incomingUpdate.ok ? 'stale_source_update' : 'conflicting_source_update';
 	}
-	if (sameStatusTime && (!incomingUpdate.ok || (beforeUpdate.ok && incomingUpdate.utcTimestamp <= beforeUpdate.utcTimestamp))) return 'conflict';
-	return 'accept';
+	if (sameStatusTime && (!incomingUpdate.ok || (beforeUpdate.ok && incomingUpdate.utcTimestamp <= beforeUpdate.utcTimestamp))) return 'conflicting_source_update';
+	return null;
 }
 
 /** Apply a bounded canonical batch under the migration/sync writer lock. This function never advances coverage. */
@@ -218,7 +225,8 @@ export async function writeNossaTicketBatch(
 		if (!lock?.acquired) throw new Error('ticket_writer_busy');
 		const [run] = await transaction`SELECT id,origin FROM public.sync_runs WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' FOR UPDATE`;
 		if (!run) throw new Error('nossa_sync_run_not_running');
-		const existingRows = await transaction`SELECT to_jsonb(t) AS ticket_state, w.ticket_id IS NOT NULL AS watched FROM public.tickets t LEFT JOIN public.nossa_ticket_watch w ON w.ticket_id=t.id WHERE t.incident = ANY(${incidents}::text[]) FOR UPDATE OF t`;
+		const existingRows = await transaction`SELECT to_jsonb(t) AS ticket_state, w.ticket_id IS NOT NULL AS watched FROM public.tickets t LEFT JOIN public.nossa_ticket_watch w ON w.ticket_id=t.id WHERE t.incident = ANY(${incidents}::text[])
+			AND (${!(input.fullOpenRecovery && input.sourceEndpoint === 'nossa_closed')} OR t.lifecycle='open') FOR UPDATE OF t`;
 		const existingByIncident = new Map<string, Readonly<Record<string, unknown>>>();
 		const watched = new Set<string>();
 		for (const row of existingRows) {
@@ -231,7 +239,11 @@ export async function writeNossaTicketBatch(
 
 		const observedAt = new Date();
 		const skipped = { stale: 0, conflicts: 0, outsideTarget: 0 };
-		const recoveryResult = input.fullOpenRecovery ? { recoverySkipped: skipped } : {};
+		const rejectedWatched: { incident: string; reason: string }[] = [];
+		let incidentDecision: NossaIncidentWriteDecision | undefined;
+		const outcome = () => incidentDecision ? { incidentDecision } : {};
+		const recoveryIssueSamples: FullOpenRecoveryIssue[] = [];
+		const recoveryResult = input.fullOpenRecovery ? { recoverySkipped: skipped, recoveryIssueSamples } : {};
 		const accepted = input.observations.filter((observation) => {
 			const previous = existingByIncident.get(observation.incident) ?? null;
 			if (input.fullOpenRecovery) {
@@ -242,9 +254,14 @@ export async function writeNossaTicketBatch(
 					return false;
 				}
 				const decision = decideNossaFullOpenRecoveryWrite(previous, observation);
-				if (decision === 'stale') skipped.stale++;
-				if (decision === 'conflict') skipped.conflicts++;
-				return decision === 'accept';
+				if (decision?.startsWith('stale_')) skipped.stale++;
+				else if (decision) {
+					skipped.conflicts++;
+					if (recoveryIssueSamples.length < fullOpenRecoveryIssueLimit && /^[A-Z0-9_-]{1,100}$/.test(observation.incident)) {
+						recoveryIssueSamples.push({ incident: observation.incident, reason: decision });
+					}
+				}
+				return decision === null;
 			}
 			if (input.historicalCandidates) {
 				if (!previous || previous.id !== input.historicalCandidates.get(observation.incident)) return false;
@@ -258,22 +275,20 @@ export async function writeNossaTicketBatch(
 				return previous.status === observation.status &&
 					(!storedUpdate.ok || (incomingUpdate.ok && incomingUpdate.utcTimestamp >= storedUpdate.utcTimestamp));
 			}
-			const inScope = watched.has(observation.incident) || previous?.lifecycle === 'open' ||
-				previous?.lifecycle === 'unknown' || previous?.status === 'CLOSED';
-			return !inScope || acceptNossaWatchedStatus(previous, observation);
+			const reason = previous ? watchedObservationRejection(previous, observation) : null;
+			if (reason && watched.has(observation.incident)) rejectedWatched.push({ incident: observation.incident, reason });
+			if (reason && observation.incident === input.reportIncident) incidentDecision = { kind: 'rejected', reason };
+			return reason === null;
 		});
-		const rejectedWatched = input.observations.filter(observation => {
-			const previous = existingByIncident.get(observation.incident);
-			return watched.has(observation.incident) && previous !== undefined && !acceptNossaWatchedStatus(previous, observation);
-		}).map(observation => ({ incident: observation.incident,
-			reason: watchedObservationRejection(existingByIncident.get(observation.incident)!, observation) }));
-		if (!input.fullOpenRecovery && !input.historicalCandidates && rejectedWatched.length > 0) await transaction.unsafe(`UPDATE public.nossa_ticket_watch w SET reason=v.reason
+		if (!input.fullOpenRecovery && !input.historicalCandidates && rejectedWatched.length > 0) await transaction.unsafe(`UPDATE public.nossa_ticket_watch w SET reason=v.reason,
+			due_at=CASE WHEN w.completed_at IS NULL AND v.reason IN ('conflicting_status_date','missing_status_date')
+				THEN LEAST(w.due_at,statement_timestamp()+interval '15 minutes') ELSE w.due_at END
 			FROM jsonb_to_recordset($1::jsonb) AS v(incident text,reason text)
 			JOIN public.tickets t ON t.incident=v.incident WHERE w.ticket_id=t.id`, [rejectedWatched]);
 		if (accepted.length === 0) {
 			await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},
 				fetched=fetched+${incidents.length},unchanged=unchanged+${incidents.length} WHERE id=${input.runId}::uuid`;
-			return { inserted: 0, updated: 0, unchanged: incidents.length, revision: null, revisionAdvanced: false, ...recoveryResult, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
+			return { inserted: 0, updated: 0, unchanged: incidents.length, revision: null, revisionAdvanced: false, ...recoveryResult, ...outcome(), ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
 		}
 		const mergedRows = accepted.map((observation) => {
 			const previous = existingByIncident.get(observation.incident) ?? null;
@@ -327,6 +342,10 @@ export async function writeNossaTicketBatch(
 		}>;
 		const inserted = returned.filter((row) => !existingByIncident.has(String(row.incident))).length;
 		const updated = returned.length - inserted;
+		if (input.reportIncident && !incidentDecision && accepted.some(row => row.incident === input.reportIncident)) {
+			const changed = returned.some(row => row.incident === input.reportIncident);
+			incidentDecision = { kind: changed ? existingByIncident.has(input.reportIncident) ? 'updated' : 'inserted' : 'unchanged' };
+		}
 		const unchanged = incidents.length - returned.length;
 		const verified = accepted.map(observation => ({
 			incident: observation.incident,
@@ -375,11 +394,11 @@ export async function writeNossaTicketBatch(
 			await transaction`SELECT pg_notify('tickets_changed',${String(revision.revision)})`;
 			const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${incidents.length},inserted=inserted+${inserted},updated=updated+${updated},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
 			if (updatedRun.length !== 1) throw new Error('nossa_sync_run_changed');
-			return { inserted, updated, unchanged, revision: Number(revision.revision), revisionAdvanced: true, ...recoveryResult, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
+			return { inserted, updated, unchanged, revision: Number(revision.revision), revisionAdvanced: true, ...recoveryResult, ...outcome(), ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
 		}
 		const updatedRun = await transaction`UPDATE public.sync_runs SET pages=pages+${input.countPage === false ? 0 : 1},fetched=fetched+${incidents.length},unchanged=unchanged+${unchanged} WHERE id=${input.runId}::uuid AND stream=${input.stream} AND status='running' RETURNING id`;
 		if (updatedRun.length !== 1) throw new Error('nossa_sync_run_changed');
-		return { inserted, updated, unchanged, revision: null, revisionAdvanced: false, ...recoveryResult, ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
+		return { inserted, updated, unchanged, revision: null, revisionAdvanced: false, ...recoveryResult, ...outcome(), ...(input.historicalCandidates ? { historicalAccepted: accepted.map(row => row.incident) } : {}) };
 	};
 	return outerTransaction ? apply(outerTransaction) : database.begin(apply);
 }

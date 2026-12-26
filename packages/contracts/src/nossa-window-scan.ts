@@ -1,3 +1,5 @@
+import { parseSourceTimestamp } from './source-timestamp';
+
 export interface NossaWindowPage {
 	readonly offset: number;
 	readonly limit: number;
@@ -74,7 +76,7 @@ export function inspectNossaWindowScan(limit: number, pages: readonly NossaWindo
 
 	const observedIncidents = new Set<string>();
 	let nextOffset = 0;
-	let previousStatusTimestamp: number | null = null;
+	let previousStatusTimestamp: string | null = null;
 	const initialLookupMode = pages[0]?.incidentLookupMode;
 	for (const [pageIndex, page] of pages.entries()) {
 		if (nextOffset > maximumOffset || page.offset !== nextOffset ||
@@ -96,8 +98,9 @@ export function inspectNossaWindowScan(limit: number, pages: readonly NossaWindo
 		}
 		for (const statusDate of page.statusDates ?? []) {
 			if (statusDate === null || statusDate === undefined) continue;
-			const statusTimestamp = Date.parse(statusDate);
-			if (!Number.isFinite(statusTimestamp)) continue;
+			const parsed = parseSourceTimestamp(statusDate);
+			if (!parsed.ok) continue;
+			const statusTimestamp = parsed.utcTimestamp;
 			if (previousStatusTimestamp !== null && statusTimestamp > previousStatusTimestamp) {
 				return { kind: 'status_date_order_regression' };
 			}

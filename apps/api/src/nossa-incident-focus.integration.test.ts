@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { Elysia } from 'elysia';
 import { createSession, database, schema } from '@dompis/db';
@@ -35,12 +35,18 @@ test('focus mode requires a global superadmin, validates duration and records ac
 		expect((await post('/api/admin/nossa/incident-focus/activate', { durationMinutes: 60, currentPassword: password }, 'invalid')).status).toBe(403);
 		expect((await post('/api/admin/nossa/incident-focus/activate', { durationMinutes: 90, currentPassword: password })).status).toBe(400);
 		expect((await post('/api/admin/nossa/incident-focus/activate', { durationMinutes: 60, currentPassword: 'wrong' })).status).toBe(403);
-		const activated = await post('/api/admin/nossa/incident-focus/activate', { durationMinutes: 60, currentPassword: password });
+		const rejected = await post('/api/admin/nossa/incident-focus/activate', { durationMinutes: 60, currentPassword: password, batchId: randomUUID() });
+		expect(rejected.status).toBe(409);
+		const [batch] = await database.insert(schema.syncIngestionBatches).values({
+			createdBy: actor.id, requestId: randomUUID(), requestHash: Buffer.alloc(32), totalItems: 1,
+			expiresAt: new Date(Date.now() + 60_000)
+		}).returning({ id: schema.syncIngestionBatches.id });
+		const activated = await post('/api/admin/nossa/incident-focus/activate', { durationMinutes: 60, currentPassword: password, batchId: batch!.id });
 		expect(activated.status).toBe(200);
-		expect(await activated.json()).toMatchObject({ active: true, updatedBy: actor.id });
+		expect(await activated.json()).toMatchObject({ active: true, updatedBy: actor.id, batchId: batch!.id });
 		const stopped = await post('/api/admin/nossa/incident-focus/stop', { currentPassword: password });
 		expect(stopped.status).toBe(200);
-		expect(await stopped.json()).toMatchObject({ active: false, endsAt: null, updatedBy: actor.id });
+		expect(await stopped.json()).toMatchObject({ active: false, endsAt: null, updatedBy: actor.id, batchId: null });
 		const entries = await database.select().from(schema.auditEvents).where(eq(schema.auditEvents.actorId, actor.id));
 		expect(entries.map((entry) => entry.action)).toContain('sync.incident_focus_changed');
 	} finally {

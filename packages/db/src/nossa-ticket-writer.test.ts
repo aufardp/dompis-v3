@@ -126,7 +126,7 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 		const first = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa',
 			observations: [{ incident, status: 'BACKEND', fields: {
-				status: 'BACKEND', summary: 'SYNTHETIC SUMMARY', lastWorkLogAt: '2026-12-08T14:08:15.000000Z',
+				status: 'BACKEND', statusAt: '2026-12-08T14:00:00Z', summary: 'SYNTHETIC SUMMARY', lastWorkLogAt: '2026-12-08T14:08:15.000000Z',
 				lastUpdatedWorkLog: 'Synthetic Tech Closed work log'
 			}, sourcePayload: originalSourcePayload }],
 			derive
@@ -141,7 +141,7 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 		const second = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa_closed',
 			observations: [{ incident, status: 'CLOSED', fields: {
-				status: 'CLOSED', summary: null, lastWorkLogAt: null, lastUpdatedWorkLog: null
+				status: 'CLOSED', statusAt: '2026-12-08T15:00:00Z', summary: null, lastWorkLogAt: null, lastUpdatedWorkLog: null
 			}, sourcePayload: latestSourcePayload }], derive
 		});
 		expect(second).toMatchObject({ inserted: 0, updated: 1, unchanged: 0, revisionAdvanced: true });
@@ -158,7 +158,7 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 		const replay = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa_closed',
 			observations: [{ incident, status: 'CLOSED', fields: {
-				status: 'CLOSED', summary: null, lastWorkLogAt: null, lastUpdatedWorkLog: null
+				status: 'CLOSED', statusAt: '2026-12-08T15:00:00Z', summary: null, lastWorkLogAt: null, lastUpdatedWorkLog: null
 			}, sourcePayload: latestSourcePayload }], derive
 		});
 		expect(replay).toMatchObject({ inserted: 0, updated: 0, unchanged: 1, revisionAdvanced: false });
@@ -168,6 +168,15 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 		expect(eventCount.count).toBe(2);
 		expect(Number(revision.revision)).toBe(Number(revisionBefore?.revision ?? 0) + 2);
 		expect(runCounts).toMatchObject({ pages: 3, fetched: '3', inserted: '1', updated: '1', unchanged: '1' });
+		const conflict = await writeNossaTicketBatch(database, {
+			runId, stream: runStream, sourceEndpoint: 'nossa', reportIncident: incident,
+			observations: [{ incident, status: 'BACKEND', fields: { status: 'BACKEND', statusAt: '2026-12-08T15:00:00Z' } }],
+			derive
+		});
+		expect(conflict.incidentDecision).toEqual({ kind: 'rejected', reason: 'conflicting_status_date' });
+		expect(conflict.revisionAdvanced).toBe(false);
+		const [preserved] = await database`SELECT status,version FROM tickets WHERE id=${changed.id}::uuid`;
+		expect(preserved).toEqual({ status: 'CLOSED', version: '2' });
 	} finally {
 		try {
 			if (runId) await database.begin(async (transaction) => {

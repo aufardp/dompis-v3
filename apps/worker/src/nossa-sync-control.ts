@@ -5,12 +5,13 @@ export interface NossaSyncControlState {
 	readonly requestsPerMinute: number;
 	readonly revision: number;
 	readonly incidentFocusUntil: Date | null;
+	readonly incidentFocusBatchId: string | null;
 }
 
 export async function readNossaSyncControl(database: SQL): Promise<NossaSyncControlState> {
 	const [control] = await database<NossaSyncControlState[]>`SELECT polling_enabled AS "pollingEnabled",
 		requests_per_minute AS "requestsPerMinute", revision::integer AS revision,
-		incident_focus_until AS "incidentFocusUntil"
+		incident_focus_until AS "incidentFocusUntil", incident_focus_batch_id AS "incidentFocusBatchId"
 		FROM public.sync_control WHERE singleton=true`;
 	if (!control || !Number.isSafeInteger(control.requestsPerMinute) || control.requestsPerMinute < 1 || control.requestsPerMinute > 50 ||
 		!Number.isSafeInteger(control.revision) || control.revision < 1 ||

@@ -26,13 +26,15 @@ export interface NossaSyncCycleInput {
 		readonly sourceEndpoint: NossaWindowResource;
 		readonly observations: readonly NossaTicketWriteObservation[];
 		readonly countPage: false;
+		readonly reportIncident?: string;
 		readonly derive: NossaSyncCycleInput['derive'];
-	}) => Promise<Pick<NossaTicketWriteBatchResult, 'inserted'>>;
+	}) => Promise<Pick<NossaTicketWriteBatchResult, 'inserted' | 'incidentDecision'>>;
 	readonly onRejected: (input: { readonly rejections: readonly NossaRejection[] }) => Promise<void>;
 }
 
 export interface NossaSyncCycleResult extends NossaWindowDriverResult {
 	readonly projected: number;
+	readonly incidentDecision?: NossaTicketWriteBatchResult['incidentDecision'];
 	readonly rejected: number;
 	readonly databaseWriteMs?: number;
 	readonly discovery?: {
@@ -83,6 +85,7 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 		let firstCommitAt: number | undefined;
 		let firstInsertAt: number | undefined;
 		let inserted = 0;
+		let incidentDecision: NossaTicketWriteBatchResult['incidentDecision'];
 		const observations: NossaTicketWriteObservation[] = [];
 		for (const observation of rows) {
 			const projected = projectNossaTicketSourceFields(observation.sourceRow);
@@ -98,7 +101,7 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 				sourcePayload: observation.sourceRow
 			});
 		}
-		if (!persist) return { observations, firstCommitAt, firstInsertAt, inserted };
+		if (!persist) return { observations, firstCommitAt, firstInsertAt, inserted, incidentDecision };
 		for (let offset = 0; offset < observations.length; offset += writeBatchSize) {
 			const writeStartedAt = performance.now();
 			try {
@@ -108,12 +111,14 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 					sourceEndpoint: input.sourceEndpoint,
 					observations: observations.slice(offset, offset + writeBatchSize),
 					countPage: false,
+					...(input.request.incident ? { reportIncident: input.request.incident } : {}),
 					derive: input.derive
 				});
 				const committedAt = performance.now();
 				firstCommitAt ??= committedAt;
 				if (result.inserted > 0) firstInsertAt ??= committedAt;
 				inserted += result.inserted;
+				incidentDecision ??= result.incidentDecision;
 			} finally {
 				databaseWriteMs += performance.now() - writeStartedAt;
 			}
@@ -126,7 +131,7 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 				databaseWriteMs += performance.now() - writeStartedAt;
 			}
 		}
-		return { observations, firstCommitAt, firstInsertAt, inserted };
+		return { observations, firstCommitAt, firstInsertAt, inserted, incidentDecision };
 	};
 
 	const headIncidents = new Set<string>();
@@ -186,7 +191,8 @@ export async function runNossaSyncCycle(input: NossaSyncCycleInput): Promise<Nos
 		: scan.observations;
 	const batch = await write(observations, rejections, true);
 	for (const row of batch.observations) headIncidents.delete(row.incident);
-	return { ...scan, observations, pagesFetched: scan.pagesFetched + headPages, projected: batch.observations.length + (head?.committed ?? 0),
+	return { ...scan, observations, incidentDecision: batch.incidentDecision, pagesFetched: scan.pagesFetched + headPages, projected: batch.observations.length + (head?.committed ?? 0),
+		...(rejections.length > 0 && !scan.failureReason ? { failureReason: 'row_rejected' } : {}),
 		rejected: rejections.length + (head?.mode === 'canary' ? head.rejected : 0),
 		...(head ? { discovery: { ...head, outsideScan: headIncidents.size } } : {}),
 		firstPageToCommitMs: firstPageAt === undefined || batch.firstCommitAt === undefined ? null : Math.round(batch.firstCommitAt - firstPageAt),

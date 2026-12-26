@@ -266,7 +266,7 @@ export async function fetchNossaWindowPage(
 		}
 		const page = validateNossaWindowPageResponse(responseRequest, payload);
 		if (!page.ok) return { ok: false, reason: page.reason };
-		if (options.discoveryHead && page.observedResource !== 'nossa') return { ok: false, reason: 'invalid_resource' };
+		if (request.incident === undefined && page.observedResource !== request.resource) return { ok: false, reason: 'invalid_resource' };
 		return {
 			ok: true,
 			page: incidentLookupMode === undefined ? page : { ...page, incidentLookupMode }

@@ -94,7 +94,7 @@ export async function reviewNossaWatchedTicket(
 	return true;
 }
 
-export async function discoverNossaRecoveryWindows(database: SQL): Promise<void> {
+export async function discoverLegacyNossaRecoveryWindows(database: SQL): Promise<void> {
 	await database.begin(async tx => {
 		const [control] = await tx`SELECT gap_checked_at FROM public.nossa_reconciliation WHERE singleton AND enabled FOR UPDATE`;
 		if (!control) return;
@@ -125,15 +125,69 @@ export async function discoverNossaRecoveryWindows(database: SQL): Promise<void>
 	});
 }
 
+export async function discoverNossaRecoveryWindows(database: SQL): Promise<void> {
+	await database.begin(async tx => {
+		const [control] = await tx`SELECT gap_checked_at FROM public.nossa_reconciliation WHERE singleton AND enabled FOR UPDATE`;
+		if (!control) return;
+		// Catch up in bounded time slices. Only finalized runs with dated bounds are evidence.
+		const [range] = await tx`SELECT
+			GREATEST(COALESCE(${control.gap_checked_at ?? null}::timestamptz, '-infinity'), statement_timestamp()-interval '7 days') AS lower_at,
+			LEAST(statement_timestamp(), GREATEST(COALESCE(${control.gap_checked_at ?? null}::timestamptz, '-infinity'),
+				statement_timestamp()-interval '7 days')+interval '6 hours') AS upper_at`;
+		if (!range || range.upper_at <= range.lower_at) return;
+		await tx`WITH source_runs AS MATERIALIZED (
+			SELECT stream, started_at, window_from, date_trunc('second', window_to)+interval '1 second' AS end_at,
+				(http_successes > 0 AND rejected=0 AND (error_code IS NULL OR error_code='coverage_unproven')
+					AND status IN ('partial','succeeded')) AS observed
+			FROM public.sync_runs
+			WHERE origin='scheduled_poll' AND stream IN ('open','closed') AND window_from IS NOT NULL AND window_to IS NOT NULL
+				AND started_at >= ${range.lower_at}::timestamptz-interval '24 hours' AND started_at <= ${range.upper_at}
+				AND finished_at > ${range.lower_at} AND finished_at <= ${range.upper_at}
+		), gaps AS (
+			SELECT stream,window_from AS start_at,end_at FROM source_runs WHERE NOT observed
+			UNION ALL
+			SELECT r.stream,prior.end_at,r.window_from
+			FROM source_runs r CROSS JOIN LATERAL (
+				SELECT date_trunc('second',window_to)+interval '1 second' AS end_at
+				FROM public.sync_runs p WHERE p.origin='scheduled_poll' AND p.stream=r.stream
+					AND p.started_at < r.started_at AND p.started_at >= r.started_at-interval '7 days'
+					AND p.finished_at IS NOT NULL AND p.window_from IS NOT NULL AND p.window_to IS NOT NULL
+					AND p.http_successes>0 AND p.rejected=0 AND (p.error_code IS NULL OR p.error_code='coverage_unproven')
+					AND p.status IN ('partial','succeeded')
+				ORDER BY p.started_at DESC,p.id DESC LIMIT 1
+			) prior WHERE r.observed AND prior.end_at < r.window_from
+		), candidates AS (
+			SELECT g.stream, g.end_at, GREATEST(min(g.start_at), '2026-01-01 00:00:00+07'::timestamptz) AS start_at
+			FROM gaps g WHERE NOT EXISTS (
+				SELECT 1 FROM source_runs r WHERE r.stream=g.stream AND r.observed
+					AND r.window_from<=g.start_at AND r.end_at>=g.end_at
+			)
+			GROUP BY g.stream,g.end_at
+		)
+		INSERT INTO public.nossa_recovery_windows(stream,start_at,end_at,cursor_at)
+		SELECT c.stream,c.start_at,c.end_at,c.start_at FROM candidates c
+		WHERE c.end_at>c.start_at AND NOT EXISTS (
+			SELECT 1 FROM public.nossa_recovery_windows w WHERE w.stream=c.stream
+				AND w.start_at<=c.start_at AND w.end_at>=c.end_at
+		)
+		ON CONFLICT (stream,end_at) DO NOTHING`;
+		await tx`UPDATE public.nossa_reconciliation SET gap_checked_at=${range.upper_at} WHERE singleton`;
+
+	});
+}
+
 export async function reviewNossaRecoveryWindow(database: SQL, now: number, run: Run): Promise<boolean> {
-	const [gap] = await database<{ id: string; stream: string; cursor_at: Date; end_at: Date; width_seconds: number }[]>`
-		SELECT id,stream,cursor_at,end_at,width_seconds FROM public.nossa_recovery_windows
-		WHERE cursor_at < end_at AND (retry_at IS NULL OR retry_at <= clock_timestamp())
-		AND (state <> 'running' OR updated_at < clock_timestamp()-interval '5 minutes')
-		ORDER BY end_at DESC, cursor_at, id LIMIT 1`;
+	const [gap] = await database<{ id: string; stream: string; cursor_at: Date; end_at: Date; width_seconds: number; claim_marker: string }[]>`
+		WITH candidate AS (
+			SELECT id FROM public.nossa_recovery_windows
+			WHERE cursor_at < end_at AND (retry_at IS NULL OR retry_at <= clock_timestamp())
+			AND (state <> 'running' OR updated_at < clock_timestamp()-interval '5 minutes')
+			ORDER BY end_at DESC, cursor_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+		)
+		UPDATE public.nossa_recovery_windows w SET state='running',updated_at=clock_timestamp()
+		FROM candidate c WHERE w.id=c.id
+		RETURNING w.id,w.stream,w.cursor_at,w.end_at,w.width_seconds,w.updated_at::text AS claim_marker`;
 	if (!gap) return false;
-	await database`UPDATE public.nossa_recovery_windows SET state='running',updated_at=clock_timestamp()
-		WHERE id=${gap.id}::uuid AND cursor_at=${gap.cursor_at}`;
 	const from = gap.cursor_at.getTime() / 1000;
 	const stop = Math.min(gap.end_at.getTime() / 1000, from + gap.width_seconds);
 	const resource = gap.stream === 'open' ? 'nossa' : 'nossa_closed';
@@ -144,7 +198,7 @@ export async function reviewNossaRecoveryWindow(database: SQL, now: number, run:
 	if (needsSplit && stop - from > 1) {
 		await database`UPDATE public.nossa_recovery_windows SET width_seconds=${Math.floor((stop-from)/2)},state='pending',
 			last_run_id=${result?.runId || null}::uuid,updated_at=clock_timestamp()
-			WHERE id=${gap.id}::uuid AND cursor_at=${gap.cursor_at}`;
+			WHERE id=${gap.id}::uuid AND state='running' AND updated_at=${gap.claim_marker}::timestamptz`;
 	} else if (result && (result.scanState === 'observed_end' || needsSplit)) {
 		const unresolved = result.rejected > 0 || needsSplit;
 		const unresolvedItem = unresolved ? [{ from, toExclusive: stop, runId: result.runId,
@@ -154,11 +208,11 @@ export async function reviewNossaRecoveryWindow(database: SQL, now: number, run:
 			unresolved=unresolved || ${JSON.stringify(unresolvedItem)}::text::jsonb,
 			state=CASE WHEN ${stop >= gap.end_at.getTime()/1000} THEN CASE WHEN jsonb_array_length(unresolved)>0 OR ${unresolved} THEN 'incomplete' ELSE 'observed' END ELSE 'pending' END,
 			last_run_id=${result.runId || null}::uuid,updated_at=clock_timestamp()
-			WHERE id=${gap.id}::uuid AND cursor_at=${gap.cursor_at}`;
+			WHERE id=${gap.id}::uuid AND state='running' AND updated_at=${gap.claim_marker}::timestamptz`;
 	} else {
 		await database`UPDATE public.nossa_recovery_windows SET retry_at=${new Date(now+60_000)},state='retryable',
 			last_run_id=${result?.runId || null}::uuid,updated_at=clock_timestamp()
-			WHERE id=${gap.id}::uuid AND cursor_at=${gap.cursor_at}`;
+			WHERE id=${gap.id}::uuid AND state='running' AND updated_at=${gap.claim_marker}::timestamptz`;
 	}
 	return true;
 }

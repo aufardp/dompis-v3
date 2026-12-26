@@ -55,20 +55,24 @@ test('guards recovery controls and handles idempotency and optimistic revisions'
 		expect((await change('resume', 1)).status).toBe(409);
 		expect(await (await change('cancel', 2)).json()).toMatchObject({ status: 'cancelled' });
 		const [window] = await owner`INSERT INTO public.nossa_full_open_recovery_windows
-			(job_id,start_at,end_at,root_start_at,state,reason,has_issues,history)
-			SELECT id,start_at,end_at,start_at,'unresolved','fixture_failure',true,'[]'::jsonb
+			(job_id,start_at,end_at,root_start_at,state,reason,has_issues,history,issue_samples)
+			SELECT id,start_at,end_at,start_at,'unresolved','fixture_failure',true,'[]'::jsonb,
+				'[{"incident":"SYNTHETIC-1","reason":"conflicting_status_date"}]'::jsonb
 			FROM public.nossa_full_open_recovery_jobs WHERE id=${jobId}::uuid RETURNING id`;
 		await owner`UPDATE public.nossa_full_open_recovery_jobs
 			SET status='partial',revision=3,counters='{"windowsPending":0,"windowsUnresolved":1}'::jsonb
 			WHERE id=${jobId}::uuid`;
+		const windows = await retryApp.handle(new Request(origin + path + '/' + jobId + '/windows', { headers }));
+		expect(windows.status).toBe(200);
+		expect(await windows.json()).toMatchObject({ windows: [{ issueSamples: [{ incident: 'SYNTHETIC-1', reason: 'conflicting_status_date' }] }] });
 		const retry = await retryApp.handle(new Request(origin + path + '/' + jobId, {
 			method: 'PATCH', headers, body: JSON.stringify({ action: 'retry', revision: 3, windowId: window.id, currentPassword: pass })
 		}));
 		expect(retry.status).toBe(200);
 		expect(await retry.json()).toMatchObject({ id: jobId, status: 'queued' });
-		const [retriedWindow] = await owner`SELECT state,page_offset,failures,reason,has_issues,history
+		const [retriedWindow] = await owner`SELECT state,page_offset,failures,reason,has_issues,history,issue_samples
 			FROM public.nossa_full_open_recovery_windows WHERE id=${window.id}::uuid`;
-		expect(retriedWindow).toMatchObject({ state: 'pending', page_offset: 0, failures: 0, reason: null, has_issues: false, history: [] });
+		expect(retriedWindow).toMatchObject({ state: 'pending', page_offset: 0, failures: 0, reason: null, has_issues: false, history: [], issue_samples: [] });
 	} finally {
 		if (jobId) await owner`UPDATE public.nossa_full_open_recovery_jobs SET status='cancelled'
 			WHERE id=${jobId}::uuid AND status IN ('queued','running','paused')`;

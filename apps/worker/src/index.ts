@@ -5,6 +5,7 @@ import { runNossaPollScheduler } from './nossa-poll-scheduler';
 import { checkNossaWorkerDatabaseReadiness } from './nossa-worker-database-readiness';
 import { evaluateNossaWorkerReadiness } from './nossa-worker-startup';
 import { readNossaSyncControl, writeNossaSyncHeartbeat } from './nossa-sync-control';
+import { superviseWorkerTasks, type WorkerTask } from './worker-task-supervisor';
 import { runSemestaExportWorker } from './semesta-export-worker';
 
 async function main(): Promise<void> {
@@ -24,8 +25,8 @@ async function main(): Promise<void> {
 	const stop = () => abortController.abort();
 	process.on('SIGINT', stop);
 	process.on('SIGTERM', stop);
-	const tasks: Promise<void>[] = [];
-	if (exportEnabled) tasks.push(runSemestaExportWorker(database, abortController.signal));
+	const tasks: WorkerTask[] = [];
+	if (exportEnabled) tasks.push({ name: 'semesta_export', run: () => runSemestaExportWorker(database, abortController.signal) });
 	if (syncConfig.ok && syncConfig.enabled) {
 		const readiness = await evaluateNossaWorkerReadiness(() => checkNossaWorkerDatabaseReadiness(database));
 		if (!readiness.ok) {
@@ -35,7 +36,7 @@ async function main(): Promise<void> {
 		const workerId = randomUUID();
 		let heartbeatInProgress = false;
 		const publishHeartbeat = async () => {
-			if (heartbeatInProgress) return;
+			if (heartbeatInProgress || abortController.signal.aborted) return;
 			heartbeatInProgress = true;
 			try { const control = await readNossaSyncControl(database); await writeNossaSyncHeartbeat(database, workerId, control.revision); }
 			catch { console.error({ event: 'sync_worker_heartbeat_failed' }); }
@@ -44,13 +45,25 @@ async function main(): Promise<void> {
 		try { const control = await readNossaSyncControl(database); await writeNossaSyncHeartbeat(database, workerId, control.revision); }
 		catch { console.error({ event: 'sync_worker_control_unavailable' }); abortController.abort(); await database.close(); process.exitCode = 1; return; }
 		const heartbeatInterval = setInterval(() => { void publishHeartbeat(); }, 15_000);
-		tasks.push(runNossaPollScheduler({ database, workerId, config: syncConfig, signal: abortController.signal })
-			.catch(() => { console.error({ event: 'sync_worker_stopped', error: 'worker_runtime_failed' }); process.exitCode = 1; })
-			.finally(() => clearInterval(heartbeatInterval)));
+		tasks.push({ name: 'nossa_scheduler', run: () =>
+			runNossaPollScheduler({ database, workerId, config: syncConfig, signal: abortController.signal })
+				.finally(() => clearInterval(heartbeatInterval))
+		});
 	}
-	try { await Promise.all(tasks); }
-	catch { console.error({ event: 'semesta_export_worker_stopped' }); process.exitCode = 1; }
-	finally { abortController.abort(); process.off('SIGINT', stop); process.off('SIGTERM', stop); await database.close(); }
+	let timedOut = false;
+	try {
+		const result = await superviseWorkerTasks(tasks, abortController, 45_000, task => {
+			console.error({ event: 'worker_task_stopped', task });
+		});
+		timedOut = result.timedOut;
+		if (result.failed || timedOut) process.exitCode = 1;
+	} finally {
+		abortController.abort();
+		process.off('SIGINT', stop);
+		process.off('SIGTERM', stop);
+		try { await database.close({ timeout: 5 }); }
+		finally { if (timedOut) process.exit(1); }
+	}
 }
 
 void main();

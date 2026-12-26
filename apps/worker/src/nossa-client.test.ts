@@ -7,6 +7,14 @@ const fixturePath = new URL('../../../docs/Phase-0C-NOSSA-Incident-Fixture-Sanit
 const fixture = JSON.parse(await readFile(fixturePath, 'utf8')) as { readonly open: unknown };
 
 describe('fetchNossaWindowPage', () => {
+	test('rejects a list page belonging to the other resource', async () => {
+		const result = await fetchNossaWindowPage({
+			baseUrl: 'https://bridge.example', resource: 'nossa_closed', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			limit: 100, offset: 0
+		}, { fetchImpl: async () => Response.json(fixture.open) });
+		expect(result).toEqual({ ok: false, reason: 'invalid_resource' });
+	});
+
 	test('returns a validated page from injected transport', async () => {
 		let requestedUrl = '';
 		const result = await fetchNossaWindowPage({
@@ -189,7 +197,7 @@ describe('fetchNossaWindowPage', () => {
 		let attempts = 0;
 		const delays: number[] = [];
 		const result = await fetchNossaWindowPage({
-			baseUrl: 'https://bridge.example', resource: 'nossa_closed', dateFrom: '2026-11-29', dateTo: '2026-11-30',
+			baseUrl: 'https://bridge.example', resource: 'nossa', dateFrom: '2026-11-29', dateTo: '2026-11-30',
 			limit: 100, offset: 0
 		}, {
 			fetchImpl: async () => {

@@ -117,7 +117,7 @@ export function createNossaFullOpenRecoveryRoutes(db: Store | undefined, appOrig
 			const [pivot] = query.after ? await db.select({ start: windows.startAt }).from(windows)
 				.where(and(eq(windows.jobId, params.id), eq(windows.id, query.after))).limit(1) : [];
 			if (query.after && !pivot) return status(400, { error: 'invalid_cursor' });
-			const rows = await db.select({ id: windows.id, startAt: windows.startAt, endAt: windows.endAt, reason: windows.reason })
+			const rows = await db.select({ id: windows.id, startAt: windows.startAt, endAt: windows.endAt, reason: windows.reason, issueSamples: windows.issueSamples })
 				.from(windows).where(and(eq(windows.jobId, params.id), eq(windows.state, 'unresolved'),
 					pivot ? sql`(${windows.startAt},${windows.id}) > (${pivot.start}::timestamptz,${query.after}::uuid)` : undefined))
 				.orderBy(windows.startAt, windows.id).limit(51);
@@ -190,7 +190,7 @@ export function createNossaFullOpenRecoveryRoutes(db: Store | undefined, appOrig
 						const [window] = await tx.execute<{ id: string }>(sql`
 							UPDATE public.nossa_full_open_recovery_windows
 							SET state='pending', page_offset=0, failures=0, retry_at=clock_timestamp(),
-								reason=NULL, has_issues=false, history='[]'::jsonb
+								reason=NULL, has_issues=false, history='[]'::jsonb, issue_samples='[]'::jsonb
 							WHERE job_id=${params.id}::uuid AND id=${body.windowId}::uuid AND state='unresolved'
 							RETURNING id`);
 						if (!window) return status(409, { error: 'recovery_window_state_changed' });

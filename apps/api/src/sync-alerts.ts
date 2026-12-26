@@ -99,19 +99,35 @@ async function readAuthRecovery(db: Pick<Db, 'select'>) {
 	return { openedAt, open, closed };
 }
 
-/** API-process watchdog: it keeps running when the separately managed worker dies. */
-export async function runSyncWatchdogTick(db: Db): Promise<void> {
-	await db.transaction(async (transaction) => {
+const deliveryPending = 'telegram_delivery_pending';
+const deliveryLeaseMs = 90_000;
+type AlertDelivery = { key: string; chatId: string; text: string; recovery: boolean; claimedAt: Date };
+
+/** Claim under the existing cross-process lock, then release the transaction before delivery. */
+export async function runSyncWatchdogTick(db: Db, send = sendTelegram): Promise<void> {
+	const deliveries = await db.transaction(async transaction => {
 		await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('dompis-sync-watchdog', 0))`);
-		await processSyncWatchdogTick(transaction);
+		return claimSyncWatchdogDeliveries(transaction);
 	});
+	const states = schema.syncAlertStates;
+	for (const delivery of deliveries) {
+		const error = await send(delivery.chatId, delivery.text);
+		const now = new Date();
+		await db.update(states).set({
+			updatedAt: now, lastDeliveryErrorCode: error,
+			...(error ? {} : { lastNotifiedAt: now }),
+			...(delivery.recovery && !error ? { active: false, firstDetectedAt: null } : {})
+		}).where(and(eq(states.alertKey, delivery.key), eq(states.lastAttemptAt, delivery.claimedAt),
+			eq(states.lastDeliveryErrorCode, deliveryPending)));
+		console.info({ event: 'sync_watchdog_alert_delivery', alertKey: delivery.key, delivered: error === null, errorCode: error });
+	}
 }
 
-async function processSyncWatchdogTick(db: WatchdogDb): Promise<void> {
+async function claimSyncWatchdogDeliveries(db: WatchdogDb): Promise<AlertDelivery[]> {
 	const settings = await readSettings(db);
 	if (!settings.enabled || !settings.telegramChatId) {
-		await db.update(schema.syncAlertStates).set({ active: false, firstDetectedAt: null, updatedAt: new Date() }).where(eq(schema.syncAlertStates.active, true));
-		return;
+		await db.update(schema.syncAlertStates).set({ active: false, firstDetectedAt: null, lastDeliveryErrorCode: null, updatedAt: new Date() }).where(eq(schema.syncAlertStates.active, true));
+		return [];
 	}
 	const [controlRows, heartbeatRows, gateRows] = await Promise.all([
 		db.select({ enabled: schema.syncControl.pollingEnabled }).from(schema.syncControl).where(eq(schema.syncControl.singleton, true)).limit(1),
@@ -131,12 +147,14 @@ async function processSyncWatchdogTick(db: WatchdogDb): Promise<void> {
 	if (pollingEnabled) {
 		for (const stream of ['open', 'closed'] as const) {
 			const [lastSuccess] = await db.select({ finishedAt: schema.syncRuns.finishedAt }).from(schema.syncRuns)
-				.where(and(eq(schema.syncRuns.stream, stream), eq(schema.syncRuns.origin, 'scheduled_poll'), gt(schema.syncRuns.httpSuccesses, 0)))
+				.where(and(eq(schema.syncRuns.stream, stream), eq(schema.syncRuns.origin, 'scheduled_poll'), gt(schema.syncRuns.httpSuccesses, 0),
+					or(isNull(schema.syncRuns.errorCode), eq(schema.syncRuns.errorCode, 'coverage_unproven')),
+					sql`${schema.syncRuns.finishedAt} IS NOT NULL`))
 				.orderBy(desc(schema.syncRuns.finishedAt)).limit(1);
 			const ageMs = lastSuccess?.finishedAt ? now - lastSuccess.finishedAt.getTime() : Number.POSITIVE_INFINITY;
 			const thresholdMinutes = stream === 'open' ? settings.openStaleMinutes : settings.closedStaleMinutes;
 			if (ageMs > thresholdMinutes * 60_000) {
-				conditions.set(`${stream}_stale`, `Stream ${stream} tidak memiliki request upstream sukses selama ${Number.isFinite(ageMs) ? Math.floor(ageMs / 60_000) : 'lebih dari'} menit (ambang ${thresholdMinutes} menit).`);
+				conditions.set(`${stream}_stale`, `Stream ${stream} belum mencapai akhir siklus valid selama ${Number.isFinite(ageMs) ? Math.floor(ageMs / 60_000) : 'lebih dari'} menit (ambang ${thresholdMinutes} menit).`);
 			}
 		}
 	}
@@ -152,27 +170,28 @@ async function processSyncWatchdogTick(db: WatchdogDb): Promise<void> {
 
 	const states = await db.select().from(schema.syncAlertStates);
 	const byKey = new Map(states.map((state) => [state.alertKey, state]));
+	const deliveries: AlertDelivery[] = [];
 	for (const key of ['worker_missing', 'auth_paused', 'open_stale', 'closed_stale', 'reconciliation_stale']) {
 		const activeText = conditions.get(key);
 		const previous = byKey.get(key);
-		if (!activeText) {
-			if (previous?.active) {
-				const title = key === 'auth_paused' ? 'Gate NOSSA dibuka' : 'Kondisi pemantauan berakhir';
-				const recovery = await sendTelegram(settings.telegramChatId, `✅ DOMPIS · ${title}\nKondisi: ${key}\nPolling: ${pollingEnabled ? 'aktif' : 'dijeda'}\nWaktu: ${new Date().toISOString()}`);
-				await db.update(schema.syncAlertStates).set({ active: false, firstDetectedAt: null, updatedAt: new Date(), lastAttemptAt: new Date(), lastNotifiedAt: recovery ? previous.lastNotifiedAt : new Date(), lastDeliveryErrorCode: recovery }).where(eq(schema.syncAlertStates.alertKey, key));
-			}
-			continue;
-		}
-		const retryDelay = previous?.lastDeliveryErrorCode ? 60_000 : settings.repeatMinutes * 60_000;
-		const dueAt = previous?.lastAttemptAt ? previous.lastAttemptAt.getTime() + retryDelay : 0;
-		if (previous?.active && now < dueAt) continue;
-		const message = `${previous?.active ? '🔁 DOMPIS · Pengingat gangguan sinkronisasi' : '🚨 DOMPIS · Gangguan sinkronisasi'}\n${activeText}\nDiperiksa: ${new Date().toISOString()}\nTindak lanjut: buka Admin → Sinkronisasi.`;
-		const deliveryError = await sendTelegram(settings.telegramChatId, message);
-		const firstDetectedAt = previous?.active ? previous.firstDetectedAt ?? new Date() : new Date();
-		await db.insert(schema.syncAlertStates).values({ alertKey: key, active: true, firstDetectedAt, lastAttemptAt: new Date(), lastNotifiedAt: deliveryError ? previous?.lastNotifiedAt : new Date(), lastDeliveryErrorCode: deliveryError, updatedAt: new Date() })
-			.onConflictDoUpdate({ target: schema.syncAlertStates.alertKey, set: { active: true, firstDetectedAt, lastAttemptAt: new Date(), lastNotifiedAt: deliveryError ? previous?.lastNotifiedAt : new Date(), lastDeliveryErrorCode: deliveryError, updatedAt: new Date() } });
-		console.info({ event: 'sync_watchdog_alert_delivery', alertKey: key, delivered: deliveryError === null, errorCode: deliveryError });
+		const lastAttempt = previous?.lastAttemptAt?.getTime() ?? 0;
+		if (previous?.lastDeliveryErrorCode === deliveryPending && now < lastAttempt + deliveryLeaseMs) continue;
+		const recovery = !activeText && previous?.active === true;
+		if (!activeText && !recovery) continue;
+		const delay = previous?.lastDeliveryErrorCode ? 60_000 : settings.repeatMinutes * 60_000;
+		if (previous?.active && (!recovery || previous.lastDeliveryErrorCode) && now < lastAttempt + delay) continue;
+		const claimedAt = new Date();
+		const title = key === 'auth_paused' ? 'Gate NOSSA dibuka' : 'Kondisi pemantauan berakhir';
+		const text = recovery
+			? `✅ DOMPIS · ${title}\nKondisi: ${key}\nPolling: ${pollingEnabled ? 'aktif' : 'dijeda'}\nWaktu: ${claimedAt.toISOString()}`
+			: `${previous?.active ? '🔁 DOMPIS · Pengingat gangguan sinkronisasi' : '🚨 DOMPIS · Gangguan sinkronisasi'}\n${activeText}\nDiperiksa: ${claimedAt.toISOString()}\nTindak lanjut: buka Admin → Sinkronisasi.`;
+		const claim = { active: true, firstDetectedAt: previous?.firstDetectedAt ?? claimedAt,
+			lastAttemptAt: claimedAt, updatedAt: claimedAt, lastDeliveryErrorCode: deliveryPending };
+		await db.insert(schema.syncAlertStates).values({ alertKey: key, ...claim })
+			.onConflictDoUpdate({ target: schema.syncAlertStates.alertKey, set: claim });
+		deliveries.push({ key, chatId: settings.telegramChatId, text, recovery, claimedAt });
 	}
+	return deliveries;
 }
 
 export function startSyncWatchdog(db: Db | undefined): () => void {

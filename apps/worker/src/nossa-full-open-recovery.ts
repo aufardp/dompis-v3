@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { SQL, TransactionSQL } from 'bun';
 import {
-	emptyFullOpenRecoveryCounters, fullOpenRecoveryPageLimit, fullOpenRecoveryProfiles,
+	emptyFullOpenRecoveryCounters, fullOpenRecoveryIssueLimit, fullOpenRecoveryPageLimit, fullOpenRecoveryProfiles,
 	inspectNossaWindowScan, parseSourceTimestamp, projectNossaTicketSourceFields, splitNossaWindowAtMaximumOffset,
-	type FullOpenRecoveryCounters, type FullOpenRecoveryProfile, type FullOpenRecoveryResource, type NossaWindowPage
+	type FullOpenRecoveryCounters, type FullOpenRecoveryIssue, type FullOpenRecoveryProfile, type FullOpenRecoveryResource, type NossaWindowPage
 } from '@dompis/contracts';
 import { writeNossaRejections, writeNossaTicketBatch, type NossaRejection, type NossaTicketWriteObservation } from '@dompis/db';
 import { formatNossaWibSecond } from './nossa-adaptive-window';
@@ -17,7 +17,7 @@ const maxRootWindows = 512;
 
 type Window = {
 	id: string; job_id: string; start_at: Date; end_at: Date; root_start_at: Date;
-	depth: number; page_offset: number; failures: number; has_issues: boolean; history: NossaWindowPage[];
+	depth: number; page_offset: number; failures: number; has_issues: boolean; history: NossaWindowPage[]; issue_samples: FullOpenRecoveryIssue[];
 };
 type Job = { id: string; frontier_at: Date; end_at: Date; width_seconds: number; profile: FullOpenRecoveryProfile; resource: FullOpenRecoveryResource; counters: Partial<FullOpenRecoveryCounters> };
 type Slot = {
@@ -61,7 +61,7 @@ async function claim(database: SQL, token: string, canStart: () => boolean, maxR
 			LIMIT 1 FOR UPDATE SKIP LOCKED`;
 		if (!job || !canStart()) return null;
 		const now = new Date();
-		const [pending] = await tx<Window[]>`SELECT id,job_id,start_at,end_at,root_start_at,depth,page_offset,failures,has_issues,history
+		const [pending] = await tx<Window[]>`SELECT id,job_id,start_at,end_at,root_start_at,depth,page_offset,failures,has_issues,history,issue_samples
 			FROM public.nossa_full_open_recovery_windows WHERE job_id=${job.id}::uuid AND state='pending' AND retry_at <= statement_timestamp()
 			ORDER BY retry_at,start_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`;
 		let window = pending;
@@ -69,7 +69,7 @@ async function claim(database: SQL, token: string, canStart: () => boolean, maxR
 			const stop = new Date(Math.min(job.end_at.getTime(), job.frontier_at.getTime() + job.width_seconds * 1000));
 			[window] = await tx<Window[]>`INSERT INTO public.nossa_full_open_recovery_windows(job_id,start_at,end_at,root_start_at)
 				VALUES(${job.id}::uuid,${job.frontier_at},${stop},${job.frontier_at})
-				RETURNING id,job_id,start_at,end_at,root_start_at,depth,page_offset,failures,has_issues,history`;
+				RETURNING id,job_id,start_at,end_at,root_start_at,depth,page_offset,failures,has_issues,history,issue_samples`;
 			const counters = { ...emptyFullOpenRecoveryCounters, ...job.counters };
 			counters.windowsPending++;
 			await tx`UPDATE public.nossa_full_open_recovery_jobs SET frontier_at=${stop},
@@ -211,6 +211,12 @@ export async function processNossaFullOpenRecoverySlot(database: SQL, slot: Slot
 			let offset = window.page_offset;
 			let history = window.history;
 			let hasIssues = window.has_issues;
+			const samples = new Map(window.issue_samples.map(issue => [issue.incident, issue]));
+			const addIssue = (issue: FullOpenRecoveryIssue) => {
+				if (samples.size < fullOpenRecoveryIssueLimit && /^[A-Z0-9_-]{1,100}$/.test(issue.incident) && !samples.has(issue.incident)) {
+					samples.set(issue.incident, issue);
+				}
+			};
 			let width = job.width_seconds;
 			const valid = page && ['continue', 'observed_end', 'split_at_offset_limit'].includes(page.result.kind);
 			if (response.ok) counters.fetched += response.page.rowCount;
@@ -223,6 +229,8 @@ export async function processNossaFullOpenRecoverySlot(database: SQL, slot: Slot
 					await writeNossaRejections(database, { runId: run.id, stream, rejections: page.rejections }, tx);
 				}
 				counters.rejected += page.rejections.length;
+				for (const rejection of page.rejections) if (rejection.incident) addIssue({ incident: rejection.incident, reason: rejection.reason });
+				for (const issue of written?.recoveryIssueSamples ?? []) addIssue(issue);
 				const stale = written?.recoverySkipped?.stale ?? 0;
 				const conflicts = written?.recoverySkipped?.conflicts ?? 0;
 				counters.inserted += written?.inserted ?? 0;
@@ -280,7 +288,8 @@ export async function processNossaFullOpenRecoverySlot(database: SQL, slot: Slot
 			}
 			await tx`UPDATE public.nossa_full_open_recovery_windows SET state=${state},page_offset=${offset},pages=pages+${response.ok ? 1 : 0},
 				failures=${failures},retry_at=COALESCE(${retryAt}::timestamptz,'-infinity'),reason=${reason},has_issues=${hasIssues},
-				history=${JSON.stringify(state === 'pending' ? history : [])}::text::jsonb WHERE id=${window.id}::uuid`;
+				history=${JSON.stringify(state === 'pending' ? history : [])}::text::jsonb,
+				issue_samples=${JSON.stringify([...samples.values()])}::text::jsonb WHERE id=${window.id}::uuid`;
 			await tx`UPDATE public.sync_runs SET status=${response.ok ? 'partial' : 'failed'},finished_at=clock_timestamp(),
 				error_code=${reason},pages=${response.ok ? 1 : 0},upstream_attempts=${telemetry.upstreamAttempts},
 				http_successes=${telemetry.httpSuccesses},http_client_errors=${telemetry.httpClientErrors},

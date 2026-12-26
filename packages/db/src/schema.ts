@@ -1,4 +1,4 @@
-import type { FullOpenRecoveryCounters, FullOpenRecoveryResource } from '../../contracts/src/nossa-full-open-recovery';
+import type { FullOpenRecoveryCounters, FullOpenRecoveryIssue, FullOpenRecoveryResource } from '../../contracts/src/nossa-full-open-recovery';
 import { sql } from 'drizzle-orm';
 import type { NossaTicketDisplayDetails } from '../../contracts/src/nossa-ticket-projection';
 import type { LegacyTicketArchiveEnvelope } from './legacy-ticket-archive-encryption';
@@ -566,6 +566,7 @@ export const syncControl = pgTable('sync_control', {
 	incidentFocusUntil: timestamptz('incident_focus_until'),
 	incidentFocusUpdatedBy: uuid('incident_focus_updated_by').references(() => users.id, { onDelete: 'set null' }),
 	incidentFocusUpdatedAt: timestamptz('incident_focus_updated_at'),
+	incidentFocusBatchId: uuid('incident_focus_batch_id').references(() => syncIngestionBatches.id, { onDelete: 'set null' }),
 	updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
 	updatedAt: timestamptz('updated_at').notNull().defaultNow()
 }, (table) => [
@@ -816,11 +817,13 @@ export const nossaFullOpenRecoveryWindows = pgTable('nossa_full_open_recovery_wi
 	retryAt: timestamptz('retry_at').notNull().default(sql`'-infinity'::timestamptz`),
 	reason: text('reason'),
 	hasIssues: boolean('has_issues').notNull().default(false),
-	history: jsonb('history').notNull().default(sql`'[]'::jsonb`)
+	history: jsonb('history').notNull().default(sql`'[]'::jsonb`),
+	issueSamples: jsonb('issue_samples').$type<FullOpenRecoveryIssue[]>().notNull().default(sql`'[]'::jsonb`)
 }, (t) => [
 	index('nossa_full_open_ready').on(t.jobId, t.retryAt, t.startAt, t.id).where(sql`${t.state} = 'pending'`),
 	index('nossa_full_open_unresolved').on(t.jobId, t.startAt, t.id).where(sql`${t.state} = 'unresolved'`),
 	index('nossa_full_open_root').on(t.jobId, t.rootStartAt),
 	check('nossa_full_open_window_range', sql`${t.rootStartAt} <= ${t.startAt} AND ${t.startAt} < ${t.endAt} AND ${t.depth} BETWEEN 0 AND 22`),
+	check('nossa_full_open_window_issue_samples', sql`jsonb_typeof(${t.issueSamples}) = 'array' AND jsonb_array_length(${t.issueSamples}) <= 20`),
 	check('nossa_full_open_window_state', sql`${t.state} IN ('pending','observed','split','unresolved') AND ${t.offset} BETWEEN 0 AND 5000 AND ${t.offset} % 250 = 0 AND ${t.pages} >= 0 AND ${t.failures} >= 0 AND jsonb_typeof(${t.history}) = 'array' AND jsonb_array_length(${t.history}) <= 21`)
 ]);
