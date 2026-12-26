@@ -24,16 +24,19 @@ const closedReconciliationLookbackSeconds = 24 * 60 * 60;
 const closedReconciliationIntervalMs = 60 * 60_000;
 const minimumPollGapMs = 10_000;
 const pageLimit = 1000;
+const manualIncidentPageLimit = 100;
 export const nossaReviewIntervalMs = 10_000;
 const pollLatenessToleranceMs = 15_000;
 const backgroundSpacingMs = Math.ceil(60_000 / nossaBackgroundRequestLimit);
 const catchUpSafetyMs = 2000;
+const backgroundRequestTimeoutMs = 15_000;
+const manualClosedTimeoutMs = 30_000;
 const closedLookupCooldownMs = 120_000;
 
-export function catchUpRequestTimeoutMs(timeUntilPoll: number, requestsPerMinute: number): number | null {
+export function catchUpRequestTimeoutMs(timeUntilPoll: number, requestsPerMinute: number, maxTimeoutMs = backgroundRequestTimeoutMs): number | null {
 	const available = Math.floor(timeUntilPoll - catchUpSafetyMs);
 	if (available < Math.max(5000, Math.ceil(60_000 / requestsPerMinute))) return null;
-	return Math.min(15_000, available);
+	return Math.min(maxTimeoutMs, available);
 }
 
 export function recordClosedLookupOutcome(
@@ -217,6 +220,8 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	let backgroundHeldUntil = 0;
 	const requestGate = createNossaRequestGate(options.database, {
 		requestsPerMinute: nossaManagedRequestLimit,
+		// Keep the lease valid through a long Closed lookup and gate completion.
+		leaseMs: manualClosedTimeoutMs + 5_000,
 		managedControl: true,
 		fetchImpl: options.fetchImpl ?? fetch,
 		wait,
@@ -333,14 +338,16 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	};
 	const backgroundReady = () => pollHealthy.open && pollHealthy.closed &&
 		now() >= Math.max(nextBackgroundRequestAt, backgroundHeldUntil);
-	const backgroundTimeout = (configuredRate: number) => {
+	const backgroundTimeout = (configuredRate: number, maxTimeoutMs = backgroundRequestTimeoutMs) => {
 		const rate = effectiveNossaRequestLimit(configuredRate);
 		// Leave room for the gate's next admission and for committing this page.
-		return catchUpRequestTimeoutMs(timeUntilPoll() - Math.ceil(60_000 / rate), rate);
+		return catchUpRequestTimeoutMs(timeUntilPoll() - Math.ceil(60_000 / rate), rate, maxTimeoutMs);
 	};
 	const runBackground = async (request: ReviewRequest, origin: NossaSyncRunOrigin, configuredRate: number) => {
-		const timeout = backgroundTimeout(configuredRate);
-		if (options.signal.aborted || !backgroundReady() || timeout === null) return null;
+		const manualClosed = origin === 'incident_review' && request.resource === 'nossa_closed';
+		const timeout = backgroundTimeout(configuredRate, manualClosed ? manualClosedTimeoutMs : backgroundRequestTimeoutMs);
+		if (options.signal.aborted || !backgroundReady() || timeout === null ||
+			(manualClosed && timeout < backgroundRequestTimeoutMs)) return null;
 		const deadline = now() + timeout;
 		const result = await run(request, origin, 1, origin === 'reconciliation', {
 			remaining: () => Math.floor(deadline - now()),
@@ -514,6 +521,11 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				if (background.admitted && backgroundReady()) {
 					const runReview = async (request: ReviewRequest, origin: NossaSyncRunOrigin) =>
 						(await runBackground(request, origin, control.requestsPerMinute)) ?? undefined;
+					const runManualIncident = ({ resource, incident }: Pick<ReviewRequest, 'resource'> & { incident: string }) => {
+						const bound = formatNossaWibSecond(Math.floor(now() / 1000));
+						return runBackground({ resource, incident, limit: manualIncidentPageLimit, dateFrom: bound, dateTo: bound },
+							'incident_review', control.requestsPerMinute);
+					};
 					const focusActive = control.incidentFocusUntil !== null && control.incidentFocusUntil.getTime() > currentTime;
 					const yieldFocus = focusActive && consecutiveFocusTurns >= 4;
 					if (yieldFocus || !focusActive) consecutiveFocusTurns = 0;
@@ -522,10 +534,8 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 						nextManualQueueAt, backgroundReady: backgroundReady() });
 					let processed = false;
 					if (prioritizeManual) {
-						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
-							const bound = formatNossaWibSecond(Math.floor(now() / 1000));
-							return runBackground({ resource, incident, limit: pageLimit, dateFrom: bound, dateTo: bound }, 'incident_review', control.requestsPerMinute);
-						}, focusActive ? control.incidentFocusBatchId : null, options.config.incidentPermanentDelete === true);
+						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, runManualIncident,
+							focusActive ? control.incidentFocusBatchId : null, options.config.incidentPermanentDelete === true);
 						if (focusActive && processed) consecutiveFocusTurns++;
 						nextManualQueueAt = now() + 5_000;
 					}
@@ -541,10 +551,8 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 						if (options.config.fullOpenRecovery) fullRecoveryTurns = Math.min(5, fullRecoveryTurns + 1);
 						if (!processed && turn === 4) processed = await runHistoricalSlot(control.requestsPerMinute);
 					if (!processed && !prioritizeManual && turn === 2 && currentTime >= nextManualQueueAt) {
-						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
-							const bound = formatNossaWibSecond(Math.floor(now() / 1000));
-							return runBackground({ resource, incident, limit: pageLimit, dateFrom: bound, dateTo: bound }, 'incident_review', control.requestsPerMinute);
-						}, null, options.config.incidentPermanentDelete === true);
+						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, runManualIncident,
+							null, options.config.incidentPermanentDelete === true);
 						nextManualQueueAt = now() + 5_000;
 					}
 					if (!processed && turn === 3 && currentTime >= nextLegacyReviewAt) {

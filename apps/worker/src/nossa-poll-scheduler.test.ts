@@ -218,6 +218,8 @@ test('reserves time for polling and uses a short slot after an overrun', () => {
 	expect(pollScheduler.catchUpRequestTimeoutMs(6_999, 20)).toBeNull();
 	expect(pollScheduler.catchUpRequestTimeoutMs(10_000, 5)).toBeNull();
 	expect(pollScheduler.catchUpRequestTimeoutMs(60_000, 20)).toBe(15_000);
+	expect(pollScheduler.catchUpRequestTimeoutMs(32_000, 20, 30_000)).toBe(30_000);
+	expect(pollScheduler.catchUpRequestTimeoutMs(25_000, 20, 30_000)).toBe(23_000);
 });
 
 test('backs off exact Closed after three physical timeouts and retries a single probe', () => {

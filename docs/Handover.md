@@ -7658,3 +7658,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Indeks kandidat historis berdasarkan `ticket_id` melayani pencarian dan pemeriksaan FK saat penghapusan. EXPLAIN pada 50.000 kandidat sintetis berubah dari sequential scan ke index-only scan. Lihat `docs/synchronization/optimization/06-Tarik-Incident-Hapus-Permanen.md` untuk biaya, aktivasi, dan rollback.
 - Verifikasi: 37 tes unit dan satu tes integrasi dengan 32 asersi lulus. Migrasi diuji pada PostgreSQL 18 disposable dengan migrator non-superuser dan role runtime. `bun run typecheck`, `bun run build`, `bun run db:generate`, dan `git diff --check` lulus. Typecheck masih melaporkan peringatan selector CSS login yang sudah ada. Browser dan kontrak dua respons kosong provider live belum diuji.
 - Cek sebelumnya di database lokal `dompis_v3` tidak menemukan lima incident sampel dan polling lokal sedang dijeda. Uji penghapusan hanya menggunakan fixture di database disposable. Database `dompis_v3` dan produksi belum dimigrasikan atau diubah dalam implementasi ini.
+
+## 2026-12-26 — Sesuaikan waktu Tarik Incident NOSSA Closed
+
+- Penarikan manual biasa dan Mode Fokus sekarang meminta `limit=100` untuk Open dan Closed. Pencarian manual Closed memakai slot 15–30 detik setelah menyisihkan waktu gate dan polling. Slot yang lebih pendek menunda langkah Closed tanpa menambah percobaan HTTP.
+- Lease gate pada worker diperpanjang menjadi 35 detik agar request 30 detik punya waktu menyelesaikan pencatatan hasil. Lease tetap dilepas ketika hasil dicatat. Batas satu halaman per slot membuat respons fallback GAMAS dengan halaman penuh 100 baris tetap diperlakukan sebagai hasil belum lengkap.
+- Typecheck worker, 46 tes scheduler, prioritas Fokus, client NOSSA dan kontrak incident, serta `git diff --check` lulus. Validasi QOSMIC langsung belum dilakukan untuk perubahan ini. Rilis dan restart worker untuk menerapkan perubahan. Tidak ada kebutuhan migrasi.
