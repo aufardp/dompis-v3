@@ -7669,3 +7669,8 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Penarikan manual menyimpan respons exact pertama dengan Status Date valid untuk tiket impor yang belum memiliki observasi NOSSA. Tanggal dari impor awal tidak lagi menolak koreksi itu. Satu endpoint yang menemukan incident sudah cukup. Writer menyimpan penanda observasi pertama dan kembali membandingkan versi sumber pada pembaruan berikutnya.
 - Uji PostgreSQL disposable mereproduksi tiket BACKEND hasil impor pada Desember yang dikoreksi menjadi CLOSED oleh respons NOSSA Agustus. Tes memverifikasi ID tetap sama, tanggal sumber tersimpan, dan observasi yang lebih lama berikutnya ditolak. Tiga tes writer dengan 33 asersi, typecheck worker, dan `git diff --check` lulus. Perubahan memerlukan rilis worker tanpa migrasi.
+
+## 2026-12-26 — Koreksi data impor lewat polling rutin
+
+- Polling terjadwal NOSSA Open dan Closed sekarang dapat mengoreksi tiket impor saat pertama kali menemukan observasi valid, meskipun tanggal status hasil impor lebih baru. Setelah observasi pertama tersimpan, writer kembali memakai pembanding versi sumber untuk pembaruan berikutnya.
+- Lima tes writer dengan 39 asersi lulus di PostgreSQL disposable, termasuk jalur manual, polling Open dan polling Closed. Typecheck worker dan `git diff --check` lulus. Rilis dan restart worker untuk menerapkan perubahan tanpa migrasi.

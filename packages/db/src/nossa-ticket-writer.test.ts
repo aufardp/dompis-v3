@@ -5,7 +5,11 @@ import { createSourceVlookupResolver, deriveNossaTicketFields } from '../../cont
 import { writeNossaTicketBatch } from './nossa-ticket-writer';
 import { getVerifiedTestDatabaseUrl } from './test-database-guard';
 
-test('manual exact lookup replaces imported dates once and protects later NOSSA observations', async () => {
+test.each([
+	['incident_review', 'closed', 'nossa_closed', 'CLOSED'],
+	['scheduled_poll', 'open', 'nossa', 'ANALYSIS'],
+	['scheduled_poll', 'closed', 'nossa_closed', 'CLOSED']
+] as const)('%s %s corrects imported dates once and protects later NOSSA observations', async (origin, stream, sourceEndpoint, status) => {
 	const database = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
 	const incident = `IMPORT-${randomUUID().slice(0, 8).toUpperCase()}`;
 	const catalog = createSourceVlookupResolver([]);
@@ -16,21 +20,27 @@ test('manual exact lookup replaces imported dates once and protects later NOSSA 
 				VALUES(${incident},'BACKEND','open','legacy',now(),'2026-12-08T00:00:00+07','2026-12-08T00:00:00+07',
 					'2026-08-12T00:29:26+07','unknown','unknown','legacy-import-v1') RETURNING id`;
 			const [run] = await tx`INSERT INTO sync_runs(stream,origin,status)
-				VALUES('closed','incident_review','running') RETURNING id`;
+				VALUES(${stream},${origin},'running') RETURNING id`;
 			const reportedAt = '2026-08-12T02:31:49Z';
 			const statusAt = '2026-08-12T03:06:37Z';
 			const input = {
-				runId: run.id as string, stream: 'closed' as const, sourceEndpoint: 'nossa_closed' as const,
-				reportIncident: incident, derive: (state: Readonly<Record<string, unknown>>) => deriveNossaTicketFields(state, catalog),
-				observations: [{ incident, status: 'CLOSED', fields: { status: 'CLOSED', reportedAt, statusAt, sourceUpdatedAt: statusAt } }]
+				runId: run.id as string, stream, sourceEndpoint,
+				...(origin === 'incident_review' ? { reportIncident: incident } : {}),
+				derive: (state: Readonly<Record<string, unknown>>) => deriveNossaTicketFields(state, catalog),
+				observations: [{ incident, status, fields: { status, reportedAt, statusAt, sourceUpdatedAt: statusAt } }]
 			};
-			expect(await writeNossaTicketBatch(database, input, tx)).toMatchObject({ incidentDecision: { kind: 'updated' } });
+			expect(await writeNossaTicketBatch(database, input, tx)).toMatchObject({
+				updated: 1, ...(origin === 'incident_review' ? { incidentDecision: { kind: 'updated' } } : {})
+			});
 			const [saved] = await tx`SELECT id,status,lifecycle,reported_at,status_at,first_source_seen_at FROM tickets WHERE incident=${incident}`;
-			expect(saved).toMatchObject({ id: ticket.id, status: 'CLOSED', lifecycle: 'closed',
+			expect(saved).toMatchObject({ id: ticket.id, status, lifecycle: stream,
 				reported_at: new Date(reportedAt), status_at: new Date(statusAt), first_source_seen_at: expect.any(Date) });
 			expect(await writeNossaTicketBatch(database, {
 				...input, observations: [{ incident, status: 'BACKEND', fields: { status: 'BACKEND', statusAt: reportedAt } }]
-			}, tx)).toMatchObject({ incidentDecision: { kind: 'rejected', reason: 'stale_status_date' } });
+			}, tx)).toMatchObject({
+				updated: 0, unchanged: 1, revisionAdvanced: false,
+				...(origin === 'incident_review' ? { incidentDecision: { kind: 'rejected', reason: 'stale_status_date' } } : {})
+			});
 			await tx`DELETE FROM ticket_status_events WHERE ticket_id=${ticket.id}::uuid`;
 			await tx`DELETE FROM tickets WHERE id=${ticket.id}::uuid`;
 			await tx`DELETE FROM sync_runs WHERE id=${run.id}::uuid`;
