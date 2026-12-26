@@ -146,6 +146,23 @@ test('Ticket Management pagination covers every bucket and replays pages 3 → 2
 				}
 			}
 
+			const closedIncident = `PAG-CLOSED-${suffix}`;
+			await tx.insert(schema.tickets).values({
+				incident: closedIncident, workzoneId: workzone.id, status: 'CLOSED', lifecycle: 'closed',
+				dataOrigin: 'legacy', migratedAt: new Date(), operationalBucket: 'kpi_customer', kpiSeg: 'b2c',
+				customerType: 'HVC_DIAMOND', jenisTiket2: 'HVC', ruleVersion: 'pagination-integration-test',
+				reportedAt: new Date('2026-11-27T03:00:00Z'), resolvedAt: new Date('2026-11-27T05:00:00Z')
+			});
+			const closedList = await new Elysia().use(createTicketRoutes(tx, cursorSecret)).handle(new Request(
+				'http://localhost/tickets?population=all&lifecycle=closed', { headers }));
+			expect(closedList.status).toBe(200);
+			const countdownResult = { incident: closedIncident, priorityCountdownState: 'safe', priorityCountdownNearThresholdMilliseconds: null };
+			expect(await closedList.json()).toMatchObject({ items: [countdownResult] });
+			const closedDetail = await new Elysia().use(createTicketRoutes(tx, cursorSecret)).handle(new Request(
+				`http://localhost/tickets/${closedIncident}`, { headers }));
+			expect(closedDetail.status).toBe(200);
+			expect(await closedDetail.json()).toMatchObject(countdownResult);
+
 			throw new RollbackPaginationFixture('rollback_synthetic_ticket_pagination_fixtures');
 		});
 	} catch (error) {

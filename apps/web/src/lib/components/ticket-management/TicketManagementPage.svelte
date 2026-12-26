@@ -38,6 +38,7 @@
 		displayedMaxTtrAt: string | null;
 		displayedMaxTtrSource: string | null;
 		priorityCountdownAt: string | null;
+		priorityCountdownState?: CountdownState;
 		priorityCountdownNearThresholdMilliseconds: number | null;
 		compliance: TicketComplianceLabel;
 		ttrComplianceStatus: 'comply' | 'not_comply' | null;
@@ -898,14 +899,15 @@
 		return descriptions[flag] ?? 'Ada informasi tiket yang belum lengkap atau tidak cocok dan perlu diperiksa oleh administrator.';
 	}
 
-	function countdownLabel(value: CountdownState): string {
+	function countdownLabel(value: CountdownState, closed = false): string {
 		if (value === 'near') return 'Mendekati';
-		if (value === 'over') return 'Lewat';
+		if (value === 'over') return closed ? 'Tidak aman' : 'Lewat';
 		if (value === 'safe') return 'Aman';
-		return '—';
+		return closed ? 'Belum dinilai' : '—';
 	}
 
 	function currentCountdownState(ticket: TicketListItem): CountdownState {
+		if (ticket.lifecycle === 'closed') return ticket.priorityCountdownState ?? null;
 		if (!ticket.priorityCountdownAt || ticket.priorityCountdownNearThresholdMilliseconds === null) return null;
 		const remainingMilliseconds = new Date(ticket.priorityCountdownAt).getTime() - currentTimeMilliseconds;
 		if (!Number.isFinite(remainingMilliseconds)) return null;
@@ -1127,6 +1129,7 @@
 						</tr></thead>
 						<tbody>
 							{#each tickets as ticket (ticket.incident)}
+								{@const countdownState = currentCountdownState(ticket)}
 								<tr class:priority-row={isPriorityTicket(ticket)}>
 									<td><button class="incident-link" type="button" onclick={() => void openTicket(ticket.incident)}>{ticket.incident}</button>{#if isPriorityTicket(ticket)}<span class="priority-tag">Prioritas</span>{/if}</td>
 								<td>{ticket.serviceNo ?? '—'}</td>
@@ -1139,7 +1142,7 @@
 										<td><span>{ticket.workzone.code || '—'}</span><small class="cell-subtitle">{ticketWorkzoneServiceAreaLabel(ticket.workzone.serviceArea)}</small></td>
 									<td>{formatDate(ticket.reportedAt)}</td>
 									<td>{formatDate(ticket.displayedMaxTtrAt)}<small class="cell-subtitle">{maxTtrSourceLabel(ticket.displayedMaxTtrSource)}</small></td>
-									<td><span class:warning-text={currentCountdownState(ticket) === 'near'} class:danger-text={currentCountdownState(ticket) === 'over'}>{countdownLabel(currentCountdownState(ticket))}</span>{#if ticket.priorityCountdownAt}<small class="cell-subtitle">{countdownRemainingLabel(ticket.priorityCountdownAt)}</small>{/if}</td>
+									<td><span class:warning-text={countdownState === 'near'} class:danger-text={countdownState === 'over'}>{countdownLabel(countdownState, ticket.lifecycle === 'closed')}</span>{#if ticket.lifecycle !== 'closed' && ticket.priorityCountdownAt}<small class="cell-subtitle">{countdownRemainingLabel(ticket.priorityCountdownAt)}</small>{/if}</td>
 									<td><span class:warning-text={ticket.compliance === 'not_comply'}>{ticketComplianceLabels[ticket.compliance] ?? 'Belum Dinilai'}</span></td>
 										<td class="age-cell">{formatTicketAge(ticket.reportedAt, ticket.lifecycle, ticket.resolvedAt, currentTimeMilliseconds)}{#if ticket.qualityFlags.length}<small class="cell-subtitle warning-text">Perlu pemeriksaan</small>{/if}</td>
 									{#if validationOnly}<td class="sqm-action-cell"><span class="validation-worklog" title={ticket.lastUpdatedWorkLog ?? undefined}>{ticket.lastUpdatedWorkLog?.trim() || 'Belum ada worklog dari NOSSA.'}</span></td>{:else if canManageSqmUpdate}<td class="sqm-action-cell">{#if ticket.lifecycle === 'open' && (ticket.operationalBucket === 'kpi_proactive' || ticket.operationalBucket === 'sqm_update')}<button class="sqm-action-button" class:sqm-clear-action={ticket.operationalBucket === 'sqm_update'} type="button" aria-label={`${ticket.operationalBucket === 'sqm_update' ? 'Batalkan' : 'Tandai'} SQM Update untuk ${ticket.incident}`} title={ticket.operationalBucket === 'sqm_update' ? 'Batalkan SQM Update' : 'Tandai SQM Update'} onclick={() => openSqmUpdateDialog(ticket)}>{#if ticket.operationalBucket === 'sqm_update'}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 8 8 8M16 8l-8 8" /></svg>{:else}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 11 3.8H4v7l9.6 9.6a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8Z" /><circle cx="7.5" cy="7.5" r="1" /></svg>{/if}</button>{:else}<span>—</span>{/if}</td>{/if}
@@ -1269,9 +1272,11 @@
 						<section class="detail-section"><h3>Batas dan countdown</h3><dl>
 							<div><dt>Max TTR</dt><dd>{formatDate(selectedTicket.displayedMaxTtrAt)}</dd></div>
 							<div><dt>Acuan Max TTR</dt><dd>{maxTtrSourceLabel(selectedTicket.displayedMaxTtrSource)}</dd></div>
-							<div><dt>Status countdown</dt><dd>{countdownLabel(currentCountdownState(selectedTicket))}</dd></div>
-							<div><dt>Sisa waktu</dt><dd>{countdownRemainingLabel(selectedTicket.priorityCountdownAt)}</dd></div>
-							<div><dt>Batas countdown</dt><dd>{formatDate(selectedTicket.priorityCountdownAt)}</dd></div>
+							<div><dt>{selectedTicket.lifecycle === 'closed' ? 'Hasil countdown' : 'Status countdown'}</dt><dd>{countdownLabel(currentCountdownState(selectedTicket), selectedTicket.lifecycle === 'closed')}</dd></div>
+							{#if selectedTicket.lifecycle !== 'closed'}
+								<div><dt>Sisa waktu</dt><dd>{countdownRemainingLabel(selectedTicket.priorityCountdownAt)}</dd></div>
+								<div><dt>Batas countdown</dt><dd>{formatDate(selectedTicket.priorityCountdownAt)}</dd></div>
+							{/if}
 						</dl></section>
 						<section class="detail-section"><h3>Compliance</h3><dl>
 							<div><dt>Hasil utama</dt><dd>{ticketComplianceLabels[selectedTicket.compliance] ?? 'Belum Dinilai'}</dd></div>

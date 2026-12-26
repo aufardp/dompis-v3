@@ -25,13 +25,13 @@ The owner approved this minimal list for ticket row/detail DTOs on 2026-12-02. I
 | List and detail identity/status | `incident`, `status`, `lifecycle` |
 | Classification | `operationalBucket`, `jenisTiket1`, `jenisTiket2`, `customerType`, `classificationFlag` |
 | Times | `reportedAt`, `statusAt`, `bookingAt`; detail also `sourceUpdatedAt`, `resolvedAt`, `closedAt` |
-| TTR view | `displayedMaxTtrAt`, `displayedMaxTtrSource`, `priorityCountdownAt`, `priorityCountdownNearThresholdMilliseconds`, `ttrComplianceStatus`, `manjaTtrComplianceStatus` |
+| TTR view | `displayedMaxTtrAt`, `displayedMaxTtrSource`, `priorityCountdownAt`, `priorityCountdownState` (final untuk Closed), `priorityCountdownNearThresholdMilliseconds`, `ttrComplianceStatus`, `manjaTtrComplianceStatus` |
 | Data quality | `qualityFlags` |
 | Workzone path | `workzone.code`, `workzone.name`, `workzone.serviceArea`, `workzone.branch`, `workzone.region`, `workzone.area` |
 | Detail, Validasi list, and Semesta table | `lastUpdatedWorkLog` (scope-checked detail endpoint; scoped list projection only when `needsValidation=true`; scoped Semesta ticket-table projection) |
 | Exact-ticket detail only (ADR-111) | selected canonical detail fields plus typed `displayDetails` allowlist, returned only after incident and ticket scope checks |
 
-The ordinary ticket DTO excludes `summary`, service number, customer name/contact, diagnostic/free text, internal ticket UUID, `workzone.id`, row-level `kpiSeg`, source-only workzone fallback, countdown bucket/state/remaining-value duplicates, and backend `version`. `lastUpdatedWorkLog` is returned by the scoped detail endpoint, scoped ticket list only when explicit Validasi is active, and scoped Semesta table. `actualSolution` is returned only by the Semesta table and approved Rekap drilldown. Both Semesta fields use the ordinary ticket read scope and are not included in exports or SSE by this table change. The UI keys rows by `incident`, displays mapped workzone code, and omits the version line. `customerType` remains because the priority marker depends on its category and the drawer displays it.
+The ordinary ticket DTO excludes `summary`, service number, customer name/contact, diagnostic/free text, internal ticket UUID, `workzone.id`, row-level `kpiSeg`, source-only workzone fallback, countdown bucket, live countdown state, remaining-value duplicates, and backend `version`. `lastUpdatedWorkLog` is returned by the scoped detail endpoint, scoped ticket list only when explicit Validasi is active, and scoped Semesta table. `actualSolution` is returned only by the Semesta table and approved Rekap drilldown. Both Semesta fields use the ordinary ticket read scope and are not included in exports or SSE by this table change. The UI keys rows by `incident`, displays mapped workzone code, and omits the version line. `customerType` remains because the priority marker depends on its category and the drawer displays it.
 
 The overview aggregate still returns its separately scoped `kpiSeg` counts. This approval concerns ticket-row and detail DTOs only. Synthetic regression assertions require exact keys for both DTOs and nested workzone.
 

@@ -38,6 +38,7 @@ function configuredAppOrigin(): string | undefined {
 		return undefined;
 	}
 }
+const countdownStateSchema = t.Nullable(t.Union([t.Literal('safe'), t.Literal('near'), t.Literal('over')]));
 const lifecycleQuery = t.Union([t.Literal('open'), t.Literal('closed'), t.Literal('unknown')]);
 const bucketQuery = t.Union([
 	t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'), t.Literal('gamas'),
@@ -99,6 +100,7 @@ const ticketListItem = t.Object({
 	displayedMaxTtrAt: t.Nullable(t.String()),
 	displayedMaxTtrSource: t.Nullable(t.String()),
 	priorityCountdownAt: t.Nullable(t.String()),
+	priorityCountdownState: countdownStateSchema,
 	priorityCountdownNearThresholdMilliseconds: t.Nullable(t.Number()),
 	compliance: complianceQuery,
 	ttrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),
@@ -337,6 +339,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				items: page.map((ticket) => {
 					const ttrView = calculateTicketTtrView({
 						status: ticket.status,
+						lifecycle: ticket.lifecycle,
 						customerSegment: ticket.customerSegment,
 						customerType: ticket.customerType,
 						kpiSeg: ticket.kpiSeg,
@@ -371,6 +374,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 						displayedMaxTtrAt: ttrView.displayedMaxTtrAt,
 						displayedMaxTtrSource: ttrView.displayedMaxTtrSource,
 						priorityCountdownAt: ttrView.priorityCountdownAt,
+						priorityCountdownState: ticket.lifecycle === 'closed' ? ttrView.priorityCountdownState : null,
 						priorityCountdownNearThresholdMilliseconds: ttrView.priorityCountdownNearThresholdMilliseconds,
 						compliance: ttrView.compliance,
 						ttrComplianceStatus: ttrView.ttrComplianceStatus,
@@ -421,6 +425,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			}
 			const ticketTtrView = calculateTicketTtrView({
 				status: ticket.status,
+				lifecycle: ticket.lifecycle,
 				customerSegment: ticket.customerSegment,
 				customerType: ticket.customerType,
 				kpiSeg: ticket.kpiSeg,
@@ -471,6 +476,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				displayedMaxTtrAt: ticketTtrView.displayedMaxTtrAt,
 				displayedMaxTtrSource: ticketTtrView.displayedMaxTtrSource,
 				priorityCountdownAt: ticketTtrView.priorityCountdownAt,
+				priorityCountdownState: ticket.lifecycle === 'closed' ? ticketTtrView.priorityCountdownState : null,
 				priorityCountdownNearThresholdMilliseconds: ticketTtrView.priorityCountdownNearThresholdMilliseconds,
 				compliance: ticketTtrView.compliance,
 				ttrComplianceStatus: ticketTtrView.ttrComplianceStatus,
@@ -534,6 +540,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					displayedMaxTtrAt: t.Nullable(t.String()),
 					displayedMaxTtrSource: t.Nullable(t.String()),
 					priorityCountdownAt: t.Nullable(t.String()),
+						priorityCountdownState: countdownStateSchema,
 					priorityCountdownNearThresholdMilliseconds: t.Nullable(t.Number()),
 					compliance: complianceQuery,
 					ttrComplianceStatus: t.Nullable(t.Union([t.Literal('comply'), t.Literal('not_comply')])),

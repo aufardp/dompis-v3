@@ -361,7 +361,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(Object.keys(ticketDto).sort()).toEqual([
 				'bookingAt', 'classificationFlag', 'closedAt', 'compliance', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource',
 				'incident', 'jenisTiket1', 'jenisTiket2', 'lastUpdatedWorkLog', 'lifecycle', 'manjaTtrComplianceStatus', 'operationalBucket',
-				'priorityCountdownAt', 'priorityCountdownNearThresholdMilliseconds', 'qualityFlags', 'reportedAt', 'resolvedAt',
+				'priorityCountdownAt', 'priorityCountdownNearThresholdMilliseconds', 'priorityCountdownState', 'qualityFlags', 'reportedAt', 'resolvedAt',
 				'sourceUpdatedAt', 'status', 'statusAt', 'ttrComplianceStatus', 'workzone'
 			].sort());
 			expect(Object.keys(ticketDto.workzone as Record<string, unknown>).sort()).toEqual([
@@ -398,7 +398,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 			expect(Object.keys(pageOne.items[0] ?? {}).sort()).toEqual([
 				'bookingAt', 'classificationFlag', 'compliance', 'customerType', 'displayedMaxTtrAt', 'displayedMaxTtrSource', 'incident', 'serviceNo',
 				'jenisTiket1', 'jenisTiket2', 'lifecycle', 'manjaTtrComplianceStatus', 'operationalBucket', 'priorityCountdownAt',
-				'priorityCountdownNearThresholdMilliseconds', 'qualityFlags', 'reportedAt', 'resolvedAt', 'status', 'statusAt', 'ttrComplianceStatus', 'workzone'
+				'priorityCountdownNearThresholdMilliseconds', 'priorityCountdownState', 'qualityFlags', 'reportedAt', 'resolvedAt', 'status', 'statusAt', 'ttrComplianceStatus', 'workzone'
 			].sort());
 			expect(Object.keys(pageOne.items[0]?.workzone ?? {}).sort()).toEqual([
 				'area', 'branch', 'code', 'name', 'region', 'serviceArea'

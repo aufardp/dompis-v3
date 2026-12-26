@@ -1,7 +1,9 @@
 import {
+	classifyTicketLifecycle,
 	evaluateB2bTicketTtrCompliance,
 	evaluateB2cTicketTtrCompliance,
 	evaluateManjaTicketTtrCompliance,
+	parseSourceTimestamp,
 	resolveTicketDisplayedMaxTtrDeadline,
 	resolveTicketComplianceLabel,
 	resolveTicketPriorityCountdown
@@ -9,6 +11,7 @@ import {
 
 export interface TicketTtrViewFacts {
 	readonly status: string | null;
+	readonly lifecycle?: string;
 	readonly customerSegment: string | null;
 	readonly customerType: string | null;
 	readonly kpiSeg?: string | null;
@@ -21,6 +24,14 @@ export interface TicketTtrViewFacts {
 	readonly resolveDateUtc: string | null;
 	readonly guaranteeStatus: string | null;
 	readonly flaggingManja: string | null;
+}
+
+function closedCountdownState(facts: TicketTtrViewFacts, deadlineUtc: string | null): 'safe' | 'over' | null {
+	const resolved = parseSourceTimestamp(facts.resolveDateUtc);
+	const deadline = parseSourceTimestamp(deadlineUtc);
+	const reported = parseSourceTimestamp(facts.reportedDateUtc);
+	if (!resolved.ok || !deadline.ok || (reported.ok && resolved.utcTimestamp < reported.utcTimestamp)) return null;
+	return resolved.utcTimestamp <= deadline.utcTimestamp ? 'safe' : 'over';
 }
 
 export function calculateTicketTtrView(
@@ -60,6 +71,7 @@ export function calculateTicketTtrView(
 	const countdownState = usesB2bCustomerCountdown && countdownRemaining !== null && Number.isFinite(countdownRemaining)
 		? countdownRemaining <= 0 ? 'over' : countdownNearThreshold !== null && countdownRemaining <= countdownNearThreshold ? 'near' : 'safe'
 		: priorityCountdown.state;
+	const closed = (facts.lifecycle ?? classifyTicketLifecycle(facts.status)) === 'closed';
 
 	const normalizedCustomerSegment = facts.customerSegment?.trim().toUpperCase();
 	const isB2cSegment = normalizedCustomerSegment === 'DCS' || normalizedCustomerSegment === 'PL-TSEL';
@@ -92,9 +104,11 @@ export function calculateTicketTtrView(
 		displayedMaxTtrSource: displayedMaxTtr?.source ?? null,
 		priorityCountdownBucket: priorityCountdown.bucket,
 		priorityCountdownAt: countdownAt,
-		priorityCountdownState: priorityCountdown.bucket === null && !usesB2bCustomerCountdown ? null : countdownState,
-		priorityCountdownRemainingMilliseconds: usesB2bCustomerCountdown ? countdownRemaining : priorityCountdown.remainingMilliseconds,
-		priorityCountdownNearThresholdMilliseconds: usesB2bCustomerCountdown ? countdownNearThreshold : priorityCountdown.nearThresholdMilliseconds,
+		priorityCountdownState: closed ? closedCountdownState(facts, countdownAt)
+			: priorityCountdown.bucket === null && !usesB2bCustomerCountdown ? null : countdownState,
+		priorityCountdownRemainingMilliseconds: closed ? null
+			: usesB2bCustomerCountdown ? countdownRemaining : priorityCountdown.remainingMilliseconds,
+		priorityCountdownNearThresholdMilliseconds: closed ? null : countdownNearThreshold,
 		ttrComplianceStatus: slaCompliance?.status ?? null,
 		manjaTtrComplianceStatus: manjaCompliance?.status ?? null,
 		compliance: resolveTicketComplianceLabel(slaCompliance?.status ?? null, manjaCompliance?.status ?? null, facts.flaggingManja?.trim().toUpperCase() === 'P1')

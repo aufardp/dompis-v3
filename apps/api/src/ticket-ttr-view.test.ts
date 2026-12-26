@@ -24,12 +24,28 @@ describe('calculateTicketTtrView', () => {
 			priorityCountdownBucket: 'diamond_vvip',
 			priorityCountdownAt: '2026-11-27T06:00:00.000000Z',
 			priorityCountdownState: 'safe',
-			priorityCountdownRemainingMilliseconds: 3 * 60 * 60 * 1000,
-			priorityCountdownNearThresholdMilliseconds: 3 * 60 * 60 * 1000 / 10,
+			priorityCountdownRemainingMilliseconds: null,
+			priorityCountdownNearThresholdMilliseconds: null,
 			ttrComplianceStatus: 'comply',
 			manjaTtrComplianceStatus: null,
 			compliance: 'comply_ttr'
 		});
+	});
+
+	test('freezes the Closed result at Resolve, including the exact deadline and missing data', () => {
+		const later = new Date('2026-12-01T00:00:00Z');
+		for (const [resolveDateUtc, expected] of [
+			[baseFacts.resolveDateUtc, 'safe'],
+			['2026-11-27T06:00:00.000000Z', 'safe'],
+			['2026-11-27T06:00:00.000001Z', 'over'],
+			['2026-11-27T02:59:59Z', null],
+			[null, null]
+		] as const) {
+			expect(calculateTicketTtrView({ ...baseFacts, lifecycle: 'closed', resolveDateUtc }, later)).toMatchObject({
+				priorityCountdownState: expected,
+				priorityCountdownRemainingMilliseconds: null
+			});
+		}
 	});
 
 	test('uses MANJA booking compliance independently from SLA and displayed deadline', () => {
@@ -51,6 +67,7 @@ describe('calculateTicketTtrView', () => {
 	test('keeps open tickets unevaluated for compliance without hiding active Max TTR', () => {
 		expect(calculateTicketTtrView({ ...baseFacts, status: 'BACKEND', resolveDateUtc: null }, currentTime)).toMatchObject({
 			displayedMaxTtrAt: '2026-11-27T06:00:00.000000Z',
+			priorityCountdownRemainingMilliseconds: 3 * 60 * 60 * 1000,
 			ttrComplianceStatus: null,
 			manjaTtrComplianceStatus: null
 		});

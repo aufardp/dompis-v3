@@ -7698,3 +7698,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Scheduler menghitung jeda dari awal request background. Jeda 6 detik dan kuota 10 per menit berlaku selama Fokus. Mode biasa memakai 7,5 detik dan 8 per menit. Saat Fokus berakhir, kuota biasa langsung berlaku pada histori satu menit terakhir. Batas gabungan tetap maksimal 40 request per menit.
 - Antrean manual menyesuaikan waktu cek ulang saat menunggu slot, termasuk saat beralih dari Open ke Closed. Polling yang jatuh tempo, gate single-flight, dan cooldown `Retry-After` tetap menentukan kapan request dapat dimulai.
 - Typecheck worker, 19 tes unit, empat tes integrasi scheduler pada PostgreSQL disposable dan `git diff --check` lulus. Fixture memeriksa polling sebelum penarikan Fokus, jeda antarawal request, 429, dan recovery. Pengukuran durasi batch produksi masih menunggu deploy worker. Tidak perlu migrasi.
+
+## 2026-12-26 — Hasil akhir countdown untuk tiket Closed
+
+- API daftar dan detail Ticket Management menetapkan hasil akhir countdown dari waktu Resolve terhadap tenggat yang berlaku. Resolve tepat pada tenggat masih Aman. Resolve yang hilang, mendahului waktu laporan, atau tanpa tenggat yang valid menghasilkan Belum dinilai.
+- UI hanya menampilkan Aman, Tidak aman, atau Belum dinilai pada bagian countdown tiket Closed. Hitung mundur aktif dan hasil Compliance tetap memakai aturan masing-masing.
+- Tujuh tes unit dan satu tes integrasi PostgreSQL lulus. Typecheck, build, dan `git diff --check` lulus. Rilis API dan web tanpa migrasi. Uji browser manual belum dijalankan.
