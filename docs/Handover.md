@@ -7664,3 +7664,8 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Penarikan manual biasa dan Mode Fokus sekarang meminta `limit=100` untuk Open dan Closed. Pencarian manual Closed memakai slot 15–30 detik setelah menyisihkan waktu gate dan polling. Slot yang lebih pendek menunda langkah Closed tanpa menambah percobaan HTTP.
 - Lease gate pada worker diperpanjang menjadi 35 detik agar request 30 detik punya waktu menyelesaikan pencatatan hasil. Lease tetap dilepas ketika hasil dicatat. Batas satu halaman per slot membuat respons fallback GAMAS dengan halaman penuh 100 baris tetap diperlakukan sebagai hasil belum lengkap.
 - Typecheck worker, 46 tes scheduler, prioritas Fokus, client NOSSA dan kontrak incident, serta `git diff --check` lulus. Validasi QOSMIC langsung belum dilakukan untuk perubahan ini. Rilis dan restart worker untuk menerapkan perubahan. Tidak ada kebutuhan migrasi.
+
+## 2026-12-26 — Koreksi data impor melalui Tarik Incident NOSSA
+
+- Penarikan manual menyimpan respons exact pertama dengan Status Date valid untuk tiket impor yang belum memiliki observasi NOSSA. Tanggal dari impor awal tidak lagi menolak koreksi itu. Satu endpoint yang menemukan incident sudah cukup. Writer menyimpan penanda observasi pertama dan kembali membandingkan versi sumber pada pembaruan berikutnya.
+- Uji PostgreSQL disposable mereproduksi tiket BACKEND hasil impor pada Desember yang dikoreksi menjadi CLOSED oleh respons NOSSA Agustus. Tes memverifikasi ID tetap sama, tanggal sumber tersimpan, dan observasi yang lebih lama berikutnya ditolak. Tiga tes writer dengan 33 asersi, typecheck worker, dan `git diff --check` lulus. Perubahan memerlukan rilis worker tanpa migrasi.

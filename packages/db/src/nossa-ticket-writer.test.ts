@@ -5,6 +5,41 @@ import { createSourceVlookupResolver, deriveNossaTicketFields } from '../../cont
 import { writeNossaTicketBatch } from './nossa-ticket-writer';
 import { getVerifiedTestDatabaseUrl } from './test-database-guard';
 
+test('manual exact lookup replaces imported dates once and protects later NOSSA observations', async () => {
+	const database = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
+	const incident = `IMPORT-${randomUUID().slice(0, 8).toUpperCase()}`;
+	const catalog = createSourceVlookupResolver([]);
+	try {
+		await database.begin(async tx => {
+			const [ticket] = await tx`INSERT INTO tickets(incident,status,lifecycle,data_origin,migrated_at,status_at,
+				reported_at,closed_at,operational_bucket,kpi_seg,rule_version)
+				VALUES(${incident},'BACKEND','open','legacy',now(),'2026-12-08T00:00:00+07','2026-12-08T00:00:00+07',
+					'2026-08-12T00:29:26+07','unknown','unknown','legacy-import-v1') RETURNING id`;
+			const [run] = await tx`INSERT INTO sync_runs(stream,origin,status)
+				VALUES('closed','incident_review','running') RETURNING id`;
+			const reportedAt = '2026-08-12T02:31:49Z';
+			const statusAt = '2026-08-12T03:06:37Z';
+			const input = {
+				runId: run.id as string, stream: 'closed' as const, sourceEndpoint: 'nossa_closed' as const,
+				reportIncident: incident, derive: (state: Readonly<Record<string, unknown>>) => deriveNossaTicketFields(state, catalog),
+				observations: [{ incident, status: 'CLOSED', fields: { status: 'CLOSED', reportedAt, statusAt, sourceUpdatedAt: statusAt } }]
+			};
+			expect(await writeNossaTicketBatch(database, input, tx)).toMatchObject({ incidentDecision: { kind: 'updated' } });
+			const [saved] = await tx`SELECT id,status,lifecycle,reported_at,status_at,first_source_seen_at FROM tickets WHERE incident=${incident}`;
+			expect(saved).toMatchObject({ id: ticket.id, status: 'CLOSED', lifecycle: 'closed',
+				reported_at: new Date(reportedAt), status_at: new Date(statusAt), first_source_seen_at: expect.any(Date) });
+			expect(await writeNossaTicketBatch(database, {
+				...input, observations: [{ incident, status: 'BACKEND', fields: { status: 'BACKEND', statusAt: reportedAt } }]
+			}, tx)).toMatchObject({ incidentDecision: { kind: 'rejected', reason: 'stale_status_date' } });
+			await tx`DELETE FROM ticket_status_events WHERE ticket_id=${ticket.id}::uuid`;
+			await tx`DELETE FROM tickets WHERE id=${ticket.id}::uuid`;
+			await tx`DELETE FROM sync_runs WHERE id=${run.id}::uuid`;
+		});
+	} finally {
+		await database.close();
+	}
+});
+
 test('maps unique active workzones and leaves ambiguous or inactive codes outside ticket scope', async () => {
 	const database = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
 	const key = `MAP-${randomUUID().slice(0, 8).toUpperCase()}`;

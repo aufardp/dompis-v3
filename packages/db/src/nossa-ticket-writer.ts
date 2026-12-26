@@ -275,6 +275,10 @@ export async function writeNossaTicketBatch(
 				return previous.status === observation.status &&
 					(!storedUpdate.ok || (incomingUpdate.ok && incomingUpdate.utcTimestamp >= storedUpdate.utcTimestamp));
 			}
+			// The first exact manual response supersedes dates that came only from the import.
+			if (run.origin === 'incident_review' && observation.incident === input.reportIncident &&
+				previous?.dataOrigin === 'legacy' && previous.firstSourceSeenAt == null && previous.sourceUpdatedAt == null &&
+				preciseSourceClock(observation.fields.statusAt) !== null) return true;
 			const reason = previous ? watchedObservationRejection(previous, observation) : null;
 			if (reason && watched.has(observation.incident)) rejectedWatched.push({ incident: observation.incident, reason });
 			if (reason && observation.incident === input.reportIncident) incidentDecision = { kind: 'rejected', reason };
