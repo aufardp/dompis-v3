@@ -220,3 +220,12 @@ BEGIN
         GRANT UPDATE (incident_focus_batch_id) ON public.sync_control TO dompis_api;
     END IF;
 END $$;
+
+DO $$
+BEGIN
+    IF to_regclass('public.nossa_incident_absence_evidence') IS NOT NULL THEN
+        GRANT SELECT, INSERT ON public.nossa_incident_absence_evidence TO dompis_worker;
+        GRANT UPDATE (closed_run_id) ON public.nossa_incident_absence_evidence TO dompis_worker;
+        GRANT EXECUTE ON FUNCTION public.nossa_incident_batch_purge(uuid,uuid,text,text,text) TO dompis_api;
+    END IF;
+END $$;

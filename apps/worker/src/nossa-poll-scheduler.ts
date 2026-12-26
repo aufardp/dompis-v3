@@ -525,7 +525,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
 							const bound = formatNossaWibSecond(Math.floor(now() / 1000));
 							return runBackground({ resource, incident, limit: pageLimit, dateFrom: bound, dateTo: bound }, 'incident_review', control.requestsPerMinute);
-						}, focusActive ? control.incidentFocusBatchId : null);
+						}, focusActive ? control.incidentFocusBatchId : null, options.config.incidentPermanentDelete === true);
 						if (focusActive && processed) consecutiveFocusTurns++;
 						nextManualQueueAt = now() + 5_000;
 					}
@@ -544,7 +544,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, ({ resource, incident }) => {
 							const bound = formatNossaWibSecond(Math.floor(now() / 1000));
 							return runBackground({ resource, incident, limit: pageLimit, dateFrom: bound, dateTo: bound }, 'incident_review', control.requestsPerMinute);
-						});
+						}, null, options.config.incidentPermanentDelete === true);
 						nextManualQueueAt = now() + 5_000;
 					}
 					if (!processed && turn === 3 && currentTime >= nextLegacyReviewAt) {

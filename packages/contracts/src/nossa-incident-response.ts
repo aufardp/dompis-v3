@@ -41,6 +41,7 @@ type NossaLookupResult =
 		readonly isInduk: boolean;
 		readonly indukGamas: string | null;
 		readonly observations: readonly NossaIncidentObservation[];
+		readonly confirmsAbsence?: true;
 	};
 
 function isObject(input: unknown): input is Record<string, unknown> {
@@ -143,6 +144,9 @@ export function validateNossaExactIncidentResponse(
 		matchedBy: typeof input.matched_by === 'string' ? input.matched_by : null,
 		isInduk,
 		indukGamas,
-		observations
+		observations,
+		...(!isInduk && request.offset === 0 && observations.length === 0 && metadata.count === 0 &&
+			(input.matched_by == null || input.matched_by === 'incident') &&
+			Object.keys(input.filters).every(key => key === 'incident') ? { confirmsAbsence: true as const } : {})
 	};
 }

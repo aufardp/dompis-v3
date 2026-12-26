@@ -5,6 +5,13 @@ const leaseMilliseconds = 5 * 60_000;
 const terminalRetentionMilliseconds = 24 * 60 * 60_000;
 type ExactRun = NossaSyncRunResult;
 type ExactLookup = (input: { readonly resource: 'nossa' | 'nossa_closed'; readonly incident: string }) => Promise<ExactRun | null | undefined>;
+/** Only a validated, empty, completed physical lookup may serve as deletion evidence. */
+export function isConfirmedIncidentAbsence(result: ExactRun): boolean {
+	return result.scanState === 'observed_end' && result.confirmsIncidentAbsence === true && !result.failureReason && result.pagesFetched === 1 &&
+		result.rejected === 0 && result.projected === 0 && result.observations.length === 0 &&
+		result.telemetry.upstreamAttempts === 1 && result.telemetry.httpSuccesses === 1;
+}
+
 type ItemStatus = 'succeeded' | 'not_found' | 'failed' | 'cancelled';
 
 interface ClaimedItem {
@@ -17,7 +24,7 @@ interface ClaimedItem {
 }
 
 /** Claim at most one eligible incident and execute it outside database transactions. */
-export async function processOneNossaIncidentBatchItem(database: SQL, workerId: string, _now: number, lookup: ExactLookup, focusBatchId: string | null = null): Promise<boolean> {
+export async function processOneNossaIncidentBatchItem(database: SQL, workerId: string, _now: number, lookup: ExactLookup, focusBatchId: string | null = null, recordAbsence = false): Promise<boolean> {
 	const item = await database.begin(async (tx) => {
 		const [claim] = await tx<ClaimedItem[]>`WITH candidate AS (
 			SELECT i.id FROM public.sync_ingestion_batch_items i JOIN public.sync_ingestion_batches b ON b.id=i.batch_id
@@ -43,12 +50,16 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 	let relatedOnly = item.lookupEndpoint === 'nossa_closed' && item.relatedOpen;
 	let finalStatus: ItemStatus = 'failed';
 	let attempts = 0;
+	let closedAbsenceRunId: string | null = null;
 	const endpoints = item.lookupEndpoint === 'nossa_closed' ? ['nossa_closed'] as const : ['nossa', 'nossa_closed'] as const;
 	for (const endpoint of endpoints) {
 		const [batch] = await database`SELECT cancel_requested_at FROM public.sync_ingestion_batches
 			WHERE id=${item.batchId}::uuid`;
 		if (batch?.cancel_requested_at) { cancellationRequested = true; break; }
 		try {
+			const [snapshot] = recordAbsence && endpoint === 'nossa' ?
+				await database<{ id: string; version: string; checked_from: string }[]>`SELECT id,version::text,statement_timestamp()::text AS checked_from
+					FROM public.tickets WHERE incident=${item.incident}` : [];
 			const result = await lookup({ resource: endpoint, incident: item.incident });
 			if (result === null) {
 				bothEndpointsConfirmedMiss = false;
@@ -74,11 +85,23 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 				}
 				relatedOnly = true;
 			}
+			const confirmedEmpty = recordAbsence && !relatedOnly && isConfirmedIncidentAbsence(result);
 			if (endpoint === 'nossa') {
-				// Remember that Open did not confirm the requested incident, including a child-only hit.
-				await database`UPDATE public.sync_ingestion_batch_items SET lookup_endpoint='nossa_closed',
+				const updateStage = (tx: SQL | TransactionSQL) => tx`UPDATE public.sync_ingestion_batch_items SET lookup_endpoint='nossa_closed',
 						source_endpoint=CASE WHEN ${relatedOnly} THEN 'nossa' ELSE NULL END
-					WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid`;
+					WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid RETURNING id`;
+				if (confirmedEmpty && snapshot) {
+					await database.begin(async tx => {
+						if (!(await updateStage(tx)).length) throw new Error('incident_batch_item_lease_lost');
+						await tx`INSERT INTO public.nossa_incident_absence_evidence(item_id,ticket_id,ticket_version,checked_from,open_run_id)
+							VALUES(${item.id}::uuid,${snapshot.id}::uuid,${snapshot.version}::bigint,${snapshot.checked_from}::timestamptz,${result.runId}::uuid)
+							ON CONFLICT(item_id) DO NOTHING`;
+					});
+				} else {
+					await updateStage(database);
+				}
+			} else if (confirmedEmpty) {
+				closedAbsenceRunId = result.runId;
 			}
 		} catch {
 			bothEndpointsConfirmedMiss = false;
@@ -115,7 +138,7 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 		await finishItem(database, workerId, item, attempts, { status: 'failed', endpoint: null, runId: null, outcome: null, errorCode: failureCode });
 	} else if (bothEndpointsConfirmedMiss) {
 		finalStatus = 'not_found';
-		await finishItem(database, workerId, item, attempts, { status: 'not_found', endpoint: null, runId: null, outcome: null, errorCode: null });
+		await finishItem(database, workerId, item, attempts, { status: 'not_found', endpoint: null, runId: null, outcome: null, errorCode: null, closedAbsenceRunId });
 	} else {
 		finalStatus = 'failed';
 		await finishItem(database, workerId, item, attempts, { status: 'failed', endpoint: null, runId: null, outcome: null, errorCode: failureCode });
@@ -188,6 +211,7 @@ function safeErrorCode(reason: string | undefined): string {
 
 async function finishItem(database: SQL, workerId: string, item: ClaimedItem, attempts: number, result: {
 	readonly status: ItemStatus; readonly endpoint: 'nossa' | 'nossa_closed' | null;
+	readonly closedAbsenceRunId?: string | null;
 	readonly runId: string | null; readonly outcome: 'inserted' | 'updated' | 'unchanged' | null; readonly errorCode: string | null;
 }): Promise<void> {
 	await database.begin(async tx => {
@@ -197,6 +221,10 @@ async function finishItem(database: SQL, workerId: string, item: ClaimedItem, at
 			outcome=${result.outcome},error_code=${result.errorCode},finished_at=clock_timestamp()
 			WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid RETURNING batch_id`;
 		if (updated.length !== 1) throw new Error('incident_batch_item_lease_lost');
+		if (result.status === 'not_found' && result.closedAbsenceRunId && !batch?.cancel_requested_at) {
+			await tx`UPDATE public.nossa_incident_absence_evidence SET closed_run_id=${result.closedAbsenceRunId}::uuid
+				WHERE item_id=${item.id}::uuid AND closed_run_id IS NULL`;
+		}
 		if (batch?.cancel_requested_at) {
 			await tx`UPDATE public.sync_ingestion_batch_items SET status='cancelled',finished_at=clock_timestamp(),error_code='cancelled_by_user'
 				WHERE batch_id=${item.batchId}::uuid AND status='queued'`;

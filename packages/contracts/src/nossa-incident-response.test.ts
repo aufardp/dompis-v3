@@ -32,7 +32,8 @@ test('correlates the sanitized open and closed observations without ordering the
 test('distinguishes empty observations, missing clocks and explicit null clocks', () => {
 	expect(validateNossaExactIncidentResponse(openRequest, {
 		...fixture.open, data: [], meta: { ...fixture.open.meta, count: 0 }
-	})).toEqual({ ok: true, resource: 'nossa', matchedBy: 'incident', isInduk: false, indukGamas: null, observations: [] });
+	})).toEqual({ ok: true, resource: 'nossa', matchedBy: 'incident', isInduk: false, indukGamas: null,
+		observations: [], confirmsAbsence: true });
 	expect(validateNossaExactIncidentResponse(openRequest, {
 		...fixture.open, data: [{ Incident: openRequest.incident, Status: 'BACKEND', Status_Date: null }]
 	})).toEqual({

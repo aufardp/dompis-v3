@@ -213,6 +213,7 @@ export async function fetchNossaWindowPage(
 		offset: request.offset
 	};
 	let incidentLookupMode: 'incident' | 'induk_gamas' | undefined;
+	let confirmsIncidentAbsence: true | undefined;
 
 	for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
 		let response: Response;
@@ -263,13 +264,16 @@ export async function fetchNossaWindowPage(
 			const exact = validateNossaExactIncidentResponse({ ...responseRequest, incident: request.incident }, payload);
 			if (!exact.ok) return { ok: false, reason: `exact_${exact.reason}` };
 			incidentLookupMode = exact.isInduk ? 'induk_gamas' : 'incident';
+			confirmsIncidentAbsence = exact.confirmsAbsence;
 		}
 		const page = validateNossaWindowPageResponse(responseRequest, payload);
 		if (!page.ok) return { ok: false, reason: page.reason };
 		if (request.incident === undefined && page.observedResource !== request.resource) return { ok: false, reason: 'invalid_resource' };
 		return {
 			ok: true,
-			page: incidentLookupMode === undefined ? page : { ...page, incidentLookupMode }
+			page: incidentLookupMode === undefined ? page : {
+				...page, incidentLookupMode, ...(confirmsIncidentAbsence ? { confirmsIncidentAbsence } : {})
+			}
 		};
 	}
 	return { ok: false, reason: 'transport_exhausted' };

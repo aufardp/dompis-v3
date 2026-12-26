@@ -15,6 +15,7 @@ export interface NossaWindowDriverResult {
 	readonly coverageProven: false;
 	readonly checkpointEligible: false;
 	readonly failureReason?: string;
+	readonly confirmsIncidentAbsence?: true;
 }
 
 export interface NossaWindowRejectedObservation {
@@ -95,6 +96,7 @@ export async function scanNossaWindowPages(
 			return {
 				scanState: 'observed_end', observations, rejections, pagesFetched: pages.length,
 				coverageProven: false, checkpointEligible: false,
+				...(pages.length === 1 && responsePage.confirmsIncidentAbsence ? { confirmsIncidentAbsence: true as const } : {}),
 				...(rejections.length > 0 ? { failureReason: 'row_rejected' } : {})
 			};
 		}

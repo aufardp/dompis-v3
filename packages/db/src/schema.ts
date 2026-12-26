@@ -462,6 +462,17 @@ export interface SemestaExportFilters {
 	readonly expectedRows?: number;
 }
 
+/** Provider evidence for explicit hard deletion. API roles cannot write this table. */
+export const nossaIncidentAbsenceEvidence = pgTable('nossa_incident_absence_evidence', {
+	itemId: uuid('item_id').primaryKey().references(() => syncIngestionBatchItems.id, { onDelete: 'cascade' }),
+	// This is a snapshot of the old identity and must survive its deletion until batch cleanup.
+	ticketId: uuid('ticket_id').notNull(),
+	ticketVersion: bigint('ticket_version', { mode: 'bigint' }).notNull(),
+	checkedFrom: timestamptz('checked_from').notNull(),
+	openRunId: uuid('open_run_id').notNull().references(() => syncRuns.id),
+	closedRunId: uuid('closed_run_id').references(() => syncRuns.id)
+});
+
 export const semestaExportJobs = pgTable('semesta_export_jobs', {
 	id: id(),
 	createdBy: uuid('created_by').notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -720,6 +731,7 @@ export const nossaHistoricalCandidates = pgTable('nossa_historical_candidates', 
 	result: text('result').notNull().default('unseen')
 }, table => [
 	primaryKey({ columns: [table.scanId, table.ticketId] }),
+	index('nossa_historical_candidates_ticket').on(table.ticketId),
 	check('nossa_historical_candidates_result', sql`${table.result} IN ('unseen','closed','active','review')`)
 ]);
 

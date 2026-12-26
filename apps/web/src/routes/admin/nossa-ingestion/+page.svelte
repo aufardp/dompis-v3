@@ -1,4 +1,5 @@
 <script lang="ts">
+	import IncidentPermanentDelete from './IncidentPermanentDelete.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { parseNossaIncidentBatchInput, type NossaIncidentBatchInputResult } from '@dompis/contracts';
 
@@ -12,6 +13,7 @@
 	let input = $state('');
 	let parsed = $derived<NossaIncidentBatchInputResult>(parseNossaIncidentBatchInput(input));
 	let batch = $state<Batch | null>(null);
+	let purgeEnabled = $state(false);
 	let activeBatches = $state<ActiveBatch[]>([]);
 	let queueSummary = $state<QueueSummary | null>(null);
 	let requestId = $state('');
@@ -111,10 +113,13 @@
 	}
 
 	async function loadBatch(showNotice = true): Promise<void> {
-		if (!requestId) return;
+		const requested = requestId;
+		if (!requested) return;
 		try {
-			const response = await requestJson<{ batch: Batch }>(`/api/admin/nossa/incident-batches/${encodeURIComponent(requestId)}`);
+			const response = await requestJson<{ batch: Batch; purgeEnabled?: boolean }>(`/api/admin/nossa/incident-batches/${encodeURIComponent(requested)}`);
+			if (requested !== requestId) return;
 			batch = response.batch;
+			purgeEnabled = response.purgeEnabled === true;
 			if (showNotice) { notice = 'Status batch diperbarui.'; noticeError = false; }
 		} catch (cause) {
 			if (showNotice) { notice = cause instanceof Error && cause.message === 'incident_batch_not_found' ? 'Batch belum ditemukan. Anda dapat melanjutkan pengiriman dengan ID permintaan yang sama.' : 'Status batch belum dapat dimuat.'; noticeError = true; }
@@ -262,6 +267,11 @@
 				<div class="table-wrap"><table><thead><tr><th>Incident</th><th>Status</th><th>Tahap pemeriksaan</th><th>Sumber</th><th>Hasil</th><th>Percobaan</th></tr></thead>
 					<tbody>{#each batch.items as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{lookupStage(item)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{resultLabel(item)}</td><td>{item.attempts}</td></tr>{/each}</tbody>
 				</table></div>
+				{#if purgeEnabled && batch.notFoundItems > 0 && batch.finishedAt && !batch.cancelRequestedAt}
+					{#key batch.requestId}
+						<IncidentPermanentDelete requestId={batch.requestId} {requestJson} {formatTime} />
+					{/key}
+				{/if}
 			</section>
 		{/if}
 	{/if}
