@@ -7674,3 +7674,8 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Polling terjadwal NOSSA Open dan Closed sekarang dapat mengoreksi tiket impor saat pertama kali menemukan observasi valid, meskipun tanggal status hasil impor lebih baru. Setelah observasi pertama tersimpan, writer kembali memakai pembanding versi sumber untuk pembaruan berikutnya.
 - Lima tes writer dengan 39 asersi lulus di PostgreSQL disposable, termasuk jalur manual, polling Open dan polling Closed. Typecheck worker dan `git diff --check` lulus. Rilis dan restart worker untuk menerapkan perubahan tanpa migrasi.
+
+## 2026-12-26 — Dahulukan NOSSA Closed pada waktu status yang sama
+
+- Tarik Incident NOSSA dan polling rutin menerima status `CLOSED` dari `/nossa-closed` jika Status Date sama dengan status berbeda yang tersimpan. Checkpoint dan aturan terhadap respons yang lebih lama tetap memakai pembanding versi sumber.
+- Enam tes writer dengan 60 asersi pada PostgreSQL disposable, typecheck worker, dan `git diff --check` lulus. Rilis worker tanpa migrasi, lalu tarik ulang incident yang sebelumnya berstatus konflik.

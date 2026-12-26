@@ -130,7 +130,7 @@ test('maps unique active workzones and leaves ambiguous or inactive codes outsid
 	}
 });
 
-test('upserts changed canonical rows atomically, preserves identity, records lifecycle events, and skips exact replay', async () => {
+test.each(['scheduled_poll', 'incident_review'] as const)('%s prefers NOSSA Closed on a status tie and skips exact replay', async (origin) => {
 	const database = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
 	const runStream = 'open';
 	const incident = `SYNC-${randomUUID().toUpperCase()}`;
@@ -164,14 +164,14 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 	let runId: string | undefined;
 	const [revisionBefore] = await database`SELECT revision FROM sync_revision WHERE singleton=true`;
 	try {
-		const [run] = await database`INSERT INTO sync_runs(stream,status) VALUES(${runStream},'running') RETURNING id`;
+		const [run] = await database`INSERT INTO sync_runs(stream,origin,status) VALUES(${runStream},${origin},'running') RETURNING id`;
 		runId = run.id as string;
 		const derive = (state: Readonly<Record<string, unknown>>) =>
 			deriveNossaTicketFields(state, createSourceVlookupResolver([]));
 		const first = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa',
 			observations: [{ incident, status: 'BACKEND', fields: {
-				status: 'BACKEND', statusAt: '2026-12-08T14:00:00Z', summary: 'SYNTHETIC SUMMARY', lastWorkLogAt: '2026-12-08T14:08:15.000000Z',
+				status: 'BACKEND', statusAt: '2026-12-08T15:00:00Z', summary: 'SYNTHETIC SUMMARY', lastWorkLogAt: '2026-12-08T14:08:15.000000Z',
 				lastUpdatedWorkLog: 'Synthetic Tech Closed work log'
 			}, sourcePayload: originalSourcePayload }],
 			derive
@@ -185,6 +185,7 @@ test('upserts changed canonical rows atomically, preserves identity, records lif
 
 		const second = await writeNossaTicketBatch(database, {
 			runId, stream: runStream, sourceEndpoint: 'nossa_closed',
+			...(origin === 'incident_review' ? { reportIncident: incident } : {}),
 			observations: [{ incident, status: 'CLOSED', fields: {
 				status: 'CLOSED', statusAt: '2026-12-08T15:00:00Z', summary: null, lastWorkLogAt: null, lastUpdatedWorkLog: null
 			}, sourcePayload: latestSourcePayload }], derive

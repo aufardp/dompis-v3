@@ -170,7 +170,11 @@ export function acceptNossaWatchedStatus(previous: Readonly<Record<string, unkno
 	return !previous || watchedObservationRejection(previous, observation) === null;
 }
 
-function watchedObservationRejection(previous: Readonly<Record<string, unknown>>, observation: NossaTicketWriteObservation): string | null {
+function watchedObservationRejection(
+	previous: Readonly<Record<string, unknown>>,
+	observation: NossaTicketWriteObservation,
+	preferClosedOnTie = false
+): string | null {
 	const before = preciseSourceClock(previous.statusAt);
 	const incoming = preciseSourceClock(observation.fields.statusAt);
 	const savedUpdate = preciseSourceClock(previous.sourceUpdatedAt);
@@ -181,7 +185,7 @@ function watchedObservationRejection(previous: Readonly<Record<string, unknown>>
 		// An imported ticket can have no provider version to defend on its first dated observation.
 		const firstLegacyObservation = previous.dataOrigin === 'legacy' && !previous.firstSourceSeenAt && !savedUpdate;
 		if (!before && !firstLegacyObservation && (!savedUpdate || incoming <= savedUpdate)) return 'missing_status_date';
-		if (incoming === before) return 'conflicting_status_date';
+		if (incoming === before && !(preferClosedOnTie && observation.status === 'CLOSED')) return 'conflicting_status_date';
 		return null;
 	}
 	if (savedUpdate && sourceUpdate && sourceUpdate < savedUpdate && !(incoming && before && incoming > before))
@@ -281,7 +285,8 @@ export async function writeNossaTicketBatch(
 			if (routineOrManualLookup &&
 				previous?.dataOrigin === 'legacy' && previous.firstSourceSeenAt == null && previous.sourceUpdatedAt == null &&
 				preciseSourceClock(observation.fields.statusAt) !== null) return true;
-			const reason = previous ? watchedObservationRejection(previous, observation) : null;
+			const preferClosedOnTie = routineOrManualLookup && input.sourceEndpoint === 'nossa_closed';
+			const reason = previous ? watchedObservationRejection(previous, observation, preferClosedOnTie) : null;
 			if (reason && watched.has(observation.incident)) rejectedWatched.push({ incident: observation.incident, reason });
 			if (reason && observation.incident === input.reportIncident) incidentDecision = { kind: 'rejected', reason };
 			return reason === null;
