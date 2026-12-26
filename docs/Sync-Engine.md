@@ -172,7 +172,7 @@ An exact-incident batch is manual reconciliation, not a window scan or data impo
 
 Superadmin can inspect an aggregate live queue summary and their own active batch list. The aggregate contains counts only; incident IDs remain creator-scoped. Queue cancellation marks a batch `cancelling`, prevents new claims, and lets an already-running provider request settle. The worker then marks remaining queued items `cancelled` and closes the batch. Cancellation does not interrupt an HTTP call already sent upstream and does not roll back an observation that completed before the cancellation was observed. Migration 0041 adds the cancellation states and counters; it must be applied before deploying this behavior.
 
-The temporary **Fokus tarik incident** control stores a bounded expiry in `sync_control` (15, 30, 60 or 120 minutes). While active, the worker checks for a ready manual item on every eligible background review cycle instead of only the normal manual turn. It does not raise the shared limit or the existing background ceiling of eight requests per minute. Due Open/Closed polling always runs first; a late/unhealthy poll, auth pause, cooldown, or gate failure holds all background requests. If no manual item is claimable, normal background rotation continues. The mode is global, FIFO, audited and can be stopped by a global superadmin; its expiry survives worker restart. Migration 0044 adds the control fields and narrows API UPDATE grants on `sync_control` to the known control columns.
+Kontrol **Fokus tarik incident** menyimpan waktu berakhir di `sync_control` (15, 30, 60 atau 120 menit). Saat aktif, worker mengutamakan antrean manual pada giliran background yang tersedia dan menaikkan batas bersama pekerjaan background dari 8 menjadi 10 request per menit. Polling Open dan Closed yang jatuh tempo selalu mendapat giliran pertama. Polling terlambat atau tidak sehat, auth pause, cooldown dan gangguan gate menahan request background. Jika tidak ada item manual yang siap, rotasi pekerjaan background tetap berjalan. Superadmin global dapat menghentikan mode ini. Waktu berakhir tersimpan lintas restart.
 
 ### Pengukuran dan percepatan discovery open
 
@@ -241,8 +241,11 @@ setelan yang lebih rendah. Angka 40 menyisakan 10 request untuk variasi jendela
 kuota, dan pemakaian API key yang sama di luar DOMPIS perlu diperhitungkan terpisah.
 
 Polling Open dan Closed yang sudah jatuh tempo dikerjakan lebih dahulu. Rekonsiliasi,
-recovery, review mingguan, inventory, dan batch incident berbagi batas latar delapan
-request per menit, satu halaman atau lookup per giliran. Worker menahan pekerjaan
+recovery, review mingguan, inventory, dan batch incident berbagi batas latar 8
+request per menit dalam mode biasa dan 10 saat Mode Fokus aktif. Jeda 7,5 atau 6 detik
+dihitung dari awal request setelah gate memberi slot. Saat Fokus berakhir, request
+background menunggu hingga memenuhi kembali batas 8 dalam satu menit berjalan.
+Setiap giliran memproses satu halaman atau lookup. Worker menahan pekerjaan
 latar hingga kedua stream polling kembali sehat setelah gangguan. Polling yang
 terlambat juga memicu jeda minimal satu menit. Jika gate belum siap, request latar
 ditunda. Deadline request latar menyisakan waktu untuk giliran polling berikutnya.

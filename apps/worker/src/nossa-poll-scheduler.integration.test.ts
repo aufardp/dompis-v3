@@ -120,6 +120,64 @@ test('polls open and closed before reviewing a watched incident through the dura
 	}
 }, 30_000);
 
+test('Focus starts the next incident lookup six seconds after the prior request started', async () => {
+	const db = new SQL(databaseUrl, { max: 1 });
+	const stop = new AbortController();
+	const startedAt = new Date();
+	const calls: string[] = [];
+	const manualStarts: number[] = [];
+	const incident = 'TEST-FOCUS-SLOT';
+	let actorId: string | undefined;
+	let batchId: string | undefined;
+	try {
+		const [actor] = await db`INSERT INTO users(username,display_name,password_hash,role_id,global_scope)
+			SELECT 'synthetic-focus-slot','Synthetic','synthetic',id,true FROM roles WHERE code='superadmin' RETURNING id`;
+		actorId = actor.id as string;
+		const [batch] = await db`INSERT INTO sync_ingestion_batches(created_by,request_id,request_hash,total_items,expires_at)
+			VALUES(${actorId}::uuid,gen_random_uuid(),decode(repeat('00',32),'hex'),1,now()+interval '1 hour') RETURNING id`;
+		batchId = batch.id as string;
+		await db`INSERT INTO sync_ingestion_batch_items(batch_id,incident,position) VALUES(${batchId}::uuid,${incident},0)`;
+		await db`INSERT INTO source_vlookup(value_id,jenis_tiket) VALUES(2000000049,'REGULER')`;
+		await db`UPDATE sync_control SET polling_enabled=true,requests_per_minute=40,
+			incident_focus_until=now()+interval '15 minutes',incident_focus_batch_id=${batchId}::uuid WHERE singleton`;
+		await db`UPDATE sync_request_gate SET next_allowed_at='-infinity',auth_paused=false,consecutive_failures=0,
+			circuit_until=NULL,lease_until=NULL,lease_token=NULL WHERE gate_key='nossa'`;
+		await runNossaPollScheduler({
+			database: db, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(18_000)]),
+			config: { ok: true, enabled: true, databaseUrl, baseUrl: 'https://bridge.example', apiKey: 'synthetic',
+				apiKeyHeader: 'Authorization', apiKeyPrefix: 'Bearer ', requestsPerMinute: 40 },
+			fetchImpl: async input => {
+				const url = new URL(String(input));
+				const resource = url.pathname.endsWith('/nossa-closed') ? 'nossa_closed' : 'nossa';
+				const manual = url.searchParams.get('incident');
+				calls.push(manual ? `manual:${resource}` : resource);
+				if (manual) {
+					expect(manual).toBe(incident);
+					manualStarts.push(Date.now());
+					if (manualStarts.length === 1) await Bun.sleep(3000);
+					else stop.abort();
+				}
+				return Response.json({ ok: true, resource, filters: manual ? { incident: manual } : [],
+					meta: { count: 0, limit: Number(url.searchParams.get('limit')), offset: 0 }, data: [], generated_at: 'synthetic' });
+			}
+		});
+		expect(calls).toEqual(['nossa', 'nossa_closed', 'manual:nossa', 'manual:nossa_closed']);
+		expect(manualStarts[1]! - manualStarts[0]!).toBeGreaterThanOrEqual(6000);
+		expect(manualStarts[1]! - manualStarts[0]!).toBeLessThan(9500);
+		const [item] = await db`SELECT status,attempts FROM sync_ingestion_batch_items WHERE batch_id=${batchId}::uuid`;
+		expect(item).toEqual({ status: 'not_found', attempts: 2 });
+	} finally {
+		await db`UPDATE sync_control SET polling_enabled=false,requests_per_minute=20,
+			incident_focus_until=NULL,incident_focus_batch_id=NULL WHERE singleton`;
+		if (batchId) await db`DELETE FROM sync_ingestion_batches WHERE id=${batchId}::uuid`;
+		if (actorId) await db`DELETE FROM users WHERE id=${actorId}::uuid`;
+		await db`DELETE FROM source_vlookup WHERE value_id=2000000049`;
+		await db`DELETE FROM sync_runs WHERE started_at>=${startedAt} AND origin IN ('scheduled_poll','incident_review')`;
+		await db`UPDATE sync_request_gate SET next_allowed_at='-infinity' WHERE gate_key='nossa'`;
+		await db.close();
+	}
+}, 20_000);
+
 test('stops Open after a discovery 429 and lets the next polling stream resume through the shared gate', async () => {
 	const database = new SQL(databaseUrl, { max: 1 });
 	const controller = new AbortController();

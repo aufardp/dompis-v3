@@ -152,7 +152,7 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 		});
 	}
 
-	const execute = async (input: RequestInfo | URL, init?: RequestInit, canStart?: () => boolean): Promise<Response> => {
+	const execute = async (input: RequestInfo | URL, init?: RequestInit, canStart?: () => boolean, onStart?: () => void): Promise<Response> => {
 		const waitingStartedAt = Date.now();
 		let gateDatabaseMs = 0;
 		for (;;) {
@@ -212,6 +212,7 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 			let response: Response;
 			const requestStartedAt = performance.now();
 			try {
+				onStart?.();
 				response = await rawFetch(input, init);
 			} catch (error) {
 				emitGateEvent({ type: 'request_http_finished', http_response_ms: Math.max(0, Math.round(performance.now() - requestStartedAt)), status: null });
@@ -254,7 +255,8 @@ export function createNossaRequestGate(database: SQL, options: NossaRequestGateO
 
 	const fetchImpl: FetchFunction = (input, init) => execute(input, init);
 	return Object.assign(fetchImpl, {
-		tryBackground: (input: RequestInfo | URL, init: RequestInit | undefined, canStart: () => boolean) => execute(input, init, canStart),
+		tryBackground: (input: RequestInfo | URL, init: RequestInit | undefined, canStart: () => boolean, onStart?: () => void) =>
+			execute(input, init, canStart, onStart),
 		clearAuthPause: () => { locallyPaused = false; },
 		isAuthPaused: () => locallyPaused,
 		isCircuitOpen: () => locallyCircuitOpen

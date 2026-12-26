@@ -24,7 +24,10 @@ interface ClaimedItem {
 }
 
 /** Claim at most one eligible incident and execute it outside database transactions. */
-export async function processOneNossaIncidentBatchItem(database: SQL, workerId: string, _now: number, lookup: ExactLookup, focusBatchId: string | null = null, recordAbsence = false): Promise<boolean> {
+export async function processOneNossaIncidentBatchItem(
+	database: SQL, workerId: string, _now: number, lookup: ExactLookup, focusBatchId: string | null = null,
+	recordAbsence = false, slotRetryDelayMs: () => number = () => 8000
+): Promise<boolean> {
 	const item = await database.begin(async (tx) => {
 		const [claim] = await tx<ClaimedItem[]>`WITH candidate AS (
 			SELECT i.id FROM public.sync_ingestion_batch_items i JOIN public.sync_ingestion_batches b ON b.id=i.batch_id
@@ -129,8 +132,9 @@ export async function processOneNossaIncidentBatchItem(database: SQL, workerId: 
 		const gated = ['waiting_for_poll_slot', 'circuit_open', 'unauthorized', 'http_429', 'rate_limited', 'request_gate_unavailable'].includes(failureCode);
 		const retryable = ['transport_timeout', 'transport_exhausted', 'transport_dns', 'transport_connection', 'transport_tls'].includes(failureCode);
 		if (gated || (retryable && attempts > 0 && item.attempts + attempts < 3) || (failureCode === 'exact_lookup_failed' && !(await isPollingEnabled(database)))) {
+			const retryDelay = failureCode === 'waiting_for_poll_slot' ? slotRetryDelayMs() : 60_000;
 			await database`UPDATE public.sync_ingestion_batch_items
-				SET attempts=attempts+${attempts},lease_until=clock_timestamp()+CASE WHEN ${failureCode === 'waiting_for_poll_slot'} THEN interval '8 seconds' ELSE interval '1 minute' END,error_code=${failureCode}
+				SET attempts=attempts+${attempts},lease_until=clock_timestamp()+(${retryDelay}::int * interval '1 millisecond'),error_code=${failureCode}
 				WHERE id=${item.id}::uuid AND status='processing' AND lease_worker_id=${workerId}::uuid`;
 			return true;
 		}
