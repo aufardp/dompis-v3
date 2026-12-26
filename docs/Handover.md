@@ -7679,3 +7679,8 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Tarik Incident NOSSA dan polling rutin menerima status `CLOSED` dari `/nossa-closed` jika Status Date sama dengan status berbeda yang tersimpan. Checkpoint dan aturan terhadap respons yang lebih lama tetap memakai pembanding versi sumber.
 - Enam tes writer dengan 60 asersi pada PostgreSQL disposable, typecheck worker, dan `git diff --check` lulus. Rilis worker tanpa migrasi, lalu tarik ulang incident yang sebelumnya berstatus konflik.
+
+## 2026-12-26 — Rencana bucket operasional dan peningkatan Monitoring GAMAS
+
+- Rancangan di `docs/superpowers/plans/2026-12-26-bucket-dan-monitoring-gamas.md` menetapkan usulan jenis GAMAS, prioritas bucket, kontrak UI/API, serta preview, apply dan rollback backfill per batch. Tiket yang hanya merujuk ke induk tetap mempertahankan bucket jenisnya.
+- Monitoring yang sudah ada menjadi dasar untuk perbaikan jumlah anak aktif, kondisi yang perlu diperiksa, tautan dari Ticket Management, dan tampilan dampak berdasarkan scope. Tahap ini hanya menyusun rancangan. Audit data produksi, benchmark, migrasi dan backfill belum dijalankan.
