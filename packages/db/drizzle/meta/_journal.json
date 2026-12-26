@@ -365,6 +365,20 @@
       "when": 1798248976469,
       "tag": "0051_nossa_incident_permanent_delete",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798273841869,
+      "tag": "0052_gamas_operational_bucket",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798273949753,
+      "tag": "0053_gamas_bucket_backfill_journal",
+      "breakpoints": true
     }
   ]
 }

@@ -4,7 +4,7 @@ import { resolveSemestaWindow, type ResolvedSemestaWindow } from './report-time'
 
 const date = t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
 const bucket = t.Union([
-	t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'),
+	t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'), t.Literal('gamas'),
 	t.Literal('non_technical'), t.Literal('sqm_update'), t.Literal('obsolete'), t.Literal('unknown')
 ]);
 

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Elysia, t } from 'elysia';
 import { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, setTicketSqmUpdateReason, type TicketListFilters } from '@dompis/db';
-import { formatSqmUpdateReason, normalizeIncident } from '@dompis/contracts';
+import { formatSqmUpdateReason, hasGamasParentReference, normalizeIncident } from '@dompis/contracts';
 import { database } from '@dompis/db';
 import { hashSessionToken, validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
@@ -40,7 +40,7 @@ function configuredAppOrigin(): string | undefined {
 }
 const lifecycleQuery = t.Union([t.Literal('open'), t.Literal('closed'), t.Literal('unknown')]);
 const bucketQuery = t.Union([
-	t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'),
+	t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'), t.Literal('gamas'),
 	t.Literal('non_technical'), t.Literal('sqm_update'), t.Literal('obsolete'), t.Literal('unknown')
 ]);
 const populationQuery = t.Union([
@@ -90,6 +90,7 @@ const ticketListItem = t.Object({
 	operationalBucket: t.String(),
 	jenisTiket1: t.Nullable(t.String()),
 	jenisTiket2: t.Nullable(t.String()),
+	hasGamasRelation: t.Boolean(),
 	customerType: t.Nullable(t.String()),
 	classificationFlag: t.Nullable(t.String()),
 	assignTo: t.Nullable(t.String()),
@@ -212,7 +213,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					total: t.Number(),
 					lifecycle: t.Object({ open: t.Number(), closed: t.Number(), unknown: t.Number() }),
 					buckets: t.Object({
-						kpi_customer: t.Number(), kpi_proactive: t.Number(), non_kpi_unspec: t.Number(),
+						kpi_customer: t.Number(), kpi_proactive: t.Number(), gamas: t.Number(), non_kpi_unspec: t.Number(),
 						non_technical: t.Number(), sqm_update: t.Number(), obsolete: t.Number(), unknown: t.Number()
 					}),
 					kpiSeg: t.Object({ b2c: t.Number(), b2b: t.Number(), netral: t.Number(), unknown: t.Number() }),
@@ -361,6 +362,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 						operationalBucket: ticket.operationalBucket,
 						jenisTiket1: ticket.jenisTiket1,
 						jenisTiket2: ticket.jenisTiket2,
+						hasGamasRelation: hasGamasParentReference(ticket.incident, ticket.gamasIncident),
 						customerType: ticket.customerType,
 						classificationFlag: ticket.classificationFlag,
 						assignTo: ticket.assignTo ?? null,
@@ -460,7 +462,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				lastWorkLogAt: ticket.lastWorkLogAt,
 				sourceInsertedAt: ticket.sourceInsertedAt,
 				displayDetails: ticket.displayDetails,
-				hasGamasRelation: Boolean(ticket.gamasIncident && ticket.gamasIncident !== ticket.incident),
+				hasGamasRelation: hasGamasParentReference(ticket.incident, ticket.gamasIncident),
 				operationalBucket: ticket.operationalBucket,
 				jenisTiket1: ticket.jenisTiket1,
 				jenisTiket2: ticket.jenisTiket2,

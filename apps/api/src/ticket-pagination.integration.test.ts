@@ -61,7 +61,7 @@ test('Ticket Management pagination covers every bucket and replays pages 3 → 2
 			}).returning({ id: schema.workzones.id, code: schema.workzones.code }), 'workzone');
 
 			const buckets = [
-				'kpi_customer', 'kpi_proactive', 'non_kpi_unspec', 'non_technical', 'sqm_update', 'obsolete', 'unknown'
+				'kpi_customer', 'kpi_proactive', 'non_kpi_unspec', 'non_technical', 'sqm_update', 'obsolete', 'unknown', 'gamas'
 			] as const;
 			const rows = buckets.flatMap((operationalBucket, bucketIndex) =>
 				Array.from({ length: 7 }, (_, rowIndex) => ({
@@ -95,8 +95,9 @@ test('Ticket Management pagination covers every bucket and replays pages 3 → 2
 					`http://localhost/tickets/overview?${filters.toString()}`, { headers }
 				));
 				expect(overviewResponse.status).toBe(200);
-				const overview = await overviewResponse.json() as { total: number };
+				const overview = await overviewResponse.json() as { total: number; buckets: Record<string, number> };
 				expect(overview.total).toBe(7);
+				expect(overview.buckets[bucket]).toBe(7);
 
 				const pages: string[][] = [];
 				const cursors: Array<string | null> = [];

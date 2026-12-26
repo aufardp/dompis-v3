@@ -1,5 +1,34 @@
 # Rancangan Monitoring GAMAS
 
+## Rilis bucket GAMAS
+
+Bucket `gamas` berlaku untuk jenis GAMAS dan subjenis GAMAS, Feeder, GPON, Distribusi, serta ODP yang dikenali. Prioritas ini juga berlaku jika fakta tiket cocok dengan aturan SQM Update atau Obsolete. Tiket yang hanya terkait sebagai anak tetap memakai bucket sesuai jenisnya. Monitoring menampilkan tiket anak aktif, alasan pemeriksaan, dan total dampak NOSSA dalam cakupan yang diizinkan. Lihat [rencana Bucket dan Monitoring GAMAS](superpowers/plans/2026-12-26-bucket-dan-monitoring-gamas.md).
+
+### Deploy dan backfill
+
+1. Terapkan migrasi `0052_gamas_operational_bucket` dan `0053_gamas_bucket_backfill_journal`. Migrasi pertama mengganti constraint tiket dan rollup. Jadwalkan saat beban rendah karena validasi constraint membaca tabel. Rilis API dan web yang menerima nilai `gamas` sebelum menjalankan worker versi baru.
+2. Dari host database, muat `NOSSA_BUCKET_BACKFILL_DATABASE_URL` melalui pengaturan rahasia yang tersedia. Skrip menerima koneksi PostgreSQL melalui socket lokal untuk `dompis_v3` atau database disposable `dompis_v3_test_*`. Gunakan role operator yang berwenang atas tiket, rollup, revisi, dan jurnal. Jurnal tidak memerlukan izin tambahan untuk role API atau worker.
+3. Tinjau hasil preview per bucket asal dan lifecycle. Baris yang bucket asalnya `gamas` sudah benar.
+
+```sh
+bun scripts/backfill-gamas-buckets.ts preview
+```
+
+4. Jalankan pilot satu batch. Simpan UUID `run` dari output. Setiap transaksi memeriksa hingga 2.000 UUID berikutnya dan mengubah maksimal 200 tiket secara default. Jika `changed=0` dan `done=false`, cursor sudah bergerak melalui satu halaman tanpa kandidat yang perlu diubah. Bandingkan ringkasan bucket dan rollup dengan daftar tiket serta cek kesehatan polling.
+
+```sh
+bun scripts/backfill-gamas-buckets.ts apply --confirm=dompis_v3 --batch-size=200
+bun scripts/backfill-gamas-buckets.ts apply --confirm=dompis_v3 --run=UUID_DARI_OUTPUT --batches=10
+```
+
+5. Lanjutkan dengan UUID yang sama sampai `done=true`, lalu jalankan preview ulang untuk mengukur kandidat tersisa. Tiap batch menyimpan cursor dan jurnal dalam transaksi yang sama dengan perubahan tiket. Jika proses berhenti, gunakan UUID tersebut untuk melanjutkan.
+
+Untuk membatalkan perpindahan, gunakan `rollback` dengan UUID run yang sama. Apabila perubahan klasifikasi juga harus dibatalkan, rilis writer yang memakai aturan lama terlebih dahulu. Rollback memeriksa versi tiket pada jurnal dan melewati tiket yang sudah diperbarui setelah backfill. Tinjau jumlah `conflicts` pada output dan cocokkan jurnal dengan kondisi tiket. Run yang sudah memasuki rollback tidak bisa dilanjutkan lewat `apply`. Skema baru tetap kompatibel selama pemulihan.
+
+```sh
+bun scripts/backfill-gamas-buckets.ts rollback --confirm=dompis_v3 --run=UUID_DARI_OUTPUT --batches=10
+```
+
 ## Penempatan
 
 Tempatkan **Monitoring GAMAS** sebagai menu utama dengan rute usulan `/monitoring-gamas`. Dashboard dipakai untuk melihat gangguan aktif, tren insiden, durasi pemulihan yang tercatat, dan sebaran dampak. Sediakan tautan dari detail tiket di Ticket Management ke grup GAMAS yang dapat diakses pengguna.

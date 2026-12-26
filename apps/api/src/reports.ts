@@ -30,7 +30,7 @@ const drilldownQuery = t.Object({
 	workzoneId: t.Optional(t.String({ format: 'uuid' })),
 	scopeLevel: t.Optional(t.Union([t.Literal('region'), t.Literal('branch'), t.Literal('service_area'), t.Literal('workzone')])),
 	scopeId: t.Optional(t.String({ format: 'uuid' })),
-	bucket: t.Optional(t.Union([t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'), t.Literal('non_technical'), t.Literal('sqm_update'), t.Literal('obsolete'), t.Literal('unknown')])),
+	bucket: t.Optional(t.Union([t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'), t.Literal('gamas'), t.Literal('non_technical'), t.Literal('sqm_update'), t.Literal('obsolete'), t.Literal('unknown')])),
 	lifecycle: t.Optional(t.Union([t.Literal('open'), t.Literal('closed'), t.Literal('unknown')])),
 	kpiSeg: t.Optional(t.Union([t.Literal('b2c'), t.Literal('b2b'), t.Literal('netral'), t.Literal('unknown')])),
 	detailType: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
@@ -128,7 +128,7 @@ function decodeStoredExportFilters(value: unknown): SemestaExportFilters | null 
 		optional[key] = entry;
 	}
 	if (optional.lifecycle && !['open', 'closed', 'unknown'].includes(optional.lifecycle)) return null;
-	if (optional.bucket && !['kpi_customer', 'kpi_proactive', 'non_kpi_unspec', 'non_technical', 'sqm_update', 'obsolete', 'unknown'].includes(optional.bucket)) return null;
+	if (optional.bucket && !['kpi_customer', 'kpi_proactive', 'non_kpi_unspec', 'non_technical', 'sqm_update', 'obsolete', 'unknown', 'gamas'].includes(optional.bucket)) return null;
 	if (optional.kpiSeg && !['b2c', 'b2b', 'netral', 'unknown'].includes(optional.kpiSeg)) return null;
 	if (optional.incident && !/^[A-Za-z0-9_-]{1,100}$/.test(optional.incident)) return null;
 	for (const key of ['areaId', 'regionId', 'branchId', 'serviceAreaId', 'workzoneId']) {

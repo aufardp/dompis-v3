@@ -41,13 +41,14 @@ test('current rollup agrees with raw overview across readiness and hierarchy sco
 				migratedAt: new Date(), operationalBucket: 'kpi_customer', kpiSeg: 'b2c', ruleVersion: 'synthetic'
 			} as const;
 			await tx.insert(schema.tickets).values([
-				{ ...fixture, incident: 'SYN-OPEN-' + suffix.toUpperCase(), flaggingManja: 'SYN' },
+				{ ...fixture, incident: 'SYN-OPEN-' + suffix.toUpperCase(), flaggingManja: 'SYN', operationalBucket: 'gamas' },
 				{ ...fixture, incident: 'SYN-TODAY-' + suffix.toUpperCase(), status: 'CLOSED', lifecycle: 'closed', resolvedAt: filters.resolvedAtFrom },
 				{ ...fixture, incident: 'SYN-TOMORROW-' + suffix.toUpperCase(), status: 'CLOSED', lifecycle: 'closed', resolvedAt: filters.resolvedAtBefore },
 				{ ...fixture, incident: 'SYN-DENIED-' + suffix.toUpperCase(), workzoneId: denied!.id }
 			]);
-			const expected = await getTicketOverview(tx, context, filters);
-			expect(expected).toMatchObject({ total: 2, lifecycle: { open: 1, closed: 1 }, flagOverlays: { manja: 1 } });
+			const { needsValidation, ...expected } = await getTicketOverview(tx, context, filters);
+			expect(needsValidation).toBe(0);
+			expect(expected).toMatchObject({ total: 2, lifecycle: { open: 1, closed: 1 }, buckets: { gamas: 1 }, flagOverlays: { manja: 1 } });
 			expect(await getCurrentTicketRollupOverview(tx, context, filters)).toEqual(expected);
 			await tx.execute(sql`SELECT rebuild_ticket_workzone_rollups()`);
 			expect(await getCurrentTicketRollupOverview(tx, context, filters)).toEqual(expected);

@@ -4,7 +4,7 @@ import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
-	classifyOperationalBucket, OPERATIONAL_BUCKET_RULE_VERSION, resolveNossaClassificationCategory,
+	classifyOperationalBucket, resolveNossaClassificationCategory,
 	type OperationalBucket
 } from '../packages/contracts/src';
 
@@ -48,6 +48,7 @@ type Preview = {
 
 const defaultBatchSize = 1000;
 const maximumBatchSize = 2500;
+const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v5';
 const scanSql = `SELECT t.id::text, t.version::text, t.rule_version, t.operational_bucket,
 	t.source_ticket, t.channel, t.classification_flag, t.classification_path,
 	t.jenis_tiket_1, t.jenis_tiket_2, t.sqm_update_reason, t.symptom
@@ -80,7 +81,7 @@ function parseOptions(args: readonly string[]) {
 
 function isOperationalBucket(value: unknown): value is OperationalBucket {
 	return value === 'kpi_customer' || value === 'kpi_proactive' || value === 'non_kpi_unspec' ||
-		value === 'non_technical' || value === 'sqm_update' || value === 'obsolete' || value === 'unknown';
+		value === 'non_technical' || value === 'sqm_update' || value === 'obsolete' || value === 'unknown' || value === 'gamas';
 }
 
 function nextRuleVersion(current: string, bucketChanged: boolean): string {

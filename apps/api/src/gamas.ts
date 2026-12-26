@@ -13,6 +13,8 @@ const filterFields = {
 	incident: t.Optional(t.String({ pattern: '^[A-Z0-9_-]{1,100}$' })),
 	kind: t.Optional(t.String({ minLength: 1, maxLength: 120 })),
 	lifecycle: t.Optional(t.Union([t.Literal('open'), t.Literal('closed'), t.Literal('unknown')])),
+	reviewReason: t.Optional(t.Union([t.Literal('parent_unavailable'), t.Literal('parent_status_unknown'),
+		t.Literal('closed_with_active_children')])),
 	level: t.Optional(geographyLevel),
 	granularity: t.Optional(t.Union([t.Literal('day'), t.Literal('week')])),
 	region: t.Optional(uuid),

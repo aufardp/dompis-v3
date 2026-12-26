@@ -17,8 +17,8 @@ test('GAMAS detail keeps devices, source counts and scoped child totals distinct
 		{ name: 'ODP-SYN-AA/12', kind: 'ODP', sources: ['Ringkasan', 'TKNODE'] },
 		{ name: 'ODP-SYN-AA/14', kind: 'ODP', sources: ['TKNODE'] }
 	]);
-	expect(detail.counts).toEqual({ impact: 12, total: 13, indihome: 0, datin: null });
-	expect(projectGamasImpactDetails(input, true).counts.reportedChildren).toBe(3);
+	expect(detail.counts).toEqual({});
+	expect(projectGamasImpactDetails(input, true).counts).toEqual({ impact: 12, total: 13, indihome: 0, datin: null, reportedChildren: 3 });
 	expect(detail.alertId).toBe('SYN-ALERT');
 });
 

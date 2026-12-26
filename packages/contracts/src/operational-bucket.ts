@@ -1,6 +1,10 @@
-export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v5';
+export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v6';
+
+export const gamasTicketTypes = ['GAMAS', 'GAMAS FEEDER', 'GAMAS GPON', 'GAMAS DISTRIBUSI', 'GAMAS ODP'] as const;
+const gamasSubtypeSet = new Set<string>(gamasTicketTypes);
 
 const operationalBucketPrecedence = [
+	'gamas',
 	'obsolete',
 	'sqm_update',
 	'non_technical',
@@ -35,12 +39,17 @@ function normalizeBucketToken(value: string | null | undefined): string {
 	return value?.trim().toUpperCase() ?? '';
 }
 
+export function isGamasTicketType(ticketTypeOne: string | null | undefined, ticketTypeTwo: string | null | undefined): boolean {
+	return normalizeBucketToken(ticketTypeOne) === 'GAMAS' || gamasSubtypeSet.has(normalizeBucketToken(ticketTypeTwo));
+}
+
 export function resolveOperationalBucket(matches: ReadonlySet<MatchedOperationalBucket>): OperationalBucket {
 	return operationalBucketPrecedence.find((bucket) => matches.has(bucket)) ?? 'unknown';
 }
 
 /** Classifies operational membership independently of ticket lifecycle and TTR. */
 export function classifyOperationalBucket(facts: OperationalBucketFacts): OperationalBucket {
+	if (isGamasTicketType(facts.ticketTypeOne, facts.ticketTypeTwo)) return 'gamas';
 	if (typeof facts.sqmUpdateReason === 'string' && facts.sqmUpdateReason.trim().length > 0) return 'sqm_update';
 	const sourceTicket = normalizeBucketToken(facts.sourceTicket);
 	const classificationFlag = normalizeBucketToken(facts.classificationFlag);

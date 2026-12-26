@@ -33,10 +33,11 @@ test('GAMAS uses one population for scoped groups, children, recovery, and geogr
 				operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'synthetic',
 				workzoneId: allowed!.id, reportedAt: new Date('2026-12-19T18:00:00Z') } as const;
 			await tx.insert(schema.tickets).values([
-				{ ...row, incident: 'SYN-GAMAS-P1', jenisTiket1: 'GAMAS', jenisTiket2: 'GAMAS ODP',
+				{ ...row, incident: 'SYN-GAMAS-P1', jenisTiket2: 'GAMAS ODP', operationalBucket: 'gamas',
 					resolvedAt: new Date('2026-12-19T19:00:00Z') },
 				{ ...row, incident: 'SYN-GAMAS-P2', jenisTiket1: 'GAMAS', workzoneId: denied!.id, lifecycle: 'open' },
-				{ ...row, incident: 'SYN-GAMAS-C1', gamasIncident: 'SYN-GAMAS-P1', operationalBucket: 'kpi_customer' },
+				{ ...row, incident: 'SYN-GAMAS-C1', gamasIncident: 'SYN-GAMAS-P1', operationalBucket: 'kpi_customer',
+					lifecycle: 'open', status: 'BACKEND' },
 				{ ...row, incident: 'SYN-GAMAS-C2', gamasIncident: 'SYN-GAMAS-P1', workzoneId: denied!.id },
 				{ ...row, incident: 'SYN-GAMAS-C3', jenisTiket1: 'GAMAS', gamasIncident: ' syn-gamas-p2 ' }
 			]);
@@ -44,13 +45,19 @@ test('GAMAS uses one population for scoped groups, children, recovery, and geogr
 			const history = await readGamasDashboard(tx, context, filters);
 			expect(history).toMatchObject({ total: 1, children: 1, sample: 1, median: 3600, p90: 3600,
 				trend: [{ date: '2026-12-20', total: 1 }] });
-			expect(history.groups[0]).toMatchObject({ incident: 'SYN-GAMAS-P1', children: 1 });
+			expect(history.groups[0]).toMatchObject({ incident: 'SYN-GAMAS-P1', children: 1, activeChildren: 1,
+				reviewReason: 'closed_with_active_children' });
 			expect(await readGamasChildren(tx, context, filters, history.groups[0]!.id))
 				.toMatchObject({ children: [{ incident: 'SYN-GAMAS-C1' }], next: null });
 			expect(await readGamasDashboard(tx, context, { ...filters, workzone: denied!.id })).toMatchObject({ total: 0 });
 			expect(await readGamasDashboard(tx, { ...context, globalScope: true }, { ...filters, view: 'active', from: new Date('2027-01-01Z') })).toMatchObject({ total: 1, children: 1 });
 			const review = await readGamasDashboard(tx, context, { ...filters, view: 'review' });
-			expect(review.groups).toMatchObject([{ incident: null, status: null, children: 1 }]);
+			expect(review.groups).toMatchObject([
+				{ incident: 'SYN-GAMAS-P1', reviewReason: 'closed_with_active_children' },
+				{ incident: null, status: null, children: 1, reviewReason: 'parent_unavailable' }
+			]);
+			expect(await readGamasDashboard(tx, context, { ...filters, view: 'review', reviewReason: 'closed_with_active_children' }))
+				.toMatchObject({ total: 1, groups: [{ incident: 'SYN-GAMAS-P1' }] });
 			expect(JSON.stringify(review)).not.toContain('SYN-GAMAS-P2');
 			expect(await readGamasDashboard(tx, context, { ...filters, incident: 'SYN-GAMAS-P2' })).toMatchObject({ total: 0 });
 			expect(await readGamasDashboard(tx, context, { ...filters, incident: 'SYN-GAMAS-C3' })).toMatchObject({ total: 1 });

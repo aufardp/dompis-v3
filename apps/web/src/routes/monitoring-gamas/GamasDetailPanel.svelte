@@ -11,7 +11,11 @@
 		['indihome', 'IndiHome'], ['indibiz', 'Indibiz'], ['nodeb', 'NodeB'], ['datin', 'Datin'],
 		['vula', 'VULA'], ['sdwan', 'SD-WAN'], ['wifi', 'Wi-Fi'], ['lisIndihome', 'LIS IndiHome'], ['lisIndibiz', 'LIS Indibiz']
 	] as const;
-	const print = (value: number | null | undefined) => value == null ? '—' : format.format(value);
+	const print = (value: number | null | undefined) => value == null ? 'Belum tersedia' : format.format(value);
+	const sections = [
+		{ id: 'summary', label: 'Ringkasan' }, { id: 'impact', label: 'Dampak & aset' }, { id: 'children', label: 'Tiket anak' }
+	] as const;
+	let section = $state<(typeof sections)[number]['id']>('summary');
 
 	function modal(node: HTMLDialogElement) {
 		node.showModal();
@@ -29,6 +33,12 @@
 		{#if error}<p role="alert">{error} <button type="button" onclick={retry}>Coba lagi</button></p>{/if}
 		{#if detail}
 			{@const counts = detail.impact.counts}
+			<nav aria-label="Bagian detail GAMAS">
+				{#each sections as item (item.id)}
+					<button type="button" aria-pressed={section === item.id} onclick={() => { section = item.id; }}>{item.label}</button>
+				{/each}
+			</nav>
+			{#if section === 'summary'}
 			<section>
 				<h3>Waktu gangguan <small>WIB</small></h3>
 				<dl class="grid">
@@ -38,11 +48,16 @@
 				</dl>
 			</section>
 			<section>
+				<h3>Penyebab dan pemulihan</h3>
+				{#if detail.impact.notes.length}
+					<dl class="notes">{#each detail.impact.notes as item (item.label)}<div><dt>{item.label}</dt><dd>{item.value}</dd></div>{/each}</dl>
+				{:else}<p class="muted">Belum tersedia.</p>{/if}
+			</section>
+			{:else if section === 'impact'}
+			<section>
 				<h3>Dampak layanan</h3>
 				<dl class="grid">
-					<div><dt>{counts.impact != null ? 'Layanan terdampak' : 'Total layanan (NOSSA)'}</dt><dd>{print(counts.impact ?? counts.total)}</dd></div>
-					<div><dt>Tiket anak dalam hasil</dt><dd>{print(detail.children)}</dd></div>
-					{#if counts.reportedChildren != null}<div><dt>Total tiket anak menurut NOSSA</dt><dd>{print(counts.reportedChildren)}</dd></div>{/if}
+					<div><dt>{counts.impact != null ? 'Layanan terdampak menurut NOSSA' : 'Total layanan menurut NOSSA'}</dt><dd>{print(counts.impact ?? counts.total)}</dd></div>
 				</dl>
 				{#if counts.impact != null && counts.total != null && counts.impact !== counts.total}
 					<p>Dampak dan total layanan berbeda. NOSSA mencatat total {print(counts.total)}.</p>
@@ -71,12 +86,17 @@
 					{#if detail.impact.devicesTruncated}<p>Ditampilkan hingga 250 perangkat.</p>{/if}
 				{:else}<p class="muted">Belum tersedia.</p>{/if}
 			</section>
-			<section>
-				<h3>Penyebab dan pemulihan</h3>
-				{#if detail.impact.notes.length}
-					<dl class="notes">{#each detail.impact.notes as item (item.label)}<div><dt>{item.label}</dt><dd>{item.value}</dd></div>{/each}</dl>
-				{:else}<p class="muted">Belum tersedia.</p>{/if}
-			</section>
+
+			{:else}
+				<section>
+					<h3>Tiket anak</h3>
+					<dl class="grid">
+						<div><dt>Tiket yang terlihat</dt><dd>{print(detail.children)}</dd></div>
+						<div><dt>Tiket yang masih aktif</dt><dd>{print(detail.activeChildren)}</dd></div>
+						{#if counts.reportedChildren !== undefined}<div><dt>Tiket anak menurut NOSSA</dt><dd>{print(counts.reportedChildren)}</dd></div>{/if}
+					</dl>
+				</section>
+			{/if}
 			<footer>
 				<button type="button" onclick={openTicket}>Buka detail tiket</button>
 				{#if detail.children}<button type="button" onclick={showChildren}>Lihat tiket anak</button>{/if}
@@ -95,6 +115,8 @@
 	h2 { font-size: 1.1rem; margin: 0 0 4px; }
 	h3 { font-size: .95rem; margin: 0 0 12px; }
 	.body { overflow-y: auto; flex: 1; }
+	nav { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+	nav button[aria-pressed="true"] { background: var(--raised); border-color: var(--primary); }
 	section { padding: 18px 20px; border-bottom: 1px solid var(--line); }
 	dl, p, dd, ul { margin: 0; }
 	dt, li span { font-size: .8rem; }

@@ -25,7 +25,7 @@ export interface GamasImpactDetails {
 
 export function projectGamasImpactDetails(
 	input: { summary: string | null; details: NossaTicketDisplayDetails | null; solution: string | null; worklog: string | null },
-	includeReportedChildren: boolean
+	includeSourceCounts: boolean
 ): GamasImpactDetails {
 	const { summary, details, solution, worklog } = input;
 	const devices = new Map<string, GamasImpactDetails['devices'][number]>();
@@ -43,11 +43,11 @@ export function projectGamasImpactDetails(
 	}
 	const counts: GamasSourceCounts = {};
 	for (const key of [...Object.keys(gamasServiceFields), 'impact', 'total', 'reportedChildren'] as (keyof GamasSourceCounts)[]) {
-		if (key === 'reportedChildren' && !includeReportedChildren) continue;
+		if (!includeSourceCounts) continue;
 		const value = details?.gamas?.counts?.[key];
 		if (value !== undefined) counts[key] = readGamasCount(value);
 	}
-	if (counts.impact === undefined) counts.impact = readGamasCount(details?.serviceImpactGamas);
+	if (includeSourceCounts && counts.impact === undefined) counts.impact = readGamasCount(details?.serviceImpactGamas);
 	const entries = [
 		['Kategori NOSSA', details?.incidentDomain], ['RCA', details?.rca], ['Akar masalah (NOSSA)', details?.rootCause],
 		['Penyebab (CTS)', details?.ctsCause], ['Solusi aktual', solution], ['Keterangan solusi', details?.solutionDescription],

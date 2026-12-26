@@ -576,7 +576,7 @@
 					<div class="filter-grid">
 						<label>Siklus tiket<select bind:value={lifecycle}><option value="">Semua siklus</option><option value="open">Open</option><option value="closed">Closed</option><option value="unknown">Belum diketahui</option></select></label>
 						<label>Status<input bind:value={status} maxlength="64" placeholder="Semua status" /></label>
-						<label>Bucket tiket<select bind:value={bucket}><option value="">Semua bucket</option><option value="kpi_customer">Customer</option><option value="kpi_proactive">Proactive</option><option value="non_kpi_unspec">Unspec</option><option value="non_technical">Non Technical</option><option value="sqm_update">SQM Update</option><option value="obsolete">Obsolete</option><option value="unknown">Belum diketahui</option></select></label>
+						<label>Bucket tiket<select bind:value={bucket}><option value="">Semua bucket</option><option value="kpi_customer">Customer</option><option value="kpi_proactive">Proactive</option><option value="gamas">GAMAS</option><option value="non_kpi_unspec">Unspec</option><option value="non_technical">Non Technical</option><option value="sqm_update">SQM Update</option><option value="obsolete">Obsolete</option><option value="unknown">Belum diketahui</option></select></label>
 						<label>Segmen KPI<select bind:value={kpiSeg}><option value="">Semua segmen</option><option value="b2c">B2C</option><option value="b2b">B2B</option><option value="netral">Netral</option><option value="unknown">Belum diketahui</option></select></label>
 						<label>Jenis tiket 1<input bind:value={jenisTiket1} maxlength="50" placeholder="Semua jenis" /></label>
 						<label>Jenis tiket 2<input bind:value={jenisTiket2} maxlength="50" placeholder="Semua jenis" /></label>

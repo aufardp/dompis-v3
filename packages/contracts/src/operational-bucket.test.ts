@@ -34,10 +34,19 @@ for (const fixture of bucketFixtures) {
 }
 
 test('approved precedence applies regardless of candidate insertion order', () => {
+	expect(resolveOperationalBucket(new Set(['sqm_update', 'obsolete', 'gamas']))).toBe('gamas');
 	expect(resolveOperationalBucket(new Set(['kpi_customer', 'kpi_proactive']))).toBe('kpi_proactive');
 	expect(resolveOperationalBucket(new Set(['kpi_proactive', 'non_kpi_unspec']))).toBe('non_kpi_unspec');
 	expect(resolveOperationalBucket(new Set(['non_kpi_unspec', 'non_technical']))).toBe('non_technical');
 	expect(resolveOperationalBucket(new Set(['non_technical', 'sqm_update']))).toBe('sqm_update');
 	expect(resolveOperationalBucket(new Set(['sqm_update', 'obsolete']))).toBe('obsolete');
 	expect(resolveOperationalBucket(new Set())).toBe('unknown');
+});
+
+test('GAMAS family takes priority over SQM Update and Obsolete', () => {
+	for (const ticketTypeTwo of ['GAMAS', ' gamas feeder ', 'GAMAS GPON', 'GAMAS DISTRIBUSI', 'GAMAS ODP']) {
+		expect(classifyOperationalBucket({ ticketTypeTwo, sqmUpdateReason: 'marked', classificationPath: 'Z_PERMINTAAN_044' })).toBe('gamas');
+	}
+	expect(classifyOperationalBucket({ ticketTypeOne: 'GAMAS' })).toBe('gamas');
+	expect(classifyOperationalBucket({ ticketTypeTwo: 'GAMAS INTERNAL' })).toBe('unknown');
 });

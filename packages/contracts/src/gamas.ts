@@ -1,6 +1,18 @@
 import type { GamasImpactDetails } from './gamas-impact';
 
 export type GamasLevel = 'region' | 'branch' | 'service_area' | 'workzone';
+export const gamasReviewReasons = {
+	parent_unavailable: 'Detail induk tidak tersedia',
+	parent_status_unknown: 'Status induk belum diketahui',
+	closed_with_active_children: 'Induk ditutup, tiket anak masih aktif'
+} as const;
+export type GamasReviewReason = keyof typeof gamasReviewReasons;
+
+export function hasGamasParentReference(incident: string, parent: string | null | undefined): boolean {
+	const reference = parent?.trim().toUpperCase() ?? '';
+	return /^[A-Z0-9_-]{1,100}$/.test(reference) && reference !== incident.toUpperCase() &&
+		!['-', '--', 'NULL', 'UNDEFINED', 'NA', 'NONE'].includes(reference);
+}
 
 export interface GamasGroup {
 	id: string;
@@ -11,6 +23,8 @@ export interface GamasGroup {
 	reportedAt: string | null;
 	recoverySeconds: number | null;
 	children: number;
+	activeChildren?: number;
+	reviewReason?: GamasReviewReason | null;
 	workzone?: string | null;
 }
 export interface GamasChild { id: string; incident: string; status: string | null; workzone: string }

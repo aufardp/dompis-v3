@@ -6,7 +6,8 @@ import * as schema from './schema';
 type Reader = Pick<BunSQLDatabase<typeof schema>, 'execute'>;
 import { projectGamasImpactDetails } from '../../contracts/src/gamas-impact';
 import type { NossaTicketDisplayDetails } from '../../contracts/src/nossa-ticket-projection';
-import type { GamasChild, GamasGroup, GamasGroupDetail, GamasLevel, GamasOverview } from '../../contracts/src/gamas';
+import type { GamasChild, GamasGroup, GamasGroupDetail, GamasLevel, GamasOverview, GamasReviewReason } from '../../contracts/src/gamas';
+import { gamasTicketTypes } from '../../contracts/src/operational-bucket';
 
 export type { GamasLevel } from '../../contracts/src/gamas';
 export interface GamasFilters {
@@ -17,6 +18,7 @@ export interface GamasFilters {
 	incident?: string;
 	kind?: string;
 	lifecycle?: string;
+	reviewReason?: GamasReviewReason;
 	level: GamasLevel;
 	region?: string;
 	branch?: string;
@@ -39,11 +41,16 @@ function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilte
 		AND ${reference} NOT IN ('-', '--', 'NULL', 'UNDEFINED', 'NA', 'NONE')
 	)`;
 	const population = filters.incident ? sql`TRUE` : {
-		active: sql`p.lifecycle = 'open'`,
-		history: sql`p.reported_at >= ${filters.from.toISOString()}::timestamptz
-			AND p.reported_at < ${filters.before.toISOString()}::timestamptz`,
-		review: sql`(p.id IS NULL OR p.lifecycle IS NULL OR p.lifecycle NOT IN ('open', 'closed'))`
+		active: sql`lifecycle = 'open'`,
+		history: sql`reported_at >= ${filters.from.toISOString()}::timestamptz
+			AND reported_at < ${filters.before.toISOString()}::timestamptz`,
+		review: sql`review_reason IS NOT NULL`
 	}[filters.view];
+	const reviewReason = sql`CASE
+		WHEN p.id IS NULL THEN 'parent_unavailable'
+		WHEN p.lifecycle IS NULL OR p.lifecycle NOT IN ('open', 'closed') THEN 'parent_status_unknown'
+		WHEN p.lifecycle = 'closed' AND cg.active_children > 0 THEN 'closed_with_active_children'
+	END`;
 	// Active and history views require a visible parent. Limit child aggregation to those parents early.
 	const parentDriven = Boolean(parentAnchor) || (!filters.incident && filters.view !== 'review');
 	const parentPopulation = filters.incident || filters.view === 'review' ? sql.empty()
@@ -61,34 +68,41 @@ function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilte
 			JOIN public.regions r ON r.id = b.region_id
 		), matching_zones AS (SELECT * FROM zones WHERE TRUE ${geographic}),
 		parents AS MATERIALIZED (
-			SELECT t.id, t.incident, t.jenis_tiket_2 AS kind, t.status, t.lifecycle,
+			SELECT t.id, t.incident, nullif(upper(btrim(t.jenis_tiket_2)), '') AS kind, t.status, t.lifecycle,
 				t.workzone_id, zones.workzone_name, t.reported_at,
 				CASE WHEN t.lifecycle = 'closed' AND t.resolved_at >= t.reported_at
 					THEN extract(epoch FROM t.resolved_at - t.reported_at)::float8 END AS recovery
 			FROM public.tickets t JOIN zones USING (workzone_id)
-			WHERE t.jenis_tiket_1 = 'GAMAS' AND ${validParentReference} IS NOT TRUE
+			WHERE (upper(btrim(t.jenis_tiket_1)) = 'GAMAS' OR upper(btrim(t.jenis_tiket_2)) IN
+				(${sql.join(gamasTicketTypes.map(kind => sql`${kind}`), sql`, `)}))
+				AND ${validParentReference} IS NOT TRUE
 				${parentPopulation}
 				${parentAnchor ? sql`AND t.id = ${parentAnchor}::uuid` : sql.empty()}
 		), children AS MATERIALIZED (
-			SELECT t.id, t.incident, t.status, ${reference} AS parent_ref, z.*
+			SELECT t.id, t.incident, t.status, t.lifecycle, ${reference} AS parent_ref, z.*
 			FROM public.tickets t JOIN matching_zones z USING (workzone_id)
 			${parentDriven ? sql`JOIN parents p ON p.incident = ${reference}` : sql.empty()}
 			WHERE ${validParentReference}
 		), child_groups AS (
-			SELECT parent_ref, min(id::text)::uuid AS anchor, count(*)::int AS children
+			SELECT parent_ref, min(id::text)::uuid AS anchor, count(*)::int AS children,
+				count(*) FILTER (WHERE lifecycle = 'open')::int AS active_children
 			FROM children GROUP BY parent_ref
-		), matched AS MATERIALIZED (
+		), classified_groups AS (
 			SELECT coalesce(p.incident, cg.parent_ref) AS group_ref, coalesce(p.id, cg.anchor) AS id,
 				p.incident, p.kind, p.status, p.lifecycle, p.reported_at, p.recovery, p.workzone_name AS parent_workzone_name,
-				coalesce(cg.children, 0) AS children
+				coalesce(cg.children, 0) AS children, coalesce(cg.active_children, 0) AS active_children,
+				${reviewReason} AS review_reason
 			FROM parents p FULL JOIN child_groups cg ON cg.parent_ref = p.incident
-			WHERE (${population})
+			WHERE TRUE
 				${filters.kind ? sql`AND p.kind = ${filters.kind}` : sql.empty()}
 				${filters.lifecycle ? sql`AND p.lifecycle = ${filters.lifecycle}` : sql.empty()}
 				${locationSelected ? sql`AND (cg.anchor IS NOT NULL OR p.workzone_id IN (SELECT workzone_id FROM matching_zones))` : sql.empty()}
 				${filters.incident ? sql`AND (p.incident = ${filters.incident} OR EXISTS (
 					SELECT 1 FROM children c WHERE c.parent_ref = cg.parent_ref AND c.incident = ${filters.incident}
 				))` : sql.empty()}
+		), matched AS MATERIALIZED (
+			SELECT * FROM classified_groups WHERE (${population})
+				${filters.view === 'review' && filters.reviewReason ? sql`AND review_reason = ${filters.reviewReason}` : sql.empty()}
 		)`;
 }
 
@@ -105,7 +119,8 @@ export async function readGamasDashboard(db: Reader, context: TicketAuthorizatio
 		ordered AS (SELECT *, ${orderedDate} AS sort_at FROM matched),
 		page AS (
 			SELECT id, incident, kind, status, lifecycle, reported_at AS "reportedAt",
-				recovery AS "recoverySeconds", parent_workzone_name AS workzone, children, sort_at
+				recovery AS "recoverySeconds", parent_workzone_name AS workzone, children,
+				active_children AS "activeChildren", review_reason AS "reviewReason", sort_at
 			FROM ordered
 			${after ? sql`WHERE (sort_at, id) ${comparison} (SELECT sort_at, id FROM ordered WHERE id = ${after}::uuid)` : sql.empty()}
 			ORDER BY sort_at ${direction}, id ${direction} LIMIT 26
@@ -168,16 +183,18 @@ export async function readGamasGroupDetail(
 		${gamasSelection(context, filters, anchor)}
 		SELECT m.id, m.incident, m.kind, m.status, m.lifecycle, m.reported_at AS "reportedAt",
 			m.recovery AS "recoverySeconds", m.parent_workzone_name AS workzone, m.children,
+			m.active_children AS "activeChildren", m.review_reason AS "reviewReason",
 			t.resolved_at AS "resolvedAt", t.closed_at AS "closedAt", t.summary,
 			t.display_details AS details, t.actual_solution AS solution, t.last_updated_work_log AS worklog
 		FROM matched m JOIN public.tickets t ON t.incident = m.incident
 		WHERE m.id = ${anchor}::uuid
 	`);
 	if (!row) return null;
-	const { summary, details, solution, worklog, id, incident, kind, status, lifecycle, reportedAt, recoverySeconds, workzone, children, resolvedAt, closedAt } = row;
-	const includeReportedChildren = context.globalScope && !filters.region && !filters.branch && !filters.service_area && !filters.workzone;
+	const { summary, details, solution, worklog, id, incident, kind, status, lifecycle, reportedAt, recoverySeconds,
+		workzone, children, activeChildren, reviewReason, resolvedAt, closedAt } = row;
+	const includeSourceCounts = context.globalScope && !filters.region && !filters.branch && !filters.service_area && !filters.workzone;
 	return {
-		id, incident, kind, status, lifecycle, reportedAt, recoverySeconds, workzone, children, resolvedAt, closedAt,
-		impact: projectGamasImpactDetails({ summary, details, solution, worklog }, includeReportedChildren)
+		id, incident, kind, status, lifecycle, reportedAt, recoverySeconds, workzone, children, activeChildren, reviewReason, resolvedAt, closedAt,
+		impact: projectGamasImpactDetails({ summary, details, solution, worklog }, includeSourceCounts)
 	};
 }

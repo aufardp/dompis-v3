@@ -15,7 +15,7 @@ export {
 	parseNossaIncidentBatchInput
 } from './nossa-incident-batch-input';
 export type { NossaIncidentBatchInputError, NossaIncidentBatchInputResult } from './nossa-incident-batch-input';
-export { classifyOperationalBucket, OPERATIONAL_BUCKET_RULE_VERSION, resolveOperationalBucket } from './operational-bucket';
+export { classifyOperationalBucket, gamasTicketTypes, isGamasTicketType, OPERATIONAL_BUCKET_RULE_VERSION, resolveOperationalBucket } from './operational-bucket';
 export type { OperationalBucket, OperationalBucketFacts } from './operational-bucket';
 export { resolveNossaClassificationCategory } from './nossa-symptom-classification';
 export {
@@ -87,7 +87,8 @@ export type {
 export { validateNossaExactIncidentResponse } from './nossa-incident-response';
 export type { NossaExactIncidentResponseError } from './nossa-incident-response';
 
-export type { GamasLevel, GamasGroup, GamasChild, GamasOverview, GamasGroupDetail } from './gamas';
+export { gamasReviewReasons, hasGamasParentReference } from './gamas';
+export type { GamasLevel, GamasGroup, GamasChild, GamasOverview, GamasGroupDetail, GamasReviewReason } from './gamas';
 
 export { effectiveNossaRequestLimit, nossaBackgroundRequestLimit, nossaManagedRequestLimit, nossaRateLimitFallbackMs } from './nossa-request-policy';
 export * from './nossa-historical-scan';

@@ -4,7 +4,7 @@
 
 	type Lifecycle = 'open' | 'closed' | 'unknown';
 	type Segment = 'b2b' | 'b2c' | 'netral' | 'unknown';
-	type Bucket = 'kpi_customer' | 'kpi_proactive' | 'non_kpi_unspec' | 'non_technical' | 'sqm_update' | 'obsolete' | 'unknown';
+	type Bucket = 'kpi_customer' | 'kpi_proactive' | 'non_kpi_unspec' | 'non_technical' | 'sqm_update' | 'obsolete' | 'unknown' | 'gamas';
 	type MatrixRow = {
 		workzoneId: string; workzoneName: string;
 		regionId: string; region: string; branchId: string; branch: string;
@@ -31,7 +31,7 @@
 	];
 	const buckets: Array<{ key: Bucket; label: string }> = [
 		{ key: 'kpi_customer', label: 'Customer' }, { key: 'kpi_proactive', label: 'Proactive' },
-		{ key: 'non_kpi_unspec', label: 'Unspec' }, { key: 'non_technical', label: 'Non Technical' },
+		{ key: 'gamas', label: 'GAMAS' }, { key: 'non_kpi_unspec', label: 'Unspec' }, { key: 'non_technical', label: 'Non Technical' },
 		{ key: 'sqm_update', label: 'SQM Update' }, { key: 'obsolete', label: 'Obsolete' }, { key: 'unknown', label: 'Belum dikenal' }
 	];
 	const lifeLabels: Record<Lifecycle, string> = { open: 'Open', closed: 'Close', unknown: 'Belum dikenal' };
@@ -39,8 +39,8 @@
 	function zeroPair(): Pair { return { open: 0, closed: 0, unknown: 0 }; }
 	function emptyMetrics(): Metrics {
 		return { total: zeroPair(), segments: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
-			buckets: { kpi_customer: zeroPair(), kpi_proactive: zeroPair(), non_kpi_unspec: zeroPair(), non_technical: zeroPair(), sqm_update: zeroPair(), obsolete: zeroPair(), unknown: zeroPair() },
-			bucketSegments: { kpi_customer: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
+			buckets: { gamas: zeroPair(), kpi_customer: zeroPair(), kpi_proactive: zeroPair(), non_kpi_unspec: zeroPair(), non_technical: zeroPair(), sqm_update: zeroPair(), obsolete: zeroPair(), unknown: zeroPair() },
+			bucketSegments: { gamas: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() }, kpi_customer: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
 				kpi_proactive: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
 				non_kpi_unspec: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
 				non_technical: { b2b: zeroPair(), b2c: zeroPair(), netral: zeroPair(), unknown: zeroPair() },
@@ -58,7 +58,7 @@
 		metrics.bucketSegments[bucket][segment][lifecycle] += row.count;
 	}
 	function emptyBucketSummary(): Record<Bucket, Pair & { total: number }> {
-		return { kpi_customer: { ...zeroPair(), total: 0 }, kpi_proactive: { ...zeroPair(), total: 0 },
+		return { gamas: { ...zeroPair(), total: 0 }, kpi_customer: { ...zeroPair(), total: 0 }, kpi_proactive: { ...zeroPair(), total: 0 },
 			non_kpi_unspec: { ...zeroPair(), total: 0 }, non_technical: { ...zeroPair(), total: 0 },
 			sqm_update: { ...zeroPair(), total: 0 }, obsolete: { ...zeroPair(), total: 0 }, unknown: { ...zeroPair(), total: 0 } };
 	}

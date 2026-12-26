@@ -7684,3 +7684,11 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Rancangan di `docs/superpowers/plans/2026-12-26-bucket-dan-monitoring-gamas.md` menetapkan usulan jenis GAMAS, prioritas bucket, kontrak UI/API, serta preview, apply dan rollback backfill per batch. Tiket yang hanya merujuk ke induk tetap mempertahankan bucket jenisnya.
 - Monitoring yang sudah ada menjadi dasar untuk perbaikan jumlah anak aktif, kondisi yang perlu diperiksa, tautan dari Ticket Management, dan tampilan dampak berdasarkan scope. Tahap ini hanya menyusun rancangan. Audit data produksi, benchmark, migrasi dan backfill belum dijalankan.
+- Pemilik menetapkan bucket GAMAS sebagai prioritas tertinggi untuk keluarga jenis GAMAS, termasuk saat aturan SQM Update atau Obsolete ikut cocok. Rencana classifier dan preview backfill diperbarui untuk keputusan ini.
+
+## 2026-12-26 — Implementasi bucket dan peningkatan Monitoring GAMAS
+
+- Bucket `gamas` tersedia di Ticket Management, Semesta, dan breakdown Rekap. Klasifikasi keluarga GAMAS mendahului SQM Update dan Obsolete. Perubahan versi aturan writer hanya diterapkan pada tiket yang diklasifikasikan sebagai GAMAS agar metadata tiket lain tidak ditulis ulang karena rilis ini.
+- Monitoring menampilkan hitungan anak aktif, alasan pemeriksaan dan filter review. Detail memisahkan ringkasan, aset dan layanan, serta tiket anak. Totals sumber ditampilkan untuk pengguna global tanpa filter wilayah. Cakupan organisasi tetap diterapkan pada kueri daftar dan detail.
+- Migrasi 0052 memperluas constraint tiket dan rollup. Migrasi 0053 menambah jurnal dan cursor backfill. Skrip `scripts/backfill-gamas-buckets.ts` mendukung preview, apply, resume, dan rollback per batch. Cara rilis dan perintah operator ada di `docs/Monitoring-GAMAS.md`.
+- Verifikasi lokal mencakup 50 tes unit, empat tes integrasi PostgreSQL, migrasi penuh pada database disposable, dan uji CLI preview/apply/resume/rollback. Fixture membuktikan perpindahan dari Obsolete dan SQM Update, Customer terdampak tetap Customer, rollup mengikuti perpindahan, dan rollback melewati konflik versi. Typecheck, build, dan `git diff --check` lulus. Typecheck masih menunjukkan peringatan CSS login yang sudah ada. Browser manual, baseline performa produksi, migrasi production dan backfill data operasional belum dijalankan.

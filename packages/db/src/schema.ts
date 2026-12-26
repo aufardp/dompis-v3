@@ -267,7 +267,7 @@ export const tickets = pgTable('tickets', {
 	check('tickets_lifecycle_check', sql`${table.lifecycle} IN ('open','closed','unknown')`),
 	check('tickets_data_origin_check', sql`${table.dataOrigin} IN ('legacy','nossa','nossa_closed')`),
 	check('tickets_source_endpoint_check', sql`${table.sourceEndpoint} IS NULL OR ${table.sourceEndpoint} IN ('nossa','nossa_closed')`),
-	check('tickets_bucket_check', sql`${table.operationalBucket} IN ('kpi_customer','kpi_proactive','non_kpi_unspec','non_technical','sqm_update','obsolete','unknown')`),
+	check('tickets_bucket_check', sql`${table.operationalBucket} IN ('kpi_customer','kpi_proactive','non_kpi_unspec','non_technical','sqm_update','obsolete','unknown','gamas')`),
 	check('tickets_kpi_segment_check', sql`${table.kpiSeg} IN ('b2c','b2b','netral','unknown')`),
 	check('tickets_sla_seconds_check', sql`${table.slaSeconds} IS NULL OR ${table.slaSeconds}>0`),
 	check('tickets_ttr_comply_check', sql`${table.ttrComplyStatus} IS NULL OR ${table.ttrComplyStatus} IN ('comply','not_comply')`),
@@ -308,9 +308,29 @@ export const ticketWorkzoneRollups = pgTable('ticket_workzone_rollups', {
 		table.kpiSeg, table.flaggingManja, table.flaggingDatin] }),
 	check('ticket_workzone_rollups_count_check', sql`${table.ticketCount}>0`),
 	check('ticket_workzone_rollups_lifecycle_check', sql`${table.lifecycle} IN ('open','closed','unknown')`),
-	check('ticket_workzone_rollups_bucket_check', sql`${table.operationalBucket} IN ('kpi_customer','kpi_proactive','non_kpi_unspec','non_technical','sqm_update','obsolete','unknown')`),
+	check('ticket_workzone_rollups_bucket_check', sql`${table.operationalBucket} IN ('kpi_customer','kpi_proactive','non_kpi_unspec','non_technical','sqm_update','obsolete','unknown','gamas')`),
 	check('ticket_workzone_rollups_kpi_seg_check', sql`${table.kpiSeg} IN ('b2c','b2b','netral','unknown')`)
 ]);
+
+export const gamasBucketBackfillRuns = pgTable('gamas_bucket_backfill_runs', {
+	id: id(),
+	highWaterId: uuid('high_water_id').notNull(),
+	cursor: uuid('cursor'),
+	createdAt: timestamptz('created_at').notNull().defaultNow(),
+	completedAt: timestamptz('completed_at'),
+	rollbackStartedAt: timestamptz('rollback_started_at'),
+	rollbackCursor: uuid('rollback_cursor')
+});
+
+export const gamasBucketBackfillJournal = pgTable('gamas_bucket_backfill_journal', {
+	runId: uuid('run_id').notNull().references(() => gamasBucketBackfillRuns.id),
+	ticketId: uuid('ticket_id').notNull(),
+	previousBucket: text('previous_bucket').notNull(),
+	previousRuleVersion: text('previous_rule_version').notNull(),
+	appliedVersion: bigint('applied_version', { mode: 'bigint' }).notNull(),
+	appliedRuleVersion: text('applied_rule_version').notNull(),
+	restoredAt: timestamptz('restored_at')
+}, table => [primaryKey({ columns: [table.runId, table.ticketId] })]);
 
 export const ticketStatusEvents = pgTable('ticket_status_events', {
 	id: id(),

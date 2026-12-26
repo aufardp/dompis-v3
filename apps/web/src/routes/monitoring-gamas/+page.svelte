@@ -3,7 +3,7 @@
 	import { replaceState, goto } from '$app/navigation';
 	import GamasDetailPanel from './GamasDetailPanel.svelte';
 	import { onMount } from 'svelte';
-	import { classifyTicketLifecycle, type GamasOverview, type GamasGroupDetail, type GamasChild, type GamasGroup, type GamasLevel } from '@dompis/contracts';
+	import { classifyTicketLifecycle, gamasReviewReasons, type GamasReviewReason, type GamasOverview, type GamasGroupDetail, type GamasChild, type GamasGroup, type GamasLevel } from '@dompis/contracts';
 
 	type View = 'active' | 'history' | 'review';
 	type Dashboard = GamasOverview & { next: string | null; head: string | null };
@@ -42,6 +42,7 @@
 	let incident = $state('');
 	let kind = $state('');
 	let lifecycle = $state('');
+	let reviewReason = $state<GamasReviewReason | ''>('');
 	let data = $state<Dashboard | null>(null);
 	let health = $state<Health | null>(null);
 	let loading = $state(true);
@@ -115,6 +116,7 @@
 		incident = params.get('incident') ?? '';
 		kind = params.get('kind') ?? '';
 		lifecycle = params.get('lifecycle') ?? '';
+		reviewReason = (Object.keys(gamasReviewReasons) as GamasReviewReason[]).find(key => key === params.get('reviewReason')) ?? '';
 		for (const option of levels) {
 			const id = params.get(option.id);
 			if (id) {
@@ -133,6 +135,7 @@
 		if (incident.trim()) params.set('incident', incident.trim().toUpperCase());
 		if (kind) params.set('kind', kind);
 		if (lifecycle) params.set('lifecycle', lifecycle);
+		if (view === 'review' && reviewReason) params.set('reviewReason', reviewReason);
 		if (geographic) params.set(geographic.level, geographic.id);
 		return params;
 	}
@@ -239,6 +242,7 @@
 	function changeView(next: View) {
 		view = next;
 		lifecycle = '';
+		reviewReason = '';
 		incident = '';
 		apply();
 	}
@@ -246,6 +250,7 @@
 		incident = '';
 		kind = '';
 		lifecycle = '';
+		reviewReason = '';
 		geographic = null;
 		from = defaultFrom(today);
 		to = today;
@@ -427,6 +432,12 @@
 			<label>Status induk<select bind:value={lifecycle}><option value="">Semua status</option><option value="open">Aktif</option><option value="closed">Ditutup</option><option value="unknown">Belum diketahui</option></select></label>
 			<label>Tampilan grafik<select bind:value={granularity}><option value="day">Per hari</option><option value="week">Per minggu</option></select></label>
 		{/if}
+		{#if view === 'review'}
+			<label>Alasan pemeriksaan<select bind:value={reviewReason}>
+				<option value="">Semua alasan</option>
+				{#each Object.entries(gamasReviewReasons) as [code, label]}<option value={code}>{label}</option>{/each}
+			</select></label>
+		{/if}
 		<label>Tingkat wilayah<select value={level} onchange={(event) => changeLevel(event.currentTarget.value as GamasLevel)}>
 			{#each levels as item}<option value={item.id}>{item.label}</option>{/each}
 		</select></label>
@@ -452,7 +463,7 @@
 		{@const historical = view === 'history' && !searching}
 		<div class="metrics" aria-label="Ringkasan gangguan">
 			<div class="primary-metric"><span>{searching ? 'Gangguan ditemukan' : view === 'active' ? 'Gangguan masih aktif' : view === 'review' ? 'Gangguan perlu diperiksa' : 'Gangguan dilaporkan'}</span><strong>{number.format(data.total)}</strong>
-				<small>{historical ? periodLabel(applied) : searching ? 'Hasil pencarian nomor tiket' : view === 'active' ? 'Termasuk laporan dari hari sebelumnya' : 'Detail atau status tiket utama belum tersedia'}</small>
+				<small>{historical ? periodLabel(applied) : searching ? 'Hasil pencarian nomor tiket' : view === 'active' ? 'Termasuk laporan dari hari sebelumnya' : 'Berdasarkan status induk dan tiket anak yang terlihat'}</small>
 			</div>
 			<div><span>Tiket anak terdampak</span><strong>{number.format(data.children)}</strong><small>Dari wilayah yang dapat Anda lihat</small></div>
 			{#if historical}
@@ -504,9 +515,10 @@
 									{#if group.children}
 										<button class="expand" type="button" aria-expanded={activeGroup === group.id}
 											aria-controls={activeGroup === group.id ? `anak-${group.id}` : undefined} onclick={() => toggleGroup(group)}>
-											<span>{number.format(group.children)} tiket anak</span><span class="chevron" aria-hidden="true"></span>
+											<span>{number.format(group.children)} tiket anak{#if group.activeChildren} · {number.format(group.activeChildren)} aktif{/if}</span><span class="chevron" aria-hidden="true"></span>
 										</button>
 									{:else}<span class="quiet">0 tiket anak</span>{/if}
+									{#if group.reviewReason}<span class="cell-detail">{gamasReviewReasons[group.reviewReason]}</span>{/if}
 								</div>
 							</div>
 							{#if activeGroup === group.id}

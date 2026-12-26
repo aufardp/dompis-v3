@@ -8,10 +8,13 @@ import type { createSourceVlookupResolver } from './source-vlookup';
 
 type SourceVlookupResolver = ReturnType<typeof createSourceVlookupResolver>;
 
-export const NOSSA_TICKET_DERIVED_RULE_VERSION = [
+const derivedRuleVersion = (bucketVersion: string) => [
 	'nossa-derived-v3', TICKET_TYPE_CANDIDATE_RULE_VERSION, TICKET_KPI_SEGMENT_RULE_VERSION,
-	TICKET_LIFECYCLE_RULE_VERSION, OPERATIONAL_BUCKET_RULE_VERSION, 'ticket-validation-v2'
+	TICKET_LIFECYCLE_RULE_VERSION, bucketVersion, 'ticket-validation-v2'
 ].join('+');
+
+export const NOSSA_TICKET_DERIVED_RULE_VERSION = derivedRuleVersion(OPERATIONAL_BUCKET_RULE_VERSION);
+const unchangedBucketRuleVersion = derivedRuleVersion('operational-bucket-v5');
 
 const validationExcludedStatuses = new Set(['CLOSED', 'RESOLVED', 'SALAMSIM', 'MEDIACARE', 'FINALCHECK']);
 
@@ -65,6 +68,6 @@ export function deriveNossaTicketFields(
 		operationalBucket,
 		needsValidation,
 		validationReason: hasTechClosedWorkLog ? TECH_CLOSED_VALIDATION_REASON : null,
-		ruleVersion: NOSSA_TICKET_DERIVED_RULE_VERSION
+		ruleVersion: operationalBucket === 'gamas' ? NOSSA_TICKET_DERIVED_RULE_VERSION : unchangedBucketRuleVersion
 	} as const;
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { ticketComplianceLabels, type TicketComplianceLabel, SQM_UPDATE_NOTE_MAX_LENGTH, SQM_UPDATE_NOTE_MIN_LENGTH, SQM_UPDATE_REASON_OPTIONS, type SqmUpdateReasonCode } from '@dompis/contracts';
+	import { gamasTicketTypes, isGamasTicketType, ticketComplianceLabels, type TicketComplianceLabel, SQM_UPDATE_NOTE_MAX_LENGTH, SQM_UPDATE_NOTE_MIN_LENGTH, SQM_UPDATE_REASON_OPTIONS, type SqmUpdateReasonCode } from '@dompis/contracts';
 	import { onMount } from 'svelte';
 	import { ticketManagementBuckets, type TicketBucket } from '#lib/ticket-management-buckets.js';
 	import { ticketComplianceLabel } from './ticket-compliance-label';
@@ -29,6 +29,7 @@
 		operationalBucket: string;
 		jenisTiket1: string | null;
 		jenisTiket2: string | null;
+		hasGamasRelation?: boolean;
 		customerType: string | null;
 		classificationFlag: string | null;
 		assignTo: string | null;
@@ -120,6 +121,7 @@
 	let jenisTiket2 = $state('');
 	let jenisTiket1Options = $state<string[]>([]);
 	let jenisTiket2Options = $state<string[]>([]);
+	const subtypeOptions: readonly string[] = $derived(routeBucket === 'gamas' || bucket === 'gamas' ? gamasTicketTypes : jenisTiket2Options);
 	let reportedDateFrom = $state('');
 	let reportedDateTo = $state('');
 	let hasBookingDate = $state(false);
@@ -1010,7 +1012,7 @@
 				<div class="more-filter-grid">
 					<label><span>Status NOSSA</span><select bind:value={status}><option value="">Semua status</option>{#if status && !statusOptions.includes(status)}<option value={status}>{status}</option>{/if}{#each statusOptions as option (option)}<option value={option}>{option}</option>{/each}</select></label>
 					<label><span>Jenis ticket 1</span><select bind:value={jenisTiket1}><option value="">Semua jenis ticket</option>{#if jenisTiket1 && !jenisTiket1Options.includes(jenisTiket1)}<option value={jenisTiket1}>{jenisTiket1}</option>{/if}{#each jenisTiket1Options as option (option)}<option value={option}>{option}</option>{/each}</select></label>
-					<label><span>Jenis ticket 2</span><select bind:value={jenisTiket2}><option value="">Semua subjenis</option>{#if jenisTiket2 && !jenisTiket2Options.includes(jenisTiket2)}<option value={jenisTiket2}>{jenisTiket2}</option>{/if}{#each jenisTiket2Options as option (option)}<option value={option}>{option}</option>{/each}</select></label>
+					<label><span>Jenis ticket 2</span><select bind:value={jenisTiket2}><option value="">Semua subjenis</option>{#if jenisTiket2 && !subtypeOptions.includes(jenisTiket2)}<option value={jenisTiket2}>{jenisTiket2}</option>{/if}{#each subtypeOptions as option (option)}<option value={option}>{option}</option>{/each}</select></label>
 					<label><span>Owner Group</span><input bind:value={ownerGroup} maxlength="100" placeholder="Cari owner group" /></label>
 					<label><span>Kode Workzone</span><input bind:value={workzone} maxlength="100" placeholder="Kode persis, tanpa parent" /></label>
 					<label><span>Reported Date · dari</span><input type="date" bind:value={reportedDateFrom} max={reportedDateTo || undefined} /></label>
@@ -1129,7 +1131,7 @@
 									<td><button class="incident-link" type="button" onclick={() => void openTicket(ticket.incident)}>{ticket.incident}</button>{#if isPriorityTicket(ticket)}<span class="priority-tag">Prioritas</span>{/if}</td>
 								<td>{ticket.serviceNo ?? '—'}</td>
 									<td><span class="status-pill" class:status-open={ticket.lifecycle === 'open'} class:status-closed={ticket.lifecycle === 'closed'} class:status-unknown={ticket.lifecycle === 'unknown'}><i></i>{ticket.status || lifecycleLabel(ticket.lifecycle)}</span></td>
-									<td><span class={`bucket-mark bucket-${ticket.operationalBucket}`}></span>{bucketLabel(ticket.operationalBucket)}</td>
+									<td><span class={`bucket-mark bucket-${ticket.operationalBucket}`}></span>{bucketLabel(ticket.operationalBucket)}{#if ticket.hasGamasRelation}<small class="gamas-relation">Terdampak GAMAS</small>{/if}</td>
 									<td><span>{ticket.jenisTiket1 ?? '—'}</span>{#if ticket.jenisTiket2}<small class="cell-subtitle">{ticket.jenisTiket2}</small>{/if}</td>
 									<td class="technician-cell" title={ticket.technicianName ?? ticket.assignTo ?? ''}>
 										{#if ticket.assignTo}<span class="technician-id">{ticket.assignTo}</span>{#if ticket.technicianName}<small class="technician-name" title={ticket.technicianName}>{ticket.technicianName}</small>{/if}{:else}—{/if}
@@ -1206,7 +1208,7 @@
 				</div>
 				{#if activeDetailTab === 'overview'}
 					<div id="ticket-panel-overview">
-						{#if selectedTicket.jenisTiket1 === 'GAMAS' || selectedTicket.hasGamasRelation}
+						{#if isGamasTicketType(selectedTicket.jenisTiket1, selectedTicket.jenisTiket2) || selectedTicket.hasGamasRelation}
 							<a href={'/monitoring-gamas?incident=' + encodeURIComponent(selectedTicket.incident)}>Lihat di Monitoring GAMAS</a>
 						{/if}
 						<section class="detail-section"><h3>Informasi tiket</h3><dl>
@@ -1385,6 +1387,8 @@
 	.status-closed { color: var(--lifecycle-close); }
 	.status-unknown { color: var(--status-unknown); }
 	.bucket-mark { display: inline-block; width: 6px; height: 6px; margin: 0 7px 1px 0; border-radius: 2px; background: #7381a5; }
+	.gamas-relation { display: block; color: var(--muted); }
+	.bucket-gamas { background: #389e99; }
 	.bucket-kpi_customer { background: #6fb88a; }.bucket-kpi_proactive { background: #71a7d4; }.bucket-non_kpi_unspec { background: #c79c55; }.bucket-non_technical { background: #a28acb; }.bucket-sqm_update { background: #d1768a; }.bucket-obsolete { background: #858b9d; }.bucket-unknown { background: #e5b55c; }
 	.cell-subtitle { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
 	.warning-text { color: var(--warning); }

@@ -50,6 +50,7 @@ import download from '@iconify-icons/lucide/download';
 	const bucketIcons = {
 		kpi_customer: bookOpen,
 		kpi_proactive: bookText,
+		gamas: network,
 		non_kpi_unspec: packageIcon,
 		non_technical: wrench,
 		sqm_update: refreshCcw,

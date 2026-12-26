@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, gte, gt, inArray, isNotNull, isNull, lt, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import { joinedTicketAccessPredicate, preselectedTicketAccessPredicate, selectAuthorizedWorkzoneIds, ticketAccessPredicate, type AuthorizationContext, type TicketAuthorizationContext } from './authorization';
+import type { OperationalBucket } from '../../contracts/src/operational-bucket';
 import type { TicketComplianceLabel } from '../../contracts/src/ticket-compliance-label';
 import { ticketComplianceLabelSql } from './ticket-compliance';
 import * as schema from './schema';
@@ -10,7 +11,7 @@ type TicketReader = Pick<BunSQLDatabase<typeof schema>, 'select'>;
 export interface TicketListFilters {
 	readonly population?: 'current' | 'open' | 'closed_today' | 'unknown' | 'anomaly' | 'all';
 	readonly lifecycle?: 'open' | 'closed' | 'unknown';
-	readonly bucket?: 'kpi_customer' | 'kpi_proactive' | 'non_kpi_unspec' | 'non_technical' | 'sqm_update' | 'obsolete' | 'unknown';
+	readonly bucket?: OperationalBucket;
 	readonly kpiSeg?: 'b2c' | 'b2b' | 'netral' | 'unknown';
 	readonly detailType?: string;
 	readonly needsValidation?: boolean;
@@ -108,7 +109,9 @@ function buildTicketPredicatesWithScope(
 	if (filters.hasBookingDate) predicates.push(isNotNull(schema.tickets.bookingAt));
 	if (filters.status) predicates.push(eq(schema.tickets.status, filters.status));
 	if (filters.jenisTiket1) predicates.push(eq(schema.tickets.jenisTiket1, filters.jenisTiket1));
-	if (filters.jenisTiket2) predicates.push(eq(schema.tickets.jenisTiket2, filters.jenisTiket2));
+	if (filters.jenisTiket2) predicates.push(filters.bucket === 'gamas'
+		? sql`upper(btrim(${schema.tickets.jenisTiket2})) = ${filters.jenisTiket2.trim().toUpperCase()}`
+		: eq(schema.tickets.jenisTiket2, filters.jenisTiket2));
 	if (filters.classificationFlag) predicates.push(eq(schema.tickets.classificationFlag, filters.classificationFlag));
 	if (filters.ownerGroup) predicates.push(eq(schema.tickets.ownerGroup, filters.ownerGroup));
 	if (filters.flaggingManja) predicates.push(eq(schema.tickets.flaggingManja, filters.flaggingManja));
@@ -401,6 +404,7 @@ function overviewSelection(fields: {
 		unknownLifecycle: count(sql`${fields.lifecycle} = 'unknown'`),
 		kpiCustomer: count(sql`${fields.operationalBucket} = 'kpi_customer'`),
 		kpiProactive: count(sql`${fields.operationalBucket} = 'kpi_proactive'`),
+		gamas: count(sql`${fields.operationalBucket} = 'gamas'`),
 		nonKpiUnspec: count(sql`${fields.operationalBucket} = 'non_kpi_unspec'`),
 		nonTechnical: count(sql`${fields.operationalBucket} = 'non_technical'`),
 		sqmUpdate: count(sql`${fields.operationalBucket} = 'sqm_update'`),
@@ -420,7 +424,7 @@ function formatOverview(row: { [K in keyof ReturnType<typeof overviewSelection>]
 		total: row.total,
 		lifecycle: { open: row.open, closed: row.closed, unknown: row.unknownLifecycle },
 		buckets: {
-			kpi_customer: row.kpiCustomer, kpi_proactive: row.kpiProactive,
+			kpi_customer: row.kpiCustomer, kpi_proactive: row.kpiProactive, gamas: row.gamas,
 			non_kpi_unspec: row.nonKpiUnspec, non_technical: row.nonTechnical,
 			sqm_update: row.sqmUpdate, obsolete: row.obsolete, unknown: row.unknownBucket
 		},
