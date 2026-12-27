@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { inspectNossaWindowScan, projectNossaTicketSourceFields } from '@dompis/contracts';
 import type { NossaTicketSourceFields, NossaWindowObservation, NossaWindowResource } from '@dompis/contracts';
-import type { SQL } from 'bun';
+import type { SQL, TransactionSQL } from 'bun';
 import { writeNossaRejections, writeNossaTicketBatch } from '@dompis/db';
 import type { NossaRejection, NossaSyncStream, NossaTicketWriteBatchResult, NossaTicketWriteObservation } from '@dompis/db';
 import type { NossaPageFetchInput, NossaPageFetchResult } from './nossa-client';
@@ -53,16 +53,40 @@ export interface NossaSyncCycleResult extends NossaWindowDriverResult {
 
 const writeBatchSize = 500;
 
+export type PersistNossaIncidentDecision = (transaction: TransactionSQL, runId: string,
+	decision: NonNullable<NossaTicketWriteBatchResult['incidentDecision']>, upstreamAttempts: number) => Promise<void>;
+
+export class NossaIncidentCsvDatabaseBusy extends Error {
+	constructor(readonly upstreamAttempts: number) { super('csv_database_busy'); }
+}
+
 export type NossaSyncCycleDatabaseInput = Omit<NossaSyncCycleInput, 'writeBatch' | 'onRejected'> & {
 	readonly database: SQL;
+	readonly persistIncidentDecision?: PersistNossaIncidentDecision;
+	readonly exactAttemptCount?: () => number;
 };
 
 /** Bind the provisional scan cycle to the existing transactional ticket and redacted quarantine writers. */
 export function runNossaSyncCycleWithDatabase(input: NossaSyncCycleDatabaseInput): Promise<NossaSyncCycleResult> {
-	const { database, ...cycle } = input;
+	const { database, persistIncidentDecision, exactAttemptCount, ...cycle } = input;
 	return runNossaSyncCycle({
 		...cycle,
-		writeBatch: (batch) => writeNossaTicketBatch(database, batch),
+		writeBatch: batch => {
+			if (!persistIncidentDecision) return writeNossaTicketBatch(database, batch);
+			return database.begin(async transaction => {
+				await transaction`SET LOCAL lock_timeout='250ms'`;
+				await transaction`SET LOCAL statement_timeout='2500ms'`;
+				const result = await writeNossaTicketBatch(database, batch, transaction);
+				if (result.incidentDecision) await persistIncidentDecision(transaction, batch.runId,
+					result.incidentDecision, exactAttemptCount?.() ?? 0);
+				return result;
+			}).catch((error: unknown) => {
+				const code = error && typeof error === 'object' && 'errno' in error ? String(error.errno) : '';
+				if ((error instanceof Error && error.message === 'ticket_writer_busy') ||
+					['55P03','57014','40P01','40001'].includes(code)) throw new NossaIncidentCsvDatabaseBusy(exactAttemptCount?.() ?? 0);
+				throw error;
+			});
+		},
 		onRejected: ({ rejections }) => writeNossaRejections(database, {
 			runId: input.runId,
 			stream: input.stream,

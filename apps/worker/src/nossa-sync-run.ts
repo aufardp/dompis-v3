@@ -3,7 +3,7 @@ import { parseSourceTimestamp, type NossaWindowResource } from '@dompis/contract
 import type { NossaPageFetchInput } from './nossa-client';
 import type { NossaPageFetcher, NossaWindowDriverResult } from './nossa-window-driver';
 import type { NossaSyncCycleInput, NossaSyncCycleResult } from './nossa-sync-cycle';
-import { runNossaSyncCycleWithDatabase } from './nossa-sync-cycle';
+import { NossaIncidentCsvDatabaseBusy, runNossaSyncCycleWithDatabase, type PersistNossaIncidentDecision } from './nossa-sync-cycle';
 import { loadNossaCatalogSnapshot } from './nossa-catalog';
 import type { NossaRunTelemetrySnapshot } from './nossa-run-telemetry';
 
@@ -55,6 +55,7 @@ export interface RunNossaSyncStreamInput {
 	readonly exactIncidentOnly?: boolean;
 	readonly discovery?: NonNullable<NossaSyncCycleInput['discovery']>;
 	readonly telemetry?: () => NossaRunTelemetrySnapshot;
+	readonly persistIncidentDecision?: PersistNossaIncidentDecision;
 }
 
 /** Create a durable sync run, apply one provisional scan through the ticket writer, and finish it partial. */
@@ -81,6 +82,8 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 			fetchPage: input.fetchPage,
 			...(input.exactIncidentOnly ? { exactIncidentOnly: true } : {}),
 			...(input.discovery ? { discovery: input.discovery } : {}),
+			...(input.persistIncidentDecision ? { persistIncidentDecision: input.persistIncidentDecision,
+				exactAttemptCount: () => telemetrySnapshot().upstreamAttempts } : {}),
 			derive: catalog.derive
 		});
 		const completion = getNossaSyncRunCompletion(result);
@@ -101,15 +104,17 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 			unchanged: Number(finalized[0]!.unchanged),
 			telemetry
 		};
-	} catch {
+	} catch (error) {
 		const telemetry = telemetrySnapshot();
-		await input.database`UPDATE public.sync_runs SET status='failed',finished_at=transaction_timestamp(),error_code='sync_cycle_failed',
+		const code = error instanceof NossaIncidentCsvDatabaseBusy ? 'csv_database_busy' : 'sync_cycle_failed';
+		await input.database`UPDATE public.sync_runs SET status='failed',finished_at=transaction_timestamp(),error_code=${code},
 			upstream_attempts=${telemetry.upstreamAttempts},http_successes=${telemetry.httpSuccesses},http_redirects=${telemetry.httpRedirects},
 			http_client_errors=${telemetry.httpClientErrors},http_server_errors=${telemetry.httpServerErrors},http_network_errors=${telemetry.httpNetworkErrors},http_429=${telemetry.http429},
 			gate_wait_ms=${telemetry.gateWaitMs},gate_wait_max_ms=${telemetry.gateWaitMaxMs},gate_database_ms=${telemetry.gateDatabaseMs},gate_database_max_ms=${telemetry.gateDatabaseMaxMs},
 			http_response_ms=${telemetry.httpResponseMs},http_response_max_ms=${telemetry.httpResponseMaxMs},retry_after_count=${telemetry.retryAfterCount},
 			circuit_open_count=${telemetry.circuitOpenCount},auth_pause_count=${telemetry.authPauseCount}
 			WHERE id=${run.id}::uuid AND status='running'`;
+		if (error instanceof NossaIncidentCsvDatabaseBusy) throw error;
 		throw new Error('nossa_sync_cycle_failed');
 	}
 }

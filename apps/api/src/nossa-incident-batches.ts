@@ -34,7 +34,7 @@ function consumeRouteRateLimit(actorId: string, operation: 'submit' | 'status' |
 	return null;
 }
 
-async function isCurrentGlobalSuperadmin(db: BatchDatabase, actorId: string): Promise<boolean> {
+export async function isCurrentGlobalSuperadmin(db: BatchDatabase, actorId: string): Promise<boolean> {
 	const [actor] = await db.select({ active: schema.users.active, globalScope: schema.users.globalScope,
 		roleCode: schema.roles.code, roleActive: schema.roles.active }).from(schema.users)
 		.innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id)).where(eq(schema.users.id, actorId)).limit(1);

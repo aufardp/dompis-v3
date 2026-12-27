@@ -18,6 +18,7 @@ import { createGamasRoutes } from './gamas';
 import { createPengawalanRoutes } from './pengawalan';
 import { createReportRoutes } from './reports';
 import { createNossaIncidentBatchRoutes } from './nossa-incident-batches';
+import { createNossaIncidentCsvRoutes } from './nossa-incident-csv';
 import { createNossaIncidentFocusRoutes } from './nossa-incident-focus';
 import { parseTicketCursorSecret } from './ticket-cursor';
 
@@ -132,6 +133,7 @@ export function createApp() {
 		.use(createNossaFullOpenRecoveryRoutes(database, appOrigin))
 		.use(createSyncAlertRoutes(database, appOrigin))
 		.use(createNossaIncidentBatchRoutes(database, appOrigin))
+		.use(createNossaIncidentCsvRoutes(database, appOrigin))
 		.onStop(async () => {
 			await closeDatabase();
 		});

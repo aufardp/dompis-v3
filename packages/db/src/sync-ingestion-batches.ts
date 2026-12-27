@@ -66,7 +66,7 @@ function projectBatch(batch: typeof schema.syncIngestionBatches.$inferSelect, it
 
 async function readBatch(db: Db, creatorId: string, requestId: string, duplicateCount: number) {
 	const [batch] = await db.select().from(schema.syncIngestionBatches).where(and(
-		eq(schema.syncIngestionBatches.createdBy, creatorId), eq(schema.syncIngestionBatches.requestId, requestId)
+		eq(schema.syncIngestionBatches.createdBy, creatorId), eq(schema.syncIngestionBatches.requestId, requestId), eq(schema.syncIngestionBatches.csvImport, false)
 	)).limit(1);
 	if (!batch) return null;
 	const items = await db.select().from(schema.syncIngestionBatchItems)
@@ -100,7 +100,7 @@ export async function createOrResumeIncidentBatch(db: Db, input: {
 			return { created: true, batch: projectBatch(inserted, items, input.duplicateCount) };
 		}
 		const [existing] = await tx.select().from(schema.syncIngestionBatches).where(and(
-			eq(schema.syncIngestionBatches.createdBy, input.creatorId), eq(schema.syncIngestionBatches.requestId, input.requestId)
+			eq(schema.syncIngestionBatches.createdBy, input.creatorId), eq(schema.syncIngestionBatches.requestId, input.requestId), eq(schema.syncIngestionBatches.csvImport, false)
 		)).limit(1);
 		if (!existing || !Buffer.from(existing.requestHash).equals(digest)) throw new IncidentBatchConflictError();
 		const items = await tx.select().from(schema.syncIngestionBatchItems)
@@ -135,7 +135,7 @@ export async function listActiveIncidentBatchesForCreator(db: Db, creatorId: str
 		status: schema.syncIngestionBatches.status, totalItems: schema.syncIngestionBatches.totalItems,
 		completedItems: schema.syncIngestionBatches.completedItems, createdAt: schema.syncIngestionBatches.createdAt })
 		.from(schema.syncIngestionBatches)
-		.where(and(eq(schema.syncIngestionBatches.createdBy, creatorId), inArray(schema.syncIngestionBatches.status, activeBatchStatuses)))
+		.where(and(eq(schema.syncIngestionBatches.createdBy, creatorId), inArray(schema.syncIngestionBatches.status, activeBatchStatuses), eq(schema.syncIngestionBatches.csvImport, false)))
 		.orderBy(asc(schema.syncIngestionBatches.createdAt)).limit(50);
 	return batches.map((batch) => ({ ...batch, status: batch.status as BatchStatus }));
 }
@@ -150,7 +150,7 @@ export async function getIncidentQueueSummary(db: Db): Promise<IncidentQueueSumm
 		processingItems: sql<number>`count(${schema.syncIngestionBatchItems.id}) FILTER (WHERE ${schema.syncIngestionBatchItems.status}='processing')::int`
 	}).from(schema.syncIngestionBatches).leftJoin(schema.syncIngestionBatchItems,
 		eq(schema.syncIngestionBatchItems.batchId, schema.syncIngestionBatches.id))
-		.where(inArray(schema.syncIngestionBatches.status, activeBatchStatuses));
+		.where(and(inArray(schema.syncIngestionBatches.status, activeBatchStatuses), eq(schema.syncIngestionBatches.csvImport, false)));
 	return { activeBatches: summary?.activeBatches ?? 0, totalItems: summary?.totalItems ?? 0,
 		completedItems: summary?.completedItems ?? 0, queuedItems: summary?.queuedItems ?? 0,
 		processingItems: summary?.processingItems ?? 0 };
@@ -169,7 +169,7 @@ export async function cancelIncidentBatchForCreator(db: Db, input: {
 	return db.transaction(async (tx) => {
 		const [batch] = await tx.select().from(schema.syncIngestionBatches).where(and(
 			eq(schema.syncIngestionBatches.createdBy, input.creatorId),
-			eq(schema.syncIngestionBatches.requestId, input.requestId)
+			eq(schema.syncIngestionBatches.requestId, input.requestId), eq(schema.syncIngestionBatches.csvImport, false)
 		)).for('update').limit(1);
 		if (!batch) throw new IncidentBatchNotCancellableError();
 		if (batch.status === 'cancelled' || batch.status === 'cancelling') {

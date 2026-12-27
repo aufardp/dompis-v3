@@ -30,7 +30,7 @@ export function pagesForRequest(request: Request): readonly RolePageId[] {
 	if (within('/api/admin/organization')) return ['organization'];
 	if (within('/api/admin/audit-events')) return ['audit'];
 	if (path === '/api/admin/nossa/incident-batches/queue-summary') return ['sync', 'incident'];
-	if (within('/api/admin/nossa/incident-batches')) return ['incident'];
+	if (within('/api/admin/nossa/incident-batches') || within('/api/admin/nossa/incident-imports')) return ['incident'];
 	if (within('/api/admin/sync-control') || within('/api/admin/sync-alerts') ||
 		within('/api/admin/nossa-reconciliation') || within('/api/admin/nossa/incident-focus')) return ['sync'];
 

@@ -5,8 +5,9 @@
 	};
 	type Preview = { digest: string; items: Candidate[] };
 
-	let { requestId, requestJson, formatTime }: {
+	let { requestId, notFoundCount, requestJson, formatTime }: {
 		requestId: string;
+		notFoundCount: number;
 		requestJson: <T>(url: string, init?: RequestInit) => Promise<T>;
 		formatTime: (value: string | null) => string;
 	} = $props();
@@ -18,6 +19,7 @@
 	let receipt = $state<{ deleted: number; auditId: string } | null>(null);
 	const endpoint = $derived(`/api/admin/nossa/incident-batches/${encodeURIComponent(requestId)}/permanent-delete`);
 	const phrase = $derived(`HAPUS ${preview?.items.length ?? 0} TIKET`);
+	const excludedCount = $derived(preview ? Math.max(0, notFoundCount - preview.items.length) : 0);
 
 	async function review() {
 		if (busy) return;
@@ -67,10 +69,11 @@
 	{/if}
 	{#if error}<p role="alert">{error}</p>{/if}
 	{#if preview}
-		{#if preview.items.length === 0}
-			<p role="status">Belum ada tiket lokal dengan dua hasil kosong yang masih berlaku. Gunakan batch baru jika pemeriksaan sudah lewat dua jam.</p>
-		{:else}
-			<h3>{preview.items.length} tiket layak dihapus permanen</h3>
+		<h3>{preview.items.length} dari {notFoundCount} hasil Tidak ditemukan layak dihapus</h3>
+		{#if excludedCount > 0}
+			<p>{excludedCount} hasil belum memenuhi syarat. Penghapusan memerlukan tiket lokal dan dua respons kosong yang valid, dengan bukti yang tercatat dalam batch. Bukti berlaku sampai batch kedaluwarsa. Perubahan tiket atau pemeriksaan lebih baru juga dapat menggugurkan bukti.</p>
+		{/if}
+		{#if preview.items.length > 0}
 			<p>Riwayat status, arsip impor, dan catatan pemeriksaan yang tercantum ikut dihapus. Angka laporan historis dapat berubah.</p>
 			<div class="rows"><table>
 				<thead><tr><th>Incident</th><th>Status lokal</th><th>NOSSA Open kosong</th><th>NOSSA Closed kosong</th><th>Riwayat</th><th>Arsip</th><th>Pemeriksaan</th></tr></thead>

@@ -396,6 +396,7 @@ export const syncIngestionBatches = pgTable('sync_ingestion_batches', {
 	createdBy: uuid('created_by').notNull().references(() => users.id, { onDelete: 'cascade' }),
 	requestId: uuid('request_id').notNull(),
 	requestHash: bytea('request_hash').notNull(),
+	csvImport: boolean('csv_import').notNull().default(false),
 	status: text('status').notNull().default('queued'),
 	totalItems: integer('total_items').notNull(),
 	completedItems: integer('completed_items').notNull().default(0),
@@ -421,6 +422,59 @@ export const syncIngestionBatches = pgTable('sync_ingestion_batches', {
 	index('sync_ingestion_batches_creator_created').on(table.createdBy, table.createdAt.desc()),
 	index('sync_ingestion_batches_expiry').on(table.expiresAt).where(sql`${table.itemsPurgedAt} IS NULL`)
 ]);
+
+export const nossaIncidentCsvJobs = pgTable('nossa_incident_csv_jobs', {
+	id: id(),
+	createdBy: uuid('created_by').notNull().references(() => users.id, { onDelete: 'cascade' }),
+	fileDigest: varchar('file_digest', { length: 64 }).notNull(),
+	status: text('status').notNull().default('uploading'),
+	expectedRows: integer('expected_rows').notNull(),
+	uploadedRows: integer('uploaded_rows').notNull().default(0),
+	uniqueRows: integer('unique_rows').notNull().default(0),
+	nextChunk: integer('next_chunk').notNull().default(0),
+	succeeded: integer('succeeded').notNull().default(0),
+	notFound: integer('not_found').notNull().default(0),
+	failed: integer('failed').notNull().default(0),
+	requests: integer('requests').notNull().default(0),
+	activeBatchId: uuid('active_batch_id').references(() => syncIngestionBatches.id, { onDelete: 'set null' }),
+	retryAfterPosition: integer('retry_after_position'),
+	revision: integer('revision').notNull().default(0),
+	lastActionId: uuid('last_action_id'),
+	lastAction: text('last_action'),
+	createdAt: timestamptz('created_at').notNull().defaultNow(),
+	startedAt: timestamptz('started_at'),
+	finishedAt: timestamptz('finished_at')
+}, table => [
+	index('nossa_incident_csv_jobs_owner_created').on(table.createdBy, table.createdAt.desc()),
+	uniqueIndex('nossa_incident_csv_jobs_one_upload').on(table.createdBy).where(sql`${table.status} IN ('uploading','ready')`),
+	uniqueIndex('nossa_incident_csv_jobs_one_active').on(sql`(true)`).where(sql`${table.status} IN ('queued','running','paused','cancelling')`),
+	check('nossa_incident_csv_jobs_status', sql`${table.status} IN ('uploading','ready','queued','running','paused','cancelling','cancelled','completed')`),
+	check('nossa_incident_csv_jobs_rows', sql`${table.expectedRows} BETWEEN 1 AND 200000 AND ${table.uniqueRows} BETWEEN 0 AND ${table.uploadedRows} AND ${table.uploadedRows} <= ${table.expectedRows}`),
+	check('nossa_incident_csv_jobs_counters', sql`${table.succeeded} >= 0 AND ${table.notFound} >= 0 AND ${table.failed} >= 0 AND ${table.requests} >= 0 AND ${table.succeeded}+${table.notFound}+${table.failed} <= ${table.uniqueRows}`)
+]);
+
+export const nossaIncidentCsvItems = pgTable('nossa_incident_csv_items', {
+	jobId: uuid('job_id').notNull().references(() => nossaIncidentCsvJobs.id, { onDelete: 'cascade' }),
+	position: integer('position').notNull(),
+	incident: varchar('incident', { length: 32 }).notNull(),
+	status: text('status').notNull().default('queued'),
+	attempts: integer('attempts').notNull().default(0),
+	sourceEndpoint: text('source_endpoint'),
+	outcome: text('outcome'),
+	errorCode: text('error_code')
+}, table => [
+	primaryKey({ columns: [table.jobId, table.position] }),
+	unique('nossa_incident_csv_items_job_incident').on(table.jobId, table.incident),
+	index('nossa_incident_csv_items_job_status_position').on(table.jobId, table.status, table.position),
+	check('nossa_incident_csv_items_status', sql`${table.status} IN ('queued','succeeded','not_found','failed')`),
+	check('nossa_incident_csv_items_incident', sql`${table.incident} ~ '^[A-Z0-9_-]{1,32}$'`)
+]);
+
+export const nossaIncidentCsvChunks = pgTable('nossa_incident_csv_chunks', {
+	jobId: uuid('job_id').notNull().references(() => nossaIncidentCsvJobs.id, { onDelete: 'cascade' }),
+	chunkIndex: integer('chunk_index').notNull(),
+	digest: varchar('digest', { length: 64 }).notNull()
+}, table => [primaryKey({ columns: [table.jobId, table.chunkIndex] })]);
 
 export const syncIngestionBatchItems = pgTable('sync_ingestion_batch_items', {
 	id: id(),

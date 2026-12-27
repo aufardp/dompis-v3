@@ -99,7 +99,7 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 					const batches = schema.syncIngestionBatches;
 					if (body.batchId) {
 						const [batch] = await tx.select({ id: batches.id }).from(batches).where(and(
-							eq(batches.id, body.batchId), eq(batches.createdBy, authorization.userId),
+							eq(batches.id, body.batchId), eq(batches.createdBy, authorization.userId), eq(batches.csvImport, false),
 							inArray(batches.status, ['queued', 'processing']), isNull(batches.cancelRequestedAt), gt(batches.expiresAt, now)
 						)).limit(1);
 						if (!batch) return { error: 'incident_focus_batch_unavailable' as const };

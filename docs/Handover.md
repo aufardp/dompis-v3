@@ -7704,3 +7704,34 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - API daftar dan detail Ticket Management menetapkan hasil akhir countdown dari waktu Resolve terhadap tenggat yang berlaku. Resolve tepat pada tenggat masih Aman. Resolve yang hilang, mendahului waktu laporan, atau tanpa tenggat yang valid menghasilkan Belum dinilai.
 - UI hanya menampilkan Aman, Tidak aman, atau Belum dinilai pada bagian countdown tiket Closed. Hitung mundur aktif dan hasil Compliance tetap memakai aturan masing-masing.
 - Tujuh tes unit dan satu tes integrasi PostgreSQL lulus. Typecheck, build, dan `git diff --check` lulus. Rilis API dan web tanpa migrasi. Uji browser manual belum dijalankan.
+
+## 2026-12-27 — Rencana impor CSV untuk Tarik Incident NOSSA
+
+- Rencana mencakup satu halaman dengan tab manual dan CSV, API upload bertahap, job persisten, batch anak maksimal 200, jadwal background, kontrol operator, dan kriteria rollout.
+- Simulasi memakai 200.000 ID dari dompis_v3 lokal yang dibaca saja. PostgreSQL disposable memproses 1.000 batch tiruan dan menguji replay serta kelanjutan checkpoint. Empat tes integrasi scheduler existing lulus. Database disposable dihapus dan server uji dihentikan. Tidak ada request ke NOSSA live.
+- Perubahan hanya dokumentasi. Uji fitur CSV lengkap, benchmark workload gabungan, dan canary belum dijalankan. Lihat [rencana implementasi dan hasil uji](superpowers/plans/2026-12-27-impor-csv-incident-nossa.md).
+
+## 2026-12-27 — Implementasi impor CSV untuk Tarik Incident NOSSA
+
+- Tab Impor CSV tersedia di halaman Tarik Incident NOSSA saat flag aktif. Import bertahap, deduplikasi, checkpoint, status, jeda, lanjut, pembatalan, retry dan unduhan hasil dikerjakan melalui API dan worker existing.
+- Migrasi 0054 menambah metadata job dan hasil serta penanda batch anak. Maksimal satu job aktif dan satu batch anak berisi 200 incident. Penulisan tiket valid dan hasil item exact berada di transaksi yang sama. CSV berbagi gate, memakai slot background, mengalah saat Fokus manual, dan tertunda saat writer sibuk. Impor tidak menjalankan penghapusan tiket.
+- Uji beban mengambil 200.000 ID dari dompis_v3 lokal secara read-only. PostgreSQL disposable menyelesaikan staging 800 potongan dan pengarsipan 1.000 batch dengan hasil lookup tiruan. Uji API terpisah memakai role runtime, gate, canonical writer dan NOSSA mock, termasuk pembatalan saat 401, contention writer, retry dan hasil yang hilang sesudah commit. Uji Chrome headless meliputi dua ukuran layar dan light/dark.
+- Flag tetap mati secara default. Benchmark dengan 200.000 penulisan canonical, polling dan ekspor Semesta bersama serta canary produksi belum dilakukan. Retensi metadata CSV menunggu kebijakan yang disetujui. Lihat [panduan aktivasi dan rollback](Getting-Started.md#impor-csv-incident-nossa) serta [hasil pengujian volume](superpowers/plans/2026-12-27-impor-csv-incident-nossa.md#implementasi-dan-verifikasi-lokal).
+
+## 2026-12-27 — Jelaskan selisih kandidat hapus pada batch NOSSA
+
+- Batch contoh selesai 200/200 dengan 93 tidak ditemukan dan 15 kandidat hapus. Fungsi migrasi 0051 menyaring bukti yang berumur lebih dari dua jam sejak cek NOSSA Open, tiket yang berubah atau diverifikasi ulang, dan kasus lain yang belum memiliki bukti layak hapus. Angka per penyebab pada batch operasional belum diverifikasi.
+- Pratinjau web menampilkan jumlah kandidat dibandingkan dengan total tidak ditemukan dan besarnya selisih. Label mentah partial kini tampil sebagai Selesai dengan hasil beragam. Kriteria kelayakan, otorisasi, konfirmasi, dan transaksi penghapusan tetap mengikuti migrasi 0051.
+- Typecheck web, build web, dan git diff --check lulus. Peringatan CSS login yang sudah ada masih muncul. Perubahan tampilan belum dirilis ke produksi.
+
+## 2026-12-27 — Bukti hapus berlaku hingga batch kedaluwarsa
+
+- Sesuai keputusan pemilik, migrasi 0055 mengganti masa berlaku terpisah dua jam dengan waktu kedaluwarsa batch manual, yaitu 24 jam sejak batch dibuat. Fungsi memeriksa bahwa bukti berasal dari rentang batch yang dipilih. Pratinjau web memakai istilah yang sama.
+- Regresi diuji pada PostgreSQL 18 disposable sebagai upgrade dari 0054. Aturan lama menolak bukti empat jam. Aturan baru menerima bukti tersebut, menolak batch kedaluwarsa dalam pratinjau dan konfirmasi, serta mempertahankan penyaringan tiket yang sudah berubah dan respons yang tidak valid. Uji integrasi lewat role runtime lulus dengan 34 assertion.
+- Fixture terpisah berisi 200 item menghasilkan 93/93 kandidat dan 93 penghapusan terkonfirmasi, seluruhnya di-rollback. Typecheck, build web, dan git diff --check lulus. Migrasi dan penghapusan belum dijalankan pada produksi.
+
+## 2026-12-27 — Siapkan verifikasi hapus dari hasil CSV NOSSA
+
+- Job CSV selesai atau dibatalkan menyediakan pilihan untuk hasil tidak ditemukan saat penghapusan permanen aktif. Pilihan dapat dikumpulkan lintas halaman sampai 200 incident dan dipindahkan ke draf Input manual.
+- Operator mengirim batch verifikasi baru melalui tombol Tarik incident. Bukti Open dan Closed, masa berlaku batch baru, pratinjau, pemeriksaan tiket lokal, password, frasa konfirmasi, dan audit menggunakan jalur manual existing.
+- API metadata CSV mengembalikan flag penghapusan untuk tampilan. Tidak ada migration baru atau perubahan worker untuk alur ini. Typecheck, build, git diff --check, dan uji Chrome headless dengan API tiruan lulus, termasuk seleksi lintas halaman dan penyembunyian kontrol saat flag mati. Belum dirilis ke produksi.

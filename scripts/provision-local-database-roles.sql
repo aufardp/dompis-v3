@@ -229,3 +229,20 @@ BEGIN
         GRANT EXECUTE ON FUNCTION public.nossa_incident_batch_purge(uuid,uuid,text,text,text) TO dompis_api;
     END IF;
 END $$;
+
+-- Apply the same CSV privileges when roles are provisioned after migration 0054.
+DO $$
+BEGIN
+    IF to_regclass('public.nossa_incident_csv_jobs') IS NOT NULL THEN
+        GRANT SELECT, INSERT ON public.nossa_incident_csv_jobs, public.nossa_incident_csv_items, public.nossa_incident_csv_chunks TO dompis_api;
+        GRANT UPDATE (status,uploaded_rows,unique_rows,next_chunk,revision,last_action_id,last_action,finished_at,retry_after_position)
+            ON public.nossa_incident_csv_jobs TO dompis_api;
+        GRANT SELECT (gate_key,auth_paused,circuit_until,next_allowed_at) ON public.sync_request_gate TO dompis_api;
+        GRANT SELECT (singleton,polling_enabled,incident_focus_until) ON public.sync_control TO dompis_api;
+        GRANT SELECT ON public.nossa_incident_csv_jobs, public.nossa_incident_csv_items TO dompis_worker;
+        GRANT UPDATE (status,active_batch_id,retry_after_position,succeeded,not_found,failed,requests,started_at,finished_at)
+            ON public.nossa_incident_csv_jobs TO dompis_worker;
+        GRANT UPDATE (status,attempts,source_endpoint,outcome,error_code) ON public.nossa_incident_csv_items TO dompis_worker;
+        GRANT SELECT (code) ON public.roles TO dompis_worker;
+    END IF;
+END $$;

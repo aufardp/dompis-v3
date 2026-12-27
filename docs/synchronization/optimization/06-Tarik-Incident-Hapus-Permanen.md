@@ -7,7 +7,17 @@
 3. Periksa incident, status lokal, waktu pengecekan, dan jumlah riwayat terkait. Ketik frasa `HAPUS N TIKET` sesuai jumlah pada layar dan masukkan password superadmin.
 4. Simpan referensi audit yang tampil setelah konfirmasi. Jika daftar berubah sebelum konfirmasi, muat pratinjau baru.
 
-Kedua respons harus lulus validasi incident dan pagination. Metadata jumlah baris harus nol dan respons GAMAS fallback tidak memenuhi syarat. Timeout, gangguan upstream, hasil ambigu, dan batch yang dibatalkan tidak menghasilkan kandidat. Bukti berlaku dua jam sejak pemeriksaan NOSSA Open. Jika bukti kedaluwarsa, jalankan batch baru. Tiket yang berubah atau sudah diverifikasi kembali dan tiket yang sedang dipakai pemeriksaan historis aktif dikeluarkan dari daftar.
+Kedua respons harus lulus validasi incident dan pagination. Metadata jumlah baris harus nol dan respons GAMAS fallback tidak memenuhi syarat. Timeout, gangguan upstream, hasil ambigu, dan batch yang dibatalkan tidak menghasilkan kandidat. Bukti dari batch berlaku sampai waktu kedaluwarsa yang ditampilkan pada hasil batch, yaitu 24 jam setelah batch manual dibuat. Jika batch sudah kedaluwarsa, jalankan batch baru. Tiket yang berubah atau sudah diverifikasi kembali dan tiket yang sedang dipakai pemeriksaan historis aktif dikeluarkan dari daftar.
+
+## Mulai dari hasil Impor CSV
+
+Pada job CSV yang selesai atau dibatalkan, pilih incident berstatus **Tidak ditemukan** di tabel hasil. Pilihan dapat dikumpulkan dari beberapa halaman, sampai 200 incident. **Siapkan verifikasi hapus** memindahkan pilihan ke **Input manual**. Tombol **Tarik incident** kemudian membuat batch verifikasi baru. Setelah batch selesai, buka **Tinjau penghapusan permanen** dan konfirmasi kandidat yang memenuhi syarat. Masa berlaku bukti mengikuti batch verifikasi baru.
+
+Pemeriksaan ulang memakai antrean manual dan Shared Request Gate. Hasil CSV tetap berfungsi sebagai catatan penarikan sebelumnya. Aksi persiapan tampil bila fitur penghapusan permanen aktif.
+
+## Jumlah hasil dan kandidat
+
+Jumlah **Tidak ditemukan** merekam hasil akhir penarikan. Jumlah kandidat hapus dihitung ulang saat pratinjau dan saat konfirmasi berdasarkan bukti yang masih berlaku. Migrasi 0055 memakai batas kedaluwarsa batch yang sama untuk bukti dari awal dan akhir pemeriksaan. Dengan demikian, hasil dari awal batch tetap dapat ditinjau walaupun penarikan berlangsung lebih dari dua jam.
 
 ## Dampak dan otorisasi
 
@@ -19,7 +29,7 @@ Runtime API hanya memperoleh hak menjalankan fungsi database yang dibatasi ke ba
 
 ## Aktivasi
 
-1. Verifikasi backup yang dapat dipulihkan. Terapkan migrasi `0051_nossa_incident_permanent_delete.sql` melalui prosedur migrasi yang berlaku. Migrasi membangun indeks `ticket_id` pada kandidat historis dan mengambil lock pembuatan indeks standar. Jadwalkan migrasi ketika aktivitas pemeriksaan historis rendah.
+1. Verifikasi backup yang dapat dipulihkan. Terapkan migrasi `0051_nossa_incident_permanent_delete.sql` melalui prosedur migrasi yang berlaku. Migrasi membangun indeks `ticket_id` pada kandidat historis dan mengambil lock pembuatan indeks standar. Jadwalkan migrasi ketika aktivitas pemeriksaan historis rendah. Terapkan juga migrasi 0055 untuk menyelaraskan masa berlaku bukti dengan masa berlaku batch.
 2. Rilis API, web, dan worker dari versi yang sama. Nilai awal `NOSSA_INCIDENT_PERMANENT_DELETE_ENABLED=false`.
 3. Untuk aktivasi yang disetujui, set `NOSSA_INCIDENT_PERMANENT_DELETE_ENABLED=true` pada API dan worker. Batch sebelum aktivasi belum memiliki bukti penghapusan.
 4. Periksa pratinjau batch kecil terlebih dahulu. Verifikasi audit dan revisi setelah penghapusan yang dikonfirmasi operator.

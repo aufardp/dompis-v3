@@ -1,6 +1,7 @@
 <script lang="ts">
+	import IncidentCsv from './IncidentCsv.svelte';
 	import IncidentPermanentDelete from './IncidentPermanentDelete.svelte';
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { parseNossaIncidentBatchInput, type NossaIncidentBatchInputResult } from '@dompis/contracts';
 
 	type BatchItem = { incident: string; status: 'queued' | 'processing' | 'succeeded' | 'not_found' | 'failed' | 'expired' | 'cancelled'; attempts: number; lookupEndpoint: 'nossa' | 'nossa_closed' | null; sourceEndpoint: string | null; outcome: string | null; errorCode: string | null; startedAt: string | null; finishedAt: string | null };
@@ -10,6 +11,8 @@
 	type ApiError = { error?: string; invalid?: string[]; invalidCount?: number };
 	type Session = { userId: string; globalScope: boolean; permissions: string[] };
 
+	let activeTab = $state<'manual' | 'csv'>('manual');
+	let csvOptions = $state<{ maxRows: number; purgeEnabled: boolean; jobs: { id: string; status: string; expectedRows: number; createdAt: string }[] } | null>(null);
 	let input = $state('');
 	let parsed = $derived<NossaIncidentBatchInputResult>(parseNossaIncidentBatchInput(input));
 	let batch = $state<Batch | null>(null);
@@ -45,6 +48,8 @@
 			const session = await requestJson<Session>('/auth/me');
 			allowed = session.globalScope && session.permissions.includes('sync.manage');
 			if (!allowed) return;
+			void requestJson<NonNullable<typeof csvOptions>>('/api/admin/nossa/incident-imports')
+				.then(result => { csvOptions = result; }).catch(() => { /* The CSV tab is shown when the feature is available. */ });
 			storageKey = `dompis-nossa-incident-batch:${session.userId}`;
 			try {
 				const saved = sessionStorage.getItem(storageKey);
@@ -59,15 +64,21 @@
 			if (requestId) await loadBatch(false);
 			await loadQueueSummary(false);
 			refreshTimer = setInterval(() => {
-				if (document.visibilityState === 'visible' && batch && !isTerminal(batch.status)) void loadBatch(false);
+				if (document.visibilityState === 'visible' && activeTab === 'manual' && batch && !isTerminal(batch.status)) void loadBatch(false);
 			}, 5000);
 			queueRefreshTimer = setInterval(() => {
-				if (document.visibilityState === 'visible') void loadQueueSummary(false);
+				if (document.visibilityState === 'visible' && activeTab === 'manual') void loadQueueSummary(false);
 			}, 10_000);
 		} catch {
 			notice = 'Sesi tidak aktif atau halaman belum dapat dimuat.';
 			noticeError = true;
 		} finally { loading = false; }
+	}
+
+	async function showCsv() {
+		try { csvOptions = await requestJson<NonNullable<typeof csvOptions>>('/api/admin/nossa/incident-imports'); }
+		catch { /* The last metadata remains useful while the API is recovering. */ }
+		activeTab = 'csv';
 	}
 
 	function isTerminal(status: string): boolean { return ['succeeded', 'partial', 'failed', 'expired', 'cancelled'].includes(status); }
@@ -175,8 +186,23 @@
 		notice = '';
 	}
 
+	async function preparePurgeVerification(incidents: readonly string[]) {
+		if (submitting || !csvOptions?.purgeEnabled) return;
+		const selection = parseNossaIncidentBatchInput(incidents);
+		if (!selection.ok) return;
+		if ((input.trim() || requestId) && !window.confirm('Ganti daftar saat ini di tab Input manual dengan incident pilihan dari CSV?')) return;
+		startNew();
+		input = selection.incidents.join('\n');
+		activeTab = 'manual';
+		noticeError = false;
+		notice = 'Incident CSV siap diperiksa ulang. Pilih Tarik incident, lalu tinjau penghapusan setelah batch selesai.';
+		await tick();
+		document.getElementById('incident-list')?.focus();
+		void loadQueueSummary(false);
+	}
+
 	function statusLabel(status: string): string {
-		return ({ queued: 'Menunggu', processing: 'Diproses', cancelling: 'Menghentikan antrean', succeeded: 'Berhasil', not_found: 'Tidak ditemukan', failed: 'Gagal', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' } as Record<string, string>)[status] ?? status;
+		return ({ queued: 'Menunggu', processing: 'Diproses', partial: 'Selesai dengan hasil beragam', cancelling: 'Menghentikan antrean', succeeded: 'Berhasil', not_found: 'Tidak ditemukan', failed: 'Gagal', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' } as Record<string, string>)[status] ?? status;
 	}
 
 	function resultLabel(item: BatchItem): string {
@@ -213,11 +239,21 @@
 
 <main class="ingestion-page">
 	<header class="page-heading"><div><p class="eyebrow">ADMINISTRASI · NOSSA</p><h1>Tarik incident NOSSA</h1><p>Masukkan daftar incident untuk diperiksa ulang melalui antrean worker.</p></div>
-		<button type="button" class="secondary" onclick={() => void loadBatch()} disabled={!requestId || submitting}>Muat status</button>
+		{#if activeTab === 'manual'}<button type="button" class="secondary" onclick={() => void loadBatch()} disabled={!requestId || submitting}>Muat status</button>{/if}
 	</header>
 	{#if loading}<section class="panel" aria-live="polite">Memeriksa akses…</section>
 	{:else if !allowed}<section class="panel alert" role="alert"><strong>Akses tidak tersedia</strong><p>Halaman ini hanya tersedia untuk superadmin global dengan izin sinkronisasi.</p></section>
 	{:else}
+		{#if csvOptions}
+			<nav class="ingestion-tabs" aria-label="Metode penarikan">
+				<button type="button" class="secondary" aria-pressed={activeTab === 'manual'} onclick={() => { activeTab = 'manual'; void loadQueueSummary(false); }}>Input manual</button>
+				<button type="button" class="secondary" aria-pressed={activeTab === 'csv'} onclick={() => void showCsv()}>Impor CSV</button>
+			</nav>
+		{/if}
+		{#if activeTab === 'csv' && csvOptions}
+			<IncidentCsv maxRows={csvOptions.maxRows} initialJobs={csvOptions.jobs}
+				purgeEnabled={csvOptions.purgeEnabled === true} onPreparePurge={preparePurgeVerification} />
+		{:else}
 		{#if notice}<p class:alert-text={noticeError} class="notice" role={noticeError ? 'alert' : 'status'}>{notice}</p>{/if}
 		<section class="panel queue-panel" aria-live="polite">
 			<div class="result-heading"><div><h2>Progres antrean</h2><p class="hint">Polling rutin tetap didahulukan. Pembatalan menghentikan incident yang belum mulai.</p></div></div>
@@ -269,10 +305,11 @@
 				</table></div>
 				{#if purgeEnabled && batch.notFoundItems > 0 && batch.finishedAt && !batch.cancelRequestedAt}
 					{#key batch.requestId}
-						<IncidentPermanentDelete requestId={batch.requestId} {requestJson} {formatTime} />
+						<IncidentPermanentDelete requestId={batch.requestId} notFoundCount={batch.notFoundItems} {requestJson} {formatTime} />
 					{/key}
 				{/if}
 			</section>
+		{/if}
 		{/if}
 	{/if}
 </main>
@@ -281,6 +318,8 @@
 	.ingestion-page { width: min(1180px, calc(100% - 48px)); margin: 0 auto; padding: 42px 0 64px; color: var(--text); }
 	.page-heading,.result-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 	.page-heading { margin-bottom: 25px; }
+	.ingestion-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+	.ingestion-tabs button[aria-pressed="true"] { border-color: var(--primary); color: var(--accent-text); font-weight: 750; }
 	.eyebrow { margin: 0 0 7px; color: var(--accent-text); font-size: 11px; font-weight: 750; letter-spacing: .1em; }
 	h1 { margin: 0; font-size: clamp(27px, 4vw, 36px); letter-spacing: -.035em; }
 	.page-heading p:last-child,.result-heading p { margin: 8px 0 0; color: var(--muted); }

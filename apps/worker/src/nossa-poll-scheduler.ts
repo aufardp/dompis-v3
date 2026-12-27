@@ -9,11 +9,13 @@ import type { NossaPageFetchInput, NossaPageFetchOptions, NossaPageFetchResult }
 import { createNossaCircuitOpenResponse, fetchNossaWindowPage } from './nossa-client';
 import { formatNossaWibSecond } from './nossa-adaptive-window';
 import { runNossaSyncStream, type NossaSyncRunOrigin, type NossaSyncRunResult } from './nossa-sync-run';
+import { NossaIncidentCsvDatabaseBusy, type PersistNossaIncidentDecision } from './nossa-sync-cycle';
 import type { NossaRuntimeConfigResult } from './nossa-runtime-config';
 import { createNossaRequestGate } from './nossa-request-gate';
 import { createNossaRunTelemetry } from './nossa-run-telemetry';
 import { readNossaSyncControl } from './nossa-sync-control';
 import { processNossaHistoricalSlot } from './nossa-historical-scan';
+import { advanceNossaIncidentCsv } from './nossa-incident-csv';
 import { maintainNossaIncidentBatchQueue, processOneNossaIncidentBatchItem } from './nossa-incident-batch-queue';
 
 const openPollIntervalMs = 2 * 60_000;
@@ -256,6 +258,8 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	let consecutiveFocusTurns = 0;
 	let focusYieldTurn = 0;
 	let nextQueueMaintenanceAt = 0;
+	let nextCsvAt = 0;
+	let csvHasBatch = false;
 	let fullRecoveryTurns = 0;
 	let nextFullRecoveryAt = 0;
 	let fullRecoveryReady = false;
@@ -269,7 +273,8 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		origin: NossaSyncRunOrigin = 'scheduled_poll',
 		maxAttempts?: number,
 		exactIncidentOnly = false,
-		backgroundSlot?: { readonly remaining: () => number; readonly canStart: () => boolean }
+		backgroundSlot?: { readonly remaining: () => number; readonly canStart: () => boolean },
+		persistIncidentDecision?: PersistNossaIncidentDecision
 	): Promise<ExactRunResult | undefined> => {
 		const input: Omit<NossaPageFetchInput, 'offset'> = { ...request, baseUrl: options.config.baseUrl };
 		const runStartedAt = performance.now();
@@ -299,6 +304,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				origin,
 				request: input,
 				exactIncidentOnly,
+				...(persistIncidentDecision ? { persistIncidentDecision } : {}),
 				telemetry: telemetry.snapshot,
 				fetchPage: (pageRequest) => {
 					if (blockedPage) return Promise.resolve(blockedPage);
@@ -319,7 +325,8 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 			console.info({ event: 'nossa_sync_run_finished', ...buildNossaRunLogFields(request.resource, result),
 				run_duration_ms: Math.max(0, Math.round(performance.now() - runStartedAt)), ...buildWorkerMemoryLogFields() });
 			return result;
-		} catch {
+		} catch (error) {
+			if (error instanceof NossaIncidentCsvDatabaseBusy) throw error;
 			console.error({ event: 'nossa_sync_run_failed', resource: request.resource, error: 'sync_run_failed',
 			run_duration_ms: Math.max(0, Math.round(performance.now() - runStartedAt)), ...buildWorkerMemoryLogFields() });
 		} finally {
@@ -352,7 +359,8 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		// Leave room for the gate's next admission and for committing this page.
 		return catchUpRequestTimeoutMs(timeUntilPoll() - Math.ceil(60_000 / rate), rate, maxTimeoutMs);
 	};
-	const runBackground = async (request: ReviewRequest, origin: NossaSyncRunOrigin, configuredRate: number) => {
+	const runBackground = async (request: ReviewRequest, origin: NossaSyncRunOrigin, configuredRate: number,
+		persistIncidentDecision?: PersistNossaIncidentDecision) => {
 		const manualClosed = origin === 'incident_review' && request.resource === 'nossa_closed';
 		const timeout = backgroundTimeout(configuredRate, manualClosed ? manualClosedTimeoutMs : backgroundRequestTimeoutMs);
 		if (options.signal.aborted || !backgroundReady() || timeout === null ||
@@ -362,7 +370,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 			remaining: () => Math.floor(deadline - now()),
 			canStart: () => !options.signal.aborted && backgroundReady() &&
 				now() < deadline && backgroundTimeout(configuredRate) !== null
-		});
+		}, persistIncidentDecision);
 		if ((result?.telemetry.httpServerErrors ?? 0) > 0 || result?.failureReason === 'request_gate_unavailable') {
 			backgroundHeldUntil = Math.max(backgroundHeldUntil, now() + nossaRateLimitFallbackMs);
 			console.info({ event: 'nossa_background_held', reason: 'upstream_or_gate_unhealthy' });
@@ -457,6 +465,10 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 
 	const maintainQueueWhenDue = async () => {
 		if (now() < nextQueueMaintenanceAt) return;
+		if (options.config.incidentCsv) {
+			try { await advanceNossaIncidentCsv(options.database, false); }
+			catch { console.error({ event: 'nossa_incident_csv_checkpoint_unavailable' }); }
+		}
 		try { await maintainNossaIncidentBatchQueue(options.database, now()); }
 		catch { console.error({ event: 'nossa_incident_batch_queue_maintenance_failed' }); }
 		nextQueueMaintenanceAt = now() + 60_000;
@@ -495,6 +507,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 			} catch {
 				// Keep the local pause until the shared gate can be read again.
 			}
+			if (options.config.incidentCsv) await maintainQueueWhenDue();
 			await wait(1000);
 			continue;
 		}
@@ -526,10 +539,12 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 				if (background.admitted && backgroundReady()) {
 					const runReview = async (request: ReviewRequest, origin: NossaSyncRunOrigin) =>
 						(await runBackground(request, origin, control.requestsPerMinute)) ?? undefined;
-					const runManualIncident = ({ resource, incident }: Pick<ReviewRequest, 'resource'> & { incident: string }) => {
+					const runManualIncident = ({ resource, incident, persistDecision }: Pick<ReviewRequest, 'resource'> & {
+						incident: string; persistDecision?: PersistNossaIncidentDecision
+					}) => {
 						const bound = formatNossaWibSecond(Math.floor(now() / 1000));
 						return runBackground({ resource, incident, limit: manualIncidentPageLimit, dateFrom: bound, dateTo: bound },
-							'incident_review', control.requestsPerMinute);
+							'incident_review', control.requestsPerMinute, persistDecision);
 					};
 					const focusActive = focusIsActive();
 					const yieldFocus = focusActive && consecutiveFocusTurns >= 4;
@@ -570,6 +585,24 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 						}
 						nextLegacyReviewAt = now() + nossaReviewIntervalMs;
 					}
+					const runCsvSlot = async (): Promise<boolean> => {
+						if (!options.config.incidentCsv || focusActive || now() < nextCsvAt ||
+							!backgroundReady() || timeUntilPoll() <= 8_000 || backgroundTimeout(control.requestsPerMinute) === null) return false;
+						try {
+							const csv = await advanceNossaIncidentCsv(options.database, true);
+							csvHasBatch = csv !== null;
+							nextCsvAt = now() + (csv ? 1000 : 10_000);
+							return csv !== null && backgroundReady() && backgroundTimeout(control.requestsPerMinute) !== null &&
+								await processOneNossaIncidentBatchItem(options.database, queueWorkerId, now(),
+									runManualIncident, null, false, slotRetryDelayMs, csv);
+						} catch {
+							csvHasBatch = false;
+							nextCsvAt = now() + 60_000;
+							console.error({ event: 'nossa_incident_csv_checkpoint_unavailable' });
+							return false;
+						}
+					};
+					if (!processed && turn === 1) processed = await runCsvSlot();
 					if (!processed && background.enabled && backgroundReady() &&
 						backgroundTimeout(control.requestsPerMinute) !== null) {
 						if (turn === 0) processed = await reviewNossaRecoveryWindow(options.database, currentTime, runReview);
@@ -578,10 +611,11 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 								allowClosed: now() >= closedLookup.retryAt, preferUnverified: exactTurn++ % 4 !== 3
 							});
 						}
-						if (!processed && turn !== 0) await reviewNossaRecoveryWindow(options.database, currentTime, runReview);
+						if (!processed && turn !== 0) processed = await reviewNossaRecoveryWindow(options.database, currentTime, runReview);
 					}
+					if (!processed && turn !== 1) await runCsvSlot();
 				}
-				nextReviewAt = now() + nextBackgroundReviewDelay(background.enabled, focusIsActive());
+				nextReviewAt = now() + nextBackgroundReviewDelay(background.enabled || csvHasBatch, focusIsActive());
 			} catch {
 				console.error({ event: 'nossa_background_reconciliation_failed' });
 				nextReviewAt = now() + nossaReviewIntervalMs;

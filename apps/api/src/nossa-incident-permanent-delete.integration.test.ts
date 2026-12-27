@@ -12,7 +12,7 @@ import { processOneNossaIncidentBatchItem } from '../../worker/src/nossa-inciden
 import { createNossaRunTelemetry } from '../../worker/src/nossa-run-telemetry';
 import { runNossaSyncStream } from '../../worker/src/nossa-sync-run';
 
-test('hard deletion requires two fresh exact misses and an unchanged preview', async () => {
+test('hard deletion accepts exact misses from a long batch until it expires', async () => {
 	const url = getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
 	const owner = new SQL(url, { max: 1 });
 	const runtime = new SQL(url, { max: 1 });
@@ -31,8 +31,9 @@ test('hard deletion requires two fresh exact misses and an unchanged preview', a
 			WHERE NOT EXISTS(SELECT 1 FROM source_vlookup)`;
 		const [actor] = await owner`INSERT INTO users(username,display_name,password_hash,role_id,global_scope)
 			SELECT ${fixture.toLowerCase()},'Synthetic',${await Bun.password.hash(password)},id,true FROM roles WHERE code='superadmin' RETURNING id`;
-		const [batch] = await owner`INSERT INTO sync_ingestion_batches(created_by,request_id,request_hash,total_items,expires_at)
-			VALUES(${actor.id}::uuid,${requestId}::uuid,decode(repeat('00',32),'hex'),${incidents.length},now()+interval '1 hour') RETURNING id`;
+		const [batch] = await owner`INSERT INTO sync_ingestion_batches(created_by,request_id,request_hash,total_items,created_at,expires_at)
+			VALUES(${actor.id}::uuid,${requestId}::uuid,decode(repeat('00',32),'hex'),${incidents.length},
+				now()-interval '5 hours',now()+interval '19 hours') RETURNING id`;
 		for (const [position, incident] of incidents.entries()) {
 			await owner`INSERT INTO sync_ingestion_batch_items(batch_id,incident,position,attempts)
 				VALUES(${batch.id}::uuid,${incident},${position},${incident === timedOut ? 2 : 0})`;
@@ -41,7 +42,7 @@ test('hard deletion requires two fresh exact misses and an unchanged preview', a
 		}
 		const [archiveRun] = await owner`INSERT INTO sync_runs(stream,status) VALUES('legacy_migration','running') RETURNING id`;
 		await owner`INSERT INTO ticket_legacy_archive(legacy_ticket_id,ticket_id,run_id,legacy_payload,disposition,row_hash)
-			SELECT 1,id,${archiveRun.id}::uuid,'{}'::jsonb,'imported',decode(repeat('00',32),'hex') FROM tickets WHERE incident=${first}`;
+			SELECT ${Number.parseInt(fixture.slice(6), 16) + 1},id,${archiveRun.id}::uuid,'{}'::jsonb,'imported',decode(repeat('00',32),'hex') FROM tickets WHERE incident=${first}`;
 		await owner`INSERT INTO ticket_status_events(ticket_id,ticket_version,to_status,to_lifecycle,source_endpoint)
 			SELECT id,version,status,lifecycle,'nossa' FROM tickets WHERE incident=${first}`;
 		await owner`INSERT INTO nossa_ticket_watch(ticket_id) SELECT id FROM tickets WHERE incident=${first}`;
@@ -76,6 +77,15 @@ test('hard deletion requires two fresh exact misses and an unchanged preview', a
 			expect(await processOneNossaIncidentBatchItem(worker, workerId, Date.now(), lookup, batch.id, true)).toBe(true);
 			expect(requests.slice(-2)).toEqual([`${incident}:nossa`, `${incident}:nossa_closed`]);
 		}
+		const [early] = await owner<{ item_id: string; open_run_id: string; closed_run_id: string }[]>`
+			SELECT e.item_id,e.open_run_id,e.closed_run_id FROM nossa_incident_absence_evidence e
+			WHERE e.ticket_id=${target.id}::uuid`;
+		if (!early?.closed_run_id) throw new Error('early_absence_evidence_missing');
+		await owner`UPDATE sync_runs SET started_at=started_at-interval '4 hours',finished_at=finished_at-interval '4 hours'
+			WHERE id IN (${early.open_run_id}::uuid,${early.closed_run_id}::uuid)`;
+		await owner`UPDATE nossa_incident_absence_evidence SET checked_from=checked_from-interval '4 hours'
+			WHERE item_id=${early.item_id}::uuid`;
+		await owner`UPDATE tickets SET updated_at=updated_at-interval '4 hours' WHERE id=${target.id}::uuid`;
 		const db = drizzle({ client: runtime, schema });
 		const app = new Elysia().use(createNossaIncidentBatchRoutes(db, origin, { NOSSA_INCIDENT_PERMANENT_DELETE_ENABLED: 'true' }));
 		const disabled = new Elysia().use(createNossaIncidentBatchRoutes(db, origin, {}));
@@ -91,6 +101,14 @@ test('hard deletion requires two fresh exact misses and an unchanged preview', a
 		const initial = await response.json() as { digest: string; items: { incident: string }[] };
 		expect(initial.items.map(item => item.incident)).toEqual([first, second]);
 		expect(initial.items[0]).toMatchObject({ statusEvents: 1, legacyArchives: 1 });
+		await owner`UPDATE sync_ingestion_batches SET expires_at=clock_timestamp()-interval '1 second' WHERE id=${batch.id}::uuid`;
+		const [expiredPreview] = await runtime`SELECT public.nossa_incident_batch_purge(
+			${actor.id}::uuid,${requestId}::uuid,NULL,NULL,NULL) AS result`;
+		expect(expiredPreview?.result).toEqual({ error: 'purge_batch_unavailable' });
+		const [expiredConfirmation] = await runtime`SELECT public.nossa_incident_batch_purge(
+			${actor.id}::uuid,${requestId}::uuid,${initial.digest},'HAPUS 2 TIKET','fixture') AS result`;
+		expect(expiredConfirmation?.result).toEqual({ error: 'purge_batch_unavailable' });
+		await owner`UPDATE sync_ingestion_batches SET expires_at=created_at+interval '24 hours' WHERE id=${batch.id}::uuid`;
 		expect((await post(initial.digest, 'HAPUS 2 TIKET', 'wrong')).status).toBe(403);
 		expect((await post(initial.digest, 'HAPUS 3 TIKET')).status).toBe(409);
 		await owner`UPDATE tickets SET version=version+1 WHERE incident=${second}`;
