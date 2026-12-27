@@ -61,6 +61,8 @@ const listQuery = t.Object({
 	compliance: t.Optional(complianceQuery),
 	reportedDateFrom: t.Optional(t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })),
 	reportedDateTo: t.Optional(t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })),
+	statusDateFrom: t.Optional(t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })),
+	statusDateTo: t.Optional(t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' })),
 	status: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
 	jenisTiket1: t.Optional(t.String({ minLength: 1, maxLength: 50 })),
 	jenisTiket2: t.Optional(t.String({ minLength: 1, maxLength: 50 })),
@@ -112,11 +114,23 @@ const ticketListItem = t.Object({
 	})
 });
 
-function resolveReportedDateFilters(from: string | undefined, to: string | undefined): Pick<TicketListFilters, 'reportedAtFrom' | 'reportedAtBefore'> {
-	if (Boolean(from) !== Boolean(to)) throw new Error('reported_date_range_incomplete');
-	if (!from || !to) return {};
-	const range = resolveSemestaDateRange(from, to);
-	return { reportedAtFrom: range.from, reportedAtBefore: range.before };
+type TicketDateFilters = Pick<TicketListFilters, 'reportedAtFrom' | 'reportedAtBefore' | 'statusAtFrom' | 'statusAtBefore'>;
+
+function resolveTicketDateFilters(query: {
+	reportedDateFrom?: string;
+	reportedDateTo?: string;
+	statusDateFrom?: string;
+	statusDateTo?: string;
+}): TicketDateFilters {
+	const { reportedDateFrom, reportedDateTo, statusDateFrom, statusDateTo } = query;
+	if (Boolean(reportedDateFrom) !== Boolean(reportedDateTo) || Boolean(statusDateFrom) !== Boolean(statusDateTo))
+		throw new Error('ticket_date_range_incomplete');
+	const reported = reportedDateFrom && reportedDateTo ? resolveSemestaDateRange(reportedDateFrom, reportedDateTo) : undefined;
+	const status = statusDateFrom && statusDateTo ? resolveSemestaDateRange(statusDateFrom, statusDateTo) : undefined;
+	return {
+		...(reported ? { reportedAtFrom: reported.from, reportedAtBefore: reported.before } : {}),
+		...(status ? { statusAtFrom: status.from, statusAtBefore: status.before } : {})
+	};
 }
 
 export function createTicketRoutes(database: TicketDatabase | undefined, cursorSecret: Uint8Array = randomBytes(32)) {
@@ -159,9 +173,9 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 		.get('/tickets/overview', async ({ authorization, query, set }) => {
 			const search = query.search?.trim();
 			const status = query.status?.trim();
-			let reportedDateFilters: Pick<TicketListFilters, 'reportedAtFrom' | 'reportedAtBefore'>;
+			let dateFilters: TicketDateFilters;
 			try {
-				reportedDateFilters = resolveReportedDateFilters(query.reportedDateFrom, query.reportedDateTo);
+				dateFilters = resolveTicketDateFilters(query);
 			} catch {
 				set.status = 400;
 				return { error: 'invalid_request' as const, requestId: String(set.headers['x-request-id'] ?? randomUUID()) };
@@ -189,7 +203,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				...(query.needsValidation === 'true' ? { needsValidation: true } : {}),
 				...(query.hasBookingDate === 'true' ? { hasBookingDate: true } : {}),
 				...(query.compliance ? { compliance: query.compliance } : {}),
-				...reportedDateFilters,
+				...dateFilters,
 				...(status ? { status } : {}),
 				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
 				...(query.jenisTiket2 ? { jenisTiket2: query.jenisTiket2.trim() } : {}),
@@ -234,9 +248,9 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 		.get('/tickets', async ({ authorization, query, set }) => {
 			const search = query.search?.trim();
 			const status = query.status?.trim();
-			let reportedDateFilters: Pick<TicketListFilters, 'reportedAtFrom' | 'reportedAtBefore'>;
+			let dateFilters: TicketDateFilters;
 			try {
-				reportedDateFilters = resolveReportedDateFilters(query.reportedDateFrom, query.reportedDateTo);
+				dateFilters = resolveTicketDateFilters(query);
 			} catch {
 				set.status = 400;
 				return { error: 'invalid_request' as const, requestId: String(set.headers['x-request-id'] ?? randomUUID()) };
@@ -265,6 +279,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				compliance: query.compliance ?? null,
 				reportedDateFrom: query.reportedDateFrom ?? null,
 				reportedDateTo: query.reportedDateTo ?? null,
+				...(dateFilters.statusAtFrom ? { statusDateFrom: query.statusDateFrom, statusDateTo: query.statusDateTo } : {}),
 				status: status ?? null,
 				jenisTiket1: query.jenisTiket1 ?? null,
 				jenisTiket2: query.jenisTiket2 ?? null,
@@ -307,7 +322,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				...(query.needsValidation === 'true' ? { needsValidation: true } : {}),
 				...(query.hasBookingDate === 'true' ? { hasBookingDate: true } : {}),
 				...(query.compliance ? { compliance: query.compliance } : {}),
-				...reportedDateFilters,
+				...dateFilters,
 				...(status ? { status } : {}),
 				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
 				...(query.jenisTiket2 ? { jenisTiket2: query.jenisTiket2.trim() } : {}),

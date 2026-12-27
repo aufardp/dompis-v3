@@ -7735,3 +7735,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Job CSV selesai atau dibatalkan menyediakan pilihan untuk hasil tidak ditemukan saat penghapusan permanen aktif. Pilihan dapat dikumpulkan lintas halaman sampai 200 incident dan dipindahkan ke draf Input manual.
 - Operator mengirim batch verifikasi baru melalui tombol Tarik incident. Bukti Open dan Closed, masa berlaku batch baru, pratinjau, pemeriksaan tiket lokal, password, frasa konfirmasi, dan audit menggunakan jalur manual existing.
 - API metadata CSV mengembalikan flag penghapusan untuk tampilan. Tidak ada migration baru atau perubahan worker untuk alur ini. Typecheck, build, git diff --check, dan uji Chrome headless dengan API tiruan lulus, termasuk seleksi lintas halaman dan penyembunyian kontrol saat flag mati. Belum dirilis ke produksi.
+
+## 2026-12-27 — Tambahkan filter Status Date di Ticket Management dan Semesta
+
+- Ticket Management menambah Status Date dari dan sampai di Filter tambahan. API daftar dan ringkasan memvalidasi pasangan tanggal, menerapkan batas tengah malam WIB pada status_at, dan mengikat rentang aktif ke cursor. Filter mengikuti populasi dan scope yang dipilih.
+- Semesta menampilkan rentang Status Date yang diterapkan, mempertahankan tautan yang hanya berisi Status Date, dan memakai filter yang sudah diterapkan untuk halaman lanjutan serta ekspor. Ringkasan dan data ekspor memakai predikat status_at existing.
+- Pengujian API PostgreSQL disposable lulus dengan 231 assertion, mencakup batas WIB, filter tanggal gabungan, ringkasan, perubahan cursor dan hasil CSV. Sepuluh tes unit, typecheck, build, git diff --check dan uji Chrome headless dengan API tiruan lulus. Tidak ada migration baru.

@@ -125,6 +125,8 @@
 	const subtypeOptions: readonly string[] = $derived(routeBucket === 'gamas' || bucket === 'gamas' ? gamasTicketTypes : jenisTiket2Options);
 	let reportedDateFrom = $state('');
 	let reportedDateTo = $state('');
+	let statusDateFrom = $state('');
+	let statusDateTo = $state('');
 	let hasBookingDate = $state(false);
 	let compliance = $state<TicketComplianceLabel | ''>('');
 	let filterNotice = $state('');
@@ -341,6 +343,8 @@
 		jenisTiket2 = parameters.get('jenisTiket2') ?? '';
 		reportedDateFrom = parameters.get('reportedDateFrom') ?? '';
 		reportedDateTo = parameters.get('reportedDateTo') ?? '';
+		statusDateFrom = parameters.get('statusDateFrom') ?? '';
+		statusDateTo = parameters.get('statusDateTo') ?? '';
 		hasBookingDate = parameters.get('hasBookingDate') === 'true';
 		const requestedCompliance = parameters.get('compliance');
 		compliance = requestedCompliance && Object.hasOwn(ticketComplianceLabels, requestedCompliance) ? requestedCompliance as TicketComplianceLabel : '';
@@ -472,6 +476,8 @@
 		if (jenisTiket2.trim()) parameters.set('jenisTiket2', jenisTiket2.trim());
 		if (reportedDateFrom) parameters.set('reportedDateFrom', reportedDateFrom);
 		if (reportedDateTo) parameters.set('reportedDateTo', reportedDateTo);
+		if (statusDateFrom) parameters.set('statusDateFrom', statusDateFrom);
+		if (statusDateTo) parameters.set('statusDateTo', statusDateTo);
 		if (hasBookingDate) parameters.set('hasBookingDate', 'true');
 		if (compliance) parameters.set('compliance', compliance);
 		if (ownerGroup.trim()) parameters.set('ownerGroup', ownerGroup.trim());
@@ -495,7 +501,15 @@
 	async function applyFilters(event?: SubmitEvent): Promise<void> {
 		event?.preventDefault();
 		filterNotice = '';
-		if (search.trim()) {
+		if (Boolean(statusDateFrom) !== Boolean(statusDateTo)) {
+			filterNotice = 'Isi Status Date dari dan sampai.';
+			return;
+		}
+		if (statusDateFrom && statusDateFrom > statusDateTo) {
+			filterNotice = 'Status Date dari harus sama dengan atau sebelum Status Date sampai.';
+			return;
+		}
+		if (search.trim() && !statusDateFrom) {
 			await searchAcrossTicketBuckets(search.trim());
 			return;
 		}
@@ -620,6 +634,8 @@
 		jenisTiket2 = '';
 		reportedDateFrom = '';
 		reportedDateTo = '';
+		statusDateFrom = '';
+		statusDateTo = '';
 		hasBookingDate = false; compliance = '';
 		ownerGroup = '';
 		workzone = '';
@@ -1019,6 +1035,8 @@
 					<label><span>Kode Workzone</span><input bind:value={workzone} maxlength="100" placeholder="Kode persis, tanpa parent" /></label>
 					<label><span>Reported Date · dari</span><input type="date" bind:value={reportedDateFrom} max={reportedDateTo || undefined} /></label>
 					<label><span>Reported Date · sampai</span><input type="date" bind:value={reportedDateTo} min={reportedDateFrom || undefined} /></label>
+					<label><span>Status Date dari</span><input type="date" bind:value={statusDateFrom} max={statusDateTo || undefined} /></label>
+					<label><span>Status Date sampai</span><input type="date" bind:value={statusDateTo} min={statusDateFrom || undefined} /></label>
 					<label>Compliance
 						<select bind:value={compliance}><option value="">Semua hasil</option>{#each Object.entries(ticketComplianceLabels) as [value, label] (value)}<option {value}>{label}</option>{/each}</select>
 					</label>
@@ -1030,7 +1048,7 @@
 					{#if scopeOptionsError}<p class="scope-options-error" role="status">{scopeOptionsError}</p>{/if}
 					{#if ticketTypeOptionsError}<p class="scope-options-error" role="status">Daftar jenis ticket belum dapat dimuat; pilihan tersimpan dari URL tetap bisa digunakan.</p>{/if}
 					<button class="text-button" type="button" onclick={() => {
-						search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; reportedDateFrom = ''; reportedDateTo = ''; hasBookingDate = false; compliance = ''; ownerGroup = ''; workzone = '';
+						search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; reportedDateFrom = ''; reportedDateTo = ''; statusDateFrom = ''; statusDateTo = ''; hasBookingDate = false; compliance = ''; ownerGroup = ''; workzone = '';
 						selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = '';
 						void applyFilters();
 					}}>Hapus semua filter</button>
@@ -1114,7 +1132,7 @@
 			<section class="state-card empty-state">
 				<span class="empty-mark" aria-hidden="true">—</span>
 				<div><h2>Belum ada ticket pada tampilan ini</h2><p>Ubah filter atau cari incident untuk memeriksa ticket lain dalam cakupan Anda.</p></div>
-				<button class="text-button" type="button" onclick={() => { search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; reportedDateFrom = ''; reportedDateTo = ''; hasBookingDate = false; compliance = ''; ownerGroup = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
+				<button class="text-button" type="button" onclick={() => { search = ''; population = 'open'; kpiSeg = ''; validationOnly = false; closeOnly = false; bucket = ''; status = ''; jenisTiket1 = ''; jenisTiket2 = ''; reportedDateFrom = ''; reportedDateTo = ''; statusDateFrom = ''; statusDateTo = ''; hasBookingDate = false; compliance = ''; ownerGroup = ''; workzone = ''; selectedAreaId = ''; selectedRegionId = ''; selectedBranchId = ''; selectedServiceAreaId = ''; void applyFilters(); }}>Reset filter</button>
 			</section>
 		{:else}
 			<section class="table-panel" aria-label="Daftar ticket" aria-busy={loading}>

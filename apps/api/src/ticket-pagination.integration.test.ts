@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { createSession, database, schema } from '@dompis/db';
 import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
 import { hashSessionToken } from './auth';
+import { createReportRoutes } from './reports';
 import { createTicketRoutes, TICKET_READ_PERMISSION } from './tickets';
 
 getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
@@ -63,6 +64,10 @@ test('Ticket Management pagination covers every bucket and replays pages 3 → 2
 			const buckets = [
 				'kpi_customer', 'kpi_proactive', 'non_kpi_unspec', 'non_technical', 'sqm_update', 'obsolete', 'unknown', 'gamas'
 			] as const;
+			const statusTimes = [
+				'2026-11-30T16:59:59.999Z', '2026-11-30T17:00:00.000Z', '2026-12-01T16:59:59.999Z',
+				'2026-12-01T17:00:00.000Z', '2026-12-01T03:00:00.000Z', '2026-12-03T06:00:00.000Z', null
+			];
 			const rows = buckets.flatMap((operationalBucket, bucketIndex) =>
 				Array.from({ length: 7 }, (_, rowIndex) => ({
 					incident: `PAG-${operationalBucket}-${rowIndex}-${suffix}`.toUpperCase(),
@@ -72,7 +77,8 @@ test('Ticket Management pagination covers every bucket and replays pages 3 → 2
 					lifecycle: 'open' as const,
 					dataOrigin: 'legacy' as const,
 					migratedAt: new Date(),
-					reportedAt: rowIndex === 6 ? null : new Date(Date.UTC(2026, 11, 1, 0, bucketIndex, rowIndex)),
+					reportedAt: rowIndex === 6 ? null : new Date(Date.UTC(2026, 11, rowIndex === 4 ? 3 : 1, 0, bucketIndex, rowIndex)),
+					statusAt: statusTimes[rowIndex] ? new Date(statusTimes[rowIndex]!) : null,
 					bookingAt: rowIndex % 3 === 0 ? new Date(Date.UTC(2026, 11, 1, 1, bucketIndex, rowIndex)) : null,
 					operationalBucket,
 					kpiSeg: operationalBucket === 'kpi_customer' && rowIndex % 2 === 0 ? 'b2c' as const : 'unknown' as const,
@@ -145,6 +151,61 @@ test('Ticket Management pagination covers every bucket and replays pages 3 → 2
 					expect(replay.items.map((item) => item.incident)).toEqual(expectedPage);
 				}
 			}
+
+			const dateApp = new Elysia().use(createTicketRoutes(tx, cursorSecret)).use(createReportRoutes(tx, cursorSecret));
+			const requestDate = (path: string, parameters: URLSearchParams) => dateApp.handle(new Request(
+				`http://localhost${path}?${parameters}`, { headers }
+			));
+			const statusFilters = new URLSearchParams({ bucket: 'kpi_customer', statusDateFrom: '2026-12-01', statusDateTo: '2026-12-01' });
+			const expectedIncidents = [1, 2, 4].map(rowIndex => `PAG-KPI_CUSTOMER-${rowIndex}-${suffix}`);
+			const listFilters = new URLSearchParams(statusFilters);
+			listFilters.set('population', 'open');
+			const semestaFilters = new URLSearchParams(statusFilters);
+			semestaFilters.set('period', 'all');
+
+			for (const [listPath, summaryPath, filters] of [
+				['/tickets', '/tickets/overview', listFilters],
+				['/reports/semesta/tickets', '/reports/semesta', semestaFilters]
+			] as const) {
+				const filtered = await requestDate(listPath, filters);
+				expect(filtered.status).toBe(200);
+				const filteredPage = await filtered.json() as { items: Array<{ incident: string }> };
+				expect(filteredPage.items.map(item => item.incident).sort()).toEqual([...expectedIncidents].sort());
+				const summary = await requestDate(summaryPath, filters);
+				expect(summary.status).toBe(200);
+				expect(await summary.json()).toMatchObject({ total: 3 });
+
+				const paginated = new URLSearchParams(filters);
+				paginated.set('limit', '1');
+				const first = await requestDate(listPath, paginated);
+				const { nextCursor } = await first.json() as { nextCursor: string | null };
+				expect(nextCursor).toBeString();
+				paginated.set('statusDateTo', '2026-12-02');
+				paginated.set('cursor', nextCursor!);
+				const invalidated = await requestDate(listPath, paginated);
+				expect(invalidated.status).toBe(400);
+				expect(await invalidated.json()).toMatchObject({ error: 'invalid_cursor' });
+
+				const incomplete = new URLSearchParams(filters);
+				incomplete.delete('statusDateTo');
+				expect((await requestDate(listPath, incomplete)).status).toBe(400);
+				incomplete.set('statusDateTo', '2026-11-30');
+				expect((await requestDate(summaryPath, incomplete)).status).toBe(400);
+			}
+
+			const combinedFilters = new URLSearchParams(listFilters);
+			combinedFilters.set('reportedDateFrom', '2026-12-01');
+			combinedFilters.set('reportedDateTo', '2026-12-01');
+			const combined = await requestDate('/tickets', combinedFilters);
+			expect(combined.status).toBe(200);
+			const combinedPage = await combined.json() as { items: Array<{ incident: string }> };
+			expect(combinedPage.items.map(item => item.incident).sort()).toEqual(expectedIncidents.slice(0, 2).sort());
+
+			const csv = await requestDate('/reports/semesta.csv', semestaFilters);
+			expect(csv.status).toBe(200);
+			const csvText = await csv.text();
+			for (const incident of expectedIncidents) expect(csvText).toContain(incident);
+			expect(csvText).not.toContain(`PAG-KPI_CUSTOMER-3-${suffix}`);
 
 			const closedIncident = `PAG-CLOSED-${suffix}`;
 			await tx.insert(schema.tickets).values({

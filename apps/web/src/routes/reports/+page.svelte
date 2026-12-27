@@ -51,6 +51,11 @@
 	let reportedDateFrom = $state('');
 	let reportedDateTo = $state('');
 	let statusDateFrom = $state(''); let statusDateTo = $state('');
+	let appliedSemestaQuery = $state('');
+	const appliedStatusRange = $derived.by(() => {
+		const parameters = new URLSearchParams(appliedSemestaQuery);
+		return { from: parameters.get('statusDateFrom'), to: parameters.get('statusDateTo') };
+	});
 	let lifecycle = $state(''); let status = $state(''); let bucket = $state(''); let kpiSeg = $state('');
 	let jenisTiket1 = $state(''); let jenisTiket2 = $state(''); let incident = $state('');
 	let exports = $state<Array<{ id: string; format: string; status: string; rowsWritten: number; expiresAt: string; failureCode: string | null; report: 'semesta' | 'detail_wo_hi'; expectedRows: number | null }>>([]);
@@ -108,7 +113,10 @@
 		if (Boolean(reportedDateFrom) !== Boolean(reportedDateTo)) throw new Error('Isi tanggal awal dan akhir Reported Date.');
 		if (reportedDateFrom && reportedDateTo) { params.set('reportedDateFrom', reportedDateFrom); params.set('reportedDateTo', reportedDateTo); }
 		if (Boolean(statusDateFrom) !== Boolean(statusDateTo)) throw new Error('Isi tanggal awal dan akhir Status Date.');
-		if (statusDateFrom && statusDateTo) { params.set('statusDateFrom', statusDateFrom); params.set('statusDateTo', statusDateTo); }
+		if (statusDateFrom && statusDateTo) {
+			if (statusDateFrom > statusDateTo) throw new Error('Status Date dari harus sama dengan atau sebelum Status Date sampai.');
+			params.set('statusDateFrom', statusDateFrom); params.set('statusDateTo', statusDateTo);
+		}
 		for (const [key, value] of Object.entries({ lifecycle, status, bucket, kpiSeg, jenisTiket1, jenisTiket2, incident, classificationFlag, areaId, regionId, branchId, serviceAreaId, workzoneId })) if (value) params.set(key, value);
 		return params.toString();
 	}
@@ -140,7 +148,7 @@
 	}
 	function reportPageUrl(cursor?: string): string {
 		if (view === 'semesta') {
-			const params = new URLSearchParams(queryFilters());
+			const params = new URLSearchParams(appliedSemestaQuery);
 			if (cursor) params.set('cursor', cursor);
 			return `/reports/semesta/tickets?${params}`;
 		}
@@ -159,6 +167,8 @@
 		rekap = null;
 		page = null;
 		items = [];
+		pageLoading = false;
+		if (next === 'semesta') appliedSemestaQuery = '';
 		loading = true;
 		errorMessage = '';
 		try {
@@ -181,7 +191,8 @@
 					else if (key === 'workzoneId') workzoneId = value;
 				}
 				if (!params.has('period') && dateFrom && dateTo) period = 'custom';
-				if (hydrateFromUrl && !params.has('reportedDateFrom') && !params.has('reportedDateTo') && !params.has('incident')) {
+				if (hydrateFromUrl && !params.has('reportedDateFrom') && !params.has('reportedDateTo') &&
+					!params.has('statusDateFrom') && !params.has('statusDateTo') && !params.has('incident')) {
 					const defaultRange = currentMonthReportedRange();
 					reportedDateFrom = defaultRange.from; reportedDateTo = defaultRange.to;
 				}
@@ -202,6 +213,7 @@
 				const list = await request<PagedResponse>(`/reports/semesta/tickets${range ? `?${range}` : ''}`);
 				if (generation !== loadGeneration) return;
 				page = list; items = list.items;
+				appliedSemestaQuery = range;
 				await loadExports();
 				if (generation !== loadGeneration || (routePage.url.searchParams.get('view') ?? 'semesta') !== 'semesta') return;
 				const url = new URL(window.location.href); url.search = range; url.searchParams.set('view', 'semesta');
@@ -222,22 +234,27 @@
 	}
 	async function loadMore() {
 		if (!page?.nextCursor || pageLoading) return;
+		const generation = loadGeneration;
 		pageLoading = true;
 		errorMessage = '';
 		try {
 			const next = await request<PagedResponse>(reportPageUrl(page.nextCursor));
+			if (generation !== loadGeneration) return;
 			page = next; items = next.items;
 		} catch (error: unknown) {
+			if (generation !== loadGeneration) return;
 			if (error instanceof ReportRequestError && error.status === 400 && error.code === 'invalid_cursor') {
 				try {
 					const first = await request<PagedResponse>(reportPageUrl());
+					if (generation !== loadGeneration) return;
 					page = first; items = first.items;
 					return;
 				} catch { /* Show the original pagination error if the first page also fails. */ }
 			}
-			errorMessage = error instanceof Error ? error.message : 'Halaman berikutnya gagal dimuat.';
-		} finally { pageLoading = false; }
+			if (generation === loadGeneration) errorMessage = error instanceof Error ? error.message : 'Halaman berikutnya gagal dimuat.';
+		} finally { if (generation === loadGeneration) pageLoading = false; }
 	}
+
 	async function openCell(selection: RekapCellSelection) {
 		const generation = ++drilldownGeneration;
 		selectedCell = selection;
@@ -348,9 +365,10 @@
 		}
 	}
 	async function queueExport(format: 'csv_zip' | 'xlsx' | 'source_zip'): Promise<void> {
+		if (!appliedSemestaQuery || loading) return;
 		exportBusy = true; errorMessage = '';
 		try {
-			const payload = Object.fromEntries(new URLSearchParams(queryFilters()).entries());
+			const payload = Object.fromEntries(new URLSearchParams(appliedSemestaQuery));
 			const csrf = await csrfToken();
 			const response = await fetch('/reports/semesta/exports', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
 				headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify({ ...payload, format }) });
@@ -561,14 +579,14 @@
 			<form class="filters" onsubmit={(event) => { event.preventDefault(); void loadView('semesta'); }}>
 				<section class="filter-section">
 					<h2>Periode dan tanggal tiket</h2>
-					<p class="filter-hint">Periode mengatur ringkasan. Reported Date mengatur daftar tiket dan file ekspor.</p>
+					<p class="filter-hint">Periode mengatur ringkasan. Reported Date mengatur daftar tiket dan ekspor. Status Date menyaring semuanya berdasarkan tanggal perubahan status dalam WIB.</p>
 					<div class="filter-grid">
 						<label>Periode ringkasan<select bind:value={period}><option value="30d">30 hari terakhir</option><option value="90d">90 hari terakhir</option><option value="ytd">Tahun ini</option><option value="all">Semua data</option><option value="custom">Pilih tanggal</option></select></label>
 						{#if period === 'custom'}<label>Periode dari<input type="date" bind:value={dateFrom} /></label><label>Periode sampai<input type="date" bind:value={dateTo} /></label>{/if}
 						<label>Reported Date dari<input type="date" bind:value={reportedDateFrom} /></label>
 						<label>Reported Date sampai<input type="date" bind:value={reportedDateTo} /></label>
-						<label>Status Date dari<input type="date" bind:value={statusDateFrom} /></label>
-						<label>Status Date sampai<input type="date" bind:value={statusDateTo} /></label>
+						<label>Status Date dari<input type="date" bind:value={statusDateFrom} max={statusDateTo || undefined} /></label>
+						<label>Status Date sampai<input type="date" bind:value={statusDateTo} min={statusDateFrom || undefined} /></label>
 					</div>
 				</section>
 				<section class="filter-section">
@@ -598,11 +616,11 @@
 			</form>
 				{#if canCreateFullExport}
 				<section class="panel export-panel">
-					<div class="panel-heading"><div><h2>Buat file ekspor</h2><p class="panel-note">File akan berisi tiket sesuai filter di atas.</p></div></div>
+					<div class="panel-heading"><div><h2>Buat file ekspor</h2><p class="panel-note">File mengikuti filter yang sudah diterapkan pada daftar tiket.</p></div></div>
 					<div class="export-actions">
-						<button class="export-action" type="button" disabled={exportBusy} onclick={() => queueExport('csv_zip')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file CSV'}</button>
-						<button class="export-action primary-action" type="button" disabled={exportBusy} onclick={() => queueExport('xlsx')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file Excel'}</button>
-						<button class="export-action" type="button" disabled={exportBusy} onclick={() => queueExport('source_zip')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file data sumber NOSSA'}</button>
+						<button class="export-action" type="button" disabled={exportBusy || loading || !appliedSemestaQuery} onclick={() => queueExport('csv_zip')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file CSV'}</button>
+						<button class="export-action primary-action" type="button" disabled={exportBusy || loading || !appliedSemestaQuery} onclick={() => queueExport('xlsx')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file Excel'}</button>
+						<button class="export-action" type="button" disabled={exportBusy || loading || !appliedSemestaQuery} onclick={() => queueExport('source_zip')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file data sumber NOSSA'}</button>
 					</div>
 					<p class="panel-note export-note">Saat file siap, pilih <strong>Unduh file</strong>. Browser yang mendukung akan meminta lokasi penyimpanan.</p>
 					<h3>Antrean ekspor</h3>
@@ -698,7 +716,17 @@
 			<RekapHourlyClose />
 		{/if}
 		{#if (view === 'detail' || (view === 'semesta' && semesta)) && !loading}
-			<section class="panel detail-panel"><div class="panel-heading"><div><h2>{view === 'semesta' ? 'Daftar tiket' : 'Detail WO HI hari ini'}</h2><p class="panel-note">{view === 'semesta' ? `Reported Date ${dateRangeLabel(reportedDateFrom, reportedDateTo)}. Data dan halaman berikutnya memakai scope yang sama.` : page?.total !== undefined ? `${page.total.toLocaleString('id-ID')} tiket` : 'Data dan halaman berikutnya memakai scope yang sama.'}</p></div></div>
+			<section class="panel detail-panel"><div class="panel-heading"><div><h2>{view === 'semesta' ? 'Daftar tiket' : 'Detail WO HI hari ini'}</h2><p class="panel-note">
+					{#if view === 'semesta'}
+						Reported Date {dateRangeLabel(page?.dateFrom ?? '', page?.dateTo ?? '')}{#if appliedStatusRange.from && appliedStatusRange.to}
+							· Status Date {dateRangeLabel(appliedStatusRange.from, appliedStatusRange.to)}
+						{/if}
+					{:else if page?.total !== undefined}
+						{page.total.toLocaleString('id-ID')} tiket
+					{:else}
+						Data dan halaman berikutnya memakai scope yang sama.
+					{/if}
+				</p></div></div>
 				<div class="table-scroll"><table class="semesta-ticket-table"><thead><tr><th>Incident</th><th>Status</th><th>Workzone</th><th>Jenis</th><th>Technician</th><th>Usia</th><th>Reported Date</th><th>Booking</th><th>Resolved</th><th>Closed</th><th>Max TTR</th><th>Compliance</th><th>Worklog</th><th>Actual Solution</th></tr></thead><tbody>
 					{#each items as item}<tr><td title={item.incident}><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td title={item.status}>{item.status}</td><td title={item.workzone.name}>{item.workzone.name}</td><td title={item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td class="technician-cell" title={item.technicianName ?? item.assignTo ?? ''}>{#if item.assignTo}<span class="technician-id">{item.assignTo}</span>{#if item.technicianName}<span class="technician-name" title={item.technicianName}>{item.technicianName}</span>{/if}{:else}—{/if}</td><td>{formatAge(item)}</td><td>{formatDate(item.reportedAt)}</td><td>{formatDate(item.bookingAt)}</td><td>{formatDate(item.resolvedAt)}</td><td>{formatDate(item.closedAt)}</td><td>{formatDate(item.displayedMaxTtrAt)}</td><td>{item.compliance ? ticketComplianceLabels[item.compliance] : '—'}</td><td class="long-text-cell" title={item.lastUpdatedWorkLog ?? ''}>{item.lastUpdatedWorkLog?.trim() || '—'}</td><td class="long-text-cell" title={item.actualSolution ?? ''}>{item.actualSolution?.trim() || '—'}</td></tr>{/each}
 					{#if items.length === 0}<tr><td colspan="14" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}

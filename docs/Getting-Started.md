@@ -58,6 +58,10 @@ Run it interactively only against the verified local `dompis_v3` target. It crea
 
 The currently registered local `dompis_v3` database already has an active global Superadmin account with `tickets.read`; the account's existing password is not stored in this repository. A fresh database still requires the guarded bootstrap above. The Ticket Management page reads local PostgreSQL only and does not call NOSSA.
 
+## Filter Status Date
+
+Di **Ticket Management → Filter tambahan** dan **Semesta → Periode dan tanggal tiket**, isi **Status Date dari** dan **Status Date sampai**, lalu pilih **Terapkan filter**. Kedua tanggal dihitung sebagai hari kalender WIB. Jika Reported Date juga diisi, daftar hanya memuat tiket yang memenuhi kedua rentang. Semesta menggunakan Status Date pada ringkasan, daftar, dan ekspor. Halaman lanjutan dan ekspor memakai rentang yang sudah diterapkan.
+
 ## Useful verified commands
 
 ```sh
