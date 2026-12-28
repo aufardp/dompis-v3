@@ -1140,7 +1140,7 @@
 					<table>
 						<thead><tr>
 							<th scope="col">Incident</th><th scope="col">Service No</th><th scope="col">Status</th><th scope="col">Bucket</th>
-							<th scope="col">Jenis ticket</th><th scope="col">Technician</th><th scope="col">Workzone / Service Area</th><th scope="col">Reported Date</th>
+							<th scope="col">Jenis ticket</th><th scope="col">Technician</th><th scope="col">Workzone</th><th scope="col">Reported Date</th>
 							<th scope="col">Max TTR</th><th scope="col">Countdown</th><th scope="col">Compliance</th><th scope="col">Usia</th>
 							{#if validationOnly}<th scope="col">Worklog terakhir</th>{:else if canManageSqmUpdate}<th scope="col">Aksi</th>{/if}
 							{#if validationOnly}<th scope="col">Keterangan</th>{/if}
@@ -1157,7 +1157,7 @@
 									<td class="technician-cell" title={ticket.technicianName ?? ticket.assignTo ?? ''}>
 										{#if ticket.assignTo}<span class="technician-id">{ticket.assignTo}</span>{#if ticket.technicianName}<small class="technician-name" title={ticket.technicianName}>{ticket.technicianName}</small>{/if}{:else}—{/if}
 									</td>
-										<td><span>{ticket.workzone.code || '—'}</span><small class="cell-subtitle">{ticketWorkzoneServiceAreaLabel(ticket.workzone.serviceArea)}</small></td>
+										<td class="workzone-cell" title={`${ticket.workzone.code || '—'} · ${ticketWorkzoneServiceAreaLabel(ticket.workzone.serviceArea)}`}><span>{ticket.workzone.code || '—'}</span><small class="cell-subtitle">{ticketWorkzoneServiceAreaLabel(ticket.workzone.serviceArea)}</small></td>
 									<td>{formatDate(ticket.reportedAt)}</td>
 									<td>{formatDate(ticket.displayedMaxTtrAt)}<small class="cell-subtitle">{maxTtrSourceLabel(ticket.displayedMaxTtrSource)}</small></td>
 									<td><span class:warning-text={countdownState === 'near'} class:danger-text={countdownState === 'over'}>{countdownLabel(countdownState, ticket.lifecycle === 'closed')}</span>{#if ticket.lifecycle !== 'closed' && ticket.priorityCountdownAt}<small class="cell-subtitle">{countdownRemainingLabel(ticket.priorityCountdownAt)}</small>{/if}</td>
@@ -1418,6 +1418,8 @@
 	.danger-text { color: var(--danger-text); }
 	.age-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
 	.technician-cell { width: 138px; max-width: 138px; overflow: hidden; }
+	.workzone-cell { width: 124px; max-width: 124px; overflow: hidden; }
+	.workzone-cell > span,.workzone-cell > .cell-subtitle { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.technician-id { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 	.technician-name { display: block; max-width: 100%; margin-top: 2px; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 	.table-footer { min-height: 55px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 13px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
