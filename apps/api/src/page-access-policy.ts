@@ -14,6 +14,7 @@ export function pagesForRequest(request: Request): readonly RolePageId[] {
 	}
 	if (within('/reports/semesta') || path === '/reports/semesta.csv') return ['semesta'];
 	if (within('/reports/rekap-workorder')) return ['rekap-workorder'];
+	if (within('/reports/monitoring-durasi')) return ['monitoring-durasi'];
 	if (within('/reports/detail-wo-hi')) return ['detail-wo-hi'];
 
 	if (path === '/api/pengawalan/pemenangan-balnus/organization') return ['mttr-b2c', 'mttr-cnop'];

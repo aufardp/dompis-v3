@@ -102,3 +102,4 @@ export * from './role-page-access';
 export * from './nossa-full-open-recovery';
 
 export * from './nossa-incident-csv';
+export * from './monitoring-duration';

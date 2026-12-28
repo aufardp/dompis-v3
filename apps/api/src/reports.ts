@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
+import { durationBands, durationBuckets } from '@dompis/contracts';
 import { appendAuditEvent, createSemestaExportJob, getSemestaExportJobForCreator, listSemestaExportJobsForCreator, SemestaExportLimitError, database, countTicketsForFilters, getSemestaFilterValues, getSemestaTrends, getTicketOverview, getWorkorderHourlyClose, getWorkorderMatrix, listScopedSemestaOrganizationOptions, listTickets, schema, type SemestaExportFilters, type SemestaOrganizationLevel, type TicketListFilters } from '@dompis/db';
 import { createPermissionGuard } from './permission-guard';
 import { validateMutationSecurity } from './auth';
@@ -10,6 +11,7 @@ import { createTicketReportCsvResponse } from './report-csv';
 import { calculateTicketTtrView } from './ticket-ttr-view';
 import { resolveSemestaDateRange } from './report-time';
 import { resolveSemestaFilters, semestaFilterFingerprint, semestaQuerySchema, type SemestaQuery } from './semesta-filters';
+import { readDurationMatrix, readDurationTickets } from '@dompis/db';
 
 type ReportDatabase = NonNullable<typeof database>;
 const CSRF_COOKIE = '__Host-dompis_csrf';
@@ -19,6 +21,9 @@ const authorizationDeniedResponse = t.Union([
 ]);
 const semestaQuery = semestaQuerySchema;
 const pageQuery = t.Object({ limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })), cursor: t.Optional(t.String({ minLength: 1, maxLength: 2048 })) });
+const monitoringDurationBucket = t.Union([
+	t.Literal(durationBuckets[0]), t.Literal(durationBuckets[1]), t.Literal(durationBuckets[2])
+]);
 const semestaPageQuery = t.Object({ ...semestaQuery.properties, ...pageQuery.properties });
 const semestaScopeOptionsQuery = t.Object({
 	level: t.Union([t.Literal('area'), t.Literal('region'), t.Literal('branch'), t.Literal('service_area'), t.Literal('workzone')]),
@@ -423,6 +428,30 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			set.headers['content-disposition'] = `attachment; filename="${exportName}-${job.id}.${job.format === 'xlsx' ? 'xlsx' : job.format === 'source_zip' ? 'source.zip' : 'csv.zip'}"`;
 			return file;
 		}, { params: t.Object({ id: t.String({ format: 'uuid' }) }), requirePermission: 'tickets.read' })
+		.get('/reports/monitoring-durasi', async ({ authorization, query, set }) => {
+			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
+			const asOf = new Date();
+			set.headers['cache-control'] = 'private, no-store';
+			return { asOf: asOf.toISOString(), rows: await readDurationMatrix(database, authorization, query.bucket, asOf) };
+		}, { requirePermission: 'tickets.read', query: t.Object({ bucket: monitoringDurationBucket }) })
+		.get('/reports/monitoring-durasi/tickets', async ({ authorization, query, set }) => {
+			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
+			const asOf = new Date(query.asOf);
+			if (!Number.isFinite(asOf.getTime()) || asOf.getTime() > Date.now() || Boolean(query.scopeLevel) !== Boolean(query.scopeId)) {
+				set.status = 400; return { error: 'invalid_duration_filter' as const };
+			}
+			set.headers['cache-control'] = 'private, no-store';
+			return readDurationTickets(database, authorization, query.bucket, asOf, {
+				...query, ...(query.relation === undefined ? {} : { gamas: query.relation === 'gamas' })
+			});
+		}, { requirePermission: 'tickets.read', query: t.Object({
+			bucket: monitoringDurationBucket, asOf: t.String({ format: 'date-time' }),
+			scopeLevel: t.Optional(t.Union([t.Literal('region'), t.Literal('branch'), t.Literal('service_area'), t.Literal('workzone')])),
+			scopeId: t.Optional(t.String({ format: 'uuid' })),
+			band: t.Optional(t.Numeric({ minimum: 0, maximum: durationBands.length - 1, multipleOf: 1 })),
+			relation: t.Optional(t.Union([t.Literal('gamas'), t.Literal('regular')])),
+			after: t.Optional(t.String({ format: 'uuid' }))
+		}) })
 		.get('/reports/rekap-workorder', async ({ authorization, set }) => {
 			if (!database) {
 				set.status = 503;

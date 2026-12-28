@@ -8,10 +8,12 @@ export const gamasReviewReasons = {
 } as const;
 export type GamasReviewReason = keyof typeof gamasReviewReasons;
 
+export const emptyGamasParentReferences: readonly string[] = ['-', '--', 'NULL', 'UNDEFINED', 'NA', 'NONE'];
+
 export function hasGamasParentReference(incident: string, parent: string | null | undefined): boolean {
 	const reference = parent?.trim().toUpperCase() ?? '';
 	return /^[A-Z0-9_-]{1,100}$/.test(reference) && reference !== incident.toUpperCase() &&
-		!['-', '--', 'NULL', 'UNDEFINED', 'NA', 'NONE'].includes(reference);
+		!emptyGamasParentReferences.includes(reference);
 }
 
 export interface GamasGroup {

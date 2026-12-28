@@ -133,7 +133,7 @@ export const rolePageDenials = pgTable('role_page_denials', {
 }, (table) => [
 	primaryKey({ name: 'role_page_denials_pkey', columns: [table.roleId, table.page] }),
 	check('role_page_denials_known_page', sql`${table.page} IN (
-		'ticket-management', 'monitoring-gamas', 'semesta', 'rekap-workorder', 'detail-wo-hi',
+		'ticket-management', 'monitoring-gamas', 'semesta', 'rekap-workorder', 'detail-wo-hi', 'monitoring-durasi',
 		'mttr-b2c', 'mttr-cnop', 'users', 'organization', 'organization-move', 'pengawalan-admin', 'audit', 'sync', 'incident'
 	)`)
 ]);

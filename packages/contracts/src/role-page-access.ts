@@ -4,6 +4,7 @@ export const rolePages = [
 	{ id: 'semesta', label: 'Semesta', href: '/reports?view=semesta', permissions: ['tickets.read'] },
 	{ id: 'rekap-workorder', label: 'Rekap Workorder', href: '/reports?view=rekap', permissions: ['tickets.read'] },
 	{ id: 'detail-wo-hi', label: 'Detail WO HI', href: '/reports?view=detail', permissions: ['tickets.read'] },
+	{ id: 'monitoring-durasi', label: 'Monitoring Durasi', href: '/monitoring-durasi', permissions: ['tickets.read'] },
 	{ id: 'pengawalan', label: 'Pengawalan', href: '/pengawalan', permissions: ['pengawalan.read'] },
 	{ id: 'mttr-b2c', label: 'MTTR B2C', href: '/pengawalan/pemenangan-balnus', permissions: ['pengawalan.read', 'tickets.read'] },
 	{ id: 'mttr-cnop', label: 'MTTR CNOP', href: '/pengawalan/pemenangan-balnus?tab=mttr-cnop', permissions: ['pengawalan.read', 'tickets.read'] },

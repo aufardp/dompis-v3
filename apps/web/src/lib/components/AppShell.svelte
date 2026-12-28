@@ -43,10 +43,14 @@ import download from '@iconify-icons/lucide/download';
 	const primaryLinks = [
 		{ href: '/ticket-management', label: 'Ticket Management', icon: layoutDashboard },
 		{ href: '/monitoring-gamas', label: 'Monitoring GAMAS', icon: network },
-		{ href: '/reports?view=semesta', view: 'semesta', label: 'Semesta', icon: chartNoAxesCombined },
-		{ href: '/reports?view=rekap', view: 'rekap', label: 'Rekap Workorder', icon: tableProperties },
-		{ href: '/reports?view=detail', view: 'detail', label: 'Detail WO HI', icon: fileChartColumn }
+		{ href: '/reports?view=semesta', view: 'semesta', label: 'Semesta', icon: chartNoAxesCombined }
 	] satisfies { href: string; view?: string; label: string; icon: typeof usersRound }[];
+	const workorderLinks = [
+		{ id: 'rekap-workorder', href: '/reports?view=rekap', label: 'Rekap Workorder', icon: tableProperties },
+		{ id: 'detail-wo-hi', href: '/reports?view=detail', label: 'Detail WO HI', icon: fileChartColumn },
+		{ id: 'monitoring-durasi', href: '/monitoring-durasi', label: 'Monitoring Durasi', icon: chartNoAxesCombined }
+	] as const;
+	const visibleWorkorderLinks = $derived(workorderLinks.filter((link) => canOpen(link.id)));
 	const bucketIcons = {
 		kpi_customer: bookOpen,
 		kpi_proactive: bookText,
@@ -186,7 +190,7 @@ import download from '@iconify-icons/lucide/download';
 			<span class="brand-mark">D</span><span class="brand-name">DOMPIS</span>
 			<span class="brand-edition">OPERATIONS</span>
 		</a>
-		{#if primaryLinks.some((link) => rolePages.some((entry) => entry.href === link.href && canOpen(entry.id))) || canOpen('pengawalan')}
+		{#if primaryLinks.some((link) => rolePages.some((entry) => entry.href === link.href && canOpen(entry.id))) || visibleWorkorderLinks.length || canOpen('pengawalan')}
 			<div class="nav-group">
 				<p class="nav-heading">Ruang kerja</p>
 				<nav aria-label="Menu utama">
@@ -204,6 +208,18 @@ import download from '@iconify-icons/lucide/download';
 							</div>
 						{/if}
 					{/each}
+					{#if visibleWorkorderLinks[0]}
+						<a href={visibleWorkorderLinks[0].href} class:active={visibleWorkorderLinks.some((link) => link.id === activePage?.id)} onclick={() => drawerOpen = false}>
+							<Icon icon={tableProperties} width="19" height="19" aria-hidden="true" /><span>Workorder</span>
+						</a>
+						<div class="bucket-links" aria-label="Workorder">
+							{#each visibleWorkorderLinks as link (link.id)}
+								<a href={link.href} class:active={activePage?.id === link.id} aria-current={activePage?.id === link.id ? 'page' : undefined} onclick={() => drawerOpen = false}>
+									<Icon icon={link.icon} width="16" height="16" aria-hidden="true" /><span>{link.label}</span>
+								</a>
+							{/each}
+						</div>
+					{/if}
 					{#if canOpen('pengawalan')}
 						<a href="/pengawalan" class:active={currentPath === '/pengawalan' || currentPath.startsWith('/pengawalan/')} aria-current={currentPath === '/pengawalan' ? 'page' : undefined} onclick={() => drawerOpen = false}>
 							<Icon icon={bookOpen} width="19" height="19" aria-hidden="true" /><span>Pengawalan</span>

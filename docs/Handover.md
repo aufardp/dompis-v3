@@ -7755,3 +7755,27 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Scheduler tetap menjalankan polling Open dan Closed lebih dulu. Fokus CSV memakai batas background reguler 8 request per menit dan mengikuti gate serta batas gabungan. Setelah empat giliran fokus, scheduler menawarkan giliran kepada pekerjaan lain. Job berakhir, dijeda, dibatalkan, atau dimulai ulang dengan revisi berbeda akan melepaskan fokus lama. Saat durasi habis, job kembali ke rotasi biasa jika masih dalam antrean.
 - Migration `0056_nossa_incident_csv_focus.sql` menambahkan dua kolom kontrol dan FK job dengan grant API/worker. Terapkan migrasi sebelum memperbarui API, worker, dan web. Gunakan flag CSV existing di API dan worker. Saat rollback, hentikan fokus CSV melalui API versi baru sebelum menjalankan worker versi lama, lalu pertahankan migrasi additive dan job CSV yang sudah ada.
 - Verifikasi lokal lulus untuk migrasi penuh PostgreSQL 18 disposable, izin kolom API/worker, tes policy dan integrasi fokus API, tes regresi scheduler beserta jarak request CSV, typecheck, build, dan Chrome dengan API simulasi untuk aktivasi 24 jam pada desktop dan tata letak lebar 390 piksel. Typecheck masih menampilkan satu warning CSS lama pada halaman login. Endpoint NOSSA langsung, beban 24 jam, dan produksi tidak diuji.
+
+## 2026-12-28 — Workorder dan Monitoring Durasi
+
+- Sidebar mengelompokkan Rekap Workorder, Detail WO HI, dan Monitoring Durasi. URL Rekap dan Detail WO HI tetap tersedia. Workorder membuka submenu pertama yang diizinkan untuk akun.
+- Halaman `/monitoring-durasi` menampilkan tiga bucket terpisah, yaitu Customer, Proactive, dan Unspec. Hanya lifecycle open yang dihitung dalam scope wilayah yang sama dengan laporan existing. Umur dihitung dari Reported Date sampai waktu snapshot. Batas atas rentang inklusif. Reported Date kosong atau melewati waktu snapshot masuk kolom Durasi tidak tersedia. G mengikuti referensi induk valid seperti label Terdampak GAMAS di Ticket Management. R mencakup tiket lain dalam bucket yang sama.
+- API `/reports/monitoring-durasi` mengagregasi per Service Area. Antarmuka membentuk hirarki Region dan Branch tanpa kueri per wilayah. Daftar sel menggunakan scope dan snapshot umur yang sama serta keyset maksimal 50 tiket. Snapshot mengunci batas umur, sedangkan lifecycle mengikuti data terkini pada saat daftar dibuka. Tidak ada perubahan pada ingestion atau bucket tiket.
+- Migrasi `0057_monitoring_durasi.sql` menambahkan halaman ke daftar akses per role sebelum deploy API dan web. Tidak ada penambahan index atau flag.
+- Verifikasi lokal lulus untuk migrasi PostgreSQL 18 disposable, tiga tes integrasi (66 assertions) yang mencakup batas durasi, scope, GAMAS dan kontrol akses, `bun run typecheck`, `bun run build`, `git diff --check`, dan Chrome simulasi untuk submenu, perluasan wilayah, daftar tiket, perpindahan bucket, serta viewport 390 piksel. Typecheck mencatat peringatan CSS lama di halaman login. Beban produksi belum diukur.
+
+## 2026-12-28 — Tambahkan Workzone ke Monitoring Durasi
+
+- Matriks kini mengagregasi per Workzone dan menampilkan hirarki Region → Branch → Service Area → Workzone. Subtotal induk tetap berasal dari kumpulan tiket yang sama.
+- Daftar tiket dari sel Workzone memakai pembatas wilayah dan bucket, referensi GAMAS, serta batas usia yang sama dengan matriks. Pengujian cakupan memastikan Workzone yang tidak diizinkan tidak tampil dan tidak dapat dibuka dengan ID langsung.
+- Build dan typecheck lulus. Dua tes integrasi PostgreSQL lokal lulus (43 assertions) dan pemeriksaan Chrome simulasi memverifikasi ekspansi hingga Workzone, drilldown, perpindahan bucket, dan viewport 390 piksel. Tidak ada migrasi tambahan atau pengujian produksi.
+
+## 2026-12-28 — Warna dan pembatas matriks Monitoring Durasi
+
+- Rentang durasi memiliki warna header dan latar subkolom tersendiri. Garis tipis memisahkan subkolom dan garis tebal memisahkan rentang serta Total. Legenda R, G, dan Σ tetap terlihat.
+- Verifikasi lokal lulus untuk typecheck web, build web, diff check, dan Chrome simulasi pada tema terang dan gelap, termasuk drilldown Workzone dan layar 390 piksel. Typecheck mencatat satu peringatan CSS lama di halaman login. Perubahan frontend ini tidak memerlukan migrasi tambahan.
+
+## 2026-12-28 — Samakan lebar kolom Monitoring Durasi
+
+- Terapkan lebar seragam untuk setiap kolom angka termasuk R, G, dan Σ pada matriks. Kolom Wilayah memiliki lebar responsif sendiri dan nama panjang dapat membungkus. Matriks tetap bergulir horizontal pada layar sempit.
+- Build web, typecheck web, dan diff check lulus. Chrome simulasi mengukur 15 subkolom dengan selisih lebar di bawah satu piksel pada desktop dan lebar 390 piksel, serta memverifikasi warna, garis, dan drilldown Workzone. Peringatan CSS lama pada halaman login masih tercatat.

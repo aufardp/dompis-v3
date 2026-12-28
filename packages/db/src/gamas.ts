@@ -8,6 +8,7 @@ import { projectGamasImpactDetails } from '../../contracts/src/gamas-impact';
 import type { NossaTicketDisplayDetails } from '../../contracts/src/nossa-ticket-projection';
 import type { GamasChild, GamasGroup, GamasGroupDetail, GamasLevel, GamasOverview, GamasReviewReason } from '../../contracts/src/gamas';
 import { gamasTicketTypes } from '../../contracts/src/operational-bucket';
+import { gamasParentReferenceSql, validGamasParentReferenceSql } from './gamas-relation-sql';
 
 export type { GamasLevel } from '../../contracts/src/gamas';
 export interface GamasFilters {
@@ -34,12 +35,8 @@ function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilte
 		return id ? [sql`AND ${sql.identifier(level + '_id')} = ${id}::uuid`] : [];
 	}), sql` `);
 	const locationSelected = levels.some((level) => filters[level]);
-	const reference = sql`upper(btrim(t.gamas_incident))`;
-	const validParentReference = sql`(
-		btrim(t.gamas_incident) ~ '^[A-Za-z0-9_-]{1,100}$'
-		AND ${reference} <> t.incident
-		AND ${reference} NOT IN ('-', '--', 'NULL', 'UNDEFINED', 'NA', 'NONE')
-	)`;
+	const reference = gamasParentReferenceSql(sql`t.gamas_incident`);
+	const validParentReference = validGamasParentReferenceSql(sql`t.incident`, sql`t.gamas_incident`);
 	const population = filters.incident ? sql`TRUE` : {
 		active: sql`lifecycle = 'open'`,
 		history: sql`reported_at >= ${filters.from.toISOString()}::timestamptz
@@ -75,7 +72,7 @@ function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilte
 			FROM public.tickets t JOIN zones USING (workzone_id)
 			WHERE (upper(btrim(t.jenis_tiket_1)) = 'GAMAS' OR upper(btrim(t.jenis_tiket_2)) IN
 				(${sql.join(gamasTicketTypes.map(kind => sql`${kind}`), sql`, `)}))
-				AND ${validParentReference} IS NOT TRUE
+				AND NOT (${validParentReference})
 				${parentPopulation}
 				${parentAnchor ? sql`AND t.id = ${parentAnchor}::uuid` : sql.empty()}
 		), children AS MATERIALIZED (

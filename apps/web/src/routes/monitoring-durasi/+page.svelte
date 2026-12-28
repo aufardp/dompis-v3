@@ -1,0 +1,297 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { durationBands, durationBuckets, type DurationBucket, type DurationRow, type DurationScopeLevel, type DurationTicket } from '@dompis/contracts';
+	import { SvelteSet } from 'svelte/reactivity';
+
+	type Counts = { regular: number; gamas: number };
+	type Group = { id: string; name: string; level?: DurationScopeLevel; counts: Counts[]; children: Map<string, Group> };
+	type Snapshot = { asOf: string; rows: DurationRow[] };
+	type Cell = { name: string; level?: DurationScopeLevel; id: string; band?: number; relation?: 'regular' | 'gamas' };
+	const labels: Record<DurationBucket, string> = { kpi_customer: 'Customer', kpi_proactive: 'Proactive', non_kpi_unspec: 'Unspec' };
+	const number = new Intl.NumberFormat('id-ID');
+	const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
+	const expanded = new SvelteSet<string>();
+	let bucket = $state<DurationBucket>('kpi_customer');
+	let snapshot = $state<Snapshot | null>(null);
+	let loading = $state(false);
+	let error = $state('');
+	let selected = $state<Cell | null>(null);
+	let dialog: HTMLDialogElement;
+	let tickets = $state<DurationTicket[]>([]);
+	let next = $state<string | null>(null);
+	let detailLoading = $state(false);
+	let detailError = $state('');
+	let request: AbortController | undefined;
+	let detailRequest: AbortController | undefined;
+
+	function group(id: string, name: string, level?: DurationScopeLevel): Group {
+		return { id, name, level, counts: durationBands.map(() => ({ regular: 0, gamas: 0 })), children: new Map() };
+	}
+
+	function child(parent: Group, id: string, name: string, level: DurationScopeLevel) {
+		const existing = parent.children.get(id);
+		if (existing) return existing;
+		const entry = group(id, name, level);
+		parent.children.set(id, entry);
+		return entry;
+	}
+
+	const totals = $derived.by(() => {
+		const root = group('total', 'Total');
+		for (const row of snapshot?.rows ?? []) {
+			const region = child(root, row.regionId, row.region, 'region');
+			const branch = child(region, row.branchId, row.branch, 'branch');
+			const serviceArea = child(branch, row.serviceAreaId, row.serviceArea, 'service_area');
+			const workzone = child(serviceArea, row.workzoneId, row.workzone, 'workzone');
+			for (const entry of [root, region, branch, serviceArea, workzone]) {
+				const tally = entry.counts[row.band];
+				if (tally) tally[row.gamas ? 'gamas' : 'regular'] += row.count;
+			}
+		}
+		return root;
+	});
+
+	function sum(entry: Group, relation: 'regular' | 'gamas') {
+		return entry.counts.reduce((total, tally) => total + tally[relation], 0);
+	}
+	const bands = $derived(durationBands.map((band, index) => ({ ...band, index })).filter(({ index }) =>
+		index !== 6 || (totals.counts[index]?.regular ?? 0) + (totals.counts[index]?.gamas ?? 0) > 0));
+	const visibleGroups = $derived.by(() => {
+		const rows: { entry: Group; depth: number }[] = [];
+		function append(parent: Group, depth: number) {
+			for (const entry of parent.children.values()) {
+				rows.push({ entry, depth });
+				if (expanded.has(entry.id)) append(entry, depth + 1);
+			}
+		}
+		append(totals, 0);
+		return rows;
+	});
+
+	async function read<T>(path: string, signal: AbortSignal): Promise<T> {
+		const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal });
+		if (!response.ok) throw new Error(String(response.status));
+		return response.json();
+	}
+
+	async function load(newBucket = bucket) {
+		request?.abort();
+		const controller = new AbortController();
+		request = controller;
+		if (bucket !== newBucket) { snapshot = null; expanded.clear(); }
+		bucket = newBucket;
+		loading = true;
+		error = '';
+		try {
+			const data = await read<Snapshot>('/reports/monitoring-durasi?bucket=' + bucket, controller.signal);
+			if (!controller.signal.aborted) snapshot = data;
+		} catch (cause) {
+			if (!controller.signal.aborted) error = cause instanceof Error && cause.message === '403'
+				? 'Anda tidak memiliki akses ke Monitoring Durasi.' : 'Monitoring Durasi belum dapat dimuat.';
+		} finally {
+			if (!controller.signal.aborted) loading = false;
+		}
+	}
+
+	function closeDetail() {
+		detailRequest?.abort();
+		selected = null;
+		detailLoading = false;
+	}
+
+	function openDetail(entry: Group, band?: number, relation?: Cell['relation']) {
+		selected = { id: entry.id, name: entry.name, level: entry.level, band, relation };
+		tickets = [];
+		next = null;
+		dialog.showModal();
+		void loadDetail();
+	}
+
+	async function loadDetail(after?: string) {
+		const cell = selected;
+		if (!snapshot || !cell || detailLoading) return;
+		const controller = new AbortController();
+		detailRequest = controller;
+		detailLoading = true;
+		detailError = '';
+		const params = new URLSearchParams({ bucket, asOf: snapshot.asOf });
+		if (cell.level) { params.set('scopeLevel', cell.level); params.set('scopeId', cell.id); }
+		if (cell.band !== undefined) params.set('band', String(cell.band));
+		if (cell.relation) params.set('relation', cell.relation);
+		if (after) params.set('after', after);
+		try {
+			const data = await read<{ items: DurationTicket[]; next: string | null }>('/reports/monitoring-durasi/tickets?' + params, controller.signal);
+			if (controller.signal.aborted) return;
+			tickets = after ? [...tickets, ...data.items] : data.items;
+			next = data.next;
+		} catch {
+			if (!controller.signal.aborted) detailError = 'Daftar tiket belum dapat dimuat.';
+		} finally {
+			if (!controller.signal.aborted) detailLoading = false;
+		}
+	}
+
+	onMount(() => {
+		void load();
+		return () => { request?.abort(); detailRequest?.abort(); };
+	});
+</script>
+
+<svelte:head><title>Monitoring Durasi · DOMPIS</title></svelte:head>
+
+{#snippet countCell(entry: Group, value: number, band?: number, relation?: Cell['relation'])}
+	<td data-band={band ?? 'total'} class:group-start={relation === 'regular'} class:gamas={relation === 'gamas'}>
+		{#if value > 0}
+			<button class="count" onclick={() => openDetail(entry, band, relation)}
+				aria-label={entry.name + ' · ' + (band === undefined ? 'total' : durationBands[band]?.label) + ' · ' + (relation === 'gamas' ? 'GAMAS' : relation === 'regular' ? 'reguler' : 'semua') + ' · ' + number.format(value) + ' tiket'}>{number.format(value)}</button>
+		{:else}<span class="zero">0</span>{/if}
+	</td>
+{/snippet}
+
+{#snippet cells(entry: Group)}
+	{#each bands as band (band.index)}
+		{@render countCell(entry, entry.counts[band.index]?.regular ?? 0, band.index, 'regular')}
+		{@render countCell(entry, entry.counts[band.index]?.gamas ?? 0, band.index, 'gamas')}
+	{/each}
+	{@render countCell(entry, sum(entry, 'regular'), undefined, 'regular')}
+	{@render countCell(entry, sum(entry, 'gamas'), undefined, 'gamas')}
+	{@render countCell(entry, sum(entry, 'regular') + sum(entry, 'gamas'))}
+{/snippet}
+
+<main class="duration-page">
+	<header>
+		<div><h1>Monitoring Durasi</h1><p>Tiket aktif berdasarkan usia sejak Reported Date.</p></div>
+		<button class="secondary" onclick={() => void load()} disabled={loading}>Muat ulang</button>
+	</header>
+	<nav class="tabs" aria-label="Bucket tiket">
+		{#each durationBuckets as key (key)}
+			<button class:active={bucket === key} aria-pressed={bucket === key} onclick={() => void load(key)}>{labels[key]}</button>
+		{/each}
+	</nav>
+	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if snapshot}
+		<p class="snapshot">Snapshot {date.format(new Date(snapshot.asOf))} WIB</p>
+		<section class="panel" aria-label={'Durasi tiket ' + labels[bucket]} aria-busy={loading}>
+			<div class="table-scroll">
+				<table class="duration-matrix" style:--numeric-columns={bands.length * 2 + 3}>
+					<colgroup><col class="location-column" /></colgroup>
+					{#each bands as band (band.index)}<colgroup span="2"></colgroup>{/each}
+					<colgroup span="3"></colgroup>
+					<thead>
+						<tr><th class="location" scope="col" rowspan="2">Wilayah</th>
+							{#each bands as band (band.index)}<th scope="colgroup" colspan="2" class="band-title group-start" data-band={band.index}>{band.label}</th>{/each}
+							<th scope="colgroup" colspan="3" class="band-title group-start" data-band="total">Total</th>
+						</tr>
+						<tr>
+							{#each bands as band (band.index)}
+								<th scope="col" class="group-start" data-band={band.index}>R</th><th scope="col" class="gamas" data-band={band.index}>G</th>
+							{/each}
+							<th scope="col" class="group-start" data-band="total">R</th><th scope="col" class="gamas" data-band="total">G</th><th scope="col" data-band="total">Σ</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each visibleGroups as { entry, depth } (entry.id)}
+							<tr class:region={depth === 0}>
+								<th class="location" scope="row" style:--depth={depth}>
+									{#if entry.children.size}
+										<button class="expand" aria-expanded={expanded.has(entry.id)} onclick={() => expanded.has(entry.id) ? expanded.delete(entry.id) : expanded.add(entry.id)}>
+											<span aria-hidden="true">{expanded.has(entry.id) ? '▾' : '▸'}</span><span class="location-name">{entry.name}</span>
+										</button>
+									{:else}
+										<span class="leaf">{entry.name}</span>
+									{/if}
+								</th>
+								{@render cells(entry)}
+							</tr>
+						{:else}<tr><td class="empty" colspan={bands.length * 2 + 4}>Tidak ada tiket aktif dalam cakupan Anda.</td></tr>{/each}
+					</tbody>
+					<tfoot><tr><th class="location" scope="row">Total</th>{@render cells(totals)}</tr></tfoot>
+				</table>
+			</div>
+		</section>
+		<p class="legend">R = reguler · G = terdampak GAMAS berdasarkan referensi induk yang valid · Σ = R + G</p>
+	{:else if loading}<p role="status">Memuat data Monitoring Durasi…</p>{/if}
+
+	<dialog bind:this={dialog} onclose={closeDetail} aria-labelledby="duration-detail-heading">
+		<header>
+			<div><h2 id="duration-detail-heading">{selected?.name ?? 'Daftar tiket'}</h2>
+				{#if selected}<p>{labels[bucket]} · {selected.band === undefined ? 'Semua durasi' : durationBands[selected.band]?.label}{selected.relation ? selected.relation === 'gamas' ? ' · Terdampak GAMAS' : ' · Reguler' : ''}</p>{/if}
+			</div>
+			<button class="secondary" onclick={() => dialog.close()}>Tutup</button>
+		</header>
+		{#if detailError}<p class="error" role="alert">{detailError}</p>{/if}
+		{#if tickets.length}
+			<div class="table-scroll"><table>
+				<thead><tr><th scope="col">Incident</th><th scope="col">Status</th><th scope="col">Workzone</th><th scope="col">Reported Date</th></tr></thead>
+				<tbody>{#each tickets as ticket (ticket.id)}
+					<tr><td>{ticket.incident}</td><td>{ticket.status}</td><td>{ticket.workzone}</td><td>{ticket.reportedAt ? date.format(new Date(ticket.reportedAt)) + ' WIB' : '—'}</td></tr>
+				{/each}</tbody>
+			</table></div>
+		{:else if !detailLoading && !detailError}<p>Daftar tiket aktif sudah berubah atau kosong.</p>{/if}
+		{#if detailLoading}<p role="status">Memuat tiket…</p>
+		{:else if next || detailError}<button class="secondary more" onclick={() => void loadDetail(next ?? undefined)}>{detailError ? 'Coba lagi' : 'Muat berikutnya'}</button>{/if}
+	</dialog>
+</main>
+
+<style>
+	.duration-page { max-width: 1500px; margin: 0 auto; padding: clamp(16px, 3vw, 40px); }
+	header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+	h1 { margin: 0; font-size: clamp(24px, 3vw, 34px); }
+	h2 { margin: 0; font-size: 18px; }
+	p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+	button { color: inherit; cursor: pointer; }
+	button:disabled { opacity: .55; cursor: wait; }
+	button:focus-visible, .table-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+	.secondary { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-height: 40px; white-space: nowrap; }
+	.tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--line); margin-top: 18px; }
+	.tabs button { padding: 10px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); }
+	.tabs .active { border-bottom-color: var(--primary); color: var(--text); font-weight: 650; }
+	.snapshot { margin: 12px 0; }
+	.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+	.table-scroll { max-width: 100%; overflow: auto; }
+	table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+	.duration-matrix {
+		--location-width: clamp(10rem, 18vw, 15rem);
+		table-layout: fixed;
+		min-width: calc(var(--location-width) + var(--numeric-columns) * 3.75rem);
+	}
+	.location-column { width: var(--location-width); }
+	.duration-matrix [data-band] { padding-inline: 5px; }
+	th, td { padding: 7px 8px; text-align: center; white-space: nowrap; border-bottom: 1px solid var(--line); }
+	thead th, tfoot th, tfoot td { background: var(--raised); font-weight: 700; }
+	.location { position: sticky; left: 0; min-width: 155px; z-index: 1; text-align: left; padding-left: calc(10px + var(--depth, 0) * 12px); }
+	tbody .location { background: var(--surface); }
+	.region td, tbody .region .location { background: var(--raised); font-weight: 700; }
+	[data-band="0"] { --band-color: #187348; }
+	[data-band="1"] { --band-color: #edaa39; --band-heading-text: #251702; }
+	[data-band="2"] { --band-color: #bb3c37; }
+	[data-band="3"] { --band-color: #496c6b; }
+	[data-band="4"] { --band-color: #385475; }
+	[data-band="5"] { --band-color: #4a3868; }
+	[data-band="6"] { --band-color: #58636d; }
+	[data-band="total"] { --band-color: #55657d; }
+	.panel [data-band] {
+		--band-base: var(--surface);
+		--band-weight: 9%;
+		background: color-mix(in srgb, var(--band-color) var(--band-weight), var(--band-base));
+		border-inline-start: 1px solid var(--line);
+	}
+	.panel thead [data-band], .panel tfoot [data-band], .panel .region [data-band] { --band-base: var(--raised); }
+	.panel .gamas { --band-weight: 19%; }
+	.panel .group-start { border-inline-start: 2px solid color-mix(in srgb, var(--line) 75%, var(--muted)); }
+	.panel thead .band-title { background: var(--band-color); color: var(--band-heading-text, #fff); white-space: normal; }
+	.expand, .count { background: transparent; border: 0; font: inherit; min-height: 32px; }
+	.expand { display: inline-flex; gap: 6px; max-width: 100%; text-align: left; }
+	.location-name, .leaf { white-space: normal; overflow-wrap: anywhere; }
+	.location-name { min-width: 0; }
+	.leaf { display: block; padding-left: 17px; font-weight: 500; }
+	.count { min-width: 35px; padding-inline: 2px; font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 3px; }
+	.zero { color: var(--muted); }
+	.empty { text-align: left; }
+	.legend { margin-top: 12px; }
+	.error { color: var(--danger-text); }
+	dialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
+	dialog::backdrop { background: #0009; }
+	dialog .table-scroll, .more { margin-top: 12px; }
+	dialog td, dialog th { text-align: left; }
+</style>
