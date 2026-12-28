@@ -1,5 +1,5 @@
 import { SQL, type TransactionSQL } from 'bun';
-import { gamasTicketTypes, isGamasTicketType, OPERATIONAL_BUCKET_RULE_VERSION } from '../packages/contracts/src/operational-bucket';
+import { gamasTicketTypes, isGamasTicketType, GAMAS_OPERATIONAL_BUCKET_RULE_VERSION } from '../packages/contracts/src/operational-bucket';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const scanPageSize = 2000;
@@ -109,8 +109,8 @@ async function applyBatch(tx: TransactionSQL, runId: string, limit: number) {
 		(run_id,ticket_id,previous_bucket,previous_rule_version,applied_version,applied_rule_version)
 		SELECT ${runId}::uuid,id,operational_bucket,rule_version,version+1,
 			CASE WHEN rule_version ~ 'operational-bucket-v[0-9]+'
-				THEN regexp_replace(rule_version,'operational-bucket-v[0-9]+',${OPERATIONAL_BUCKET_RULE_VERSION},'g')
-				ELSE rule_version || '+' || ${OPERATIONAL_BUCKET_RULE_VERSION} END
+				THEN regexp_replace(rule_version,'operational-bucket-v[0-9]+',${GAMAS_OPERATIONAL_BUCKET_RULE_VERSION},'g')
+				ELSE rule_version || '+' || ${GAMAS_OPERATIONAL_BUCKET_RULE_VERSION} END
 		FROM public.tickets WHERE id=ANY(${eligibleIds}::uuid[])`;
 	const changed = await tx`UPDATE public.tickets t
 		SET operational_bucket='gamas',rule_version=j.applied_rule_version,version=j.applied_version,updated_at=transaction_timestamp()

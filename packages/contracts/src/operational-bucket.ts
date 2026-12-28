@@ -1,4 +1,6 @@
-export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v6';
+export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v8';
+export const GAMAS_OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v6';
+const ADDITIONAL_CHANNEL_RULE_VERSION = 'operational-bucket-v7';
 
 export const gamasTicketTypes = ['GAMAS', 'GAMAS FEEDER', 'GAMAS GPON', 'GAMAS DISTRIBUSI', 'GAMAS ODP'] as const;
 const gamasSubtypeSet = new Set<string>(gamasTicketTypes);
@@ -28,7 +30,7 @@ export interface OperationalBucketFacts {
 
 const customerTicketTypes = new Set([
 	'REGULER', 'DATIN', 'NON DATIN', 'TSEL', 'VPN IP', 'CCAN', 'REGULAR', 'DWDM',
-	'DIGITAL_SPBU', 'DIGITAL SPBU', 'ASTINET', 'METRO-E', 'INDIBIZ', 'WIFI-ID'
+	'DIGITAL_SPBU', 'DIGITAL SPBU', 'ASTINET', 'METRO-E', 'INDIBIZ', 'WIFI-ID', 'TOP OLO'
 ]);
 
 const nonTechnicalTicketTypes = new Set([
@@ -37,6 +39,24 @@ const nonTechnicalTicketTypes = new Set([
 
 function normalizeBucketToken(value: string | null | undefined): string {
 	return value?.trim().toUpperCase() ?? '';
+}
+
+function isSqmType(ticketType: string): boolean {
+	return ticketType === 'SQM' || ticketType === 'SQM-CCAN';
+}
+
+function isAdditionalUnspecMatch(ticketType: string, channel: string | undefined): boolean {
+	return ticketType === 'UNSPEC B2B' && channel === '50';
+}
+
+export function operationalBucketRuleVersion(bucket: OperationalBucket, typeOne: string | null, channel: string | null): string {
+	const type = normalizeBucketToken(typeOne);
+	const channelCode = channel?.trim();
+	if (bucket === 'gamas') return GAMAS_OPERATIONAL_BUCKET_RULE_VERSION;
+	if (bucket === 'kpi_customer' && type === 'TOP OLO') return OPERATIONAL_BUCKET_RULE_VERSION;
+	if ((bucket === 'non_kpi_unspec' && isAdditionalUnspecMatch(type, channelCode)) ||
+		(bucket === 'kpi_proactive' && channelCode === '36' && isSqmType(type))) return ADDITIONAL_CHANNEL_RULE_VERSION;
+	return 'operational-bucket-v5';
 }
 
 export function isGamasTicketType(ticketTypeOne: string | null | undefined, ticketTypeTwo: string | null | undefined): boolean {
@@ -60,7 +80,7 @@ export function classifyOperationalBucket(facts: OperationalBucketFacts): Operat
 	const customerSource = sourceTicket === 'CUSTOMER';
 	const proactiveSource = sourceTicket === 'PROACTIVE';
 	const technical = classificationFlag === 'TECHNICAL';
-	const technicalSqm = proactiveSource && technical && (ticketType === 'SQM' || ticketType === 'SQM-CCAN');
+	const technicalSqm = proactiveSource && technical && isSqmType(ticketType);
 	const matches = new Set<MatchedOperationalBucket>();
 	if (ticketType === 'PREMAN' && ticketTypeTwo === 'PREMAN') matches.add('kpi_proactive');
 
@@ -68,9 +88,10 @@ export function classifyOperationalBucket(facts: OperationalBucketFacts): Operat
 	if ((customerSource || proactiveSource) &&
 		(classificationFlag === 'NONTECHNICAL' || classificationFlag === 'NON TECHNICAL' ||
 			classificationFlag === 'BILLING' || nonTechnicalTicketTypes.has(ticketType))) matches.add('non_technical');
-	if (proactiveSource && technical && channel === '28' &&
-		(ticketType === 'UNSPEC' || ticketType === 'UNSPEC B2B')) matches.add('non_kpi_unspec');
-	if (technicalSqm && (channel === '28' || channel === '50' || channel === '83')) matches.add('kpi_proactive');
+	if (proactiveSource && technical && ((channel === '28' &&
+		(ticketType === 'UNSPEC' || ticketType === 'UNSPEC B2B')) ||
+		isAdditionalUnspecMatch(ticketType, channel))) matches.add('non_kpi_unspec');
+	if (technicalSqm && (channel === '28' || channel === '36' || channel === '50' || channel === '83')) matches.add('kpi_proactive');
 	if (customerSource && technical && customerTicketTypes.has(ticketType)) matches.add('kpi_customer');
 
 	return resolveOperationalBucket(matches);

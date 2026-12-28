@@ -7779,3 +7779,48 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Terapkan lebar seragam untuk setiap kolom angka termasuk R, G, dan Σ pada matriks. Kolom Wilayah memiliki lebar responsif sendiri dan nama panjang dapat membungkus. Matriks tetap bergulir horizontal pada layar sempit.
 - Build web, typecheck web, dan diff check lulus. Chrome simulasi mengukur 15 subkolom dengan selisih lebar di bawah satu piksel pada desktop dan lebar 390 piksel, serta memverifikasi warna, garis, dan drilldown Workzone. Peringatan CSS lama pada halaman login masih tercatat.
+
+## 2026-12-28 — Audit tiket dengan bucket unknown
+
+- Audit read-only pada PostgreSQL dompis_v3 lokal menemukan 25.993 tiket Open dengan bucket unknown. Sebanyak 25.433 berorigin legacy dan 560 berorigin NOSSA. Impor legacy mengklasifikasikan bucket dengan classification_flag langsung. Klasifikasi NOSSA saat ini membaca kategori eksplisit pada segmen kedua Symptom ketika flag kosong.
+- Simulasi classifier saat ini menggunakan Jenis Tiket 1 dan 2 yang sudah tersimpan. Dari 25.993 tiket Open, 20.088 memenuhi aturan yang ada, termasuk 19.485 yang hanya menjadi terklasifikasi setelah fallback Symptom. Hasil kandidat terdiri dari 9.241 Unspec, 7.052 Proactive, 3.580 Customer, 208 GAMAS, dan 7 SQM Update. Sebanyak 5.905 tetap unknown, termasuk 3.647 UNSPEC B2B channel 50 dan 1.136 SQM channel 36 dalam kombinasi PROACTIVE dan TECHNICAL. Populasi Closed memiliki 534.144 unknown, dengan 387.534 calon reklasifikasi dan 146.610 tetap unknown.
+- Skrip backfill operasional existing hanya menangani populasi Proactive teknis channel 28. Audit tidak menghitung ulang Jenis Tiket dari katalog, mengubah data, atau mengakses produksi. Angka lokal bukan estimasi jumlah produksi. Bila dilanjutkan, lakukan preview terpisah untuk Open dan Closed karena perubahan bucket Closed dapat mengubah KPI historis.
+- Verifikasi classifier lulus 47 tes melalui `bun test packages/contracts/src/operational-bucket.test.ts packages/contracts/src/nossa-ticket-derived.test.ts`.
+
+## 2026-12-28 — Rinci penyebab tiket bucket unknown yang tersisa
+
+- Audit read-only dompis_v3 lokal merekonsiliasi 5.905 tiket Open yang tetap unknown setelah evaluasi aturan dengan jenis tersimpan. Sebanyak 3.660 PROACTIVE teknis UNSPEC B2B berada di channel 50 (3.647 legacy dan 13 NOSSA). Sebanyak 1.264 PROACTIVE teknis SQM/SQM-CCAN berada di channel 36 (1.147 SQM dan 117 SQM-CCAN). Dua perluasan yang hanya mencakup kombinasi ini akan mencakup 4.924 tiket Open menurut simulasi, dengan 981 tiket Open masih memerlukan penanganan.
+- Dari sisa 981, 508 tidak memiliki kategori teknis yang dikenali (507 segmen kategori Symptom kosong dan 1 label tidak dikenali), 411 memiliki Source kosong dari legacy, dan 62 tidak cocok dengan kombinasi lainnya. Termasuk di kelompok kecil ada 22 Customer teknis TOP OLO dan 33 Proactive teknis TSEL.
+- Hitung ulang Jenis Tiket 1 dan 2 dengan katalog lokal 135 baris pada semua 5.905 tiket Open residual menghasilkan nol tambahan yang memenuhi aturan bucket. Dari 146.610 Closed residual, 132.270 memiliki Source kosong dari legacy. Tidak ada perubahan data, aturan, atau konfigurasi. Audit tidak menguji endpoint NOSSA langsung maupun database produksi.
+- Kebijakan yang perlu diputuskan adalah UNSPEC B2B teknis pada channel 50 sebagai Unspec dan SQM/SQM-CCAN teknis pada channel 36 sebagai Proactive. Source dan kategori teknis yang hilang memerlukan observasi sumber atau keputusan bisnis yang eksplisit.
+
+## 2026-12-28 — Implementasi aturan bucket v7 dan verifikasi sisa tiket Open
+
+- Setelah persetujuan pemilik, sumber PROACTIVE dengan kategori TECHNICAL dan jenis utama UNSPEC B2B channel 50 masuk Unspec. SQM/SQM-CCAN channel 36 dengan sumber dan kategori yang sama masuk Proactive. Versi v7 hanya dipakai untuk hasil bucket dari dua kombinasi baru. Skrip backfill GAMAS tetap memakai versi v6.
+- Simulasi classifier v7 di PostgreSQL lokal menyisakan 981 dari 5.905 tiket Open residual. Ada 508 kekurangan kategori teknis, 411 kekurangan Source, dan 62 kombinasi yang belum dicakup. Perhitungan ulang jenis berbasis katalog lokal tidak memberi hasil tambahan. Prioritaskan verifikasi upstream untuk 919 tiket yang kekurangan fakta. Tinjau 62 tiket per kelompok sebelum mengubah aturan lagi.
+- Seluruh 56 tes classifier dan derivasi lulus, begitu juga typecheck. Tidak ada migrasi, perubahan data, penarikan upstream, atau backfill produksi.
+
+## 2026-12-28 — Verifikasi aturan TOP OLO
+
+- Implementasi mengenali segmen DWS sebagai jenis TOP OLO. ADR-075 dan matriks TTR mencatat ketentuan B2B 4 jam tanpa referensi GAMAS dan 7 jam jika terisi. Pemetaan detail Rekap untuk Customer B2B hanya memberi label tampilan. Daftar jenis yang diizinkan masuk bucket Customer masih mengecualikan TOP OLO.
+- Agregat lokal read-only untuk sumber CUSTOMER dan jenis utama TOP OLO menemukan 22 tiket Open legacy DWS channel 27 dengan kategori TECHNICAL, serta satu tiket Open NOSSA DWS tanpa kategori TECHNICAL. Ada 1.482 tiket Closed dengan kategori TECHNICAL di antara 1.490 TOP OLO bersumber CUSTOMER. Semua kelompok ini masih berbucket unknown. Audit tidak mengubah aturan atau data.
+
+## 2026-12-28 — Aturan bucket Customer teknis TOP OLO
+
+- Atas persetujuan pemilik, bucket `kpi_customer` kini mencakup jenis utama TOP OLO jika `source_ticket=CUSTOMER` dan kategori `TECHNICAL`. Channel tidak membatasi aturan. Prioritas GAMAS, obsolete, SQM Update, dan Non Technical tetap lebih tinggi. Aturan bucket untuk hasil baru memakai `operational-bucket-v8`; cohort channel 36/50 tetap memakai v7, GAMAS v6, dan cohort lain yang tidak berubah tetap v5.
+- Data audit lokal yang mendasari aturan: 22 tiket Open dan 1.482 tiket Closed Customer TOP OLO teknis. Ini bukan jumlah produksi.
+- Ditambahkan tes langsung classifier untuk sumber, kategori, channel, precedence, serta tes derive NOSSA dari segmen DWS menjadi TOP OLO. Perlu backfill/reklasifikasi terpisah untuk tiket legacy tersimpan; implementasi ini tidak mengubah data historis atau database.
+- Verifikasi dijalankan setelah perubahan: tes classifier dan derive NOSSA, typecheck, serta diff check. Catat hasil aktual pada laporan akhir.
+
+## 2026-12-28 — Backfill TOP OLO berbatas
+
+- Skrip `scripts/backfill-operational-buckets.ts` kini menerima cohort terpisah `--cohort=top-olo`. Preview dan apply hanya menyasar baris bucket unknown dengan source CUSTOMER, type 1 TOP OLO, dan kategori hasil resolver TECHNICAL. Channel tidak dipakai. Default tanpa parameter cohort tetap perilaku channel 28 lama.
+- Apply memerlukan koneksi Unix socket lokal ke database `dompis_v3`, advisory lock writer, konfirmasi interaktif setelah preview agregat, batch terbatas, optimistic version check, jurnal rollback privat, versi bucket v8, dan update `sync_revision`. Tidak menyimpan daftar incident atau payload ke output/jurnal.
+- Belum menjalankan preview atau apply produksi. Sebelum production apply, deploy shared classifier v8, jalankan preview pada DB CT, periksa jumlah/transition per lifecycle, verifikasi backup, lalu jalankan `run-all --cohort=top-olo` pada maintenance window. Apply dapat memengaruhi dashboard/report karena mengubah membership bucket dan versi row; rollback memakai direktori jurnal yang tercetak saat apply.
+
+## 2026-12-28 — Backfill semua bucket unknown dengan classifier deterministik
+
+- Ditambahkan cohort `all-unknown` serta pilihan staged `all-unknown-open` dan `all-unknown-closed`. Skrip menerapkan shared classifier hanya ketika hasilnya bukan unknown, mempertahankan baris yang faktanya belum cukup, dan menggunakan rule version spesifik hasil classifier. Cohort besar menggunakan advisory transaction lock per batch (lock timeout 3 detik) sehingga writer dapat berjalan di sela transaksi.
+- Read-only preview lokal `dompis_v3` menemukan 560.144 baris unknown, 421.652 deterministically classifiable, dan 138.492 tetap unknown. Prediksi perubahan: Closed 396.616, Open 25.034, lifecycle unknown 2. Target bucket: Gamas 14.815, Customer 206.628, Proactive 152.945, Unspec 47.034, SQM Update 230. Preview tidak melakukan write. Angka ini khusus snapshot lokal, bukan produksi.
+- Backfill all-unknown akan mengubah membership report historis dalam skala besar. Sebelum produksi, lakukan preview terpisah Open/Closed, validasi output dengan pemilik data, siapkan backup, jalankan per tahap pada waktu rendah, dan pantau transaksi, WAL, rollup serta polling. Belum ada produksi apply.
+- Verifikasi kode yang dijalankan: 62 test classifier/derive lulus, full typecheck lulus, skrip berhasil dikompilasi untuk Bun, invalid cohort ditolak, dan diff check lulus. Typecheck melaporkan satu peringatan CSS lama pada `apps/web/src/routes/+page.svelte`.

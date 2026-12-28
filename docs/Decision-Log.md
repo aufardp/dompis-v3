@@ -1034,3 +1034,19 @@ Weekly and incident review retries now persist an attempt count and retry deadli
 - Limits: GAUL is displayed as a raw detail value only and does not participate in any KPI or classification. SN ONT, ONT type, RX Power, and LAPUL are not present in the verified V3 source mapping, so the UI shows unavailable values. Older tickets remain NULL until a later accepted NOSSA observation; no mass backfill is part of this change.
 - Privacy: summary, symptom, worklog, solution text, impacted site, and diagnostic fields may contain operational identifiers or incidental personal data. This exact-ticket detail exception is owner-requested; keep it out of ordinary lists, exports, reports, SSE, logs, and telemetry.
 - Rollback: remove the detail API/UI and projection/writer mapping; revoke the narrow column grants and drop `display_details` only in a separately reviewed migration after confirming no retained consumers.
+
+## ADR-112 — Unspec B2B teknis channel 50 dan SQM teknis channel 36 (2026-12-28 WIB)
+
+- Persetujuan pemilik 2026-12-28 menambahkan dua kombinasi sumber PROACTIVE dan kategori TECHNICAL. Jenis utama UNSPEC B2B dengan channel 50 masuk Unspec. Jenis utama SQM atau SQM-CCAN dengan channel 36 masuk Proactive.
+- Kombinasi baru menggunakan versi bucket `operational-bucket-v7`. Versi untuk tiket yang tidak terdampak tetap dipertahankan oleh derive NOSSA. Prioritas bucket lain tetap berlaku.
+- Perubahan berlaku ketika worker mengklasifikasikan observasi NOSSA. Audit dan implementasi ini tidak menulis ulang histori, menghubungi NOSSA, atau menjalankan backfill. Simulasi lokal mencakup 4.924 dari 5.905 tiket Open yang tersisa setelah penerapan aturan sebelumnya.
+
+## ADR-113 — Customer teknis TOP OLO (2026-12-28 WIB)
+
+- Status: disetujui pemilik pada 2026-12-28 setelah audit kelompok tiket `unknown`.
+- Keputusan: tiket masuk bucket `kpi_customer` apabila sumbernya `CUSTOMER`, kategorinya `TECHNICAL`, dan jenis utama yang telah ditentukan adalah `TOP OLO`. Aturan tidak bergantung pada channel. Syarat kategori dan sumber tetap wajib; jenis TOP OLO dari sumber atau kategori lain tidak otomatis menjadi Customer.
+- Prioritas: precedence bucket existing tetap berlaku, termasuk GAMAS, obsolete, SQM Update, dan Non Technical.
+- Versi: cohort TOP OLO baru memakai `operational-bucket-v8`. Versi v7 untuk cohort channel 50/36 dan v6 untuk GAMAS tetap dipertahankan.
+- Dampak audit lokal: 22 tiket Open dan 1.482 tiket Closed bersumber CUSTOMER dengan kategori TECHNICAL sebelumnya terhitung unknown. Angka tersebut berasal dari snapshot lokal pada audit dan bukan estimasi produksi.
+- Rollout data: perubahan classifier berlaku saat observasi masuk melalui jalur NOSSA. Tidak ada backfill atau perubahan database historis dalam implementasi ini. Rekonsiliasi/backfill tersendiri diperlukan untuk memperbarui tiket legacy yang sudah tersimpan.
+- Validasi: fixture classifier dan derivasi NOSSA memastikan batas sumber/kategori, channel bebas, precedence, serta versi aturan. Tidak ada request ke upstream.

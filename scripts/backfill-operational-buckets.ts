@@ -7,12 +7,15 @@ import {
 	classifyOperationalBucket, resolveNossaClassificationCategory,
 	type OperationalBucket
 } from '../packages/contracts/src';
+import { operationalBucketRuleVersion } from '../packages/contracts/src/operational-bucket';
 
 type Mode = 'preview' | 'run-all' | 'rollback';
+type Cohort = 'channel-28' | 'top-olo' | 'all-unknown' | 'all-unknown-open' | 'all-unknown-closed';
 type DatabaseTarget = { host: string; socket: string; database: string; port: number };
 type TicketRow = {
 	id: string;
 	version: string;
+	lifecycle: 'open' | 'closed';
 	rule_version: string;
 	operational_bucket: string;
 	source_ticket: string | null;
@@ -35,29 +38,40 @@ type JournalRow = {
 type Journal = { format: 'operational-bucket-backfill-v1'; target: DatabaseTarget; rows: JournalRow[] };
 type Preview = {
 	mode: 'preview';
+	cohort: Cohort;
 	database: string;
 	candidateTickets: number;
 	actionableTickets: number;
 	skippedByPrecedence: number;
+	remainsUnknown: number;
 	wouldChangeBucket: number;
 	wouldUpdateRuleVersionOnly: number;
 	wouldUpdateTotal: number;
 	transitions: Record<string, number>;
+	lifecycleTransitions: Record<string, number>;
 	highWaterId: string | null;
 };
 
 const defaultBatchSize = 1000;
 const maximumBatchSize = 2500;
 const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v5';
-const scanSql = `SELECT t.id::text, t.version::text, t.rule_version, t.operational_bucket,
+const scanSelectSql = `SELECT t.id::text, t.version::text, t.lifecycle, t.rule_version, t.operational_bucket,
 	t.source_ticket, t.channel, t.classification_flag, t.classification_path,
 	t.jenis_tiket_1, t.jenis_tiket_2, t.sqm_update_reason, t.symptom
 	FROM public.tickets t
 	WHERE ($1::uuid IS NULL OR t.id > $1::uuid) AND t.id <= $2::uuid
-	AND upper(btrim(coalesce(t.source_ticket, ''))) = 'PROACTIVE'
-	AND btrim(coalesce(t.channel, '')) = '28'
-	AND upper(btrim(coalesce(t.jenis_tiket_1, ''))) IN ('SQM', 'SQM-CCAN', 'UNSPEC', 'UNSPEC B2B')
-	ORDER BY t.id LIMIT $3`;
+	AND `;
+const cohortPredicates: Record<Cohort, string> = {
+	'channel-28': `upper(btrim(coalesce(t.source_ticket, ''))) = 'PROACTIVE'
+		AND btrim(coalesce(t.channel, '')) = '28'
+		AND upper(btrim(coalesce(t.jenis_tiket_1, ''))) IN ('SQM', 'SQM-CCAN', 'UNSPEC', 'UNSPEC B2B')`,
+	'top-olo': `t.operational_bucket = 'unknown'
+		AND upper(btrim(coalesce(t.source_ticket, ''))) = 'CUSTOMER'
+		AND upper(btrim(coalesce(t.jenis_tiket_1, ''))) = 'TOP OLO'`,
+	'all-unknown': `t.operational_bucket = 'unknown'`,
+	'all-unknown-open': `t.operational_bucket = 'unknown' AND t.lifecycle = 'open'`,
+	'all-unknown-closed': `t.operational_bucket = 'unknown' AND t.lifecycle = 'closed'`
+};
 const updateInputSql = `jsonb_to_recordset($1::jsonb) AS j(
 	id uuid, version bigint, previous_bucket text, previous_rule_version text,
 	applied_bucket text, applied_rule_version text)`;
@@ -67,16 +81,18 @@ function parseOptions(args: readonly string[]) {
 	if (mode !== 'preview' && mode !== 'run-all' && mode !== 'rollback') throw new Error('invalid_mode');
 	const entries = new Map<string, string>();
 	for (const arg of args.slice(1)) {
-		const match = /^--(limit|journal-directory)=(.+)$/.exec(arg);
+		const match = /^--(limit|journal-directory|cohort)=(.+)$/.exec(arg);
 		if (!match || entries.has(match[1]!)) throw new Error('invalid_argument');
 		entries.set(match[1]!, match[2]!);
 	}
 	const limit = Number(entries.get('limit') ?? defaultBatchSize);
 	const journalDirectory = entries.get('journal-directory');
+	const cohort = entries.get('cohort') ?? 'channel-28';
+	if (!Object.hasOwn(cohortPredicates, cohort)) throw new Error('invalid_cohort');
 	if (!Number.isSafeInteger(limit) || limit < 1 || limit > maximumBatchSize ||
-		(mode !== 'rollback' && journalDirectory !== undefined) ||
+		(mode !== 'rollback' && journalDirectory !== undefined) || (mode === 'rollback' && entries.has('cohort')) ||
 		(mode === 'rollback' && (!journalDirectory || entries.has('limit')))) throw new Error('invalid_options');
-	return { mode, limit, journalDirectory } as const;
+	return { mode, limit, journalDirectory, cohort } as const;
 }
 
 function isOperationalBucket(value: unknown): value is OperationalBucket {
@@ -84,7 +100,22 @@ function isOperationalBucket(value: unknown): value is OperationalBucket {
 		value === 'non_technical' || value === 'sqm_update' || value === 'obsolete' || value === 'unknown' || value === 'gamas';
 }
 
-function nextRuleVersion(current: string, bucketChanged: boolean): string {
+function isAllUnknownCohort(cohort: Cohort): boolean {
+	return cohort === 'all-unknown' || cohort === 'all-unknown-open' || cohort === 'all-unknown-closed';
+}
+
+function nextRuleVersion(current: string, bucketChanged: boolean, cohort: Cohort, bucket: OperationalBucket, typeOne: string | null, channel: string | null): string {
+	if (isAllUnknownCohort(cohort)) {
+		const ruleVersion = operationalBucketRuleVersion(bucket, typeOne, channel);
+		if (current.includes(`${ruleVersion}-backfill`)) return current;
+		if (/operational-bucket-v\d+/.test(current)) return current.replace(/operational-bucket-v\d+/g, ruleVersion);
+		return bucketChanged ? `${current}+${ruleVersion}-backfill` : current;
+	}
+	if (cohort === 'top-olo') {
+		if (current.includes('operational-bucket-v8-backfill')) return current;
+		if (/operational-bucket-v\d+/.test(current)) return current.replace(/operational-bucket-v\d+/g, 'operational-bucket-v8');
+		return bucketChanged ? `${current}+operational-bucket-v8-backfill` : current;
+	}
 	if (current.includes(`${OPERATIONAL_BUCKET_RULE_VERSION}-backfill`)) return current;
 	if (/operational-bucket-v\d+/.test(current)) {
 		return current.replace(/operational-bucket-v\d+/g, OPERATIONAL_BUCKET_RULE_VERSION);
@@ -92,7 +123,7 @@ function nextRuleVersion(current: string, bucketChanged: boolean): string {
 	return bucketChanged ? `${current}+${OPERATIONAL_BUCKET_RULE_VERSION}-backfill` : current;
 }
 
-function project(row: TicketRow): { bucket: OperationalBucket; ruleVersion: string } {
+function project(row: TicketRow): { bucket: OperationalBucket } {
 	if (!isOperationalBucket(row.operational_bucket) || typeof row.rule_version !== 'string' ||
 		typeof row.id !== 'string' || !/^\d+$/.test(row.version)) throw new Error('ticket_row_invalid');
 	const bucket = classifyOperationalBucket({
@@ -104,16 +135,23 @@ function project(row: TicketRow): { bucket: OperationalBucket; ruleVersion: stri
 		ticketTypeTwo: row.jenis_tiket_2,
 		sqmUpdateReason: row.sqm_update_reason
 	});
-	return { bucket, ruleVersion: nextRuleVersion(row.rule_version, bucket !== row.operational_bucket) };
+	return { bucket };
 }
 
-function isChannel28Target(row: TicketRow): boolean {
-	return row.source_ticket?.trim().toUpperCase() === 'PROACTIVE' && row.channel?.trim() === '28' &&
-		['SQM', 'SQM-CCAN', 'UNSPEC', 'UNSPEC B2B'].includes(row.jenis_tiket_1?.trim().toUpperCase() ?? '') &&
-		resolveNossaClassificationCategory(row.classification_flag, row.symptom) === 'TECHNICAL';
+function isCohortTarget(row: TicketRow, cohort: Cohort): boolean {
+	const source = row.source_ticket?.trim().toUpperCase();
+	const typeOne = row.jenis_tiket_1?.trim().toUpperCase();
+	const technical = resolveNossaClassificationCategory(row.classification_flag, row.symptom) === 'TECHNICAL';
+	if (isAllUnknownCohort(cohort)) return row.operational_bucket === 'unknown' &&
+		(cohort === 'all-unknown' || (cohort === 'all-unknown-open' && row.lifecycle === 'open') ||
+			(cohort === 'all-unknown-closed' && row.lifecycle === 'closed'));
+	if (cohort === 'top-olo') return row.operational_bucket === 'unknown' && source === 'CUSTOMER' && typeOne === 'TOP OLO' && technical;
+	return source === 'PROACTIVE' && row.channel?.trim() === '28' &&
+		['SQM', 'SQM-CCAN', 'UNSPEC', 'UNSPEC B2B'].includes(typeOne ?? '') && technical;
 }
 
-function expectedChannel28Bucket(row: TicketRow): OperationalBucket {
+function expectedCohortBucket(row: TicketRow, cohort: Cohort): OperationalBucket {
+	if (cohort === 'top-olo') return 'kpi_customer';
 	const typeOne = row.jenis_tiket_1?.trim().toUpperCase();
 	return typeOne === 'SQM' || typeOne === 'SQM-CCAN' ? 'kpi_proactive' : 'non_kpi_unspec';
 }
@@ -165,12 +203,13 @@ async function confirm(question: string): Promise<boolean> {
 	}
 }
 
-async function readPage(tx: SQL, cursor: string | null, highWaterId: string, limit: number, lockRows: boolean): Promise<TicketRow[]> {
+async function readPage(tx: SQL, cohort: Cohort, cursor: string | null, highWaterId: string, limit: number, lockRows: boolean): Promise<TicketRow[]> {
+	const scanSql = `${scanSelectSql}${cohortPredicates[cohort]} ORDER BY t.id LIMIT $3`;
 	const query = lockRows ? `${scanSql} FOR UPDATE OF t` : scanSql;
 	return await tx.unsafe<TicketRow[]>(query, [cursor, highWaterId, limit]);
 }
 
-async function createPreview(database: SQL, target: Omit<DatabaseTarget, 'port'>, limit: number): Promise<Preview> {
+async function createPreview(database: SQL, target: Omit<DatabaseTarget, 'port'>, cohort: Cohort, limit: number): Promise<Preview> {
 	return await database.begin(async (tx) => {
 		await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
 		await tx`SET LOCAL lock_timeout = '2s'`;
@@ -181,44 +220,54 @@ async function createPreview(database: SQL, target: Omit<DatabaseTarget, 'port'>
 		const [maximum] = await tx`SELECT id::text AS high_water_id FROM public.tickets ORDER BY id DESC LIMIT 1`;
 		const highWaterId = typeof maximum?.high_water_id === 'string' ? maximum.high_water_id : null;
 		if (!highWaterId) return {
-			mode: 'preview', database: target.database, candidateTickets: 0, actionableTickets: 0,
-			skippedByPrecedence: 0, wouldChangeBucket: 0,
-			wouldUpdateRuleVersionOnly: 0, wouldUpdateTotal: 0, transitions: {}, highWaterId: null
+			mode: 'preview', cohort, database: target.database, candidateTickets: 0, actionableTickets: 0,
+			skippedByPrecedence: 0, remainsUnknown: 0, wouldChangeBucket: 0,
+			wouldUpdateRuleVersionOnly: 0, wouldUpdateTotal: 0, transitions: {}, lifecycleTransitions: {}, highWaterId: null
 		};
 		let cursor: string | null = null;
 		let candidateTickets = 0;
 		let actionableTickets = 0;
 		let skippedByPrecedence = 0;
+		let remainsUnknown = 0;
 		let wouldChangeBucket = 0;
 		let wouldUpdateRuleVersionOnly = 0;
 		const transitions: Record<string, number> = {};
+		const lifecycleTransitions: Record<string, number> = {};
 		for (;;) {
-			const rows = await readPage(tx, cursor, highWaterId, limit, false);
+			const rows = await readPage(tx, cohort, cursor, highWaterId, limit, false);
 			if (!rows.length) break;
 			for (const row of rows) {
-				if (!isChannel28Target(row)) continue;
+				if (!isCohortTarget(row, cohort)) continue;
 				candidateTickets++;
 				const projection = project(row);
-				if (projection.bucket !== expectedChannel28Bucket(row)) {
+				if (isAllUnknownCohort(cohort) && projection.bucket === 'unknown') {
+					remainsUnknown++;
+					continue;
+				}
+				if (!isAllUnknownCohort(cohort) && projection.bucket !== expectedCohortBucket(row, cohort)) {
 					skippedByPrecedence++;
 					continue;
 				}
 				actionableTickets++;
 				const bucketChanged = projection.bucket !== row.operational_bucket;
-				const ruleChanged = nextRuleVersion(row.rule_version, true) !== row.rule_version;
+				const ruleChanged = nextRuleVersion(row.rule_version, true, cohort, projection.bucket, row.jenis_tiket_1, row.channel) !== row.rule_version;
 				if (bucketChanged) {
 					wouldChangeBucket++;
 					const transition = `${row.operational_bucket}->${projection.bucket}`;
 					transitions[transition] = (transitions[transition] ?? 0) + 1;
+					const lifecycleTransition = `${row.lifecycle}:${transition}`;
+					lifecycleTransitions[lifecycleTransition] = (lifecycleTransitions[lifecycleTransition] ?? 0) + 1;
 				} else if (ruleChanged) wouldUpdateRuleVersionOnly++;
 			}
 			cursor = rows.at(-1)!.id;
 		}
 		return {
-			mode: 'preview', database: target.database, candidateTickets, actionableTickets,
-			skippedByPrecedence, wouldChangeBucket,
+			mode: 'preview', cohort, database: target.database, candidateTickets, actionableTickets,
+			skippedByPrecedence, remainsUnknown, wouldChangeBucket,
 			wouldUpdateRuleVersionOnly, wouldUpdateTotal: wouldChangeBucket + wouldUpdateRuleVersionOnly,
-			transitions: Object.fromEntries(Object.entries(transitions).sort(([left], [right]) => left.localeCompare(right))), highWaterId
+			transitions: Object.fromEntries(Object.entries(transitions).sort(([left], [right]) => left.localeCompare(right))),
+			lifecycleTransitions: Object.fromEntries(Object.entries(lifecycleTransitions).sort(([left], [right]) => left.localeCompare(right))),
+			highWaterId
 		};
 	});
 }
@@ -255,20 +304,30 @@ async function bumpRevision(tx: SQL): Promise<void> {
 	await tx`SELECT pg_notify('tickets_changed', ${String(revision.revision)})`;
 }
 
-async function runAll(database: SQL, targetBase: Omit<DatabaseTarget, 'port'>, limit: number): Promise<void> {
+async function runAll(database: SQL, targetBase: Omit<DatabaseTarget, 'port'>, cohort: Cohort, limit: number): Promise<void> {
 	requireTerminal();
 	const [identity] = await database`SELECT current_database() AS database, inet_server_addr() IS NULL AS local,
 		current_setting('port')::int AS port`;
 	if (identity?.database !== targetBase.database || identity.local !== true) throw new Error('database_identity_rejected');
 	const target: DatabaseTarget = { ...targetBase, port: Number(identity.port) };
-	const [lock] = await database`SELECT pg_try_advisory_lock(hashtextextended('dompis-ticket-writer',0)) AS acquired`;
-	if (lock?.acquired !== true) throw new Error('ticket_writer_busy');
+	let sessionLockHeld = false;
+	if (!isAllUnknownCohort(cohort)) {
+		const [lock] = await database`SELECT pg_try_advisory_lock(hashtextextended('dompis-ticket-writer',0)) AS acquired`;
+		if (lock?.acquired !== true) throw new Error('ticket_writer_busy');
+		sessionLockHeld = true;
+	}
 	try {
-		const preview = await createPreview(database, targetBase, Math.max(limit, 2500));
+		const preview = await createPreview(database, targetBase, cohort, Math.max(limit, 2500));
 		const { highWaterId, ...summary } = preview;
-		console.log(JSON.stringify({ ...summary, batchSize: limit, writerLock: 'held' }, null, 2));
+		console.log(JSON.stringify({ ...summary, batchSize: limit,
+			writerLock: isAllUnknownCohort(cohort) ? 'per-batch' : 'held' }, null, 2));
 		if (preview.wouldUpdateTotal === 0 || highWaterId === null) return;
-		if (!await confirm(`Terapkan bucket channel 28 sesuai jenis tiket pada maksimal ${preview.actionableTickets} tiket di ${target.database}?`)) {
+		const description = cohort === 'top-olo'
+			? 'TOP OLO Customer teknis yang saat ini unknown'
+			: isAllUnknownCohort(cohort)
+				? `tiket unknown yang bisa diklasifikasikan${cohort === 'all-unknown-open' ? ' dan lifecycle Open' : cohort === 'all-unknown-closed' ? ' dan lifecycle Closed' : ''}`
+				: 'bucket channel 28 sesuai jenis tiket';
+		if (!await confirm(`Terapkan ${description} pada maksimal ${preview.actionableTickets} tiket di ${target.database}?`)) {
 			console.log(JSON.stringify({ mode: 'cancelled', updated: 0 }));
 			return;
 		}
@@ -279,28 +338,34 @@ async function runAll(database: SQL, targetBase: Omit<DatabaseTarget, 'port'>, l
 		let batchNumber = 0;
 		let scanned = 0;
 		let eligibleScanned = 0;
+		let remainsUnknown = 0;
 		let updated = 0;
 		let bucketChanges = 0;
 		for (;;) {
 			const result = await database.begin(async (tx) => {
 				await tx`SET LOCAL lock_timeout = '3s'`;
 				await tx`SET LOCAL statement_timeout = '60s'`;
-				const rows = await readPage(tx, cursor, highWaterId, limit, true);
-				if (!rows.length) return { cursor, scanned: 0, eligible: 0, updated: 0, bucketChanges: 0 };
+				if (isAllUnknownCohort(cohort)) {
+					await tx`SELECT pg_advisory_xact_lock(hashtextextended('dompis-ticket-writer',0))`;
+				}
+				const rows = await readPage(tx, cohort, cursor, highWaterId, limit, true);
+				if (!rows.length) return { cursor, scanned: 0, eligible: 0, unresolved: 0, updated: 0, bucketChanges: 0 };
 				const journalRows: JournalRow[] = [];
 				let eligible = 0;
+				let unresolved = 0;
 				for (const row of rows) {
-					if (!isChannel28Target(row)) continue;
+					if (!isCohortTarget(row, cohort)) continue;
 					const projection = project(row);
-					if (projection.bucket !== expectedChannel28Bucket(row)) continue;
+					if (isAllUnknownCohort(cohort) && projection.bucket === 'unknown') { unresolved++; continue; }
+					if (!isAllUnknownCohort(cohort) && projection.bucket !== expectedCohortBucket(row, cohort)) continue;
 					eligible++;
-					const channel28RuleVersion = nextRuleVersion(row.rule_version, true);
-					if (projection.bucket === row.operational_bucket && channel28RuleVersion === row.rule_version) continue;
+					const appliedRuleVersion = nextRuleVersion(row.rule_version, true, cohort, projection.bucket, row.jenis_tiket_1, row.channel);
+					if (projection.bucket === row.operational_bucket && appliedRuleVersion === row.rule_version) continue;
 					if (!isOperationalBucket(row.operational_bucket)) throw new Error('ticket_row_invalid');
 					journalRows.push({
 						id: row.id, version: row.version, previous_bucket: row.operational_bucket,
 						previous_rule_version: row.rule_version, applied_bucket: projection.bucket,
-						applied_rule_version: channel28RuleVersion
+						applied_rule_version: appliedRuleVersion
 					});
 				}
 				if (journalRows.length) {
@@ -318,7 +383,7 @@ async function runAll(database: SQL, targetBase: Omit<DatabaseTarget, 'port'>, l
 					await bumpRevision(tx);
 				}
 				return {
-					cursor: rows.at(-1)!.id, scanned: rows.length, eligible, updated: journalRows.length,
+					cursor: rows.at(-1)!.id, scanned: rows.length, eligible, unresolved, updated: journalRows.length,
 					bucketChanges: journalRows.filter((row) => row.previous_bucket !== row.applied_bucket).length
 				};
 			});
@@ -326,18 +391,19 @@ async function runAll(database: SQL, targetBase: Omit<DatabaseTarget, 'port'>, l
 			cursor = result.cursor;
 			scanned += result.scanned;
 			eligibleScanned += result.eligible;
+			remainsUnknown += result.unresolved;
 			updated += result.updated;
 			bucketChanges += result.bucketChanges;
 			if (batchNumber > 0 && batchNumber % 20 === 0) {
-				console.log(JSON.stringify({ mode: 'progress', scannedCandidates: scanned, actionableScanned: eligibleScanned,
-					actionableTotal: preview.actionableTickets, updated, bucketChanges }));
+				console.log(JSON.stringify({ mode: 'progress', cohort, scannedCandidates: scanned, actionableScanned: eligibleScanned,
+					actionableTotal: preview.actionableTickets, remainsUnknown, updated, bucketChanges }));
 			}
 		}
-		console.log(JSON.stringify({ mode: 'complete', scannedCandidates: scanned, actionableScanned: eligibleScanned,
+		console.log(JSON.stringify({ mode: 'complete', cohort, scannedCandidates: scanned, actionableScanned: eligibleScanned,
 			actionableTotal: preview.actionableTickets, skippedByPrecedence: preview.skippedByPrecedence,
-			updated, bucketChanges, unchanged: eligibleScanned - updated, journalBatches: batchNumber, journalDirectory }));
+			remainsUnknown, updated, bucketChanges, unchanged: eligibleScanned - updated, journalBatches: batchNumber, journalDirectory }));
 	} finally {
-		await database`SELECT pg_advisory_unlock(hashtextextended('dompis-ticket-writer',0))`;
+		if (sessionLockHeld) await database`SELECT pg_advisory_unlock(hashtextextended('dompis-ticket-writer',0))`;
 	}
 }
 
@@ -411,8 +477,8 @@ try {
 	const { database, target } = parseTarget();
 	try {
 		if (args.mode === 'preview') {
-			console.log(JSON.stringify(publicPreview(await createPreview(database, target, Math.max(args.limit, 2500))), null, 2));
-		} else if (args.mode === 'run-all') await runAll(database, target, args.limit);
+			console.log(JSON.stringify(publicPreview(await createPreview(database, target, args.cohort, Math.max(args.limit, 2500))), null, 2));
+		} else if (args.mode === 'run-all') await runAll(database, target, args.cohort, args.limit);
 		else await rollback(database, target, args.journalDirectory!);
 	} finally {
 		await database.close();

@@ -1,4 +1,4 @@
-import { classifyOperationalBucket, OPERATIONAL_BUCKET_RULE_VERSION } from './operational-bucket';
+import { classifyOperationalBucket, operationalBucketRuleVersion, OPERATIONAL_BUCKET_RULE_VERSION } from './operational-bucket';
 import { classifyTicketKpiSegment, TICKET_KPI_SEGMENT_RULE_VERSION } from './ticket-kpi-segment';
 import { classifyTicketLifecycle, TICKET_LIFECYCLE_RULE_VERSION } from './ticket-lifecycle';
 import { classifyTicketTypeCandidate, TICKET_TYPE_CANDIDATE_RULE_VERSION } from './ticket-type-candidate';
@@ -14,7 +14,6 @@ const derivedRuleVersion = (bucketVersion: string) => [
 ].join('+');
 
 export const NOSSA_TICKET_DERIVED_RULE_VERSION = derivedRuleVersion(OPERATIONAL_BUCKET_RULE_VERSION);
-const unchangedBucketRuleVersion = derivedRuleVersion('operational-bucket-v5');
 
 const validationExcludedStatuses = new Set(['CLOSED', 'RESOLVED', 'SALAMSIM', 'MEDIACARE', 'FINALCHECK']);
 
@@ -68,6 +67,6 @@ export function deriveNossaTicketFields(
 		operationalBucket,
 		needsValidation,
 		validationReason: hasTechClosedWorkLog ? TECH_CLOSED_VALIDATION_REASON : null,
-		ruleVersion: operationalBucket === 'gamas' ? NOSSA_TICKET_DERIVED_RULE_VERSION : unchangedBucketRuleVersion
+		ruleVersion: derivedRuleVersion(operationalBucketRuleVersion(operationalBucket, classification.ticketTypeOne, channel))
 	} as const;
 }

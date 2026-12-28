@@ -4,7 +4,8 @@ import { deriveNossaTicketFields } from './nossa-ticket-derived';
 
 const catalogRows: SourceVlookupCatalogRow[] = [
 	{ sourceValueId: 10, ticketType: 'REGULER', customerTypeKey: 'HVC_GOLD', secondTicketTypeValue: 'HVC', businessRealm: null, firstFlagValue: null },
-	{ sourceValueId: 20, ticketType: 'SQM', customerTypeKey: null, secondTicketTypeValue: null, businessRealm: null, firstFlagValue: null }
+	{ sourceValueId: 20, ticketType: 'SQM', customerTypeKey: null, secondTicketTypeValue: null, businessRealm: null, firstFlagValue: null },
+	{ sourceValueId: 36, ticketType: 'SQM', customerTypeKey: null, secondTicketTypeValue: null, businessRealm: null, firstFlagValue: null }
 ];
 const resolver = createSourceVlookupResolver(catalogRows);
 
@@ -63,6 +64,29 @@ test('derives technical category from Symptom when no source classification flag
 		classificationFlag: null, classificationPath: null, sqmUpdateReason: null
 	}, resolver);
 	expect(result.operationalBucket).toBe('kpi_customer');
+});
+
+test('derives approved Customer technical TOP OLO bucket from DWS without depending on channel', () => {
+	const result = deriveNossaTicketFields({
+		status: 'BACKEND', customerSegment: 'DWS', channel: '27', sourceTicket: 'CUSTOMER',
+		classificationFlag: 'TECHNICAL', classificationPath: null, symptom: null, summary: null,
+		serviceType: null, serviceNo: null, realm: null, customerType: null,
+		cDescriptionServiceId: null, sqmUpdateReason: null
+	}, resolver);
+	expect(result).toMatchObject({ jenisTiket1: 'TOP OLO', operationalBucket: 'kpi_customer' });
+	expect(result.ruleVersion).toContain('operational-bucket-v8');
+});
+
+test.each([
+	['36', 'DCS', null, 'kpi_proactive'],
+	['50', null, 'C_PROACTIVE_005_009', 'non_kpi_unspec']
+] as const)('marks newly eligible NOSSA channel %s as bucket rule v7', (channel, customerSegment, classificationPath, bucket) => {
+	const result = deriveNossaTicketFields({
+		status: 'BACKEND', customerSegment, channel, sourceTicket: 'PROACTIVE', classificationPath,
+		symptom: 'null | TECHNICAL | Synthetic'
+	}, resolver);
+	expect(result.operationalBucket).toBe(bucket);
+	expect(result.ruleVersion).toContain('operational-bucket-v7');
 });
 
 test('derives PREMAN/PREMAN into the Proactive operational bucket while keeping neutral KPI segment', () => {
