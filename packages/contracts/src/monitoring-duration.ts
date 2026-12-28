@@ -1,4 +1,4 @@
-export const durationBuckets = ['kpi_customer', 'kpi_proactive', 'non_kpi_unspec'] as const;
+export const durationBuckets = ['kpi_customer', 'kpi_proactive', 'non_kpi_unspec', 'gamas'] as const;
 export const durationBands = [
 	{ label: '0–3 jam', until: 3 },
 	{ label: '>3–6 jam', until: 6 },

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isTodayInJakarta } from '#lib/jakarta-day.js';
 	import { onMount } from 'svelte';
 	import { durationBands, durationBuckets, type DurationBucket, type DurationRow, type DurationScopeLevel, type DurationTicket } from '@dompis/contracts';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -7,7 +8,7 @@
 	type Group = { id: string; name: string; level?: DurationScopeLevel; counts: Counts[]; children: Map<string, Group> };
 	type Snapshot = { asOf: string; rows: DurationRow[] };
 	type Cell = { name: string; level?: DurationScopeLevel; id: string; band?: number; relation?: 'regular' | 'gamas' };
-	const labels: Record<DurationBucket, string> = { kpi_customer: 'Customer', kpi_proactive: 'Proactive', non_kpi_unspec: 'Unspec' };
+	const labels: Record<DurationBucket, string> = { kpi_customer: 'Customer', kpi_proactive: 'Proactive', non_kpi_unspec: 'Unspec', gamas: 'Gamas' };
 	const number = new Intl.NumberFormat('id-ID');
 	const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
 	const expanded = new SvelteSet<string>();
@@ -110,6 +111,11 @@
 	async function loadDetail(after?: string) {
 		const cell = selected;
 		if (!snapshot || !cell || detailLoading) return;
+		if ((bucket === 'kpi_customer' || bucket === 'gamas') && !isTodayInJakarta(snapshot.asOf)) {
+			dialog.close();
+			await load();
+			return;
+		}
 		const controller = new AbortController();
 		detailRequest = controller;
 		detailLoading = true;
@@ -170,7 +176,7 @@
 	</nav>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if snapshot}
-		<p class="snapshot">Snapshot {date.format(new Date(snapshot.asOf))} WIB</p>
+		<p class="snapshot">Snapshot {date.format(new Date(snapshot.asOf))} WIB{#if bucket === 'kpi_customer' || bucket === 'gamas'} · Status Date hari ini{/if}</p>
 		<section class="panel" aria-label={'Durasi tiket ' + labels[bucket]} aria-busy={loading}>
 			<div class="table-scroll">
 				<table class="duration-matrix" style:--numeric-columns={bands.length * 2 + 3}>
@@ -184,9 +190,9 @@
 						</tr>
 						<tr>
 							{#each bands as band (band.index)}
-								<th scope="col" class="group-start" data-band={band.index}>R</th><th scope="col" class="gamas" data-band={band.index}>G</th>
+								<th scope="col" class="group-start" data-band={band.index}>{bucket === 'gamas' ? 'I' : 'R'}</th><th scope="col" class="gamas" data-band={band.index}>G</th>
 							{/each}
-							<th scope="col" class="group-start" data-band="total">R</th><th scope="col" class="gamas" data-band="total">G</th><th scope="col" data-band="total">Σ</th>
+							<th scope="col" class="group-start" data-band="total">{bucket === 'gamas' ? 'I' : 'R'}</th><th scope="col" class="gamas" data-band="total">G</th><th scope="col" data-band="total">Σ</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -209,13 +215,13 @@
 				</table>
 			</div>
 		</section>
-		<p class="legend">R = reguler · G = terdampak GAMAS berdasarkan referensi induk yang valid · Σ = R + G</p>
+		<p class="legend">{bucket === 'gamas' ? 'I = tanpa referensi induk yang valid' : 'R = reguler'} · G = terdampak GAMAS berdasarkan referensi induk yang valid · Σ = total tiket</p>
 	{:else if loading}<p role="status">Memuat data Monitoring Durasi…</p>{/if}
 
 	<dialog bind:this={dialog} onclose={closeDetail} aria-labelledby="duration-detail-heading">
 		<header>
 			<div><h2 id="duration-detail-heading">{selected?.name ?? 'Daftar tiket'}</h2>
-				{#if selected}<p>{labels[bucket]} · {selected.band === undefined ? 'Semua durasi' : durationBands[selected.band]?.label}{selected.relation ? selected.relation === 'gamas' ? ' · Terdampak GAMAS' : ' · Reguler' : ''}</p>{/if}
+				{#if selected}<p>{labels[bucket]} · {selected.band === undefined ? 'Semua durasi' : durationBands[selected.band]?.label}{selected.relation ? selected.relation === 'gamas' ? ' · Terdampak GAMAS' : bucket === 'gamas' ? ' · Tanpa referensi induk yang valid' : ' · Reguler' : ''}</p>{/if}
 			</div>
 			<button class="secondary" onclick={() => dialog.close()}>Tutup</button>
 		</header>

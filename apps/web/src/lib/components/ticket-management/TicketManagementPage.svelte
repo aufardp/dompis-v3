@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { jakartaDayNumber } from '#lib/jakarta-day.js';
 	import { goto } from '$app/navigation';
 	import { gamasTicketTypes, isGamasTicketType, ticketComplianceLabels, type TicketComplianceLabel, SQM_UPDATE_NOTE_MAX_LENGTH, SQM_UPDATE_NOTE_MIN_LENGTH, SQM_UPDATE_REASON_OPTIONS, type SqmUpdateReasonCode } from '@dompis/contracts';
 	import { onMount } from 'svelte';
@@ -192,7 +193,10 @@
 	onMount(() => {
 		pageMounted = true;
 		const countdownRefreshInterval = window.setInterval(() => {
-			currentTimeMilliseconds = Date.now();
+			const now = Date.now();
+			const dayChanged = jakartaDayNumber(currentTimeMilliseconds) !== jakartaDayNumber(now);
+			currentTimeMilliseconds = now;
+			if (dayChanged && ticketRevisionSource) void refreshForTicketRevision();
 		}, 1000);
 		const storedTheme = window.localStorage.getItem('dompis-theme');
 		const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
@@ -673,7 +677,7 @@
 					currentCursor = undefined;
 					previousCursors = [];
 					pageNumber = 1;
-					paginationNotice = 'Penanda halaman tidak lagi valid. Daftar dimuat ulang dari halaman pertama; jika ini berulang, periksa kestabilan TICKET_CURSOR_SECRET pada API.';
+					paginationNotice = 'Daftar dimuat ulang dari halaman pertama karena penanda halaman sudah kedaluwarsa.';
 					const firstPageParameters = new URLSearchParams(filterParameters);
 					firstPageParameters.delete('cursor');
 					await goto(`${pagePath}?${firstPageParameters.toString()}`, { replaceState: true });
@@ -992,6 +996,9 @@
 			<div>
 				<p class="eyebrow">{routeBucket ? 'BUCKET TICKET' : 'PEMANTAUAN TICKET'}</p>
 				<h1>{pageTitle}</h1>
+				{#if !routeBucket || routeBucket === 'kpi_customer' || routeBucket === 'gamas'}
+					<p class="page-description">Customer dan Gamas memakai Status Date hari ini (WIB).</p>
+				{/if}
 				<p class="page-description">{routeBucket ? `Daftar ${pageTitle} dalam cakupan Anda.` : 'Pantau ticket aktif dan perubahan terbaru dalam cakupan Anda.'}</p>
 			</div>
 			<div class="page-summary">

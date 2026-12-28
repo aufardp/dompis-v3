@@ -3,10 +3,11 @@ import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import { durationBands, type DurationBucket, type DurationRow, type DurationScopeLevel, type DurationTicket } from '../../contracts/src/monitoring-duration';
 import { selectAuthorizedWorkzoneIds, type TicketAuthorizationContext } from './authorization';
 import { validGamasParentReferenceSql } from './gamas-relation-sql';
+import { operationalStatusDayPredicate, type OperationalStatusDay } from './operational-status-day';
 import type * as schema from './schema';
 
 type Reader = Pick<BunSQLDatabase<typeof schema>, 'execute'>;
-type Selection = { scopeLevel?: DurationScopeLevel; scopeId?: string };
+type Selection = { operationalStatusDay?: OperationalStatusDay; scopeLevel?: DurationScopeLevel; scopeId?: string };
 const geographicColumns: Record<DurationScopeLevel, SQL> = { region: sql`r.id`, branch: sql`b.id`, service_area: sql`sa.id`, workzone: sql`w.id` };
 
 function durationPopulation(context: TicketAuthorizationContext, bucket: DurationBucket, asOf: Date, selection: Selection = {}) {
@@ -15,6 +16,8 @@ function durationPopulation(context: TicketAuthorizationContext, bucket: Duratio
 		[sql`WHEN t.reported_at >= ${snapshot} - make_interval(hours => ${until}::int) THEN ${index}::int`]);
 	const geographic = selection.scopeLevel && selection.scopeId
 		? sql`AND ${geographicColumns[selection.scopeLevel]} = ${selection.scopeId}::uuid` : sql.empty();
+	const statusDay = selection.operationalStatusDay
+		? sql`AND ${operationalStatusDayPredicate(sql`t.operational_bucket`, sql`t.status_at`, selection.operationalStatusDay)}` : sql.empty();
 	return sql`WITH allowed AS MATERIALIZED (${selectAuthorizedWorkzoneIds(context, 'tickets.read')}),
 		ticket_duration AS (
 			SELECT r.id AS "regionId",r.name AS region,b.id AS "branchId",b.name AS branch,
@@ -29,12 +32,12 @@ function durationPopulation(context: TicketAuthorizationContext, bucket: Duratio
 			JOIN public.branches b ON b.id=sa.branch_id
 			JOIN public.regions r ON r.id=b.region_id
 			JOIN public.tickets t ON t.workzone_id=w.id
-			WHERE t.lifecycle='open' AND t.operational_bucket=${bucket} ${geographic}
+			WHERE t.lifecycle='open' AND t.operational_bucket=${bucket} ${geographic} ${statusDay}
 		)`;
 }
 
-export async function readDurationMatrix(db: Reader, context: TicketAuthorizationContext, bucket: DurationBucket, asOf: Date) {
-	return db.execute<DurationRow & Record<string, unknown>>(sql`${durationPopulation(context, bucket, asOf)}
+export async function readDurationMatrix(db: Reader, context: TicketAuthorizationContext, bucket: DurationBucket, asOf: Date, operationalStatusDay?: OperationalStatusDay) {
+	return db.execute<DurationRow & Record<string, unknown>>(sql`${durationPopulation(context, bucket, asOf, operationalStatusDay ? { operationalStatusDay } : {})}
 		SELECT "regionId",region,"branchId",branch,"serviceAreaId","serviceArea","workzoneId",workzone,band,gamas,count(*)::int AS count
 		FROM ticket_duration GROUP BY 1,2,3,4,5,6,7,8,9,10
 		ORDER BY region,branch,"serviceArea","serviceAreaId",workzone,"workzoneId",band,gamas`);

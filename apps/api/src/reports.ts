@@ -22,7 +22,7 @@ const authorizationDeniedResponse = t.Union([
 const semestaQuery = semestaQuerySchema;
 const pageQuery = t.Object({ limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })), cursor: t.Optional(t.String({ minLength: 1, maxLength: 2048 })) });
 const monitoringDurationBucket = t.Union([
-	t.Literal(durationBuckets[0]), t.Literal(durationBuckets[1]), t.Literal(durationBuckets[2])
+	t.Literal(durationBuckets[0]), t.Literal(durationBuckets[1]), t.Literal(durationBuckets[2]), t.Literal(durationBuckets[3])
 ]);
 const semestaPageQuery = t.Object({ ...semestaQuery.properties, ...pageQuery.properties });
 const semestaScopeOptionsQuery = t.Object({
@@ -346,7 +346,7 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 				return { error: 'invalid_date_range' as const };
 			}
 			const filters: SemestaExportFilters = {
-				report: 'detail_wo_hi', period: 'all', dateFrom: null, dateTo: null, statusDateFrom: null, statusDateTo: null,
+				report: 'detail_wo_hi', operationalStatusDayVersion: 1, period: 'all', dateFrom: null, dateTo: null, statusDateFrom: null, statusDateTo: null,
 				resolvedAtFrom: from.toISOString(), resolvedAtBefore: before.toISOString(), expectedRows: body.expectedRows
 			};
 			try {
@@ -432,17 +432,23 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const asOf = new Date();
 			set.headers['cache-control'] = 'private, no-store';
-			return { asOf: asOf.toISOString(), rows: await readDurationMatrix(database, authorization, query.bucket, asOf) };
+			return { asOf: asOf.toISOString(), rows: await readDurationMatrix(database, authorization, query.bucket, asOf, getJakartaDayBounds(asOf)) };
 		}, { requirePermission: 'tickets.read', query: t.Object({ bucket: monitoringDurationBucket }) })
 		.get('/reports/monitoring-durasi/tickets', async ({ authorization, query, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const asOf = new Date(query.asOf);
-			if (!Number.isFinite(asOf.getTime()) || asOf.getTime() > Date.now() || Boolean(query.scopeLevel) !== Boolean(query.scopeId)) {
+			const now = new Date();
+			if (!Number.isFinite(asOf.getTime()) || asOf > now || Boolean(query.scopeLevel) !== Boolean(query.scopeId)) {
 				set.status = 400; return { error: 'invalid_duration_filter' as const };
 			}
 			set.headers['cache-control'] = 'private, no-store';
+			const operationalStatusDay = getJakartaDayBounds(now);
+			if ((query.bucket === 'kpi_customer' || query.bucket === 'gamas') && asOf < operationalStatusDay.from) {
+				set.status = 400;
+				return { error: 'expired_duration_day' as const };
+			}
 			return readDurationTickets(database, authorization, query.bucket, asOf, {
-				...query, ...(query.relation === undefined ? {} : { gamas: query.relation === 'gamas' })
+				...query, operationalStatusDay, ...(query.relation === undefined ? {} : { gamas: query.relation === 'gamas' })
 			});
 		}, { requirePermission: 'tickets.read', query: t.Object({
 			bucket: monitoringDurationBucket, asOf: t.String({ format: 'date-time' }),
@@ -460,7 +466,7 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			const asOfDate = new Date();
 			const bounds = getJakartaDayBounds(asOfDate);
 			const filters: TicketListFilters = {
-				population: 'current', resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before
+				population: 'current', operationalStatusDay: bounds, resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before
 			};
 			const matrix = await getWorkorderMatrix(database, authorization, filters);
 			const summary = { total: 0, lifecycle: { open: 0, closed: 0, unknown: 0 } };
@@ -473,11 +479,12 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 		}, { requirePermission: 'tickets.read' })
 		.get('/reports/rekap-workorder/hourly-close', async ({ authorization, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
-			const bounds = getJakartaDayBounds(new Date());
-			const filters: TicketListFilters = { population: 'closed_today', resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before };
+			const asOf = new Date();
+			const bounds = getJakartaDayBounds(asOf);
+			const filters: TicketListFilters = { population: 'closed_today', operationalStatusDay: bounds, resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before };
 			const hourlyClosed = await getWorkorderHourlyClose(database, authorization, filters);
 			set.headers['cache-control'] = 'private, no-store';
-			return { asOf: new Date().toISOString(), hourlyClosed };
+			return { asOf: asOf.toISOString(), hourlyClosed };
 		}, { requirePermission: 'tickets.read' })
 		.get('/reports/rekap-workorder/drilldown', async ({ authorization, query, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
@@ -485,7 +492,8 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			const scopedSelection = Boolean(query.scopeLevel) && Boolean(query.scopeId) && !query.workzoneId;
 			const scopeId = query.scopeId ?? query.workzoneId;
 			if ((!legacyWorkzone && !scopedSelection) || !scopeId) { set.status = 400; return { error: 'invalid_scope_filter' as const }; }
-			const bounds = getJakartaDayBounds(new Date());
+			const asOf = new Date();
+			const bounds = getJakartaDayBounds(asOf);
 			const population = query.lifecycle === 'closed' ? 'closed_today' as const
 				: query.lifecycle === 'open' ? 'open' as const
 					: query.lifecycle === 'unknown' ? 'unknown' as const : 'current' as const;
@@ -496,7 +504,7 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 						: query.scopeLevel === 'service_area' ? { serviceAreaId: scopeId }
 							: { workzoneId: scopeId };
 			const filters: TicketListFilters = {
-				population, ...scopeFilter,
+				population, operationalStatusDay: bounds, ...scopeFilter,
 				...(query.bucket ? { bucket: query.bucket } : {}), ...(query.kpiSeg ? { kpiSeg: query.kpiSeg } : {}),
 				...(query.detailType ? { detailType: query.detailType } : {}),
 				...(population === 'closed_today' || population === 'current' ? { resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before } : {})
@@ -505,7 +513,6 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			const position = query.cursor ? cursorCodec.decode(query.cursor, authorization, filterKey) : undefined;
 			if (query.cursor && !position) { set.status = 400; return { error: 'invalid_cursor' as const }; }
 			const limit = query.limit ?? 50;
-			const asOf = new Date();
 			const rows = await listTickets(database, authorization, filters, limit, position ?? undefined);
 			const page = rows.slice(0, limit);
 			const last = page.at(-1);
@@ -518,13 +525,13 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 		}, { requirePermission: 'tickets.read', query: drilldownQuery })
 		.get('/reports/detail-wo-hi', async ({ authorization, query, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
-			const bounds = getJakartaDayBounds(new Date());
-			const filters: TicketListFilters = { population: 'current', resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before };
-			const filterKey = JSON.stringify({ population: 'current', resolvedAtFrom: bounds.from.toISOString(), resolvedAtBefore: bounds.before.toISOString(), limit: query.limit ?? 50 });
+			const asOf = new Date();
+			const bounds = getJakartaDayBounds(asOf);
+			const filters: TicketListFilters = { population: 'current', operationalStatusDay: bounds, resolvedAtFrom: bounds.from, resolvedAtBefore: bounds.before };
+			const filterKey = JSON.stringify({ population: 'current', operationalStatusDay: bounds, resolvedAtFrom: bounds.from.toISOString(), resolvedAtBefore: bounds.before.toISOString(), limit: query.limit ?? 50 });
 			const position = query.cursor ? cursorCodec.decode(query.cursor, authorization, filterKey) : undefined;
 			if (query.cursor && !position) { set.status = 400; return { error: 'invalid_cursor' as const }; }
 			const limit = query.limit ?? 50;
-			const asOf = new Date();
 			const rows = await listTickets(database, authorization, filters, limit, position ?? undefined);
 			const page = rows.slice(0, limit);
 			const total = await countTicketsForFilters(database, authorization, filters);

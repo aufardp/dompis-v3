@@ -4,6 +4,7 @@ import { joinedTicketAccessPredicate, preselectedTicketAccessPredicate, selectAu
 import type { OperationalBucket } from '../../contracts/src/operational-bucket';
 import type { TicketComplianceLabel } from '../../contracts/src/ticket-compliance-label';
 import { ticketComplianceLabelSql } from './ticket-compliance';
+import { operationalStatusDayPredicate, type OperationalStatusDay } from './operational-status-day';
 import * as schema from './schema';
 
 type TicketReader = Pick<BunSQLDatabase<typeof schema>, 'select'>;
@@ -36,6 +37,7 @@ export interface TicketListFilters {
 	readonly resolvedAtBefore?: Date;
 	readonly reportedAtFrom?: Date;
 	readonly reportedAtBefore?: Date;
+	readonly operationalStatusDay?: OperationalStatusDay;
 	readonly statusAtFrom?: Date;
 	readonly statusAtBefore?: Date;
 }
@@ -119,6 +121,9 @@ function buildTicketPredicatesWithScope(
 	if (filters.sourceWorkzone) predicates.push(eq(schema.tickets.sourceWorkzone, filters.sourceWorkzone));
 	if (filters.reportedAtFrom) predicates.push(gte(schema.tickets.reportedAt, filters.reportedAtFrom));
 	if (filters.reportedAtBefore) predicates.push(lt(schema.tickets.reportedAt, filters.reportedAtBefore));
+	if (filters.operationalStatusDay) {
+		predicates.push(operationalStatusDayPredicate(schema.tickets.operationalBucket, schema.tickets.statusAt, filters.operationalStatusDay));
+	}
 	if (filters.statusAtFrom) predicates.push(gte(schema.tickets.statusAt, filters.statusAtFrom));
 	if (filters.statusAtBefore) predicates.push(lt(schema.tickets.statusAt, filters.statusAtBefore));
 	predicates.push(...hierarchy);

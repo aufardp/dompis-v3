@@ -28,7 +28,7 @@ test('duration totals and drilldown share open-ticket, bucket, scope and GAMAS r
 			const row = { dataOrigin: 'legacy', migratedAt: asOf, lifecycle: 'open', status: 'BACKEND', kpiSeg: 'unknown',
 				operationalBucket: 'kpi_customer', ruleVersion: 'synthetic', workzoneId: allowed!.id, reportedAt: hoursAgo(3) } as const;
 			await tx.insert(schema.tickets).values([
-				{ ...row, incident: 'DUR-3', gamasIncident: '  dur-parent ' },
+				{ ...row, incident: 'DUR-3', statusAt: new Date('2026-12-27T17:00:00Z'), gamasIncident: '  dur-parent ' },
 				{ ...row, incident: 'DUR-6', gamasIncident: 'NULL', reportedAt: hoursAgo(6) },
 				{ ...row, incident: 'DUR-12', reportedAt: hoursAgo(12), summary: 'GAMAS' },
 				{ ...row, incident: 'DUR-24', reportedAt: hoursAgo(24) },
@@ -38,7 +38,10 @@ test('duration totals and drilldown share open-ticket, bucket, scope and GAMAS r
 				{ ...row, incident: 'DUR-CLOSED', status: 'CLOSED', lifecycle: 'closed' },
 				{ ...row, incident: 'DUR-DENIED', workzoneId: denied!.id },
 				{ ...row, incident: 'DUR-PR', operationalBucket: 'kpi_proactive', gamasIncident: 'DUR-PR' },
-				{ ...row, incident: 'DUR-UN', operationalBucket: 'non_kpi_unspec' }
+				{ ...row, incident: 'DUR-UN', operationalBucket: 'non_kpi_unspec' },
+				{ ...row, incident: 'DUR-GAMAS-TODAY', operationalBucket: 'gamas', statusAt: asOf },
+				{ ...row, incident: 'DUR-GAMAS-BEFORE', operationalBucket: 'gamas', statusAt: new Date('2026-12-27T16:59:59.999Z') },
+				{ ...row, incident: 'DUR-GAMAS-END', operationalBucket: 'gamas', statusAt: new Date('2026-12-28T17:00:00Z') }
 			]);
 			const rows = await readDurationMatrix(tx, context, 'kpi_customer', asOf);
 			expect(rows.map(({ band, gamas, count }) => [band, gamas, count])).toEqual([
@@ -62,6 +65,14 @@ test('duration totals and drilldown share open-ticket, bucket, scope and GAMAS r
 				expect(group[0]).toMatchObject({ band: 0, gamas: false, count: 1 });
 			}
 			expect(await readDurationTickets(tx, { ...context, permissions: new Set<string>() }, 'kpi_customer', asOf, {})).toEqual({ items: [], next: null });
+			const operationalStatusDay = { from: new Date('2026-12-27T17:00:00Z'), before: new Date('2026-12-28T17:00:00Z') };
+			for (const [bucket, incident] of [['kpi_customer', 'DUR-3'], ['gamas', 'DUR-GAMAS-TODAY'],
+				['kpi_proactive', 'DUR-PR'], ['non_kpi_unspec', 'DUR-UN']] as const) {
+				const matrix = await readDurationMatrix(tx, context, bucket, asOf, operationalStatusDay);
+				expect(matrix.reduce((total, row) => total + row.count, 0)).toBe(1);
+				const listed = await readDurationTickets(tx, context, bucket, asOf, { operationalStatusDay });
+				expect(listed.items.map(ticket => ticket.incident)).toEqual([incident]);
+			}
 			throw rollback;
 		});
 	} catch (error) {

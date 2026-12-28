@@ -7832,3 +7832,16 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Penjumlahan rekap pemilik: 280 ke `kpi_customer`, 50 ke `kpi_proactive`, 67 ke `non_kpi_unspec`, dan 63 ke `non_technical`; total 460. Query count sebelumnya menyebut 459 Open unknown. Perbedaan satu baris belum direkonsiliasi; kemungkinan query berbeda snapshot, tetapi hanya preview script produksi yang dapat memastikannya. Lifecycle tetap Open.
 - Scope apply disiapkan melalui `--cohort=all-unknown-open`; belum menjalankan production preview atau apply. Database yang tersedia lokal di workspace berbeda snapshot (25.993 Open unknown), sehingga tidak digunakan untuk mengklaim angka production. Pemilik harus deploy classifier/script, jalankan preview di CT database, lalu periksa transitions/remainsUnknown sebelum apply.
 - Verifikasi: seluruh 188 test `packages/contracts/src` lulus (548 assertions); full `bun run typecheck` lulus dengan satu warning CSS existing `caption-rule` di web; skrip backfill berhasil dibundle ke Bun; `git diff --check` lulus. Tidak ada migration atau write production.
+
+## 2026-12-28 — Rencana Status Date harian Customer dan Gamas
+
+- Pemilik menetapkan pembatasan hari ini WIB untuk bucket Customer dan Gamas di Ticket Management, Rekap Workorder, Detail WO HI, dan Monitoring Durasi.
+- Rancangan backend, API, parity ringkasan dengan daftar/ekspor, penanganan rollup, serta regresi dicatat di [rencana Status Date harian](superpowers/plans/2026-12-28-status-date-harian-customer-gamas.md). Penambahan pilihan bucket Gamas di Monitoring Durasi adalah usulan rancangan karena endpoint saat ini hanya mendukung Customer, Proactive, dan Unspec.
+- Tahap ini menyimpan rencana berdasarkan pemeriksaan kode. Implementasi dan pengujian runtime masih menjadi tahap berikutnya.
+
+## 2026-12-28 — Implementasi Status Date harian dan tab Gamas
+
+- Pemilik menyetujui pilihan Gamas di Monitoring Durasi. Backend menerapkan batas hari WIB pada Customer dan Gamas di Ticket Management, Rekap Workorder, Detail WO HI, dan Monitoring Durasi. Filter scope dan populasi digabungkan sebelum agregasi, paginasi, serta pembacaan baris ekspor.
+- Perubahan ada pada rute tiket dan laporan, predikat PostgreSQL bersama, kontrak Monitoring Durasi, tiga permukaan web, dan worker ekspor. Job Detail WO HI baru membawa penanda kebijakan dalam JSON yang sudah tersedia. Untuk rollout, deploy worker sebelum API. Tidak ada migrasi aplikasi atau backfill.
+- PostgreSQL disposable: tiga pengujian terarah lulus dengan rollup aktif dan 259 assertions. Cakupan meliputi batas tengah malam, tanggal kosong, bucket campuran, ringkasan, daftar, drilldown, dan query baris ekspor. Typecheck web/API/worker dan pemeriksaan diff lulus. Web masih melaporkan peringatan CSS lama pada `caption-rule`.
+- Tes auth yang lebih luas gagal pada asumsi lama bahwa respons Semesta tidak memiliki `actualSolution`, sedangkan endpoint saat ini menyertakan field tersebut. Pengujian belum mencakup pembuatan file melalui antrean worker atau pengukuran performa dengan volume produksi.

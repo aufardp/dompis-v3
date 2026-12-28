@@ -85,7 +85,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 					status: 'OPEN', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
 					reportedAt: new Date('2026-11-26T10:00:00.123Z'),
 					actualSolution: 'Synthetic repair completed',
-					operationalBucket: 'kpi_customer', kpiSeg: 'unknown', ruleVersion: 'auth-test'
+					operationalBucket: 'kpi_customer', statusAt: new Date(), kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				},
 				{
 					incident: olderIncident, workzoneId: allowedWorkzone.id, sourceWorkzone: allowedWorkzoneCode,
@@ -104,7 +104,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 					reportedAt: new Date('2026-11-26T10:00:00.122Z'),
 					bookingAt: new Date('2026-11-25T21:00:00Z'),
 					resolvedAt: new Date('2026-11-26T12:00:00Z'),
-					operationalBucket: 'kpi_customer', kpiSeg: 'unknown', ruleVersion: 'auth-test'
+					operationalBucket: 'kpi_customer', statusAt: new Date(), kpiSeg: 'unknown', ruleVersion: 'auth-test'
 				},
 				{
 					incident: unknownDateIncident, workzoneId: allowedWorkzone.id, sourceWorkzone: allowedWorkzoneCode,
@@ -270,9 +270,9 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				headers: { cookie: `__Host-dompis_session=${token}` }
 			}));
 			expect(rekapResponse.status).toBe(200);
-			const rekap = await rekapResponse.json() as { summary: { total: number }; rows: Array<{ count: number; workzoneCode: string }> };
+			const rekap = await rekapResponse.json() as { summary: { total: number }; rows: Array<{ count: number; workzoneId: string }> };
 			expect(rekap.summary.total).toBe(2);
-			expect(rekap.rows.every((row) => row.workzoneCode === allowedWorkzoneCode)).toBe(true);
+			expect(rekap.rows.every((row) => row.workzoneId === allowedWorkzone.id)).toBe(true);
 			expect(rekap.rows.reduce((sum, row) => sum + row.count, 0)).toBe(rekap.summary.total);
 			const semestaTicketsResponse = await reportApp.handle(new Request('http://localhost/reports/semesta/tickets?dateFrom=2026-11-26&dateTo=2026-11-26', {
 				headers: { cookie: `__Host-dompis_session=${token}` }
@@ -573,7 +573,7 @@ test('HTTP auth checks Origin, issues secure opaque cookies, and revokes session
 				incident: collidingServiceIncident, serviceNo: allowedIncident,
 				workzoneId: allowedWorkzone.id, sourceWorkzone: allowedWorkzoneCode,
 				status: 'OPEN', lifecycle: 'open', dataOrigin: 'legacy', migratedAt: new Date(),
-				operationalBucket: 'kpi_customer', kpiSeg: 'unknown', ruleVersion: 'auth-test'
+				operationalBucket: 'kpi_customer', statusAt: new Date(), kpiSeg: 'unknown', ruleVersion: 'auth-test'
 			});
 			const uppercaseExactSearch = await ticketApp.handle(new Request(`http://localhost/tickets?search=${allowedIncident}`, {
 				headers: { cookie: `__Host-dompis_session=${token}` }

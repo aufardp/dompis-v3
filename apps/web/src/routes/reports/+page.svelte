@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isTodayInJakarta } from '#lib/jakarta-day.js';
 	import { ticketComplianceLabels, type TicketComplianceLabel } from '@dompis/contracts';
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -256,6 +257,10 @@
 	}
 
 	async function openCell(selection: RekapCellSelection) {
+		if (rekap && !isTodayInJakarta(rekap.asOf)) {
+			await loadView('rekap');
+			return;
+		}
 		const generation = ++drilldownGeneration;
 		selectedCell = selection;
 		drilldownPage = null;
@@ -293,6 +298,11 @@
 	}
 	async function loadDrilldownMore() {
 		if (!selectedCell || !drilldownPage?.nextCursor || drilldownLoading) return;
+		if (rekap && !isTodayInJakarta(rekap.asOf)) {
+			drilldownDialog?.close();
+			await loadView('rekap');
+			return;
+		}
 		const generation = drilldownGeneration;
 		drilldownLoading = true;
 		drilldownError = '';
@@ -710,7 +720,7 @@
 				<article class="summary-card"><span>Aktif</span><strong>{rekap.summary.lifecycle.open.toLocaleString('id-ID')}</strong></article>
 				<article class="summary-card"><span>Ditutup</span><strong>{rekap.summary.lifecycle.closed.toLocaleString('id-ID')}</strong></article>
 			</section>
-			<section class="panel"><h2>Rekap per Bucket</h2><p class="panel-note">Ringkasan semua bucket tersedia di atas tabel. Pilih bucket untuk melihat rincian per Region, Branch, Service Area, dan Workzone. Pilih angka untuk membuka daftar tiket.</p>
+			<section class="panel"><h2>Rekap per Bucket</h2><p class="panel-note">Customer dan Gamas memakai Status Date hari ini (WIB). Pilih bucket untuk melihat rincian per Region, Branch, Service Area, dan Workzone. Pilih angka untuk membuka daftar tiket.</p>
 				<RekapWorkorderTable rows={rekap.rows} details={rekap.details} onCellClick={openCell} />
 			</section>
 			<RekapHourlyClose />
@@ -722,7 +732,7 @@
 							· Status Date {dateRangeLabel(appliedStatusRange.from, appliedStatusRange.to)}
 						{/if}
 					{:else if page?.total !== undefined}
-						{page.total.toLocaleString('id-ID')} tiket
+						{page.total.toLocaleString('id-ID')} tiket · Customer dan Gamas memakai Status Date hari ini (WIB).
 					{:else}
 						Data dan halaman berikutnya memakai scope yang sama.
 					{/if}

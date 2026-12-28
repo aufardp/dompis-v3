@@ -89,7 +89,8 @@ function decodeJobFilters(value: unknown): SemestaExportFilters {
 	const filters = parsed as Partial<SemestaExportFilters>;
 	if (filters.report !== undefined && filters.report !== 'detail_wo_hi') throw new Error('export_filters_invalid');
 	if (filters.report === 'detail_wo_hi') {
-		if (typeof filters.resolvedAtFrom !== 'string' || typeof filters.resolvedAtBefore !== 'string' ||
+		if ((filters.operationalStatusDayVersion !== undefined && filters.operationalStatusDayVersion !== 1) ||
+			typeof filters.resolvedAtFrom !== 'string' || typeof filters.resolvedAtBefore !== 'string' ||
 			!Number.isSafeInteger(filters.expectedRows) || (filters.expectedRows ?? -1) < 0 ||
 			!Number.isFinite(Date.parse(filters.resolvedAtFrom)) || !Number.isFinite(Date.parse(filters.resolvedAtBefore)) ||
 			Date.parse(filters.resolvedAtBefore) - Date.parse(filters.resolvedAtFrom) !== 86_400_000) throw new Error('export_filters_invalid');
@@ -229,7 +230,12 @@ async function writeSourcePayloadZip(db: Db, job: typeof schema.semestaExportJob
 function filtersForJob(filters: SemestaExportFilters): TicketListFilters {
 	if (filters.report === 'detail_wo_hi') {
 		if (!filters.resolvedAtFrom || !filters.resolvedAtBefore) throw new Error('export_filters_invalid');
-		return { population: 'current', resolvedAtFrom: new Date(filters.resolvedAtFrom), resolvedAtBefore: new Date(filters.resolvedAtBefore) };
+		const from = new Date(filters.resolvedAtFrom);
+		const before = new Date(filters.resolvedAtBefore);
+		return {
+			population: 'current', resolvedAtFrom: from, resolvedAtBefore: before,
+			...(filters.operationalStatusDayVersion === 1 ? { operationalStatusDay: { from, before } } : {})
+		};
 	}
 	const resolved = resolveSemestaFilters({ period: 'all',
 		...(filters.statusDateFrom && filters.statusDateTo ? { statusDateFrom: filters.statusDateFrom, statusDateTo: filters.statusDateTo } : {}),

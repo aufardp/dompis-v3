@@ -192,8 +192,9 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				return { error: 'ticket_data_unavailable' as const };
 			}
 			const population = query.population ?? 'current';
+			const operationalStatusDay = getJakartaDayBounds(new Date());
 			const dayBounds = population === 'current' || population === 'closed_today'
-				? getJakartaDayBounds(new Date()) : undefined;
+				? operationalStatusDay : undefined;
 			const normalizedSearch = search ? normalizeIncident(search) : undefined;
 			const ticketFilters: TicketListFilters = {
 				population,
@@ -203,7 +204,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				...(query.needsValidation === 'true' ? { needsValidation: true } : {}),
 				...(query.hasBookingDate === 'true' ? { hasBookingDate: true } : {}),
 				...(query.compliance ? { compliance: query.compliance } : {}),
-				...dateFilters,
+				...dateFilters, operationalStatusDay,
 				...(status ? { status } : {}),
 				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
 				...(query.jenisTiket2 ? { jenisTiket2: query.jenisTiket2.trim() } : {}),
@@ -263,8 +264,9 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				return { error: 'invalid_request' as const, requestId: String(set.headers['x-request-id'] ?? randomUUID()) };
 			}
 			const population = query.population ?? 'current';
+			const operationalStatusDay = getJakartaDayBounds(new Date());
 			const dayBounds = population === 'current' || population === 'closed_today'
-				? getJakartaDayBounds(new Date())
+				? operationalStatusDay
 				: undefined;
 
 			const normalizedSearch = search ? normalizeIncident(search) : undefined;
@@ -288,6 +290,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				flaggingManja: query.flaggingManja ?? null,
 				flaggingDatin: query.flaggingDatin ?? null,
 				workzone: query.workzone ?? null,
+				operationalStatusDay,
 				resolvedAtFrom: dayBounds?.from.toISOString() ?? null,
 				resolvedAtBefore: dayBounds?.before.toISOString() ?? null,
 				search: search ?? null,
@@ -322,7 +325,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				...(query.needsValidation === 'true' ? { needsValidation: true } : {}),
 				...(query.hasBookingDate === 'true' ? { hasBookingDate: true } : {}),
 				...(query.compliance ? { compliance: query.compliance } : {}),
-				...dateFilters,
+				...dateFilters, operationalStatusDay,
 				...(status ? { status } : {}),
 				...(query.jenisTiket1 ? { jenisTiket1: query.jenisTiket1.trim() } : {}),
 				...(query.jenisTiket2 ? { jenisTiket2: query.jenisTiket2.trim() } : {}),
