@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { effectiveNossaRequestLimit, nossaBackgroundRequestLimit, nossaManagedRequestLimit } from '@dompis/contracts';
-	import type { HistoricalScanSnapshot } from '@dompis/contracts';
+	import type { HistoricalScanSnapshot, RolePageId } from '@dompis/contracts';
 	import FullOpenInventoryRecoveryPanel from './FullOpenInventoryRecoveryPanel.svelte';
 	import HistoricalScanPanel from './HistoricalScanPanel.svelte';
 	import IncidentFocusPanel from './IncidentFocusPanel.svelte';
-	import { onDestroy, onMount } from 'svelte';
+	import { getContext, onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
 
 	type LatestRun = {
@@ -123,7 +123,11 @@
 		return labels[reason] ?? reason;
 	}
 
-	function recoveryState(state: string): string {
+	function recoveryState(gap: Reconciliation['gaps'][number]): string {
+		if (Date.parse(gap.cursorAt) >= Date.parse(gap.endAt)) {
+			return gap.unresolved > 0 || gap.state === 'incomplete' ? 'Perlu tindak lanjut' : 'Selesai dipindai';
+		}
+		const { state } = gap;
 		return ({ pending: 'Menunggu', running: 'Berjalan', retryable: 'Menunggu retry', observed: 'Selesai dipindai', incomplete: 'Perlu tindak lanjut' } as Record<string, string>)[state] ?? state;
 	}
 
@@ -136,6 +140,7 @@
 		return typeof summary.inserted === 'string' && Array.isArray(response.recentRuns);
 	}
 
+	const canOpen = getContext<((id: RolePageId) => boolean) | undefined>('can-open-dompis-page');
 	const pollingStreams = ['open', 'closed'] as const;
 	let isLoading = $state(true);
 	let isSaving = $state(false);
@@ -151,6 +156,8 @@
 
 	let activeTab = $derived(tabs.find((tab) => tab.id === page.url.searchParams.get('tab'))?.id ?? 'ringkasan');
 	let status = $state<SyncControlResponse | null>(null);
+	let inventory = $derived(status?.inventory);
+	let nextInventoryCycleAt = $derived(inventory?.nextCycleAt ?? null);
 	const activityPageSize = 10;
 	let activityPage = $state(1);
 	let activityPageCount = $derived(Math.max(1, Math.ceil((status?.recentRuns.length ?? 0) / activityPageSize)));
@@ -627,65 +634,114 @@
 		</div>
 
 		<div hidden={activeTab !== 'pemeriksaan'}>
-			<section class="panel alert-panel" aria-labelledby="reconciliation-heading">
-				<div class="panel-heading"><div><h2 id="reconciliation-heading">Rekonsiliasi tiket NOSSA</h2>
-					<p>Worker memeriksa ulang tiket yang dipantau sampai sumber mengonfirmasi status CLOSED.</p></div>
-					{#if reconciliation}<span class="run-state" class:run-success={reconciliation.enabled} class:run-warning={!reconciliation.enabled}>{reconciliation.enabled ? 'Aktif' : 'Dijeda'}</span>{/if}
-				</div>
-				{#if reconciliation}
-					<div class="alert-history">
-						<ul>
-							<li><strong>{formatCount(String(reconciliation.due))} tiket jatuh tempo</strong><span>{formatCount(String(reconciliation.unverified))} tiket belum pernah diverifikasi dalam antrean ini</span></li>
-							<li><strong>Jatuh tempo tertua {formatTimestamp(reconciliation.oldestDueAt)}</strong><span>{formatCount(String(reconciliation.completedLastDay))} tiket terkonfirmasi CLOSED dalam 24 jam terakhir</span></li>
-							<li><strong>Verifikasi tertua {formatTimestamp(reconciliation.oldestVerifiedAt)}</strong><span>{formatCount(String(reconciliation.verifiedLastHour))} tiket aktif tersentuh polling atau rekonsiliasi dalam satu jam terakhir</span></li>
-							<li><strong>Rekonsiliasi targeted {formatCount(String(reconciliation.reconciledLastHour))} tiket/jam</strong><span>{formatCount(String(reconciliation.completedLastHour))} tiket terkonfirmasi CLOSED dalam satu jam · {formatCount(String(reconciliation.completed))} selesai total</span></li>
-							{#if reconciliation.enabled && reconciliation.seedComplete && reconciliation.due > 0 && reconciliation.reconciledLastHour > 0}
-								<li><strong>Proyeksi antrean {formatReconciliationEstimate(reconciliation.due / reconciliation.reconciledLastHour)}</strong><span>Estimasi dari exact lookup satu jam terakhir; polling rutin juga dapat mengurangi antrean</span></li>
-							{/if}
-							{#each reconciliation.deferred.slice(0, 3) as item (item.reason)}
-								<li><strong>{reconciliationReason(item.reason)}</strong><span>{formatCount(String(item.count))} tiket menunggu pemeriksaan ulang</span></li>
-							{/each}
-						</ul>
-						{#if reconciliation.deferred.length > 3}
-						<details>
-							<summary>Alasan penundaan lainnya</summary>
-							<ul>{#each reconciliation.deferred.slice(3) as item (item.reason)}
-								<li>{reconciliationReason(item.reason)} · {formatCount(String(item.count))} tiket</li>
-							{/each}</ul>
-						</details>
-					{/if}
-					{#if reconciliation.enabled && !reconciliation.seedComplete}<p>Worker sedang mendaftarkan tiket yang sudah ada.</p>{/if}
+			<section class="check-group" aria-labelledby="routine-checks-heading">
+				<header class="check-group-heading"><h2 id="routine-checks-heading">Pemeriksaan rutin</h2></header>
+
+				<section class="panel reconciliation-panel" aria-labelledby="reconciliation-heading">
+					<div class="panel-heading">
+						<div><h3 id="reconciliation-heading">Rekonsiliasi tiket NOSSA</h3>
+							<p>Worker memeriksa ulang tiket yang dipantau sampai sumber mengonfirmasi status CLOSED.</p></div>
+						{#if reconciliation}<span class="run-state" class:run-success={reconciliation.enabled} class:run-warning={!reconciliation.enabled}>{reconciliation.enabled ? 'Aktif' : 'Dijeda'}</span>{/if}
+					</div>
+					{#if reconciliation}
+						<dl class="reconciliation-metrics">
+							<div>
+								<dt>Jatuh tempo</dt>
+								<dd>{formatCount(String(reconciliation.due))} tiket</dd>
+								<dd class="metric-note">Tertua {formatTimestamp(reconciliation.oldestDueAt)}</dd>
+							</div>
+							<div>
+								<dt>Belum pernah diverifikasi</dt>
+								<dd>{formatCount(String(reconciliation.unverified))} tiket</dd>
+							</div>
+							<div>
+								<dt>Rekonsiliasi terarah</dt>
+								<dd>{formatCount(String(reconciliation.reconciledLastHour))} tiket/jam</dd>
+								<dd class="metric-note">{formatCount(String(reconciliation.verifiedLastHour))} tiket aktif diperiksa lewat polling atau rekonsiliasi dalam 1 jam</dd>
+								<dd class="metric-note">Verifikasi tertua {formatTimestamp(reconciliation.oldestVerifiedAt)}</dd>
+							</div>
+							<div>
+								<dt>Terkonfirmasi CLOSED</dt>
+								<dd>{formatCount(String(reconciliation.completedLastDay))} tiket dalam 24 jam</dd>
+								<dd class="metric-note">{formatCount(String(reconciliation.completedLastHour))} dalam 1 jam · {formatCount(String(reconciliation.completed))} selesai total</dd>
+							</div>
+						</dl>
+						{#if reconciliation.enabled && reconciliation.seedComplete && reconciliation.due > 0 && reconciliation.reconciledLastHour > 0}
+							<p class="fine-print">Proyeksi antrean {formatReconciliationEstimate(reconciliation.due / reconciliation.reconciledLastHour)} berdasarkan pencarian nomor incident dalam satu jam terakhir. Polling rutin juga dapat mengurangi antrean.</p>
+						{/if}
+						{#if reconciliation.enabled && !reconciliation.seedComplete}<p class="fine-print">Worker sedang mendaftarkan tiket yang sudah ada.</p>{/if}
+						{#if reconciliation.deferred.length}
+							<details class="check-details">
+								<summary>Alasan penundaan</summary>
+								<ul>
+									{#each reconciliation.deferred as item (item.reason)}
+										<li><strong>{reconciliationReason(item.reason)}</strong><span>{formatCount(String(item.count))} tiket menunggu pemeriksaan ulang</span></li>
+									{/each}
+								</ul>
+							</details>
+						{/if}
 						{#if reconciliation.gaps.length}
-							<h3>Pemulihan rentang perubahan</h3>
-							<ul>
-								{#each reconciliation.gaps as gap (`${gap.stream}-${gap.endAt}`)}
-									<li><strong>{gap.stream === 'open' ? 'Open' : 'Closed'} · {formatTimestamp(gap.startAt)} – {formatTimestamp(gap.endAt)}</strong>
-										<span>{recoveryState(gap.state)} · {Date.parse(gap.cursorAt) < Date.parse(gap.endAt) ? `Posisi pindai ${formatTimestamp(gap.cursorAt)}` : 'Pemindaian selesai'} · {gap.unresolved} subrentang perlu verifikasi{gap.lastRunId ? ` · run ${gap.lastRunId}` : ''}</span></li>
-								{/each}
-							</ul>
+							<details class="check-details">
+								<summary>Pemulihan rentang perubahan</summary>
+								<ul>
+									{#each reconciliation.gaps as gap (gap.stream + ':' + gap.endAt)}
+										{@const scanPosition = Date.parse(gap.cursorAt) < Date.parse(gap.endAt) ? ' · Posisi pindai ' + formatTimestamp(gap.cursorAt) : ''}
+										<li>
+											<strong>{gap.stream === 'open' ? 'Open' : 'Closed'} · {formatTimestamp(gap.startAt)} – {formatTimestamp(gap.endAt)}</strong>
+											<span>{recoveryState(gap)}{scanPosition} · {gap.unresolved} subrentang perlu verifikasi{gap.lastRunId ? ' · run ' + gap.lastRunId : ''}</span>
+										</li>
+									{/each}
+								</ul>
+							</details>
+						{/if}
+						<form class="alert-settings-form reconciliation-form" onsubmit={toggleReconciliation}>
+							<label>Konfirmasi password superadmin<input type="password" autocomplete="current-password" bind:value={reconciliationPassword} required maxlength="1024" /></label>
+							<button class="primary-button" type="submit" disabled={reconciliationBusy || !reconciliationPassword}>{reconciliation.enabled ? 'Jeda rekonsiliasi' : 'Aktifkan rekonsiliasi'}</button>
+						</form>
+					{/if}
+					{#if reconciliationMessage}<p role="status">{reconciliationMessage}</p>{/if}
+				</section>
+
+				<section class="panel inventory-panel" aria-labelledby="inventory-heading">
+					<div class="panel-heading">
+						<div><h3 id="inventory-heading">Inventory Open 90 hari</h3><p>Pemeriksaan bertahap tiket open berdasarkan Status Date (WIB).</p></div>
+						{#if !inventory}
+							<span class="inventory-state">Belum dimulai</span>
+						{:else if nextInventoryCycleAt !== null}
+							<span class="inventory-state">{nextInventoryCycleAt * 1000 > Date.parse(status.asOf) ? 'Menunggu jadwal berikutnya' : 'Menunggu slot berikutnya'}</span>
+						{:else if inventory.retryAfter && inventory.retryAfter * 1000 > Date.parse(status.asOf)}
+							<span class="inventory-state">Menunggu retry</span>
+						{:else}
+							<span class="inventory-state">Siklus berjalan</span>
 						{/if}
 					</div>
-					<form class="alert-settings-form" onsubmit={toggleReconciliation}>
-						<label>Konfirmasi password superadmin<input type="password" autocomplete="current-password" bind:value={reconciliationPassword} required maxlength="1024" /></label>
-						<button class="primary-button" type="submit" disabled={reconciliationBusy || !reconciliationPassword}>{reconciliation.enabled ? 'Jeda rekonsiliasi' : 'Aktifkan rekonsiliasi'}</button>
-					</form>
-				{/if}
-				{#if reconciliationMessage}<p role="status">{reconciliationMessage}</p>{/if}
+					{#if inventory}
+						<div class="inventory-grid">
+							<div><span>Hasil siklus terakhir</span><strong>{inventory.lastCycleWindowsCompleted ?? '—'} jendela selesai</strong><small>{inventory.lastCycleUnresolvedWindows ?? 0} jendela perlu dicoba ulang</small></div>
+							{#if nextInventoryCycleAt !== null}
+								<div><span>Siklus berikutnya</span><strong>Belum dimulai</strong></div>
+							{:else}
+								<div><span>Posisi siklus aktif</span><strong>{inventory.windowsCompleted ?? 0} jendela selesai</strong><small>Mulai {inventory.cycleStartedAt ? formatTimestamp(new Date(inventory.cycleStartedAt * 1000).toISOString()) : '—'}</small></div>
+							{/if}
+							<div>
+								<span>Jadwal / jeda retry</span>
+								<strong>{inventory.nextCycleAt ? formatTimestamp(new Date(inventory.nextCycleAt * 1000).toISOString()) : 'Belum dijadwalkan'}</strong>
+								<small>{#if inventory.retryAfter}Retry setelah {formatTimestamp(new Date(inventory.retryAfter * 1000).toISOString())}{:else}Tidak ada retry tertunda{/if}</small>
+							</div>
+						</div>
+					{:else}
+						<p class="empty-run">Belum ada checkpoint inventory. Data akan tampil setelah worker menjalankan siklus inventory.</p>
+					{/if}
+				</section>
 			</section>
 
-			<FullOpenInventoryRecoveryPanel active={activeTab === 'pemeriksaan'} />
-			<HistoricalScanPanel snapshot={historicalSnapshot} unavailable={historicalUnavailable} submit={submitHistorical} />
-
-			<section class="panel inventory-panel" aria-labelledby="inventory-heading">
-				<div class="panel-heading"><div><h2 id="inventory-heading">Inventory ticket open lama</h2><p>Pemeriksaan bertahap tiket open dengan rentang historis 90 hari.</p></div>
-					{#if !status.inventory}<span class="inventory-state">Belum dimulai</span>{:else if status.inventory.nextCycleAt && status.inventory.nextCycleAt * 1000 > Date.now()}<span class="inventory-state">Menunggu jadwal berikutnya</span>{:else}<span class="inventory-state">Siklus berjalan</span>{/if}
-				</div>
-				{#if status.inventory}
-					<div class="inventory-grid"><div><span>Hasil siklus terakhir</span><strong>{status.inventory.lastCycleWindowsCompleted ?? '—'} jendela selesai</strong><small>{status.inventory.lastCycleUnresolvedWindows ?? 0} jendela perlu dicoba ulang</small></div>
-						<div><span>Posisi siklus aktif</span><strong>{status.inventory.windowsCompleted ?? 0} jendela selesai</strong><small>Mulai {status.inventory.cycleStartedAt ? formatTimestamp(new Date(status.inventory.cycleStartedAt * 1000).toISOString()) : '—'}</small></div>
-						<div><span>Jadwal / jeda retry</span><strong>{status.inventory.nextCycleAt ? formatTimestamp(new Date(status.inventory.nextCycleAt * 1000).toISOString()) : 'Belum dijadwalkan'}</strong><small>{status.inventory.retryAfter ? `Retry setelah ${formatTimestamp(new Date(status.inventory.retryAfter * 1000).toISOString())}` : 'Tidak ada retry tertunda'}</small></div>
-					</div>
-				{:else}<p class="empty-run">Belum ada checkpoint inventory. Data akan tampil setelah worker menjalankan siklus inventory.</p>{/if}
+			<section class="check-group" aria-labelledby="historical-checks-heading">
+				<header class="check-group-heading">
+					<h2 id="historical-checks-heading">Pemulihan historis</h2>
+					{#if canOpen?.('incident')}<a class="secondary-button incident-shortcut" href="/admin/nossa-ingestion">Tarik Incident NOSSA</a>{/if}
+				</header>
+				<FullOpenInventoryRecoveryPanel active={activeTab === 'pemeriksaan'} />
+				<HistoricalScanPanel snapshot={historicalSnapshot} unavailable={historicalUnavailable} submit={submitHistorical} />
 			</section>
 		</div>
 
@@ -761,9 +817,31 @@
 	.activity-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; font-size: 12px; color: var(--muted); }
 	.activity-pager button:disabled { cursor: default; }
 	#gate-heading, #polling-heading { scroll-margin-top: 80px; }
+	.check-group + .check-group { margin-top: 28px; }
+	.check-group-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+	.check-group-heading h2 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+	.check-group .panel-heading h3 { margin: 0 0 5px; font-size: 17px; letter-spacing: -.02em; }
+	.incident-shortcut { text-decoration: none; }
+	.reconciliation-panel { margin-bottom: 17px; }
+	.reconciliation-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; }
+	.reconciliation-metrics > div { padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
+	.reconciliation-metrics dt, .reconciliation-metrics .metric-note { color: var(--muted); font-size: 11px; }
+	.reconciliation-metrics dd { margin: 4px 0 0; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+	.reconciliation-metrics .metric-note { font-weight: 400; line-height: 1.45; }
+	.check-details { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+	.check-details summary { cursor: pointer; font-size: 12px; font-weight: 650; }
+	.check-details ul { list-style: none; margin: 8px 0 0; padding: 0; }
+	.check-details li { display: grid; gap: 3px; padding: 8px 0; font-size: 12px; overflow-wrap: anywhere; }
+	.check-details li + li { border-top: 1px solid var(--line); }
+	.check-details li span { color: var(--muted); font-size: 11px; }
+	.reconciliation-form { grid-template-columns: minmax(0, 320px) auto; align-items: end; justify-content: start; margin-top: 16px; }
+	@media (max-width: 850px) {
+		.reconciliation-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	}
 	@media (max-width: 600px) {
 		.sync-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 		.sync-tabs a { display: flex; align-items: center; justify-content: center; text-align: center; }
+		.reconciliation-form { grid-template-columns: minmax(0, 1fr); justify-content: stretch; }
 	}
 	.status-strip{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:17px 20px;background:var(--surface);border:1px solid var(--line);border-radius:14px;margin-bottom:17px}
 	.runtime-panel,.inventory-panel,.activity-panel{margin-bottom:17px}.runtime-updated,.inventory-state{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:5px 9px;white-space:nowrap}.inventory-state{color:var(--accent-text)}

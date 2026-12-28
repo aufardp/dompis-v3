@@ -156,8 +156,8 @@
 {#if snapshot?.enabled !== false}
 	<section class="recovery-panel" aria-labelledby="full-open-heading">
 		<header>
-			<div><h2 id="full-open-heading">Full Open Inventory Recovery</h2>
-				<p>Perbarui tiket berdasarkan Status Date (WIB). Jika nomor tiket sudah diketahui, gunakan <a href="/admin/nossa-ingestion">Tarik Incident NOSSA</a> untuk mencarinya langsung.</p></div>
+			<div><h3 id="full-open-heading">Full Open Inventory Recovery</h3>
+				<p>Perbarui tiket berdasarkan rentang Status Date (WIB).</p></div>
 			{#if job}<strong class="state">{statusText[job.status]}</strong>{/if}
 		</header>
 		{#if !snapshot && !error}<p role="status">Memuat status recovery…</p>{/if}
@@ -239,7 +239,7 @@
 <style>
 	.recovery-panel { display: grid; gap: 14px; min-width: 0; padding: 20px; margin-bottom: 17px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
 	header, .actions, .unresolved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; justify-content: space-between; }
-	h2 { margin: 0 0 4px; font-size: 18px; }
+	h3 { margin: 0 0 4px; font-size: 18px; }
 	p { margin: 0; font-size: 13px; color: var(--muted); }
 	small { color: var(--muted); }
 	.state { font-size: 12px; padding: 5px 9px; border-radius: 6px; background: var(--raised); }

@@ -56,7 +56,7 @@
 
 <section aria-labelledby="historical-heading">
 	<header>
-		<div><h2 id="historical-heading">Periksa tiket lama</h2><p>Pilih bulan laporan tiket Customer yang masih terbuka. Pemeriksaan berjalan di sela polling rutin.</p></div>
+		<div><h3 id="historical-heading">Periksa tiket lama</h3><p>Pilih bulan laporan tiket Customer yang masih terbuka. Pemeriksaan berjalan di sela polling rutin.</p></div>
 		{#if snapshot}<strong class="status" aria-live="polite">{status}</strong>{/if}
 	</header>
 	{#if unavailable}
@@ -108,7 +108,7 @@
 <style>
 	section{box-sizing:border-box;min-width:0;max-width:100%;overflow-wrap:anywhere;background:var(--surface);border:1px solid var(--line);border-radius:12px;margin-bottom:17px;padding:20px;color:var(--text)}
 	header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px}
-	h2{font-size:16px;margin:0} p{font-size:12px;color:var(--muted);margin:6px 0 0}
+	h3{font-size:16px;margin:0} p{font-size:12px;color:var(--muted);margin:6px 0 0}
 	.status{font-size:12px;padding:5px 8px;border-radius:6px;background:var(--canvas)}
 	.range{margin-top:14px}.counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));margin:14px 0;gap:8px}
 	.counts div{background:var(--canvas);border-radius:6px;padding:9px 12px}

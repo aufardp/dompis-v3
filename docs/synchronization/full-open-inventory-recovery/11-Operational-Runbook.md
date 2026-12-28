@@ -1,6 +1,6 @@
 # Runbook operator
 
-1. Admin → Sinkronisasi → Pemeriksaan Tiket → **Full Open Inventory Recovery**. Periksa heartbeat, gate terbuka, dan Open/Closed segar. Pilih sumber, rentang Status Date (WIB) dan profil Aman, lalu mulai dengan konfirmasi password. Cutoff tetap sejak job dibuat.
+1. Admin → Sinkronisasi → Pemeriksaan Tiket → Pemulihan historis → **Full Open Inventory Recovery**. Periksa heartbeat, gate terbuka, dan Open/Closed segar. Pilih sumber, rentang Status Date (WIB) dan profil Aman, lalu mulai dengan konfirmasi password. Cutoff tetap sejak job dibuat.
 2. **Menunggu slot** berarti polling, fokus incident, batas rate, retry, atau backpressure sedang didahulukan. Lihat alasannya, window aktif dan waktu commit terakhir. Pantau latency dan umur polling terlebih dahulu; job historis dapat berjalan lama.
 3. **Jeda** menghentikan commit yang masih belum menang lock kontrol, dan **Lanjutkan** memakai posisi tersimpan. **Batalkan** mengakhiri job tanpa membatalkan tiket yang sudah commit. Request yang sudah mencapai provider dapat selesai di jaringan walaupun hasilnya tidak lagi memiliki lease valid.
 4. **Selesai sebagian** menampilkan window unresolved. Jalankan retry ketika penyebab transient sudah pulih. Untuk window satu detik yang terus penuh, waktu tanpa bukti, atau scope provider tidak lengkap, simpan bukti agregat dan minta bantuan provider. Jangan mengecilkan data dengan mengabaikan baris bermasalah.
