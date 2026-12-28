@@ -7865,3 +7865,8 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Tabel Daftar Tiket Semesta tetap memuat 14 kolom. Sel, lebar kolom, dan tanggal diringkas. Worklog serta Actual Solution tampil satu baris dengan tombol untuk membuka teks utuh. Detail WO HI tetap memakai tampilan tabel sebelumnya.
 
 - Modal Worklog dan Actual Solution Semesta memakai aturan posisi tengah viewport yang sama dengan modal Rekap Workorder. Isi yang panjang tetap dapat digulir.
+
+## 2026-12-28 — Detail Monitoring Durasi
+
+- Modal daftar tiket diposisikan di tengah viewport. Header menampilkan wilayah dan jumlah pada sel, diikuti bucket, rentang usia, kelompok tiket, serta waktu perhitungan WIB. Daftar menampilkan usia pada waktu yang sama, Status Date, jenis, Owner Group, dan konteks wilayah. Tautan incident membuka detail Ticket Management.
+- Query drilldown mengambil field tambahan dari populasi yang sudah memakai scope akses, bucket, dan batas waktu yang sama dengan matriks. Tidak ada migration. Uji integrasi PostgreSQL disposable lulus dengan 20 assertions. Pemeriksaan visual browser belum dilakukan.

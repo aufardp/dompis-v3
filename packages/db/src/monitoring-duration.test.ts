@@ -28,7 +28,8 @@ test('duration totals and drilldown share open-ticket, bucket, scope and GAMAS r
 			const row = { dataOrigin: 'legacy', migratedAt: asOf, lifecycle: 'open', status: 'BACKEND', kpiSeg: 'unknown',
 				operationalBucket: 'kpi_customer', ruleVersion: 'synthetic', workzoneId: allowed!.id, reportedAt: hoursAgo(3) } as const;
 			await tx.insert(schema.tickets).values([
-				{ ...row, incident: 'DUR-3', statusAt: new Date('2026-12-27T17:00:00Z'), gamasIncident: '  dur-parent ' },
+				{ ...row, incident: 'DUR-3', statusAt: new Date('2026-12-27T17:00:00Z'), gamasIncident: '  dur-parent ',
+					ownerGroup: 'Synthetic Owner', jenisTiket1: 'Reguler', jenisTiket2: 'REG' },
 				{ ...row, incident: 'DUR-6', gamasIncident: 'NULL', reportedAt: hoursAgo(6) },
 				{ ...row, incident: 'DUR-12', reportedAt: hoursAgo(12), summary: 'GAMAS' },
 				{ ...row, incident: 'DUR-24', reportedAt: hoursAgo(24) },
@@ -50,9 +51,14 @@ test('duration totals and drilldown share open-ticket, bucket, scope and GAMAS r
 			expect(new Set(rows.map(({ workzoneId }) => workzoneId))).toEqual(new Set([allowed!.id]));
 			const allZones = await readDurationMatrix(tx, { ...context, globalScope: true }, 'kpi_customer', asOf);
 			expect(new Set(allZones.map(({ workzoneId }) => workzoneId))).toEqual(new Set([allowed!.id, denied!.id]));
-			expect(await readDurationTickets(tx, context, 'kpi_customer', asOf, {
+			const regionDetail = await readDurationTickets(tx, context, 'kpi_customer', asOf, {
 				scopeLevel: 'region', scopeId: region!.id, band: 0, gamas: true
-			})).toMatchObject({ items: [{ incident: 'DUR-3' }], next: null });
+			});
+			expect(regionDetail).toMatchObject({ items: [{
+				incident: 'DUR-3', workzone: 'Visible', serviceArea: 'Service Area', branch: 'Branch',
+				status: 'BACKEND', ownerGroup: 'Synthetic Owner', jenisTiket1: 'Reguler', jenisTiket2: 'REG', gamas: true
+			}], next: null });
+			expect(new Date(regionDetail.items[0]!.statusAt!).toISOString()).toBe('2026-12-27T17:00:00.000Z');
 			expect(await readDurationTickets(tx, context, 'kpi_customer', asOf, {
 				scopeLevel: 'workzone', scopeId: allowed!.id, band: 0, gamas: true
 			})).toMatchObject({ items: [{ incident: 'DUR-3' }], next: null });

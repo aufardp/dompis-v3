@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ticketAgeMilliseconds } from '#lib/ticket-age.js';
 	import { isTodayInJakarta } from '#lib/jakarta-day.js';
 	import { onMount } from 'svelte';
 	import { durationBands, durationBuckets, type DurationBucket, type DurationRow, type DurationScopeLevel, type DurationTicket } from '@dompis/contracts';
@@ -7,8 +8,11 @@
 	type Counts = { regular: number; gamas: number };
 	type Group = { id: string; name: string; level?: DurationScopeLevel; counts: Counts[]; children: Map<string, Group> };
 	type Snapshot = { asOf: string; rows: DurationRow[] };
-	type Cell = { name: string; level?: DurationScopeLevel; id: string; band?: number; relation?: 'regular' | 'gamas' };
+	type Cell = { name: string; level?: DurationScopeLevel; id: string; count: number; band?: number; relation?: 'regular' | 'gamas' };
 	const labels: Record<DurationBucket, string> = { kpi_customer: 'Customer', kpi_proactive: 'Proactive', non_kpi_unspec: 'Unspec', gamas: 'Gamas' };
+	const scopeLabels: Record<DurationScopeLevel, string> = {
+		region: 'Region', branch: 'Branch', service_area: 'Service Area', workzone: 'Workzone'
+	};
 	const number = new Intl.NumberFormat('id-ID');
 	const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
 	const expanded = new SvelteSet<string>();
@@ -94,14 +98,34 @@
 		}
 	}
 
+	function relationLabel(relation?: Cell['relation']): string {
+		if (relation === 'gamas') return 'Terdampak GAMAS';
+		if (relation === 'regular') return bucket === 'gamas' ? 'Tanpa referensi induk' : 'Reguler';
+		return 'Semua tiket';
+	}
+
+	function dateLabel(value: string | null | undefined): string {
+		if (!value) return '—';
+		const parsed = new Date(value);
+		return Number.isFinite(parsed.getTime()) ? date.format(parsed) : '—';
+	}
+
+	function ageLabel(reportedAt: string | null): string {
+		const age = ticketAgeMilliseconds(reportedAt, 'open', null, Date.parse(snapshot?.asOf ?? ''));
+		if (age === null) return '—';
+		const minutes = Math.floor(age / 60_000);
+		const hours = Math.floor(minutes / 60);
+		return hours >= 24 ? `${Math.floor(hours / 24)} hari ${hours % 24} jam` : `${hours} jam ${minutes % 60} mnt`;
+	}
+
 	function closeDetail() {
 		detailRequest?.abort();
 		selected = null;
 		detailLoading = false;
 	}
 
-	function openDetail(entry: Group, band?: number, relation?: Cell['relation']) {
-		selected = { id: entry.id, name: entry.name, level: entry.level, band, relation };
+	function openDetail(entry: Group, count: number, band?: number, relation?: Cell['relation']) {
+		selected = { id: entry.id, name: entry.name, level: entry.level, count, band, relation };
 		tickets = [];
 		next = null;
 		dialog.showModal();
@@ -148,8 +172,8 @@
 {#snippet countCell(entry: Group, value: number, band?: number, relation?: Cell['relation'])}
 	<td data-band={band ?? 'total'} class:group-start={relation === 'regular'} class:gamas={relation === 'gamas'}>
 		{#if value > 0}
-			<button class="count" onclick={() => openDetail(entry, band, relation)}
-				aria-label={entry.name + ' · ' + (band === undefined ? 'total' : durationBands[band]?.label) + ' · ' + (relation === 'gamas' ? 'GAMAS' : relation === 'regular' ? 'reguler' : 'semua') + ' · ' + number.format(value) + ' tiket'}>{number.format(value)}</button>
+			<button class="count" onclick={() => openDetail(entry, value, band, relation)}
+				aria-label={entry.name + ' · ' + (band === undefined ? 'total' : durationBands[band]?.label) + ' · ' + relationLabel(relation) + ' · ' + number.format(value) + ' tiket'}>{number.format(value)}</button>
 		{:else}<span class="zero">0</span>{/if}
 	</td>
 {/snippet}
@@ -219,23 +243,55 @@
 	{:else if loading}<p role="status">Memuat data Monitoring Durasi…</p>{/if}
 
 	<dialog bind:this={dialog} onclose={closeDetail} aria-labelledby="duration-detail-heading">
-		<header>
-			<div><h2 id="duration-detail-heading">{selected?.name ?? 'Daftar tiket'}</h2>
-				{#if selected}<p>{labels[bucket]} · {selected.band === undefined ? 'Semua durasi' : durationBands[selected.band]?.label}{selected.relation ? selected.relation === 'gamas' ? ' · Terdampak GAMAS' : bucket === 'gamas' ? ' · Tanpa referensi induk yang valid' : ' · Reguler' : ''}</p>{/if}
+		{#if selected}
+			<div class="detail-layout">
+				<header class="detail-header">
+					<div>
+						<h2 id="duration-detail-heading">Daftar tiket · {selected.level ? selected.name : 'Semua wilayah'}</h2>
+						<p>{selected.level ? scopeLabels[selected.level] : 'Wilayah dalam cakupan Anda'} · {number.format(selected.count)} tiket pada ringkasan</p>
+					</div>
+					<button class="secondary" type="button" onclick={() => dialog.close()}>Tutup</button>
+				</header>
+				<dl class="detail-context">
+					<div><dt>Bucket</dt><dd>{labels[bucket]}</dd></div>
+					<div><dt>Rentang usia</dt><dd>{selected.band === undefined ? 'Semua durasi' : durationBands[selected.band]?.label}</dd></div>
+					<div><dt>Kelompok tiket</dt><dd>{relationLabel(selected.relation)}</dd></div>
+					<div><dt>Usia dihitung pada</dt><dd>{dateLabel(snapshot?.asOf)} WIB</dd></div>
+				</dl>
+				{#if detailError}<p class="detail-state error" role="alert">{detailError}</p>{/if}
+				{#if tickets.length}
+					<div class="table-scroll detail-table" role="region" aria-label="Daftar tiket pada sel yang dipilih">
+						<table>
+							<thead><tr>
+								<th scope="col">Incident</th><th scope="col">Status / Jenis</th><th scope="col">Workzone</th>
+								<th scope="col">Owner Group</th><th scope="col">Reported Date</th><th scope="col">Status Date</th><th scope="col">Usia</th>
+							</tr></thead>
+							<tbody>
+								{#each tickets as ticket (ticket.id)}
+									<tr>
+										<td><a href={`/ticket-management?detail=${encodeURIComponent(ticket.incident)}`}>{ticket.incident}</a>
+											{#if ticket.gamas}<small>Terdampak GAMAS</small>{/if}</td>
+										<td><strong>{ticket.status}</strong><small>{[ticket.jenisTiket1, ticket.jenisTiket2 === ticket.jenisTiket1 ? null : ticket.jenisTiket2].filter(Boolean).join(' · ') || '—'}</small></td>
+										<td>{ticket.workzone}<small>{[ticket.serviceArea, ticket.branch].filter(Boolean).join(' · ')}</small></td>
+										<td class="owner-group">{ticket.ownerGroup || '—'}</td>
+										<td>{dateLabel(ticket.reportedAt)}</td><td>{dateLabel(ticket.statusAt)}</td>
+										<td class="ticket-age">{ageLabel(ticket.reportedAt)}</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				{:else if !detailLoading && !detailError}
+					<p class="detail-state">Tiket pada sel ini sudah berubah. Muat ulang ringkasan untuk melihat angka terbaru.</p>
+				{/if}
+				<footer class="detail-footer">
+					<p role="status">{detailLoading ? 'Memuat tiket…' : `${number.format(tickets.length)} tiket ditampilkan`}</p>
+					{#if !detailLoading && (next || detailError)}
+						<button class="secondary" type="button" onclick={() => void loadDetail(next ?? undefined)}>{detailError ? 'Coba lagi' : 'Muat berikutnya'}</button>
+					{/if}
+				</footer>
 			</div>
-			<button class="secondary" onclick={() => dialog.close()}>Tutup</button>
-		</header>
-		{#if detailError}<p class="error" role="alert">{detailError}</p>{/if}
-		{#if tickets.length}
-			<div class="table-scroll"><table>
-				<thead><tr><th scope="col">Incident</th><th scope="col">Status</th><th scope="col">Workzone</th><th scope="col">Reported Date</th></tr></thead>
-				<tbody>{#each tickets as ticket (ticket.id)}
-					<tr><td>{ticket.incident}</td><td>{ticket.status}</td><td>{ticket.workzone}</td><td>{ticket.reportedAt ? date.format(new Date(ticket.reportedAt)) + ' WIB' : '—'}</td></tr>
-				{/each}</tbody>
-			</table></div>
-		{:else if !detailLoading && !detailError}<p>Daftar tiket aktif sudah berubah atau kosong.</p>{/if}
-		{#if detailLoading}<p role="status">Memuat tiket…</p>
-		{:else if next || detailError}<button class="secondary more" onclick={() => void loadDetail(next ?? undefined)}>{detailError ? 'Coba lagi' : 'Muat berikutnya'}</button>{/if}
+		{/if}
 	</dialog>
 </main>
 
@@ -296,8 +352,40 @@
 	.empty { text-align: left; }
 	.legend { margin-top: 12px; }
 	.error { color: var(--danger-text); }
-	dialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
+	dialog {
+		position: fixed;
+		inset: 50% auto auto 50%;
+		transform: translate(-50%, -50%);
+		margin: 0;
+		width: min(1120px, calc(100vw - 24px));
+		max-height: min(86dvh, 840px);
+		overflow: hidden;
+		padding: 0;
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		background: var(--surface);
+		color: var(--text);
+	}
 	dialog::backdrop { background: #0009; }
-	dialog .table-scroll, .more { margin-top: 12px; }
-	dialog td, dialog th { text-align: left; }
+	.detail-layout { display: flex; flex-direction: column; max-height: min(86dvh, 840px); }
+	.detail-header, .detail-context, .detail-footer, .detail-state { padding: 14px 18px; }
+	.detail-header { background: var(--raised); }
+	.detail-context { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; border-bottom: 1px solid var(--line); }
+	.detail-context dt { color: var(--muted); font-size: 12px; }
+	.detail-context dd { margin: 4px 0 0; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+	.detail-table { min-height: 0; }
+	.detail-table table { min-width: 880px; }
+	.detail-table :is(th, td) { padding: 9px 12px; text-align: left; vertical-align: middle; }
+	.detail-table thead th { position: sticky; top: 0; }
+	.detail-table a { color: var(--primary); font-weight: 700; text-underline-offset: 3px; }
+	.detail-table small { display: block; margin-top: 2px; color: var(--muted); }
+	.detail-table .owner-group { max-width: 160px; white-space: normal; overflow-wrap: anywhere; }
+	.ticket-age { font-weight: 700; font-variant-numeric: tabular-nums; }
+	.detail-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); }
+	.detail-footer p, .detail-state { margin: 0; }
+	@media (max-width: 620px) {
+		.detail-context { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+		.detail-header, .detail-context, .detail-footer, .detail-state { padding: 12px; }
+	}
+
 </style>

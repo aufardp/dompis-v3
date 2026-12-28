@@ -22,7 +22,8 @@ function durationPopulation(context: TicketAuthorizationContext, bucket: Duratio
 		ticket_duration AS (
 			SELECT r.id AS "regionId",r.name AS region,b.id AS "branchId",b.name AS branch,
 				sa.id AS "serviceAreaId",sa.name AS "serviceArea",w.id AS "workzoneId",w.name AS workzone,
-				t.id,t.incident,t.status,t.reported_at AS "reportedAt",
+				t.id,t.incident,t.status,t.reported_at AS "reportedAt",t.status_at AS "statusAt",
+				t.jenis_tiket_1 AS "jenisTiket1",t.jenis_tiket_2 AS "jenisTiket2",t.owner_group AS "ownerGroup",
 				${validGamasParentReferenceSql(sql`t.incident`, sql`t.gamas_incident`)} AS gamas,
 				CASE WHEN t.reported_at IS NULL OR t.reported_at > ${snapshot} THEN 6
 					${sql.join(bands, sql` `)} ELSE 5 END AS band
@@ -49,7 +50,9 @@ export async function readDurationTickets(db: Reader, context: TicketAuthorizati
 	const gamas = selection.gamas === undefined ? sql.empty() : sql`AND gamas=${selection.gamas}`;
 	const after = selection.after ? sql`AND id < ${selection.after}::uuid` : sql.empty();
 	const rows = await db.execute<DurationTicket & Record<string, unknown>>(sql`${durationPopulation(context, bucket, asOf, selection)}
-		SELECT id,incident,status,workzone,"reportedAt" FROM ticket_duration
+		SELECT id,incident,status,workzone,"serviceArea",branch,"jenisTiket1","jenisTiket2","ownerGroup",
+			"reportedAt","statusAt",gamas
+		FROM ticket_duration
 		WHERE true ${band} ${gamas} ${after} ORDER BY id DESC LIMIT 51`);
 	const items = rows.slice(0, 50);
 	return { items, next: rows.length > 50 ? items.at(-1)?.id ?? null : null };

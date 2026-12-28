@@ -29,5 +29,12 @@ export interface DurationTicket {
 	incident: string;
 	status: string;
 	workzone: string;
+	serviceArea: string;
+	branch: string;
+	jenisTiket1: string | null;
+	jenisTiket2: string | null;
+	ownerGroup: string | null;
 	reportedAt: string | null;
+	statusAt: string | null;
+	gamas: boolean;
 }
