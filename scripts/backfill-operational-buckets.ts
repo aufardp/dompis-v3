@@ -54,7 +54,7 @@ type Preview = {
 
 const defaultBatchSize = 1000;
 const maximumBatchSize = 2500;
-const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v5';
+const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v9';
 const scanSelectSql = `SELECT t.id::text, t.version::text, t.lifecycle, t.rule_version, t.operational_bucket,
 	t.source_ticket, t.channel, t.classification_flag, t.classification_path,
 	t.jenis_tiket_1, t.jenis_tiket_2, t.sqm_update_reason, t.symptom
@@ -104,17 +104,18 @@ function isAllUnknownCohort(cohort: Cohort): boolean {
 	return cohort === 'all-unknown' || cohort === 'all-unknown-open' || cohort === 'all-unknown-closed';
 }
 
-function nextRuleVersion(current: string, bucketChanged: boolean, cohort: Cohort, bucket: OperationalBucket, typeOne: string | null, channel: string | null): string {
+function nextRuleVersion(current: string, bucketChanged: boolean, cohort: Cohort, bucket: OperationalBucket, typeOne: string | null, channel: string | null, sourceTicket: string | null): string {
 	if (isAllUnknownCohort(cohort)) {
-		const ruleVersion = operationalBucketRuleVersion(bucket, typeOne, channel);
+		const ruleVersion = operationalBucketRuleVersion(bucket, typeOne, channel, sourceTicket);
 		if (current.includes(`${ruleVersion}-backfill`)) return current;
 		if (/operational-bucket-v\d+/.test(current)) return current.replace(/operational-bucket-v\d+/g, ruleVersion);
 		return bucketChanged ? `${current}+${ruleVersion}-backfill` : current;
 	}
-	if (cohort === 'top-olo') {
-		if (current.includes('operational-bucket-v8-backfill')) return current;
-		if (/operational-bucket-v\d+/.test(current)) return current.replace(/operational-bucket-v\d+/g, 'operational-bucket-v8');
-		return bucketChanged ? `${current}+operational-bucket-v8-backfill` : current;
+	if (cohort === 'top-olo' || cohort === 'channel-28') {
+		const ruleVersion = operationalBucketRuleVersion(bucket, typeOne, channel, sourceTicket);
+		if (current.includes(`${ruleVersion}-backfill`)) return current;
+		if (/operational-bucket-v\d+/.test(current)) return current.replace(/operational-bucket-v\d+/g, ruleVersion);
+		return bucketChanged ? `${current}+${ruleVersion}-backfill` : current;
 	}
 	if (current.includes(`${OPERATIONAL_BUCKET_RULE_VERSION}-backfill`)) return current;
 	if (/operational-bucket-v\d+/.test(current)) {
@@ -250,7 +251,7 @@ async function createPreview(database: SQL, target: Omit<DatabaseTarget, 'port'>
 				}
 				actionableTickets++;
 				const bucketChanged = projection.bucket !== row.operational_bucket;
-				const ruleChanged = nextRuleVersion(row.rule_version, true, cohort, projection.bucket, row.jenis_tiket_1, row.channel) !== row.rule_version;
+				const ruleChanged = nextRuleVersion(row.rule_version, true, cohort, projection.bucket, row.jenis_tiket_1, row.channel, row.source_ticket) !== row.rule_version;
 				if (bucketChanged) {
 					wouldChangeBucket++;
 					const transition = `${row.operational_bucket}->${projection.bucket}`;
@@ -359,7 +360,7 @@ async function runAll(database: SQL, targetBase: Omit<DatabaseTarget, 'port'>, c
 					if (isAllUnknownCohort(cohort) && projection.bucket === 'unknown') { unresolved++; continue; }
 					if (!isAllUnknownCohort(cohort) && projection.bucket !== expectedCohortBucket(row, cohort)) continue;
 					eligible++;
-					const appliedRuleVersion = nextRuleVersion(row.rule_version, true, cohort, projection.bucket, row.jenis_tiket_1, row.channel);
+					const appliedRuleVersion = nextRuleVersion(row.rule_version, true, cohort, projection.bucket, row.jenis_tiket_1, row.channel, row.source_ticket);
 					if (projection.bucket === row.operational_bucket && appliedRuleVersion === row.rule_version) continue;
 					if (!isOperationalBucket(row.operational_bucket)) throw new Error('ticket_row_invalid');
 					journalRows.push({

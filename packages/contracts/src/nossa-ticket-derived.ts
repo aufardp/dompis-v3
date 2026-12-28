@@ -67,6 +67,6 @@ export function deriveNossaTicketFields(
 		operationalBucket,
 		needsValidation,
 		validationReason: hasTechClosedWorkLog ? TECH_CLOSED_VALIDATION_REASON : null,
-		ruleVersion: derivedRuleVersion(operationalBucketRuleVersion(operationalBucket, classification.ticketTypeOne, channel))
+		ruleVersion: derivedRuleVersion(operationalBucketRuleVersion(operationalBucket, classification.ticketTypeOne, channel, sourceTicket))
 	} as const;
 }

@@ -1,4 +1,4 @@
-export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v8';
+export const OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v9';
 export const GAMAS_OPERATIONAL_BUCKET_RULE_VERSION = 'operational-bucket-v6';
 const ADDITIONAL_CHANNEL_RULE_VERSION = 'operational-bucket-v7';
 
@@ -49,13 +49,22 @@ function isAdditionalUnspecMatch(ticketType: string, channel: string | undefined
 	return ticketType === 'UNSPEC B2B' && channel === '50';
 }
 
-export function operationalBucketRuleVersion(bucket: OperationalBucket, typeOne: string | null, channel: string | null): string {
+export function operationalBucketRuleVersion(
+	bucket: OperationalBucket,
+	typeOne: string | null,
+	channel: string | null,
+	sourceTicket: string | null = null
+): string {
 	const type = normalizeBucketToken(typeOne);
 	const channelCode = channel?.trim();
+	const source = normalizeBucketToken(sourceTicket);
 	if (bucket === 'gamas') return GAMAS_OPERATIONAL_BUCKET_RULE_VERSION;
-	if (bucket === 'kpi_customer' && type === 'TOP OLO') return OPERATIONAL_BUCKET_RULE_VERSION;
-	if ((bucket === 'non_kpi_unspec' && isAdditionalUnspecMatch(type, channelCode)) ||
-		(bucket === 'kpi_proactive' && channelCode === '36' && isSqmType(type))) return ADDITIONAL_CHANNEL_RULE_VERSION;
+	if (bucket === 'kpi_customer' && customerTicketTypes.has(type)) return OPERATIONAL_BUCKET_RULE_VERSION;
+	if ((bucket === 'non_kpi_unspec' && source === 'PROACTIVE' && isAdditionalUnspecMatch(type, channelCode)) ||
+		(bucket === 'kpi_proactive' && source === 'PROACTIVE' && channelCode === '36' && isSqmType(type))) return ADDITIONAL_CHANNEL_RULE_VERSION;
+	if ((bucket === 'non_kpi_unspec' && type === 'UNSPEC') ||
+		(bucket === 'non_technical' && nonTechnicalTicketTypes.has(type)) ||
+		(bucket === 'kpi_proactive' && (type === 'TSEL' || type === 'TOP OLO' || isSqmType(type)))) return OPERATIONAL_BUCKET_RULE_VERSION;
 	return 'operational-bucket-v5';
 }
 
@@ -79,20 +88,27 @@ export function classifyOperationalBucket(facts: OperationalBucketFacts): Operat
 	const channel = facts.channel?.trim();
 	const customerSource = sourceTicket === 'CUSTOMER';
 	const proactiveSource = sourceTicket === 'PROACTIVE';
+	const missingSource = sourceTicket.length === 0;
 	const technical = classificationFlag === 'TECHNICAL';
-	const technicalSqm = proactiveSource && technical && isSqmType(ticketType);
+	const technicalSqm = technical && isSqmType(ticketType);
 	const matches = new Set<MatchedOperationalBucket>();
 	if (ticketType === 'PREMAN' && ticketTypeTwo === 'PREMAN') matches.add('kpi_proactive');
+	if (ticketType === 'UNKNOWN' && ticketTypeTwo === 'UNKNOWN') matches.add('non_technical');
+	if (ticketType === 'UNSPEC' && ticketTypeTwo === 'UNSPEC') matches.add('non_kpi_unspec');
 
 	if (normalizeBucketToken(facts.classificationPath) === 'Z_PERMINTAAN_044') matches.add('obsolete');
 	if ((customerSource || proactiveSource) &&
 		(classificationFlag === 'NONTECHNICAL' || classificationFlag === 'NON TECHNICAL' ||
-			classificationFlag === 'BILLING' || nonTechnicalTicketTypes.has(ticketType))) matches.add('non_technical');
+			classificationFlag === 'BILLING' || nonTechnicalTicketTypes.has(ticketType)) ||
+		((missingSource || customerSource || proactiveSource) &&
+			(ticketType === 'PERMINTAAN' || ticketType === 'INFRACARE'))) matches.add('non_technical');
 	if (proactiveSource && technical && ((channel === '28' &&
 		(ticketType === 'UNSPEC' || ticketType === 'UNSPEC B2B')) ||
 		isAdditionalUnspecMatch(ticketType, channel))) matches.add('non_kpi_unspec');
-	if (technicalSqm && (channel === '28' || channel === '36' || channel === '50' || channel === '83')) matches.add('kpi_proactive');
-	if (customerSource && technical && customerTicketTypes.has(ticketType)) matches.add('kpi_customer');
+	if (technicalSqm && (proactiveSource || (missingSource &&
+		(channel === '28' || channel === '36' || channel === '50' || channel === '83')))) matches.add('kpi_proactive');
+	if (proactiveSource && technical && (ticketType === 'TSEL' || ticketType === 'TOP OLO')) matches.add('kpi_proactive');
+	if ((customerSource || missingSource) && customerTicketTypes.has(ticketType)) matches.add('kpi_customer');
 
 	return resolveOperationalBucket(matches);
 }

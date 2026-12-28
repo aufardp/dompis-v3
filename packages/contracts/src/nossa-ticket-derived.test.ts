@@ -20,7 +20,7 @@ test('derives lifecycle, source_vlookup ticket types, KPI and version from appro
 		lifecycle: 'open', jenisTiket1: 'REGULER', jenisTiket2: 'HVC',
 		kpiSeg: 'b2c', operationalBucket: 'kpi_customer'
 	});
-	expect(result.ruleVersion).toBe('nossa-derived-v3+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v5+ticket-validation-v2');
+	expect(result.ruleVersion).toBe('nossa-derived-v3+ticket-type-candidate-v1+ticket-kpi-segment-v1+ticket-lifecycle-v1+operational-bucket-v9+ticket-validation-v2');
 });
 
 test.each([
@@ -74,7 +74,7 @@ test('derives approved Customer technical TOP OLO bucket from DWS without depend
 		cDescriptionServiceId: null, sqmUpdateReason: null
 	}, resolver);
 	expect(result).toMatchObject({ jenisTiket1: 'TOP OLO', operationalBucket: 'kpi_customer' });
-	expect(result.ruleVersion).toContain('operational-bucket-v8');
+	expect(result.ruleVersion).toContain('operational-bucket-v9');
 });
 
 test.each([
@@ -109,14 +109,14 @@ test('derives non-technical category from Symptom when no source classification 
 	expect(result.operationalBucket).toBe('non_technical');
 });
 
-test('unknown Symptom category does not infer technical classification from description', () => {
+test('recognized Customer type classifies without inferring category from Symptom description', () => {
 	const result = deriveNossaTicketFields({
 		status: 'BACKEND', customerSegment: 'DCS', channel: '10', customerType: 'HVC_GOLD',
 		sourceTicket: 'CUSTOMER', serviceType: 'REG', serviceNo: '00123', realm: null,
 		symptom: 'null | UNKNOWN | TECHNICAL network issue', summary: null, cDescriptionServiceId: null,
 		classificationFlag: null, classificationPath: null, sqmUpdateReason: null
 	}, resolver);
-	expect(result.operationalBucket).toBe('unknown');
+	expect(result.operationalBucket).toBe('kpi_customer');
 });
 
 	test('applies explicit UNKNOWN type rules without inferring technical facts', () => {
