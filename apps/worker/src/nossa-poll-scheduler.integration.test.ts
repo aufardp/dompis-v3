@@ -288,3 +288,57 @@ test('schedules one recovery page after polling Open and Closed through the shar
 		await db.close();
 	}
 }, 70_000);
+
+test('CSV focus follows the live polls and keeps the normal background request spacing', async () => {
+	const db = new SQL(databaseUrl, { max: 1 });
+	const stop = new AbortController();
+	const startedAt = new Date();
+	const incident = 'TEST-CSV-FOCUS';
+	const calls: string[] = [];
+	const csvStarts: number[] = [];
+	let actorId: string | undefined;
+	try {
+		const [actor] = await db<{ id: string }[]>`INSERT INTO users(username,display_name,password_hash,role_id,global_scope)
+			SELECT 'synthetic-csv-focus','Synthetic','synthetic',id,true FROM roles WHERE code='superadmin' RETURNING id`;
+		actorId = actor!.id;
+		const [job] = await db<{ id: string }[]>`INSERT INTO nossa_incident_csv_jobs(created_by,file_digest,status,expected_rows,uploaded_rows,unique_rows)
+			VALUES(${actorId}::uuid,repeat('a',64),'queued',1,1,1) RETURNING id`;
+		await db`INSERT INTO nossa_incident_csv_items(job_id,position,incident) VALUES(${job!.id}::uuid,1,${incident})`;
+		await db`INSERT INTO source_vlookup(value_id,jenis_tiket) VALUES(2000000056,'REGULER')`;
+		await db`UPDATE sync_control SET polling_enabled=true,requests_per_minute=40,incident_focus_until=now()+interval '24 hours',
+			incident_focus_csv_job_id=${job!.id}::uuid,incident_focus_csv_revision=0 WHERE singleton`;
+		await db`UPDATE sync_request_gate SET next_allowed_at='-infinity',auth_paused=false,consecutive_failures=0,
+			circuit_until=NULL,lease_until=NULL,lease_token=NULL WHERE gate_key='nossa'`;
+		await runNossaPollScheduler({
+			database: db, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(22_000)]),
+			config: { ok: true, enabled: true, databaseUrl, baseUrl: 'https://bridge.example', apiKey: 'synthetic',
+				apiKeyHeader: 'Authorization', apiKeyPrefix: 'Bearer ', requestsPerMinute: 40, incidentCsv: true },
+			fetchImpl: async input => {
+				const url = new URL(String(input));
+				const resource = url.pathname.endsWith('/nossa-closed') ? 'nossa_closed' : 'nossa';
+				const lookup = url.searchParams.get('incident');
+				calls.push(lookup ? 'csv:' + resource : resource);
+				if (lookup) {
+					expect(lookup).toBe(incident);
+					csvStarts.push(Date.now());
+				}
+				if (csvStarts.length === 2) stop.abort();
+				return Response.json({ ok: true, resource, filters: lookup ? { incident: lookup } : [], generated_at: 'synthetic',
+					meta: { count: 0, limit: Number(url.searchParams.get('limit')), offset: 0 }, data: [] });
+			}
+		});
+		expect(calls).toEqual(['nossa', 'nossa_closed', 'csv:nossa', 'csv:nossa_closed']);
+		expect(csvStarts[1]! - csvStarts[0]!).toBeGreaterThanOrEqual(7500);
+		const [row] = await db`SELECT i.status,i.attempts FROM sync_ingestion_batch_items i
+			JOIN sync_ingestion_batches b ON b.id=i.batch_id WHERE b.csv_import AND i.incident=${incident}`;
+		expect(row).toEqual({ status: 'not_found', attempts: 2 });
+	} finally {
+		await db`UPDATE sync_control SET polling_enabled=false,requests_per_minute=20,incident_focus_until=NULL,
+			incident_focus_csv_job_id=NULL,incident_focus_csv_revision=NULL WHERE singleton`;
+		if (actorId) await db`DELETE FROM users WHERE id=${actorId}::uuid`;
+		await db`DELETE FROM source_vlookup WHERE value_id=2000000056`;
+		await db`DELETE FROM sync_runs WHERE started_at>=${startedAt} AND origin IN ('scheduled_poll','incident_review')`;
+		await db`UPDATE sync_request_gate SET next_allowed_at='-infinity' WHERE gate_key='nossa'`;
+		await db.close();
+	}
+}, 24_000);

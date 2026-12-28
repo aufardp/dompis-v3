@@ -17,7 +17,8 @@ export interface NossaIncidentCsvBatch {
 }
 
 /** Advance one bounded checkpoint. A provider call runs later, outside this transaction. */
-export function advanceNossaIncidentCsv(database: SQL, allowPromotion: boolean): Promise<NossaIncidentCsvBatch | null> {
+export function advanceNossaIncidentCsv(database: SQL, allowPromotion: boolean,
+	focus?: { jobId: string; revision: number }): Promise<NossaIncidentCsvBatch | null> {
 	return database.begin(async tx => {
 		await tx`SET LOCAL lock_timeout='250ms'`;
 		await tx`SET LOCAL statement_timeout='800ms'`;
@@ -25,6 +26,7 @@ export function advanceNossaIncidentCsv(database: SQL, allowPromotion: boolean):
 			EXISTS (SELECT 1 FROM public.users u JOIN public.roles r ON r.id=u.role_id
 				WHERE u.id=j.created_by AND u.active AND u.global_scope AND r.active AND r.code='superadmin') AS allowed
 			FROM public.nossa_incident_csv_jobs j WHERE j.status IN ('queued','running','paused','cancelling')
+			${focus ? tx`AND j.id=${focus.jobId}::uuid AND j.revision=${focus.revision} AND j.status IN ('queued','running')` : tx``}
 			LIMIT 1 FOR UPDATE OF j SKIP LOCKED`;
 		if (!job) return null;
 		const cancel = job.status === 'cancelling' || !job.allowed;

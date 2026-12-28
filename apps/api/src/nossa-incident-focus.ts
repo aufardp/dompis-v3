@@ -1,5 +1,6 @@
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
+import { nossaIncidentCsvFlag } from '@dompis/contracts';
 import { appendAuditEvent, database, schema } from '@dompis/db';
 import { validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
@@ -32,7 +33,10 @@ function rejectMutation(request: Request, csrfCookie: string | undefined, appOri
 	return validateMutationSecurity(request, csrfCookie, appOrigin) !== 'allowed';
 }
 
-export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, appOrigin: string | undefined) {
+export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, appOrigin: string | undefined, env = Bun.env) {
+	const csvEnabled = env[nossaIncidentCsvFlag] === 'true';
+	const controlTable = schema.syncControl;
+	const csvJobs = schema.nossaIncidentCsvJobs;
 	const cookie = t.Cookie({ [csrfCookieName]: t.Optional(t.String()) });
 	const currentPassword = t.String({ minLength: 1, maxLength: 1024 });
 	const responseSchema = t.Object({
@@ -41,6 +45,10 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 		updatedAt: t.Nullable(t.Date()),
 		updatedBy: t.Nullable(t.String()),
 		batchId: t.Nullable(t.String()),
+		mode: t.Union([t.Literal('manual'), t.Literal('csv')]),
+		csvJobId: t.Nullable(t.String()),
+		csvEnabled: t.Optional(t.Boolean()),
+		csvJob: t.Optional(t.Nullable(t.Object({ id: t.String(), createdAt: t.Date(), uniqueRows: t.Number() }))),
 		asOf: t.Date()
 	});
 
@@ -56,12 +64,26 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 					endsAt: schema.syncControl.incidentFocusUntil,
 					updatedAt: schema.syncControl.incidentFocusUpdatedAt,
 					updatedBy: schema.syncControl.incidentFocusUpdatedBy,
-					batchId: schema.syncControl.incidentFocusBatchId
+					batchId: controlTable.incidentFocusBatchId,
+					csvJobId: controlTable.incidentFocusCsvJobId,
+					csvRevision: controlTable.incidentFocusCsvRevision,
+					csvJobActive: sql<boolean>`CASE WHEN ${csvEnabled}::boolean AND ${controlTable.incidentFocusUntil}>now()
+						THEN EXISTS (SELECT 1 FROM ${csvJobs} WHERE id=${controlTable.incidentFocusCsvJobId}
+							AND revision=${controlTable.incidentFocusCsvRevision} AND status IN ('queued','running'))
+						ELSE false END`
 				}).from(schema.syncControl).where(eq(schema.syncControl.singleton, true)).limit(1);
 				if (!control) { set.status = 503; return { error: 'incident_focus_unavailable' as const }; }
 				const asOf = new Date();
-				return { active: incidentFocusIsActive(control.endsAt, asOf), ...control,
-					batchId: control.updatedBy === authorization.userId ? control.batchId : null, asOf };
+				const mode = control.csvRevision === null ? 'manual' : 'csv';
+				const selection = { id: csvJobs.id, createdAt: csvJobs.createdAt, uniqueRows: csvJobs.uniqueRows };
+				const [ownJob] = csvEnabled ? await db.select(selection).from(csvJobs).where(and(
+					eq(csvJobs.createdBy, authorization.userId), inArray(csvJobs.status, ['queued', 'running'])
+				)).limit(1) : [];
+				const active = incidentFocusIsActive(control.endsAt, asOf) && (mode === 'manual' || control.csvJobActive);
+				const ownsFocus = control.updatedBy === authorization.userId;
+				return { active, mode, endsAt: control.endsAt, updatedAt: control.updatedAt, updatedBy: control.updatedBy,
+					batchId: ownsFocus ? control.batchId : null, csvJobId: ownsFocus ? control.csvJobId : null, csvEnabled,
+					csvJob: ownJob ?? null, asOf };
 			} catch {
 				console.error({ event: 'nossa_incident_focus_read_failed' });
 				set.status = 503;
@@ -80,7 +102,9 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 			if (!authorization.globalScope || !(await isCurrentSyncManager(db, authorization.userId))) {
 				set.status = 403; return { error: 'forbidden' as const };
 			}
-			const durationMinutes = normalizeIncidentFocusDuration(body.durationMinutes);
+			if (body.batchId && body.csvJobId) { set.status = 400; return { error: 'incident_focus_target_invalid' as const }; }
+			if (body.csvJobId && !csvEnabled) { set.status = 409; return { error: 'incident_focus_csv_disabled' as const }; }
+			const durationMinutes = normalizeIncidentFocusDuration(body.durationMinutes, Boolean(body.csvJobId));
 			if (durationMinutes === null) { set.status = 400; return { error: 'incident_focus_duration_invalid' as const }; }
 			if (!consumeFocusRateLimit(authorization.userId, Date.now())) {
 				set.status = 429; return { error: 'rate_limited' as const };
@@ -104,10 +128,21 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 						)).limit(1);
 						if (!batch) return { error: 'incident_focus_batch_unavailable' as const };
 					}
+					let csvRevision: number | null = null;
+					if (body.csvJobId) {
+						const [job] = await tx.select({ revision: csvJobs.revision }).from(csvJobs).where(and(
+							eq(csvJobs.id, body.csvJobId), eq(csvJobs.createdBy, authorization.userId),
+							inArray(csvJobs.status, ['queued', 'running'])
+						)).limit(1);
+						if (!job) return { error: 'incident_focus_csv_job_unavailable' as const };
+						csvRevision = job.revision;
+					}
 					const endsAt = new Date(now.getTime() + durationMinutes * 60_000);
 					const [after] = await tx.update(schema.syncControl).set({
 						incidentFocusUntil: endsAt,
 						incidentFocusBatchId: body.batchId ?? null,
+						incidentFocusCsvJobId: body.csvJobId ?? null,
+						incidentFocusCsvRevision: csvRevision,
 						incidentFocusUpdatedBy: authorization.userId,
 						incidentFocusUpdatedAt: now,
 						updatedAt: now,
@@ -116,12 +151,14 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 					}).where(eq(schema.syncControl.singleton, true)).returning({ endsAt: schema.syncControl.incidentFocusUntil });
 					const requestId = String(set.headers['x-request-id'] ?? 'unknown');
 					await appendAuditEvent(tx, { actorId: authorization.userId, action: 'sync.incident_focus_changed', targetId: null,
-						requestId, metadata: { active: true, batchId: body.batchId ?? null, durationMinutes, previousEndsAt: before.endsAt?.toISOString() ?? null, endsAt: after?.endsAt?.toISOString() ?? null } });
+						requestId, metadata: { active: true, batchId: body.batchId ?? null, csvJobId: body.csvJobId ?? null, durationMinutes, previousEndsAt: before.endsAt?.toISOString() ?? null, endsAt: after?.endsAt?.toISOString() ?? null } });
 					return { active: incidentFocusIsActive(after?.endsAt, now), endsAt: after?.endsAt ?? null,
-						updatedAt: now, updatedBy: authorization.userId, batchId: body.batchId ?? null, asOf: now };
+						updatedAt: now, updatedBy: authorization.userId, batchId: body.batchId ?? null, csvJobId: body.csvJobId ?? null,
+						mode: body.csvJobId ? 'csv' as const : 'manual' as const, asOf: now };
 				});
 				if ('error' in result) {
-					set.status = result.error === 'incident_focus_unavailable' ? 503 : result.error === 'incident_focus_batch_unavailable' ? 409 : 403;
+					set.status = result.error === 'incident_focus_unavailable' ? 503 :
+						result.error === 'incident_focus_batch_unavailable' || result.error === 'incident_focus_csv_job_unavailable' ? 409 : 403;
 					return { error: result.error };
 				}
 				return result;
@@ -132,7 +169,8 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 			}
 		}, {
 			requirePermission: 'sync.manage', cookie,
-			body: t.Object({ durationMinutes: t.Number(), batchId: t.Optional(t.String({ format: 'uuid' })), currentPassword }),
+			body: t.Object({ durationMinutes: t.Number(), batchId: t.Optional(t.String({ format: 'uuid' })),
+				csvJobId: t.Optional(t.String({ format: 'uuid' })), currentPassword }),
 			response: { 200: responseSchema, 409: t.Object({ error: t.String() }), 400: t.Object({ error: t.String() }), 401: t.Object({ error: t.String() }), 403: t.Object({ error: t.String() }), 429: t.Object({ error: t.String() }), 503: t.Object({ error: t.String() }) }
 		})
 		.post('/api/admin/nossa/incident-focus/stop', async ({ authorization, body, cookie: cookies, request, set }) => {
@@ -161,6 +199,8 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 					const [after] = await tx.update(schema.syncControl).set({
 						incidentFocusUntil: null,
 						incidentFocusBatchId: null,
+						incidentFocusCsvJobId: null,
+						incidentFocusCsvRevision: null,
 						incidentFocusUpdatedBy: authorization.userId,
 						incidentFocusUpdatedAt: now,
 						updatedAt: now,
@@ -170,7 +210,8 @@ export function createNossaIncidentFocusRoutes(db: FocusDatabase | undefined, ap
 					const requestId = String(set.headers['x-request-id'] ?? 'unknown');
 					await appendAuditEvent(tx, { actorId: authorization.userId, action: 'sync.incident_focus_changed', targetId: null,
 						requestId, metadata: { active: false, previousEndsAt: before.endsAt?.toISOString() ?? null } });
-					return { active: false, endsAt: after?.endsAt ?? null, updatedAt: now, updatedBy: authorization.userId, batchId: null, asOf: now };
+					return { active: false, endsAt: after?.endsAt ?? null, updatedAt: now, updatedBy: authorization.userId,
+						batchId: null, csvJobId: null, mode: 'manual' as const, asOf: now };
 				});
 				if ('error' in result) {
 					set.status = result.error === 'incident_focus_unavailable' ? 503 : 403;

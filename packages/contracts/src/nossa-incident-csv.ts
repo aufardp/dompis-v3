@@ -1,4 +1,5 @@
 export const nossaIncidentCsvFlag = 'NOSSA_INCIDENT_CSV_ENABLED';
+export const nossaIncidentCsvFocusDurations = [120, 240, 480, 1440] as const;
 export const maxNossaIncidentCsvRows = 200_000;
 export const maxNossaIncidentCsvFileBytes = 16 * 1024 * 1024;
 export const maxNossaIncidentCsvChunkItems = 250;

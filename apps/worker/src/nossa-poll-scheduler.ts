@@ -477,7 +477,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	while (!options.signal.aborted) {
 		let control: Awaited<ReturnType<typeof readNossaSyncControl>>;
 		try {
-			control = await readNossaSyncControl(options.database);
+			control = await readNossaSyncControl(options.database, options.config.incidentCsv);
 			controlFailureLogged = false;
 		} catch {
 			if (!controlFailureLogged) console.error({ event: 'sync_worker_control_unavailable' });
@@ -485,7 +485,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 			await wait(1000);
 			continue;
 		}
-		focusUntil = control.incidentFocusUntil?.getTime() ?? 0;
+		focusUntil = control.incidentFocusCsvRevision === null ? control.incidentFocusUntil?.getTime() ?? 0 : 0;
 		if (!control.pollingEnabled) {
 			await maintainQueueWhenDue();
 			await wait(1000);
@@ -546,20 +546,43 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 						return runBackground({ resource, incident, limit: manualIncidentPageLimit, dateFrom: bound, dateTo: bound },
 							'incident_review', control.requestsPerMinute, persistDecision);
 					};
-					const focusActive = focusIsActive();
+					const manualFocus = focusIsActive();
+					const csvFocus = control.incidentFocusCsvJobId && control.incidentFocusCsvRevision !== null &&
+						now() < (control.incidentFocusUntil?.getTime() ?? 0)
+						? { jobId: control.incidentFocusCsvJobId, revision: control.incidentFocusCsvRevision } : null;
+					const focusActive = manualFocus || csvFocus !== null;
 					const yieldFocus = focusActive && consecutiveFocusTurns >= 4;
 					if (yieldFocus || !focusActive) consecutiveFocusTurns = 0;
-					const turn = yieldFocus ? focusYieldTurn++ % 5 : backgroundTurn % 5;
-					const prioritizeManual = !yieldFocus && shouldPrioritizeManualIncident({ focusActive, turn, now: currentTime,
+					// The sixth CSV yield gives full recovery a turn even while the CSV queue stays busy.
+					const turn = yieldFocus ? focusYieldTurn++ % (csvFocus ? 6 : 5) : backgroundTurn % 5;
+					const runCsvSlot = async (focus?: { jobId: string; revision: number }): Promise<boolean> => {
+						if (!options.config.incidentCsv || manualFocus || now() < nextCsvAt ||
+							!backgroundReady() || timeUntilPoll() <= 8_000 || backgroundTimeout(control.requestsPerMinute) === null) return false;
+						try {
+							const csv = await advanceNossaIncidentCsv(options.database, true, focus);
+							csvHasBatch = csv !== null;
+							nextCsvAt = now() + (csv ? 1000 : 10_000);
+							return csv !== null && backgroundReady() && backgroundTimeout(control.requestsPerMinute) !== null &&
+								await processOneNossaIncidentBatchItem(options.database, queueWorkerId, now(),
+									runManualIncident, null, false, slotRetryDelayMs, csv);
+						} catch {
+							csvHasBatch = false;
+							nextCsvAt = now() + 60_000;
+							console.error({ event: 'nossa_incident_csv_checkpoint_unavailable' });
+							return false;
+						}
+					};
+					const prioritizeManual = !yieldFocus && shouldPrioritizeManualIncident({ focusActive: manualFocus, turn, now: currentTime,
 						nextManualQueueAt, backgroundReady: backgroundReady() });
-					let processed = false;
-					if (prioritizeManual) {
+					let processed = csvFocus !== null && !yieldFocus && await runCsvSlot(csvFocus);
+					if (processed) consecutiveFocusTurns++;
+					if (!processed && prioritizeManual) {
 						processed = await processOneNossaIncidentBatchItem(options.database, queueWorkerId, currentTime, runManualIncident,
-							focusActive ? control.incidentFocusBatchId : null, options.config.incidentPermanentDelete === true, slotRetryDelayMs);
-						if (focusActive && processed) consecutiveFocusTurns++;
+							manualFocus ? control.incidentFocusBatchId : null, options.config.incidentPermanentDelete === true, slotRetryDelayMs);
+						if (manualFocus && processed) consecutiveFocusTurns++;
 						nextManualQueueAt = now() + 5_000;
 					}
-					if (!processed && !yieldFocus && options.config.fullOpenRecovery && fullRecoveryTurns >= 5 &&
+					if (!processed && (!yieldFocus || turn === 5) && options.config.fullOpenRecovery && fullRecoveryTurns >= 5 &&
 							now() >= nextFullRecoveryAt && fullRecoveryHealthRequired === 0) {
 							fullRecoveryTurns = 0;
 							if (await runFullRecoverySlot(control.requestsPerMinute)) {
@@ -585,24 +608,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 						}
 						nextLegacyReviewAt = now() + nossaReviewIntervalMs;
 					}
-					const runCsvSlot = async (): Promise<boolean> => {
-						if (!options.config.incidentCsv || focusActive || now() < nextCsvAt ||
-							!backgroundReady() || timeUntilPoll() <= 8_000 || backgroundTimeout(control.requestsPerMinute) === null) return false;
-						try {
-							const csv = await advanceNossaIncidentCsv(options.database, true);
-							csvHasBatch = csv !== null;
-							nextCsvAt = now() + (csv ? 1000 : 10_000);
-							return csv !== null && backgroundReady() && backgroundTimeout(control.requestsPerMinute) !== null &&
-								await processOneNossaIncidentBatchItem(options.database, queueWorkerId, now(),
-									runManualIncident, null, false, slotRetryDelayMs, csv);
-						} catch {
-							csvHasBatch = false;
-							nextCsvAt = now() + 60_000;
-							console.error({ event: 'nossa_incident_csv_checkpoint_unavailable' });
-							return false;
-						}
-					};
-					if (!processed && turn === 1) processed = await runCsvSlot();
+					if (!processed && turn === 1 && !yieldFocus) processed = await runCsvSlot();
 					if (!processed && background.enabled && backgroundReady() &&
 						backgroundTimeout(control.requestsPerMinute) !== null) {
 						if (turn === 0) processed = await reviewNossaRecoveryWindow(options.database, currentTime, runReview);
@@ -613,9 +619,9 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 						}
 						if (!processed && turn !== 0) processed = await reviewNossaRecoveryWindow(options.database, currentTime, runReview);
 					}
-					if (!processed && turn !== 1) await runCsvSlot();
+					if (!processed && (turn !== 1 || yieldFocus)) await runCsvSlot();
 				}
-				nextReviewAt = now() + nextBackgroundReviewDelay(background.enabled || csvHasBatch, focusIsActive());
+				nextReviewAt = now() + nextBackgroundReviewDelay(background.enabled || csvHasBatch || control.incidentFocusCsvJobId !== null, focusIsActive());
 			} catch {
 				console.error({ event: 'nossa_background_reconciliation_failed' });
 				nextReviewAt = now() + nossaReviewIntervalMs;

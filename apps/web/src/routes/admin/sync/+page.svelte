@@ -629,7 +629,7 @@
 		</div>
 
 		<div hidden={activeTab !== 'incident'}>
-			<IncidentFocusPanel pollingEnabled={status.control.pollingEnabled} workerConnected={status.worker.connected}
+			<IncidentFocusPanel visible={activeTab === 'incident'} pollingEnabled={status.control.pollingEnabled} workerConnected={status.worker.connected}
 				authGatePaused={authGatePaused} circuitUntil={circuitUntil} />
 		</div>
 

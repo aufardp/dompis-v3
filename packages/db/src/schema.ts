@@ -652,6 +652,8 @@ export const syncControl = pgTable('sync_control', {
 	incidentFocusUpdatedBy: uuid('incident_focus_updated_by').references(() => users.id, { onDelete: 'set null' }),
 	incidentFocusUpdatedAt: timestamptz('incident_focus_updated_at'),
 	incidentFocusBatchId: uuid('incident_focus_batch_id').references(() => syncIngestionBatches.id, { onDelete: 'set null' }),
+	incidentFocusCsvJobId: uuid('incident_focus_csv_job_id').references(() => nossaIncidentCsvJobs.id, { onDelete: 'set null' }),
+	incidentFocusCsvRevision: integer('incident_focus_csv_revision'),
 	updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
 	updatedAt: timestamptz('updated_at').notNull().defaultNow()
 }, (table) => [

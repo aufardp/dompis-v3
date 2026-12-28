@@ -120,7 +120,8 @@ export async function readNossaIncidentCsvJob(db: Db, actorId: string, id: strin
 			WHEN (SELECT NOT polling_enabled FROM public.sync_control WHERE singleton) THEN 'polling_paused'
 			WHEN (SELECT auth_paused FROM public.sync_request_gate WHERE gate_key='nossa') THEN 'upstream_auth'
 			WHEN (SELECT circuit_until>now() FROM public.sync_request_gate WHERE gate_key='nossa') THEN 'upstream_cooldown'
-			WHEN (SELECT incident_focus_until>now() FROM public.sync_control WHERE singleton) THEN 'incident_focus_active'
+			WHEN (SELECT incident_focus_until>now() AND incident_focus_csv_revision IS NULL
+				FROM public.sync_control WHERE singleton) THEN 'incident_focus_active'
 			WHEN EXISTS (SELECT 1 FROM public.sync_ingestion_batch_items i WHERE i.batch_id=${jobs.activeBatchId}
 				AND i.status='processing' AND i.error_code='csv_database_busy' AND i.lease_until>now()) THEN 'database_pressure'
 			WHEN (SELECT next_allowed_at>now() FROM public.sync_request_gate WHERE gate_key='nossa') THEN 'request_gate'
