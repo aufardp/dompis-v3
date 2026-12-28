@@ -743,7 +743,7 @@
 				<article class="summary-card"><span>Aktif</span><strong>{rekap.summary.lifecycle.open.toLocaleString('id-ID')}</strong></article>
 				<article class="summary-card"><span>Ditutup</span><strong>{rekap.summary.lifecycle.closed.toLocaleString('id-ID')}</strong></article>
 			</section>
-			<section class="panel"><h2>Rekap per Bucket</h2><p class="panel-note">Customer dan Gamas memakai Status Date hari ini (WIB). Pilih bucket untuk melihat rincian per Region, Branch, Service Area, dan Workzone. Pilih angka untuk membuka daftar tiket.</p>
+			<section class="panel"><h2>Rekap per Bucket</h2><p class="panel-note">Pilih bucket untuk melihat rincian per Region, Branch, Service Area, dan Workzone. Pilih angka untuk membuka daftar tiket.</p>
 				<RekapWorkorderTable rows={rekap.rows} details={rekap.details} onCellClick={openCell} />
 			</section>
 			<RekapHourlyClose />
@@ -755,7 +755,7 @@
 							· Status Date {dateRangeLabel(appliedStatusRange.from, appliedStatusRange.to)}
 						{/if}
 					{:else if page?.total !== undefined}
-						{page.total.toLocaleString('id-ID')} tiket · Customer dan Gamas memakai Status Date hari ini (WIB).
+						{page.total.toLocaleString('id-ID')} tiket
 					{:else}
 						Data dan halaman berikutnya memakai scope yang sama.
 					{/if}

@@ -200,7 +200,7 @@
 	</nav>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if snapshot}
-		<p class="snapshot">Snapshot {date.format(new Date(snapshot.asOf))} WIB{#if bucket === 'kpi_customer' || bucket === 'gamas'} · Status Date hari ini{/if}</p>
+		<p class="snapshot">Snapshot {date.format(new Date(snapshot.asOf))} WIB</p>
 		<section class="panel" aria-label={'Durasi tiket ' + labels[bucket]} aria-busy={loading}>
 			<div class="table-scroll">
 				<table class="duration-matrix" style:--numeric-columns={bands.length * 2 + 3}>

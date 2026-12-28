@@ -7870,3 +7870,5 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Modal daftar tiket diposisikan di tengah viewport. Header menampilkan wilayah dan jumlah pada sel, diikuti bucket, rentang usia, kelompok tiket, serta waktu perhitungan WIB. Daftar menampilkan usia pada waktu yang sama, Status Date, jenis, Owner Group, dan konteks wilayah. Tautan incident membuka detail Ticket Management.
 - Query drilldown mengambil field tambahan dari populasi yang sudah memakai scope akses, bucket, dan batas waktu yang sama dengan matriks. Tidak ada migration. Uji integrasi PostgreSQL disposable lulus dengan 20 assertions. Pemeriksaan visual browser belum dilakukan.
+
+- Keterangan Status Date hari ini dihapus dari tampilan Ticket Management, Rekap Workorder, Detail WO HI, dan Monitoring Durasi. Penyaringan Customer serta Gamas tetap berlaku pada data.

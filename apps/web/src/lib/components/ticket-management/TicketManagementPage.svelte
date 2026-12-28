@@ -996,9 +996,6 @@
 			<div>
 				<p class="eyebrow">{routeBucket ? 'BUCKET TICKET' : 'PEMANTAUAN TICKET'}</p>
 				<h1>{pageTitle}</h1>
-				{#if !routeBucket || routeBucket === 'kpi_customer' || routeBucket === 'gamas'}
-					<p class="page-description">Customer dan Gamas memakai Status Date hari ini (WIB).</p>
-				{/if}
 				<p class="page-description">{routeBucket ? `Daftar ${pageTitle} dalam cakupan Anda.` : 'Pantau ticket aktif dan perubahan terbaru dalam cakupan Anda.'}</p>
 			</div>
 			<div class="page-summary">
