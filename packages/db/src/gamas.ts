@@ -16,6 +16,7 @@ export interface GamasFilters {
 	sort?: 'newest' | 'oldest';
 	from: Date;
 	before: Date;
+	activeStatusDay?: { from: Date; before: Date };
 	incident?: string;
 	kind?: string;
 	lifecycle?: string;
@@ -50,8 +51,12 @@ function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilte
 	END`;
 	// Active and history views require a visible parent. Limit child aggregation to those parents early.
 	const parentDriven = Boolean(parentAnchor) || (!filters.incident && filters.view !== 'review');
+	const activeStatusDay = filters.activeStatusDay;
+	const statusDay = activeStatusDay ? sql`
+		AND t.status_at >= ${activeStatusDay.from.toISOString()}::timestamptz
+		AND t.status_at < ${activeStatusDay.before.toISOString()}::timestamptz` : sql.empty();
 	const parentPopulation = filters.incident || filters.view === 'review' ? sql.empty()
-		: filters.view === 'active' ? sql`AND t.lifecycle = 'open'` : sql`
+		: filters.view === 'active' ? sql`AND t.lifecycle = 'open' ${statusDay}` : sql`
 			AND t.reported_at >= ${filters.from.toISOString()}::timestamptz
 			AND t.reported_at < ${filters.before.toISOString()}::timestamptz`;
 	return sql`
@@ -66,7 +71,7 @@ function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilte
 		), matching_zones AS (SELECT * FROM zones WHERE TRUE ${geographic}),
 		parents AS MATERIALIZED (
 			SELECT t.id, t.incident, nullif(upper(btrim(t.jenis_tiket_2)), '') AS kind, t.status, t.lifecycle,
-				t.workzone_id, zones.workzone_name, t.reported_at,
+				t.workzone_id, zones.workzone_name, t.reported_at, t.status_at,
 				CASE WHEN t.lifecycle = 'closed' AND t.resolved_at >= t.reported_at
 					THEN extract(epoch FROM t.resolved_at - t.reported_at)::float8 END AS recovery
 			FROM public.tickets t JOIN zones USING (workzone_id)
@@ -86,7 +91,7 @@ function gamasSelection(context: TicketAuthorizationContext, filters: GamasFilte
 			FROM children GROUP BY parent_ref
 		), classified_groups AS (
 			SELECT coalesce(p.incident, cg.parent_ref) AS group_ref, coalesce(p.id, cg.anchor) AS id,
-				p.incident, p.kind, p.status, p.lifecycle, p.reported_at, p.recovery, p.workzone_name AS parent_workzone_name,
+				p.incident, p.kind, p.status, p.lifecycle, p.reported_at, p.status_at, p.recovery, p.workzone_name AS parent_workzone_name,
 				coalesce(cg.children, 0) AS children, coalesce(cg.active_children, 0) AS active_children,
 				${reviewReason} AS review_reason
 			FROM parents p FULL JOIN child_groups cg ON cg.parent_ref = p.incident
@@ -115,7 +120,7 @@ export async function readGamasDashboard(db: Reader, context: TicketAuthorizatio
 		${gamasSelection(context, filters)},
 		ordered AS (SELECT *, ${orderedDate} AS sort_at FROM matched),
 		page AS (
-			SELECT id, incident, kind, status, lifecycle, reported_at AS "reportedAt",
+			SELECT id, incident, kind, status, lifecycle, reported_at AS "reportedAt", status_at AS "statusAt",
 				recovery AS "recoverySeconds", parent_workzone_name AS workzone, children,
 				active_children AS "activeChildren", review_reason AS "reviewReason", sort_at
 			FROM ordered
@@ -178,7 +183,7 @@ export async function readGamasGroupDetail(
 		solution: string | null; worklog: string | null;
 	}>(sql`
 		${gamasSelection(context, filters, anchor)}
-		SELECT m.id, m.incident, m.kind, m.status, m.lifecycle, m.reported_at AS "reportedAt",
+		SELECT m.id, m.incident, m.kind, m.status, m.lifecycle, m.reported_at AS "reportedAt", m.status_at AS "statusAt",
 			m.recovery AS "recoverySeconds", m.parent_workzone_name AS workzone, m.children,
 			m.active_children AS "activeChildren", m.review_reason AS "reviewReason",
 			t.resolved_at AS "resolvedAt", t.closed_at AS "closedAt", t.summary,
@@ -187,11 +192,11 @@ export async function readGamasGroupDetail(
 		WHERE m.id = ${anchor}::uuid
 	`);
 	if (!row) return null;
-	const { summary, details, solution, worklog, id, incident, kind, status, lifecycle, reportedAt, recoverySeconds,
+	const { summary, details, solution, worklog, id, incident, kind, status, lifecycle, reportedAt, statusAt, recoverySeconds,
 		workzone, children, activeChildren, reviewReason, resolvedAt, closedAt } = row;
 	const includeSourceCounts = context.globalScope && !filters.region && !filters.branch && !filters.service_area && !filters.workzone;
 	return {
-		id, incident, kind, status, lifecycle, reportedAt, recoverySeconds, workzone, children, activeChildren, reviewReason, resolvedAt, closedAt,
+		id, incident, kind, status, lifecycle, reportedAt, statusAt, recoverySeconds, workzone, children, activeChildren, reviewReason, resolvedAt, closedAt,
 		impact: projectGamasImpactDetails({ summary, details, solution, worklog }, includeSourceCounts)
 	};
 }

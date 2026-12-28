@@ -1,5 +1,6 @@
 import type { GamasImpactDetails } from './gamas-impact';
 
+export type GamasActiveRange = 'today' | 'all';
 export type GamasLevel = 'region' | 'branch' | 'service_area' | 'workzone';
 export const gamasReviewReasons = {
 	parent_unavailable: 'Detail induk tidak tersedia',
@@ -23,6 +24,7 @@ export interface GamasGroup {
 	status: string | null;
 	lifecycle: string | null;
 	reportedAt: string | null;
+	statusAt: string | null;
 	recoverySeconds: number | null;
 	children: number;
 	activeChildren?: number;

@@ -109,6 +109,31 @@ test('GAMAS uses one population for scoped groups, children, recovery, and geogr
 				incident: 'SYN-GAMAS-NEWEST', impact: { devices: [{ name: 'ODC-SYN-ABC', sources: ['Ringkasan'] }] }
 			});
 			expect(await readGamasGroupDetail(tx, context, active, global.groups.find((group) => group.incident === 'SYN-GAMAS-P2')!.id)).toBeNull();
+			const statusDay = { from: new Date('2026-12-27T17:00:00Z'), before: new Date('2026-12-28T17:00:00Z') };
+			const liveParent = { ...row, jenisTiket1: 'GAMAS', lifecycle: 'open', status: 'BACKEND' } as const;
+			const [todayParent] = await tx.insert(schema.tickets).values([
+				{ ...liveParent, incident: 'SYN-TODAY-START', statusAt: statusDay.from },
+				{ ...liveParent, incident: 'SYN-TODAY-LAST', statusAt: new Date(statusDay.before.getTime() - 1) },
+				{ ...liveParent, incident: 'SYN-TODAY-OLD', statusAt: new Date(statusDay.from.getTime() - 1) },
+				{ ...liveParent, incident: 'SYN-TODAY-END', statusAt: statusDay.before },
+				{ ...liveParent, incident: 'SYN-TODAY-CLOSED', lifecycle: 'closed', status: 'CLOSED', statusAt: statusDay.from },
+				{ ...liveParent, incident: 'SYN-TODAY-DENIED', workzoneId: denied!.id, statusAt: statusDay.from },
+				{ ...row, incident: 'SYN-TODAY-CHILD', gamasIncident: 'SYN-TODAY-START', statusAt: new Date(statusDay.from.getTime() - 1) },
+				{ ...row, incident: 'SYN-TODAY-CHILD-DENIED', gamasIncident: 'SYN-TODAY-START', workzoneId: denied!.id }
+			]).returning();
+			const today = { ...active, activeStatusDay: statusDay };
+			const todayDashboard = await readGamasDashboard(tx, context, today);
+			expect(todayDashboard).toMatchObject({ total: 2, children: 1, impact: [{ children: 1, groups: 1 }] });
+			expect(todayDashboard.groups.map(({ incident }) => incident).sort()).toEqual(['SYN-TODAY-LAST', 'SYN-TODAY-START']);
+			expect(await readGamasChildren(tx, context, today, todayParent!.id)).toMatchObject({
+				children: [{ incident: 'SYN-TODAY-CHILD' }], next: null
+			});
+			const todayDetail = await readGamasGroupDetail(tx, context, today, todayParent!.id);
+			expect(todayDetail?.children).toBe(1);
+			expect(new Date(todayDetail!.statusAt!).toISOString()).toBe(statusDay.from.toISOString());
+			expect(await readGamasDashboard(tx, context, { ...today, incident: 'SYN-TODAY-OLD' })).toMatchObject({ total: 1 });
+			expect(await readGamasDashboard(tx, context, active)).toMatchObject({ total: 7 });
+			expect(await readGamasDashboard(tx, context, { ...today, view: 'history', incident: 'SYN-TODAY-CLOSED' })).toMatchObject({ total: 1 });
 			throw rollback;
 		});
 	} catch (error) {

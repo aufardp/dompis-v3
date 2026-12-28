@@ -7872,3 +7872,16 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Query drilldown mengambil field tambahan dari populasi yang sudah memakai scope akses, bucket, dan batas waktu yang sama dengan matriks. Tidak ada migration. Uji integrasi PostgreSQL disposable lulus dengan 20 assertions. Pemeriksaan visual browser belum dilakukan.
 
 - Keterangan Status Date hari ini dihapus dari tampilan Ticket Management, Rekap Workorder, Detail WO HI, dan Monitoring Durasi. Penyaringan Customer serta Gamas tetap berlaku pada data.
+
+## 2026-12-28 — Rencana Status Date harian di Monitoring GAMAS
+
+- Rencana menetapkan Status Date induk sebagai kriteria tab aktif harian. Tiket anak dalam scope tetap dihitung sebagai dampak grup. Mode Semua aktif, Riwayat, Perlu diperiksa, dan pencarian incident menyediakan jalur operasional lain sesuai fungsinya.
+- Rencana API, cursor, query, UI, dan pengujian tersedia di [rencana Monitoring GAMAS harian](superpowers/plans/2026-12-28-monitoring-gamas-status-date-harian.md). Tahap ini mendokumentasikan desain dan pemeriksaan kode, sebelum implementasi.
+
+## 2026-12-28 — Implementasi Status Date harian Monitoring GAMAS
+
+- Sedang aktif dibuka dengan pilihan Hari ini. Semua aktif menampilkan induk Open tanpa batas Status Date. Filter diterapkan pada induk sebelum agregasi anak, sehingga anak lama yang berada dalam akses tetap dihitung sebagai dampak.
+- API dashboard, detail induk, dan daftar anak memakai resolver WIB bersama. Cursor dashboard terikat pada tanggal efektif, dan detail dari tanggal lama memicu pemuatan ulang halaman pertama. Status Date induk ditampilkan pada daftar dan panel detail.
+- Dua tes kebijakan API lulus dengan 12 assertions. Tes integrasi PostgreSQL disposable lulus dengan 35 assertions, termasuk batas hari dan scope anak. Typecheck lulus dengan satu peringatan CSS lama pada halaman depan. Belum ada pemeriksaan browser atau benchmark dengan volume produksi. Tidak ada migration atau backfill.
+
+- Badge lifecycle induk dan anak pada Monitoring GAMAS sekarang menampilkan “Open” dan “Close”.

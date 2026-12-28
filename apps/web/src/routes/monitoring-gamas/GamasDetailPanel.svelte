@@ -43,6 +43,7 @@
 				<h3>Waktu gangguan <small>WIB</small></h3>
 				<dl class="grid">
 					<div><dt>Dilaporkan</dt><dd>{detail.reportedAt ? clock.format(new Date(detail.reportedAt)) : '—'}</dd></div>
+					<div><dt>Status Date</dt><dd>{detail.statusAt ? clock.format(new Date(detail.statusAt)) : '—'}</dd></div>
 					<div><dt>Pemulihan</dt><dd>{detail.resolvedAt ? clock.format(new Date(detail.resolvedAt)) : '—'}</dd></div>
 					<div><dt>Ditutup</dt><dd>{detail.closedAt ? clock.format(new Date(detail.closedAt)) : '—'}</dd></div>
 				</dl>

@@ -3,10 +3,10 @@
 	import { replaceState, goto } from '$app/navigation';
 	import GamasDetailPanel from './GamasDetailPanel.svelte';
 	import { onMount } from 'svelte';
-	import { classifyTicketLifecycle, gamasReviewReasons, type GamasReviewReason, type GamasOverview, type GamasGroupDetail, type GamasChild, type GamasGroup, type GamasLevel } from '@dompis/contracts';
+	import { classifyTicketLifecycle, gamasReviewReasons, type GamasActiveRange, type GamasReviewReason, type GamasOverview, type GamasGroupDetail, type GamasChild, type GamasGroup, type GamasLevel } from '@dompis/contracts';
 
 	type View = 'active' | 'history' | 'review';
-	type Dashboard = GamasOverview & { next: string | null; head: string | null };
+	type Dashboard = GamasOverview & { activeDay: string | null; next: string | null; head: string | null };
 	type Children = { children: GamasChild[]; next: string | null };
 	type ZoneOptions = { options: { id: string; name: string }[]; next: string | null };
 	type Health = { resources: Record<string, { freshness: string; lastSuccessfulAt: string | null }> };
@@ -23,6 +23,7 @@
 	let from = $state(defaultFrom(today));
 	let to = $state(today);
 	let view = $state<View>('active');
+	let activeRange = $state<GamasActiveRange>('today');
 	let sort = $state<'newest' | 'oldest'>('newest');
 	let firstHead: string | null = null;
 	let newHead = $state(false);
@@ -90,8 +91,8 @@
 			: 'Berdasarkan tanggal laporan (WIB)';
 	}
 	function statusLabel(lifecycle: string | null) {
-		if (lifecycle === 'open') return 'Aktif';
-		if (lifecycle === 'closed') return 'Ditutup';
+		if (lifecycle === 'open') return 'Open';
+		if (lifecycle === 'closed') return 'Close';
 		return 'Belum diketahui';
 	}
 	function kindLabel(kind: string | null) {
@@ -107,6 +108,7 @@
 		const params = page.url.searchParams;
 		const storedView = views.find((item) => item.id === params.get('view'));
 		view = storedView?.id ?? 'active';
+		activeRange = params.get('activeRange') === 'all' ? 'all' : 'today';
 		sort = params.get('sort') === 'oldest' ? 'oldest' : 'newest';
 		const storedLevel = levels.find((item) => item.id === params.get('level'));
 		level = storedLevel?.id ?? 'region';
@@ -127,6 +129,7 @@
 	}
 	function currentFilters() {
 		const params = new URLSearchParams({ view, level, sort });
+		if (view === 'active' && !incident.trim()) params.set('activeRange', activeRange);
 		if (view === 'history' && !incident.trim()) {
 			params.set('from', from);
 			params.set('to', to);
@@ -156,12 +159,19 @@
 		try {
 			const response = await fetch(`/api/gamas/dashboard?${params}`, { signal: controller.signal });
 			if (response.status === 409 && after && !controller.signal.aborted) {
-				cursors = [null];
-				return load(null, true);
+				return reloadFirstPage();
 			}
 			if (!response.ok) throw new Error(String(response.status));
 			const next: Dashboard = await response.json();
 			if (controller.signal.aborted) return false;
+			if (data?.activeDay && data.activeDay !== next.activeDay) {
+				closeDetail();
+				childController?.abort();
+				activeGroup = null;
+				children = null;
+				childLoading = false;
+				cursors = [null];
+			}
 			data = next;
 			if (after) newHead = applied.get('sort') !== 'oldest' && next.head !== firstHead && next.head !== null;
 			else { firstHead = next.head; newHead = false; }
@@ -246,12 +256,27 @@
 		incident = '';
 		apply();
 	}
+	function changeActiveRange(next: GamasActiveRange) {
+		activeRange = next;
+		apply();
+	}
+	function reloadFirstPage() {
+		closeDetail();
+		cursors = [null];
+		return load(null);
+	}
+	function scopedGroupParams() {
+		const params = new URLSearchParams(applied);
+		if (data?.activeDay) params.set('activeDay', data.activeDay);
+		return params;
+	}
 	function reset() {
 		incident = '';
 		kind = '';
 		lifecycle = '';
 		reviewReason = '';
 		geographic = null;
+		activeRange = 'today';
 		from = defaultFrom(today);
 		to = today;
 		apply();
@@ -270,10 +295,14 @@
 		if (!after && !refresh) children = null;
 		childError = '';
 		childLoading = true;
-		const params = new URLSearchParams(applied);
+		const params = scopedGroupParams();
 		if (after) params.set('after', after);
 		try {
 			const response = await fetch(`/api/gamas/groups/${id}/children?${params}`, { signal: controller.signal });
+			if (response.status === 409 && !controller.signal.aborted) {
+				await reloadFirstPage();
+				return;
+			}
 			if (!response.ok) {
 				if ([401, 403, 404].includes(response.status) && !controller.signal.aborted) children = null;
 				throw new Error('children_unavailable');
@@ -316,7 +345,11 @@
 		detailLoading = true;
 		detailError = '';
 		try {
-			const response = await fetch(`/api/gamas/groups/${group.id}?${applied}`, { signal: controller.signal });
+			const response = await fetch(`/api/gamas/groups/${group.id}?${scopedGroupParams()}`, { signal: controller.signal });
+			if (response.status === 409 && !controller.signal.aborted) {
+				await reloadFirstPage();
+				return;
+			}
 			if ([401, 403, 404].includes(response.status) && !controller.signal.aborted) detail = null;
 			if (!response.ok) throw new Error(String(response.status));
 			const result: GamasGroupDetail = await response.json();
@@ -381,7 +414,7 @@
 		});
 		const interval = window.setInterval(() => {
 			if (document.visibilityState !== 'visible') return;
-			if (!feed || feed.readyState !== EventSource.OPEN) schedule();
+			if ((data?.activeDay && data.activeDay !== jakartaDate(new Date())) || !feed || feed.readyState !== EventSource.OPEN) schedule();
 			void refreshHealth(healthController.signal);
 		}, 60_000);
 		document.addEventListener('visibilitychange', schedule);
@@ -426,6 +459,11 @@
 		<label>Jenis GAMAS<select bind:value={kind}><option value="">Semua jenis</option>
 			{#each [...new Set([...(data?.kinds ?? []), ...(kind ? [kind] : [])])] as item}<option value={item}>{item}</option>{/each}
 		</select></label>
+		{#if view === 'active' && !incident.trim()}
+			<label>Gangguan aktif<select value={activeRange} onchange={(event) => changeActiveRange(event.currentTarget.value as GamasActiveRange)}>
+				<option value="today">Hari ini</option><option value="all">Semua aktif</option>
+			</select></label>
+		{/if}
 		{#if view === 'history'}
 			<label>Dari (WIB)<input type="date" bind:value={from} required={!incident.trim()} /></label>
 			<label>Sampai (WIB)<input type="date" bind:value={to} required={!incident.trim()} /></label>
@@ -462,8 +500,8 @@
 		{@const searching = applied.has('incident')}
 		{@const historical = view === 'history' && !searching}
 		<div class="metrics" aria-label="Ringkasan gangguan">
-			<div class="primary-metric"><span>{searching ? 'Gangguan ditemukan' : view === 'active' ? 'Gangguan masih aktif' : view === 'review' ? 'Gangguan perlu diperiksa' : 'Gangguan dilaporkan'}</span><strong>{number.format(data.total)}</strong>
-				<small>{historical ? periodLabel(applied) : searching ? 'Hasil pencarian nomor tiket' : view === 'active' ? 'Termasuk laporan dari hari sebelumnya' : 'Berdasarkan status induk dan tiket anak yang terlihat'}</small>
+			<div class="primary-metric"><span>{searching ? 'Gangguan ditemukan' : view === 'active' ? data.activeDay ? 'Gangguan aktif hari ini' : 'Gangguan masih aktif' : view === 'review' ? 'Gangguan perlu diperiksa' : 'Gangguan dilaporkan'}</span><strong>{number.format(data.total)}</strong>
+				<small>{historical ? periodLabel(applied) : searching ? 'Hasil pencarian nomor tiket' : view === 'active' ? data.activeDay ? 'Status Date induk dalam hari WIB ini' : 'Termasuk laporan dari hari sebelumnya' : 'Berdasarkan status induk dan tiket anak yang terlihat'}</small>
 			</div>
 			<div><span>Tiket anak terdampak</span><strong>{number.format(data.children)}</strong><small>Dari wilayah yang dapat Anda lihat</small></div>
 			{#if historical}
@@ -508,6 +546,7 @@
 								</div>
 								<div role="cell" class="parent-time">
 									<span>{group.reportedAt ? dateTime.format(new Date(group.reportedAt)) : 'Waktu laporan belum tersedia'}</span>
+									{#if group.statusAt}<span class="cell-detail">Status Date {dateTime.format(new Date(group.statusAt))}</span>{/if}
 									{#if group.lifecycle === 'open' && group.reportedAt}<span class="cell-detail">Aktif selama {groupDuration(group)}</span>
 									{:else if group.recoverySeconds !== null}<span class="cell-detail">Pulih dalam {groupDuration(group)}</span>{/if}
 								</div>
@@ -547,7 +586,9 @@
 						{/each}
 						</div>
 					</div>
-				{:else}<div class="empty"><strong>Belum ada gangguan pada pilihan ini</strong><p>Coba nomor tiket, wilayah, atau rentang waktu lain.</p></div>{/if}
+				{:else}<div class="empty"><strong>Belum ada gangguan pada pilihan ini</strong>{#if data.activeDay}
+					<button type="button" class="latest" onclick={() => changeActiveRange('all')}>Lihat semua aktif</button>
+				{:else}<p>Coba nomor tiket, wilayah, atau rentang waktu lain.</p>{/if}</div>{/if}
 				{#if data.next || cursors.length > 1}
 					<nav class="pagination" aria-label="Halaman daftar gangguan">
 						<button type="button" disabled={loading || cursors.length <= 1} onclick={() => void paginate(false)}>Sebelumnya</button>

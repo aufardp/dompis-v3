@@ -88,7 +88,7 @@ export { validateNossaExactIncidentResponse } from './nossa-incident-response';
 export type { NossaExactIncidentResponseError } from './nossa-incident-response';
 
 export { gamasReviewReasons, hasGamasParentReference } from './gamas';
-export type { GamasLevel, GamasGroup, GamasChild, GamasOverview, GamasGroupDetail, GamasReviewReason } from './gamas';
+export type { GamasActiveRange, GamasLevel, GamasGroup, GamasChild, GamasOverview, GamasGroupDetail, GamasReviewReason } from './gamas';
 
 export { effectiveNossaRequestLimit, nossaBackgroundRequestLimit, nossaManagedRequestLimit, nossaRateLimitFallbackMs } from './nossa-request-policy';
 export * from './nossa-historical-scan';
