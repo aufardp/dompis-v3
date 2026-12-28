@@ -50,7 +50,10 @@ function validateText(value: string | undefined): string | undefined {
 }
 
 export function resolveSemestaFilters(query: SemestaQuery, now = new Date()): ResolvedSemestaFilters {
-	const window = resolveSemestaWindow(query.period, query.dateFrom, query.dateTo, now);
+	const preset = resolveSemestaWindow(query.period, query.dateFrom, query.dateTo, now);
+	const window = query.reportedDateFrom !== undefined || query.reportedDateTo !== undefined
+		? { ...resolveSemestaWindow('custom', query.reportedDateFrom, query.reportedDateTo, now), period: preset.period }
+		: preset;
 	let statusWindow: ResolvedSemestaWindow | undefined;
 	if (query.statusDateFrom || query.statusDateTo) {
 		statusWindow = resolveSemestaWindow('custom', query.statusDateFrom, query.statusDateTo, now);

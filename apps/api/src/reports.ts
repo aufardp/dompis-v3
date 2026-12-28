@@ -42,14 +42,6 @@ const drilldownQuery = t.Object({
 	...pageQuery.properties
 });
 
-function applyReportedDateRange(filters: TicketListFilters, query: SemestaQuery): { filters: TicketListFilters; fromDate: string | null; toDate: string | null } {
-	if (Boolean(query.reportedDateFrom) !== Boolean(query.reportedDateTo)) throw new Error('reported_date_range_incomplete');
-	if (!query.reportedDateFrom || !query.reportedDateTo) return { filters, fromDate: null, toDate: null };
-	const window = resolveSemestaDateRange(query.reportedDateFrom, query.reportedDateTo);
-	return { filters: { ...filters, reportedAtFrom: window.from, reportedAtBefore: window.before }, fromDate: window.fromDate, toDate: window.toDate };
-}
-
-
 function ticketReportItem(row: Awaited<ReturnType<typeof listTickets>>[number], asOf: Date) {
 	const ttr = calculateTicketTtrView({
 		status: row.status,
@@ -86,7 +78,9 @@ function exportJobView(job: Awaited<ReturnType<typeof getSemestaExportJobForCrea
 	const storedFilters = typeof job.filters === 'object' && job.filters !== null ? job.filters : null;
 	return { id: job.id, format: job.format, status: job.status, rowsWritten: job.rowsWritten, fileSize: job.fileSize,
 		createdAt: job.createdAt, startedAt: job.startedAt, finishedAt: job.finishedAt, expiresAt: job.expiresAt,
-		failureCode: job.failureCode, report: storedFilters?.report === 'detail_wo_hi' ? 'detail_wo_hi' : 'semesta',
+		failureCode: job.failureCode,
+		sourceFileFormat: job.format === 'source_zip' ? storedFilters?.sourceFileFormat ?? 'jsonl' : null,
+		report: storedFilters?.report === 'detail_wo_hi' ? 'detail_wo_hi' : 'semesta',
 		expectedRows: storedFilters?.report === 'detail_wo_hi' && Number.isSafeInteger(storedFilters.expectedRows) ? storedFilters.expectedRows : null };
 }
 
@@ -99,6 +93,8 @@ function decodeStoredExportFilters(value: unknown): SemestaExportFilters | null 
 	if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
 	const input = parsed as Record<string, unknown>;
 	const report = input.report;
+	const sourceFileFormat = input.sourceFileFormat;
+	if (sourceFileFormat !== undefined && (report !== undefined || (sourceFileFormat !== 'csv' && sourceFileFormat !== 'jsonl'))) return null;
 	if (report !== undefined && report !== 'detail_wo_hi') return null;
 	const period = input.period;
 	if (period !== '30d' && period !== '90d' && period !== 'ytd' && period !== 'all' && period !== 'custom') return null;
@@ -111,7 +107,10 @@ function decodeStoredExportFilters(value: unknown): SemestaExportFilters | null 
 	}
 	if (Boolean(dates.dateFrom) !== Boolean(dates.dateTo) || Boolean(dates.reportedDateFrom) !== Boolean(dates.reportedDateTo) || Boolean(dates.statusDateFrom) !== Boolean(dates.statusDateTo) ||
 		(period === 'custom' && !dates.dateFrom)) return null;
-	const filters: SemestaExportFilters = { period, ...dates, ...(report === 'detail_wo_hi' ? { report } : {}) };
+	const filters: SemestaExportFilters = {
+		period, ...dates, ...(report === 'detail_wo_hi' ? { report } : {}),
+		...(sourceFileFormat ? { sourceFileFormat } : {})
+	};
 	if (report === 'detail_wo_hi') {
 		const resolvedAtFrom = input.resolvedAtFrom;
 		const resolvedAtBefore = input.resolvedAtBefore;
@@ -266,15 +265,12 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			let resolved;
 			try { resolved = resolveSemestaFilters(query as SemestaQuery); }
 			catch { set.status = 400; return { error: 'invalid_date_range' as const }; }
-			let ticketRange;
-			try { ticketRange = applyReportedDateRange(resolved.filters, query as SemestaQuery); }
-			catch { set.status = 400; return { error: 'invalid_date_range' as const }; }
 			const limit = query.limit ?? 50;
-			const filterKey = `${semestaFilterFingerprint(resolved.window, ticketRange.filters)}:${limit}`;
+			const filterKey = `${semestaFilterFingerprint(resolved.window, resolved.filters)}:${limit}`;
 			const position = query.cursor ? cursorCodec.decode(query.cursor, authorization, filterKey) : undefined;
 			if (query.cursor && !position) { set.status = 400; return { error: 'invalid_cursor' as const }; }
 			const asOf = new Date();
-			const rows = await listTickets(database, authorization, ticketRange.filters, limit, position ?? undefined, { includeWorklog: true, includeTechnician: true });
+			const rows = await listTickets(database, authorization, resolved.filters, limit, position ?? undefined, { includeWorklog: true, includeTechnician: true });
 			const page = rows.slice(0, limit);
 			const last = page.at(-1);
 			const nextCursor = rows.length > limit && last ? cursorCodec.encode(authorization, filterKey, {
@@ -282,7 +278,7 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			}) : null;
 			set.headers['cache-control'] = 'private, no-store';
 			return { asOf: asOf.toISOString(), period: resolved.window.period,
-				dateFrom: ticketRange.fromDate ?? resolved.window.fromDate, dateTo: ticketRange.toDate ?? resolved.window.toDate,
+				dateFrom: resolved.window.fromDate, dateTo: resolved.window.toDate,
 				items: page.map((row) => ({ ...ticketReportItem(row, asOf), assignTo: row.assignTo ?? null,
 					technicianName: row.technicianName ?? null, actualSolution: row.actualSolution,
 					lastUpdatedWorkLog: row.lastUpdatedWorkLog ?? null })), nextCursor };
@@ -294,13 +290,14 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			const security = validateMutationSecurity(request, cookie[CSRF_COOKIE]?.value, Bun.env.APP_ORIGIN);
 			if (security !== 'allowed') { set.status = 403; return { error: security } as const; }
 			let resolved;
-			try {
-				resolved = resolveSemestaFilters(body as SemestaQuery);
-				applyReportedDateRange(resolved.filters, body as SemestaQuery);
-			}
+			try { resolved = resolveSemestaFilters(body as SemestaQuery); }
 			catch { set.status = 400; return { error: 'invalid_date_range' as const }; }
-			const filters = resolved.filters;
-			const storedFilters = {
+			if (body.sourceFileFormat !== undefined && body.format !== 'source_zip') {
+				set.status = 400;
+				return { error: 'invalid_source_file_format' as const };
+			}
+			const storedFilters: SemestaExportFilters = {
+				...(body.sourceFileFormat ? { sourceFileFormat: body.sourceFileFormat } : {}),
 				period: resolved.window.period, dateFrom: resolved.window.fromDate, dateTo: resolved.window.toDate,
 				reportedDateFrom: body.reportedDateFrom ?? null, reportedDateTo: body.reportedDateTo ?? null,
 				statusDateFrom: body.statusDateFrom ?? null, statusDateTo: body.statusDateTo ?? null,
@@ -322,7 +319,8 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 				throw error;
 			}
 		}, {
-			cookie: t.Cookie({ [CSRF_COOKIE]: t.Optional(t.String()) }), body: t.Intersect([semestaQuery, t.Object({ format: t.Union([t.Literal('csv_zip'), t.Literal('xlsx'), t.Literal('source_zip')]) })]),
+			cookie: t.Cookie({ [CSRF_COOKIE]: t.Optional(t.String()) }), body: t.Intersect([semestaQuery, t.Object({ format: t.Union([t.Literal('csv_zip'), t.Literal('xlsx'), t.Literal('source_zip')]),
+				sourceFileFormat: t.Optional(t.Union([t.Literal('csv'), t.Literal('jsonl')])) })]),
 			requirePermission: 'tickets.read', response: { 202: t.Object({ job: t.Any() }), 400: t.Object({ error: t.String() }), 403: t.Object({ error: t.String() }), 429: t.Object({ error: t.Literal('active_export_limit') }), 503: t.Object({ error: t.Union([t.Literal('ticket_data_unavailable'), t.Literal('export_storage_unavailable')]) }) }
 		})
 		.post('/reports/detail-wo-hi/exports', async ({ authorization, body, cookie, request, set }) => {
@@ -425,7 +423,9 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 				requestId: randomUUID(), metadata: { format: job.format, report: isDetailExport ? 'detail_wo_hi' : 'semesta' } });
 			set.headers['content-type'] = job.format === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/zip';
 			const exportName = storedFilters?.report === 'detail_wo_hi' ? 'detail-wo-hi' : 'semesta';
-			set.headers['content-disposition'] = `attachment; filename="${exportName}-${job.id}.${job.format === 'xlsx' ? 'xlsx' : job.format === 'source_zip' ? 'source.zip' : 'csv.zip'}"`;
+			const extension = job.format === 'xlsx' ? 'xlsx' : job.format === 'source_zip'
+				? `source-${job.filters.sourceFileFormat === 'csv' ? 'csv' : 'jsonl'}.zip` : 'csv.zip';
+			set.headers['content-disposition'] = `attachment; filename="${exportName}-${job.id}.${extension}"`;
 			return file;
 		}, { params: t.Object({ id: t.String({ format: 'uuid' }) }), requirePermission: 'tickets.read' })
 		.get('/reports/monitoring-durasi', async ({ authorization, query, set }) => {

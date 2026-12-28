@@ -10,7 +10,6 @@ import type { SQL } from 'bun';
 import { drizzle } from 'drizzle-orm/bun-sql';
 import { loadActiveUserAuthorizationContext, getSemestaExportJobForCreator, listUnexpiredSemestaExportArtifactKeys, listSemestaExportRows, listSemestaSourceExportRows, claimSemestaExportJob, completeSemestaExportJob, expireSemestaExportJobs, failSemestaExportJob, reportSemestaExportProgress, schema, type SemestaExportFilters, type TicketListFilters } from '@dompis/db';
 import { resolveSemestaFilters } from '../../api/src/semesta-filters';
-import { resolveSemestaDateRange } from '../../api/src/report-time';
 
 const PAGE_SIZE = 1000;
 const SOURCE_PAGE_SIZE = 100;
@@ -202,15 +201,19 @@ async function writeXlsx(db: Db, job: typeof schema.semestaExportJobs.$inferSele
 	return total;
 }
 
-async function writeSourcePayloadZip(db: Db, job: typeof schema.semestaExportJobs.$inferSelect, context: NonNullable<Awaited<ReturnType<typeof loadActiveUserAuthorizationContext>>>, filters: TicketListFilters, tempPath: string, workerId: string): Promise<number> {
-	const zip = createZipEntry(tempPath, 'nossa-source.jsonl');
+async function writeSourcePayloadZip(db: Db, job: typeof schema.semestaExportJobs.$inferSelect, context: NonNullable<Awaited<ReturnType<typeof loadActiveUserAuthorizationContext>>>, filters: TicketListFilters, tempPath: string, workerId: string, format: 'csv' | 'jsonl'): Promise<number> {
+	const zip = createZipEntry(tempPath, `nossa-source.${format}`);
 	let position: string | undefined;
 	let total = 0;
 	try {
+		if (format === 'csv') await writeZipChunk(zip, '\uFEFF' + csvRow(['incident', 'source_endpoint', 'data_json']));
 		for (;;) {
 			const rows = await listSemestaSourceExportRows(db, context, filters, position, SOURCE_PAGE_SIZE);
 			for (const row of rows) {
-				await writeZipChunk(zip, JSON.stringify({ incident: row.incident, sourceEndpoint: row.sourceEndpoint, data: row.sourcePayload }) + '\n');
+				const line = format === 'csv'
+					? csvRow([row.incident, row.sourceEndpoint ?? '', JSON.stringify(row.sourcePayload)])
+					: JSON.stringify({ incident: row.incident, sourceEndpoint: row.sourceEndpoint, data: row.sourcePayload }) + '\n';
+				await writeZipChunk(zip, line);
 				total += 1;
 			}
 			const last = rows.at(-1);
@@ -218,7 +221,7 @@ async function writeSourcePayloadZip(db: Db, job: typeof schema.semestaExportJob
 			position = last.id;
 			if (!await reportSemestaExportProgress(db, job.id, workerId, total)) throw new Error('export_lease_lost');
 		}
-		zip.archive.append(JSON.stringify({ format: 'dompis-nossa-source-jsonl-v1', rows: total, generatedAt: new Date().toISOString() }) + '\n', { name: 'manifest.json' });
+		zip.archive.append(JSON.stringify({ format: `dompis-nossa-source-${format}-v1`, rows: total, generatedAt: new Date().toISOString() }) + '\n', { name: 'manifest.json' });
 		await finishZipEntry(zip);
 		return total;
 	} catch (error) {
@@ -237,7 +240,10 @@ function filtersForJob(filters: SemestaExportFilters): TicketListFilters {
 			...(filters.operationalStatusDayVersion === 1 ? { operationalStatusDay: { from, before } } : {})
 		};
 	}
-	const resolved = resolveSemestaFilters({ period: 'all',
+	const reportedDateFrom = filters.reportedDateFrom ?? filters.dateFrom;
+	const reportedDateTo = filters.reportedDateTo ?? filters.dateTo;
+	return resolveSemestaFilters({ period: 'all',
+		...(reportedDateFrom && reportedDateTo ? { reportedDateFrom, reportedDateTo } : {}),
 		...(filters.statusDateFrom && filters.statusDateTo ? { statusDateFrom: filters.statusDateFrom, statusDateTo: filters.statusDateTo } : {}),
 		...(filters.lifecycle ? { lifecycle: filters.lifecycle } : {}), ...(filters.status ? { status: filters.status } : {}),
 		...(filters.bucket ? { bucket: filters.bucket as TicketListFilters['bucket'] } : {}), ...(filters.kpiSeg ? { kpiSeg: filters.kpiSeg } : {}),
@@ -245,12 +251,7 @@ function filtersForJob(filters: SemestaExportFilters): TicketListFilters {
 		...(filters.classificationFlag ? { classificationFlag: filters.classificationFlag } : {}), ...(filters.incident ? { incident: filters.incident } : {}),
 		...(filters.areaId ? { areaId: filters.areaId } : {}), ...(filters.regionId ? { regionId: filters.regionId } : {}),
 		...(filters.branchId ? { branchId: filters.branchId } : {}), ...(filters.serviceAreaId ? { serviceAreaId: filters.serviceAreaId } : {}),
-		...(filters.workzoneId ? { workzoneId: filters.workzoneId } : {}) });
-	const reportDateFrom = filters.reportedDateFrom ?? filters.dateFrom;
-	const reportDateTo = filters.reportedDateTo ?? filters.dateTo;
-	if (!reportDateFrom || !reportDateTo) return resolved.filters;
-	const range = resolveSemestaDateRange(reportDateFrom, reportDateTo);
-	return { ...resolved.filters, reportedAtFrom: range.from, reportedAtBefore: range.before };
+		...(filters.workzoneId ? { workzoneId: filters.workzoneId } : {}) }).filters;
 }
 
 async function processJob(db: Db, job: typeof schema.semestaExportJobs.$inferSelect, workerId: string, directory: string): Promise<void> {
@@ -266,12 +267,14 @@ async function processJob(db: Db, job: typeof schema.semestaExportJobs.$inferSel
 		stage = 'filter_validation';
 		const storedFilters = decodeJobFilters(job.filters);
 		if (storedFilters.report === 'detail_wo_hi' && job.format !== 'csv_zip') throw new Error('export_filters_invalid');
+		if (storedFilters.sourceFileFormat !== undefined && (job.format !== 'source_zip' ||
+			(storedFilters.sourceFileFormat !== 'csv' && storedFilters.sourceFileFormat !== 'jsonl'))) throw new Error('export_filters_invalid');
 		const filters = filtersForJob(storedFilters);
 		stage = 'file_generation';
 		const count = job.format === 'xlsx'
 			? await writeXlsx(db, job, authorization, filters, tempPath, workerId)
 			: job.format === 'source_zip'
-				? await writeSourcePayloadZip(db, job, authorization, filters, tempPath, workerId)
+				? await writeSourcePayloadZip(db, job, authorization, filters, tempPath, workerId, storedFilters.sourceFileFormat ?? 'jsonl')
 				: await writeCsvZip(db, job, authorization, filters, tempPath, workerId);
 		if (storedFilters.report === 'detail_wo_hi' && count !== storedFilters.expectedRows) throw new Error('detail_wo_hi_row_count_changed');
 		stage = 'file_finalize';

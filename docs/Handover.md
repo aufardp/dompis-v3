@@ -7845,3 +7845,23 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Perubahan ada pada rute tiket dan laporan, predikat PostgreSQL bersama, kontrak Monitoring Durasi, tiga permukaan web, dan worker ekspor. Job Detail WO HI baru membawa penanda kebijakan dalam JSON yang sudah tersedia. Untuk rollout, deploy worker sebelum API. Tidak ada migrasi aplikasi atau backfill.
 - PostgreSQL disposable: tiga pengujian terarah lulus dengan rollup aktif dan 259 assertions. Cakupan meliputi batas tengah malam, tanggal kosong, bucket campuran, ringkasan, daftar, drilldown, dan query baris ekspor. Typecheck web/API/worker dan pemeriksaan diff lulus. Web masih melaporkan peringatan CSS lama pada `caption-rule`.
 - Tes auth yang lebih luas gagal pada asumsi lama bahwa respons Semesta tidak memiliki `actualSolution`, sedangkan endpoint saat ini menyertakan field tersebut. Pengujian belum mencakup pembuatan file melalui antrean worker atau pengukuran performa dengan volume produksi.
+
+## 2026-12-28 — Ringkas format ekspor Semesta dan samakan filter
+
+- CSV ZIP dan Excel memakai pembaca serta proyeksi 54 kolom yang sama. Hapus tombol buat CSV dari Semesta. Excel tetap menjadi pilihan laporan, dan ZIP JSONL tetap tersedia untuk data sumber NOSSA yang tersimpan. Antrean lama dan CSV Detail WO HI tetap didukung.
+- Ringkasan, daftar, dan worker ekspor memakai resolver yang sama untuk filter Reported Date dan Status Date. Frontend memakai tanggal efektif dari ringkasan untuk daftar, paginasi dan pembuatan job agar preset relatif tidak bergeser setelah tengah malam WIB. Arsip JSONL hanya memasukkan baris yang memiliki payload sumber.
+- Verifikasi lokal memakai `bun --no-env-file test apps/api/src/report-time.test.ts` dengan empat tes lulus. Pembuatan file melalui antrean worker belum diverifikasi dari awal sampai akhir.
+
+## 2026-12-28 — Arsip sumber NOSSA dalam CSV
+
+- Semesta menyediakan arsip sumber NOSSA sebagai JSONL atau CSV. ZIP CSV berisi `nossa-source.csv` dengan kolom `incident`, `source_endpoint`, dan `data_json`, serta `manifest.json`. Kolom JSON menyimpan struktur payload sumber dalam satu sel.
+- Kedua format memakai filter dan pembaca sumber yang sama, serta izin ekspor Superadmin global. Pilihan file disimpan sebagai `sourceFileFormat` di JSON job yang ada dan dipertahankan ketika job dicoba ulang. Job sumber lama memakai JSONL sebagai default. Tidak ada migration atau backfill. Saat rollout, perbarui worker sebelum API dan web agar job CSV baru diproses dengan format yang diminta.
+- Empat tes tanggal/filter Semesta lulus. Pembuatan arsip dari antrean worker belum diuji secara menyeluruh.
+
+- Label tombol arsip di Semesta disingkat menjadi “Buat file JSONL” dan “Buat file CSV”. Keterangan ekspor menjelaskan bahwa kedua file memuat data sumber NOSSA.
+
+- Ringkasan dan filter siklus tiket Semesta kini memakai label “Open” dan “Close”. Nilai lifecycle yang dikirim ke API tetap `open` dan `closed`.
+
+- Tabel Daftar Tiket Semesta tetap memuat 14 kolom. Sel, lebar kolom, dan tanggal diringkas. Worklog serta Actual Solution tampil satu baris dengan tombol untuk membuka teks utuh. Detail WO HI tetap memakai tampilan tabel sebelumnya.
+
+- Modal Worklog dan Actual Solution Semesta memakai aturan posisi tengah viewport yang sama dengan modal Rekap Workorder. Isi yang panjang tetap dapat digulir.

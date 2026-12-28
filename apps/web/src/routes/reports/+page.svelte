@@ -18,6 +18,23 @@
 		compliance?: TicketComplianceLabel; assignTo?: string | null; technicianName?: string | null;
 		workzone: { id: string; code: string; name: string; serviceArea: string; branch: string };
 	};
+	let ticketTextDialog: HTMLDialogElement;
+	let ticketText = $state<{ incident: string; title: string; value: string } | null>(null);
+	const compactTicketDate = new Intl.DateTimeFormat('id-ID', {
+		timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: '2-digit',
+		hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+	});
+
+	function formatTicketTableDate(value: string | null): string {
+		if (!value) return '—';
+		const date = new Date(value);
+		return Number.isNaN(date.getTime()) ? '—' : compactTicketDate.format(date);
+	}
+
+	function openTicketText(incident: string, title: string, value: string): void {
+		ticketText = { incident, title, value };
+		ticketTextDialog.showModal();
+	}
 	type PagedResponse = { asOf: string; items: ReportTicket[]; nextCursor: string | null; total?: number; dateFrom?: string | null; dateTo?: string | null; population?: string; resolvedAtFrom?: string; resolvedAtBefore?: string };
 	class ReportRequestError extends Error {
 		readonly status: number;
@@ -59,7 +76,7 @@
 	});
 	let lifecycle = $state(''); let status = $state(''); let bucket = $state(''); let kpiSeg = $state('');
 	let jenisTiket1 = $state(''); let jenisTiket2 = $state(''); let incident = $state('');
-	let exports = $state<Array<{ id: string; format: string; status: string; rowsWritten: number; expiresAt: string; failureCode: string | null; report: 'semesta' | 'detail_wo_hi'; expectedRows: number | null }>>([]);
+	let exports = $state<Array<{ id: string; format: string; sourceFileFormat?: 'csv' | 'jsonl' | null; status: string; rowsWritten: number; expiresAt: string; failureCode: string | null; report: 'semesta' | 'detail_wo_hi'; expectedRows: number | null }>>([]);
 	let detailExports = $derived(exports.filter((job) => job.report === 'detail_wo_hi'));
 	let exportBusy = $state(false);
 	let downloadingExportId = $state<string | null>(null);
@@ -211,10 +228,15 @@
 				const summary = await request<SemestaResponse>(`/reports/semesta${range ? `?${range}` : ''}`);
 				if (generation !== loadGeneration) return;
 				semesta = summary;
-				const list = await request<PagedResponse>(`/reports/semesta/tickets${range ? `?${range}` : ''}`);
+				const applied = new URLSearchParams(range);
+				if (!applied.has('reportedDateFrom') && summary.dateFrom && summary.dateTo) {
+					applied.set('reportedDateFrom', summary.dateFrom);
+					applied.set('reportedDateTo', summary.dateTo);
+				}
+				const list = await request<PagedResponse>(`/reports/semesta/tickets?${applied}`);
 				if (generation !== loadGeneration) return;
 				page = list; items = list.items;
-				appliedSemestaQuery = range;
+				appliedSemestaQuery = applied.toString();
 				await loadExports();
 				if (generation !== loadGeneration || (routePage.url.searchParams.get('view') ?? 'semesta') !== 'semesta') return;
 				const url = new URL(window.location.href); url.search = range; url.searchParams.set('view', 'semesta');
@@ -341,7 +363,8 @@
 		exports = data.jobs;
 	}
 	async function downloadExport(job: (typeof exports)[number]): Promise<void> {
-		const extension = job.format === 'xlsx' ? 'xlsx' : job.format === 'source_zip' ? 'source.zip' : 'csv.zip';
+		const extension = job.format === 'xlsx' ? 'xlsx' : job.format === 'source_zip'
+			? `source-${job.sourceFileFormat === 'csv' ? 'csv' : 'jsonl'}.zip` : 'csv.zip';
 		const filename = `${job.report === 'detail_wo_hi' ? 'detail-wo-hi' : 'semesta'}-${job.id}.${extension}`;
 		const url = `/reports/semesta/exports/${job.id}/download`;
 		const pickerWindow = window as Window & {
@@ -374,14 +397,14 @@
 			downloadingExportId = null;
 		}
 	}
-	async function queueExport(format: 'csv_zip' | 'xlsx' | 'source_zip'): Promise<void> {
+	async function queueExport(format: 'xlsx' | 'source_zip', sourceFileFormat?: 'csv' | 'jsonl'): Promise<void> {
 		if (!appliedSemestaQuery || loading) return;
 		exportBusy = true; errorMessage = '';
 		try {
 			const payload = Object.fromEntries(new URLSearchParams(appliedSemestaQuery));
 			const csrf = await csrfToken();
 			const response = await fetch('/reports/semesta/exports', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
-				headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify({ ...payload, format }) });
+				headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify({ ...payload, format, sourceFileFormat }) });
 			if (!response.ok) {
 				const result = await response.json().catch(() => null) as { error?: string } | null;
 				const message = result?.error === 'export_storage_unavailable'
@@ -446,8 +469,8 @@
 		const parsed = new Date(value);
 		return Number.isNaN(parsed.getTime()) ? '—' : new Intl.DateTimeFormat('id-ID', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(parsed);
 	}
-	function exportFormatLabel(format: string): string {
-		return format === 'xlsx' ? 'Excel lengkap' : format === 'source_zip' ? 'Data sumber NOSSA' : 'CSV lengkap';
+	function exportFormatLabel(format: string, sourceFileFormat?: 'csv' | 'jsonl' | null): string {
+		return format === 'xlsx' ? 'Excel lengkap' : format === 'source_zip' ? `Data sumber NOSSA (${sourceFileFormat === 'csv' ? 'CSV' : 'JSONL'})` : 'CSV lengkap';
 	}
 	function exportStatusLabel(status: string): string {
 		return status === 'queued' ? 'Menunggu' : status === 'running' ? 'Sedang dibuat' : status === 'succeeded' ? 'Siap diunduh'
@@ -602,7 +625,7 @@
 				<section class="filter-section">
 					<h2>Data tiket</h2>
 					<div class="filter-grid">
-						<label>Siklus tiket<select bind:value={lifecycle}><option value="">Semua siklus</option><option value="open">Open</option><option value="closed">Closed</option><option value="unknown">Belum diketahui</option></select></label>
+						<label>Siklus tiket<select bind:value={lifecycle}><option value="">Semua siklus</option><option value="open">Open</option><option value="closed">Close</option><option value="unknown">Belum diketahui</option></select></label>
 						<label>Status<input bind:value={status} maxlength="64" placeholder="Semua status" /></label>
 						<label>Bucket tiket<select bind:value={bucket}><option value="">Semua bucket</option><option value="kpi_customer">Customer</option><option value="kpi_proactive">Proactive</option><option value="gamas">GAMAS</option><option value="non_kpi_unspec">Unspec</option><option value="non_technical">Non Technical</option><option value="sqm_update">SQM Update</option><option value="obsolete">Obsolete</option><option value="unknown">Belum diketahui</option></select></label>
 						<label>Segmen KPI<select bind:value={kpiSeg}><option value="">Semua segmen</option><option value="b2c">B2C</option><option value="b2b">B2B</option><option value="netral">Netral</option><option value="unknown">Belum diketahui</option></select></label>
@@ -626,17 +649,17 @@
 			</form>
 				{#if canCreateFullExport}
 				<section class="panel export-panel">
-					<div class="panel-heading"><div><h2>Buat file ekspor</h2><p class="panel-note">File mengikuti filter yang sudah diterapkan pada daftar tiket.</p></div></div>
+					<div class="panel-heading"><div><h2>Buat file ekspor</h2><p class="panel-note">Ekspor mencakup semua hasil filter terakhir yang diterapkan pada daftar tiket.</p></div></div>
 					<div class="export-actions">
-						<button class="export-action" type="button" disabled={exportBusy || loading || !appliedSemestaQuery} onclick={() => queueExport('csv_zip')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file CSV'}</button>
 						<button class="export-action primary-action" type="button" disabled={exportBusy || loading || !appliedSemestaQuery} onclick={() => queueExport('xlsx')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file Excel'}</button>
-						<button class="export-action" type="button" disabled={exportBusy || loading || !appliedSemestaQuery} onclick={() => queueExport('source_zip')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file data sumber NOSSA'}</button>
+						<button class="export-action" type="button" disabled={exportBusy || loading || !appliedSemestaQuery} onclick={() => queueExport('source_zip')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file JSONL'}</button>
+						<button class="export-action" type="button" disabled={exportBusy || loading || !appliedSemestaQuery} onclick={() => queueExport('source_zip', 'csv')}>{exportBusy ? 'Menambahkan ke antrean…' : 'Buat file CSV'}</button>
 					</div>
-					<p class="panel-note export-note">Saat file siap, pilih <strong>Unduh file</strong>. Browser yang mendukung akan meminta lokasi penyimpanan.</p>
+					<p class="panel-note export-note">File JSONL dan CSV hanya berisi tiket yang punya data sumber NOSSA tersimpan. Saat file siap, pilih <strong>Unduh file</strong>. Browser yang mendukung akan meminta lokasi penyimpanan.</p>
 					<h3>Antrean ekspor</h3>
 					{#if exports.length}
 						<div class="export-queue">{#each exports as job}<article class="export-job">
-							<div class="export-job-info"><div class="export-job-title"><strong>{job.report === 'detail_wo_hi' ? 'Detail WO HI · ' : ''}{exportFormatLabel(job.format)}</strong><span class:ready={job.status === 'succeeded'} class:failed={job.status === 'failed'} class="export-status">{exportStatusLabel(job.status)}</span></div>
+							<div class="export-job-info"><div class="export-job-title"><strong>{job.report === 'detail_wo_hi' ? 'Detail WO HI · ' : ''}{exportFormatLabel(job.format, job.sourceFileFormat)}</strong><span class:ready={job.status === 'succeeded'} class:failed={job.status === 'failed'} class="export-status">{exportStatusLabel(job.status)}</span></div>
 								<p>{detailExportProgressLabel(job)}{job.status === 'succeeded' ? ` · tersedia sampai ${formatDate(job.expiresAt)}` : ''}</p>
 								{#if job.status === 'queued' || job.status === 'running'}<div class="export-progress" role="progressbar" aria-label="Progres pembuatan CSV Detail WO HI" aria-valuemin="0" aria-valuemax="100" aria-valuenow={detailExportPercent(job)}><span style={`width: ${detailExportPercent(job)}%`}></span></div><small class="export-progress-percent">{detailExportPercent(job)}%</small>{/if}
 								{#if job.failureCode}<p class="export-error">{exportFailureLabel(job.failureCode)}</p>{/if}</div>
@@ -675,8 +698,8 @@
 		{#if semesta && view === 'semesta'}
 			<section class="summary-grid my-4 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Ringkasan Semesta">
 				<article class="summary-card prominent"><span>Total tiket</span><strong>{semesta.total.toLocaleString('id-ID')}</strong><small>{semesta.dateFrom ?? 'Semua tanggal'}{semesta.dateTo ? ` sampai ${semesta.dateTo}` : ''}</small></article>
-				<article class="summary-card"><span>Aktif</span><strong>{semesta.lifecycle.open.toLocaleString('id-ID')}</strong></article>
-				<article class="summary-card"><span>Ditutup</span><strong>{semesta.lifecycle.closed.toLocaleString('id-ID')}</strong></article>
+				<article class="summary-card"><span>Open</span><strong>{semesta.lifecycle.open.toLocaleString('id-ID')}</strong></article>
+				<article class="summary-card"><span>Close</span><strong>{semesta.lifecycle.closed.toLocaleString('id-ID')}</strong></article>
 				<article class="summary-card"><span>Status belum dikenal</span><strong>{semesta.lifecycle.unknown.toLocaleString('id-ID')}</strong></article>
 			</section>
 			<section class="section-grid mb-3 grid grid-cols-1 gap-3 md:grid-cols-[1fr_1.35fr]">
@@ -737,13 +760,54 @@
 						Data dan halaman berikutnya memakai scope yang sama.
 					{/if}
 				</p></div></div>
-				<div class="table-scroll"><table class="semesta-ticket-table"><thead><tr><th>Incident</th><th>Status</th><th>Workzone</th><th>Jenis</th><th>Technician</th><th>Usia</th><th>Reported Date</th><th>Booking</th><th>Resolved</th><th>Closed</th><th>Max TTR</th><th>Compliance</th><th>Worklog</th><th>Actual Solution</th></tr></thead><tbody>
-					{#each items as item}<tr><td title={item.incident}><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td><td title={item.status}>{item.status}</td><td title={item.workzone.name}>{item.workzone.name}</td><td title={item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td><td class="technician-cell" title={item.technicianName ?? item.assignTo ?? ''}>{#if item.assignTo}<span class="technician-id">{item.assignTo}</span>{#if item.technicianName}<span class="technician-name" title={item.technicianName}>{item.technicianName}</span>{/if}{:else}—{/if}</td><td>{formatAge(item)}</td><td>{formatDate(item.reportedAt)}</td><td>{formatDate(item.bookingAt)}</td><td>{formatDate(item.resolvedAt)}</td><td>{formatDate(item.closedAt)}</td><td>{formatDate(item.displayedMaxTtrAt)}</td><td>{item.compliance ? ticketComplianceLabels[item.compliance] : '—'}</td><td class="long-text-cell" title={item.lastUpdatedWorkLog ?? ''}>{item.lastUpdatedWorkLog?.trim() || '—'}</td><td class="long-text-cell" title={item.actualSolution ?? ''}>{item.actualSolution?.trim() || '—'}</td></tr>{/each}
-					{#if items.length === 0}<tr><td colspan="14" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}
-				</tbody></table></div>
+				<div class="table-scroll">
+					<table class="semesta-ticket-table" class:compact-ticket-table={view === 'semesta'}>
+						<thead><tr>
+							{#each ['Incident', 'Status', 'Workzone', 'Jenis', 'Technician', 'Usia', 'Reported Date', 'Booking', 'Resolved', 'Closed', 'Max TTR', 'Compliance', 'Worklog', 'Actual Solution'] as heading (heading)}
+								<th scope="col">{heading}</th>
+							{/each}
+						</tr></thead>
+						<tbody>
+							{#each items as item (item.incident)}
+								<tr>
+									<td title={item.incident}><a href={`/ticket-management?incident=${encodeURIComponent(item.incident)}`}>{item.incident}</a></td>
+									<td title={item.status}>{item.status}</td>
+									<td title={item.workzone.name}>{item.workzone.name}</td>
+									<td title={item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}>{item.jenisTiket2 ?? item.jenisTiket1 ?? '—'}</td>
+									<td class="technician-cell" title={item.technicianName ?? item.assignTo ?? ''}>
+										{#if item.assignTo}<span class="technician-id">{item.assignTo}</span>{#if item.technicianName}<span class="technician-name" title={item.technicianName}>{item.technicianName}</span>{/if}{:else}—{/if}
+									</td>
+									<td>{formatAge(item)}</td>
+									{#each [item.reportedAt, item.bookingAt, item.resolvedAt, item.closedAt, item.displayedMaxTtrAt] as date}
+										<td title={formatDate(date)}>{view === 'semesta' ? formatTicketTableDate(date) : formatDate(date)}</td>
+									{/each}
+									<td>{item.compliance ? ticketComplianceLabels[item.compliance] : '—'}</td>
+									{#each [['Worklog', item.lastUpdatedWorkLog], ['Actual Solution', item.actualSolution]] as [label, content] (label)}
+										{@const text = content?.trim()}
+										<td class="long-text-cell" title={text ?? ''}>
+											{#if view === 'semesta' && text && label}
+												<button class="ticket-text-button" type="button" aria-label={`Baca ${label} untuk ${item.incident}`} onclick={() => openTicketText(item.incident, label, text)}>{text}</button>
+											{:else}
+												{text || '—'}
+											{/if}
+										</td>
+									{/each}
+								</tr>
+							{/each}
+							{#if items.length === 0}<tr><td colspan="14" class="empty">Tidak ada tiket pada daftar ini.</td></tr>{/if}
+						</tbody>
+					</table>
+				</div>
 				{#if page?.nextCursor}<div class="table-footer"><span>Menampilkan {items.length.toLocaleString('id-ID')} baris</span><button class="primary" onclick={loadMore} disabled={pageLoading}>{pageLoading ? 'Memuat…' : 'Muat berikutnya'}</button></div>{/if}
 			</section>
 		{/if}
+		<dialog bind:this={ticketTextDialog} class="ticket-text-dialog" aria-labelledby="ticket-text-title" onclose={() => { ticketText = null; }}>
+			<div class="drilldown-header">
+				<div><h2 id="ticket-text-title">{ticketText?.title ?? 'Catatan tiket'}</h2><p class="panel-note">{ticketText?.incident}</p></div>
+				<button class="dialog-close" type="button" aria-label="Tutup catatan tiket" onclick={() => ticketTextDialog.close()}>×</button>
+			</div>
+			<p class="ticket-text-content">{ticketText?.value}</p>
+		</dialog>
 		<dialog bind:this={drilldownDialog} class="drilldown-dialog" aria-labelledby="drilldown-title" onclose={closeDrilldown}>
 			{#if selectedCell}
 				<div class="drilldown-header">
@@ -816,7 +880,13 @@
 	.workzone-select:hover, .workzone-reset:hover, .workzone-page-button:hover:not(:disabled) { background: var(--raised); }
 	.workzone-pagination { padding-top: 12px; color: var(--muted); font-size: 12px; }
 	.workzone-page-button:disabled { opacity: .5; cursor: not-allowed; }
-	.drilldown-dialog { position: fixed; inset-block-start: 50%; inset-inline-start: 50%; transform: translate(-50%, -50%); margin: 0; width: min(1180px, calc(100vw - 32px)); max-width: 1180px; max-height: min(86vh, 900px); padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: 0 24px 80px #0008; }
+	.drilldown-dialog, .ticket-text-dialog {
+		position: fixed;
+		inset: 50% auto auto 50%;
+		transform: translate(-50%, -50%);
+		margin: 0;
+	}
+	.drilldown-dialog { width: min(1180px, calc(100vw - 32px)); max-width: 1180px; max-height: min(86vh, 900px); padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: 0 24px 80px #0008; }
 	.drilldown-dialog::backdrop { background: #06101bb8; backdrop-filter: blur(3px); }
 	.drilldown-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 22px 16px; border-bottom: 1px solid var(--line); background: var(--raised); }
 	.drilldown-header h2 { margin: 0; font-size: 20px; }
@@ -872,6 +942,24 @@
 	.semesta-ticket-table .technician-cell { overflow: hidden; white-space: normal; }
 	.semesta-ticket-table .technician-id, .semesta-ticket-table .technician-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.semesta-ticket-table .technician-name { margin-top: 2px; color: var(--muted); font-size: 11px; }
+	.semesta-ticket-table.compact-ticket-table { min-width: 1480px; }
+	.compact-ticket-table th, .compact-ticket-table td:not(.empty) { padding: 6px 8px; line-height: 1.35; }
+	.compact-ticket-table tbody tr:hover { background: var(--surface-soft); }
+	.compact-ticket-table :is(th, td):nth-child(1) { width: 120px; }
+	.compact-ticket-table :is(th, td):nth-child(2) { width: 92px; }
+	.compact-ticket-table :is(th, td):nth-child(3) { width: 108px; }
+	.compact-ticket-table :is(th, td):nth-child(4) { width: 84px; }
+	.compact-ticket-table :is(th, td):nth-child(5) { width: 108px; }
+	.compact-ticket-table :is(th, td):nth-child(6) { width: 58px; }
+	.compact-ticket-table :is(th, td):nth-child(n+7):nth-child(-n+11) { width: 112px; font-variant-numeric: tabular-nums; }
+	.compact-ticket-table :is(th, td):nth-child(12) { width: 110px; }
+	.compact-ticket-table :is(th, td):nth-child(n+13) { width: 120px; }
+	.compact-ticket-table .long-text-cell { vertical-align: middle; }
+	.ticket-text-button { display: block; width: 100%; min-height: 22px; padding: 0; overflow: hidden; border: 0; color: var(--primary); background: transparent; font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+	.ticket-text-button:hover { text-decoration: underline; }
+	.ticket-text-dialog { width: min(600px, calc(100vw - 32px)); max-height: 85vh; padding: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); }
+	.ticket-text-dialog::backdrop { background: #06101bb8; }
+	.ticket-text-content { margin: 0; padding: 16px 22px 22px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 	.cell-button { min-height: 32px; border: 0; border-radius: 5px; padding: 5px 8px; color: var(--primary); background: var(--surface-soft); font: inherit; font-weight: 700; cursor: pointer; }
 	.empty { padding: 22px 12px; color: var(--muted); text-align: center; }
 	.panel-heading,.table-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; }

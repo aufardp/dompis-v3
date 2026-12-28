@@ -511,6 +511,7 @@ export const syncIngestionBatchItems = pgTable('sync_ingestion_batch_items', {
 
 export interface SemestaExportFilters {
 	readonly report?: 'detail_wo_hi';
+	readonly sourceFileFormat?: 'csv' | 'jsonl';
 	readonly operationalStatusDayVersion?: 1;
 	readonly period: '30d' | '90d' | 'ytd' | 'all' | 'custom';
 	readonly dateFrom: string | null;
