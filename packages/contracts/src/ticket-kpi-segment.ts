@@ -61,6 +61,7 @@ const businessToBusinessTicketTypes = new Set([
 	'tsel-minor',
 	'tsel-low',
 	'tsel-premium-site',
+	'tsel-cnq',
 	'top-olo',
 	'vpn-ip',
 	'vpnip',

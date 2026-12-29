@@ -90,6 +90,9 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			['MINOR-LATE', 'TSEL MINOR', workzone.id, '2026-01-01 00:00+07', '2026-01-01 12:00:01+07'],
 			['PREMIUM-OK', 'TSEL PREMIUM SITE', workzone.id, '2026-01-01 00:00+07', '2026-01-01 02:00+07'],
 			['PREMIUM-LATE', 'TSEL PREMIUM SITE', workzone.id, '2026-01-01 00:00+07', '2026-01-01 02:00:01+07'],
+			['CNQ-OK', 'TSEL CNQ', workzone.id, '2026-01-01 00:00+07', '2026-01-01 06:00+07'],
+			['CNQ-LATE', 'TSEL CNQ', workzone.id, '2026-01-01 00:00+07', '2026-01-01 06:00:01+07'],
+			['CNQ-PENDING', 'TSEL CNQ', workzone.id, '2026-01-01 00:00+07', null],
 			['NO-DURATION', 'TSEL LOW', workzone.id, '2026-01-29 00:00+07', null],
 			['NO-CLASS', 'TSEL', workzone.id, '2026-01-29 00:00+07', null],
 			['WRONG-WORKZONE', 'TSEL LOW', secondWorkzone.id, '2026-01-29 00:00+07', null],
@@ -101,6 +104,11 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 				VALUES (${incident + '-' + key},${zone},${resolved ? 'CLOSED' : 'BACKEND'},${resolved ? 'closed' : 'open'},
 					'legacy',now(),'unknown','b2b','synthetic','TSEL',${kind},'SITE',${reported}::timestamptz,${resolved}::timestamptz)`;
 		}
+		await fixture`UPDATE public.tickets SET customer_segment = 'INFRANEXIA'
+			WHERE incident IN (${incident + '-CNQ-OK'}, ${incident + '-CNQ-LATE'})`;
+		const compliance = await database.select({ incident: schema.tickets.incident, result: ticketComplianceLabelSql() })
+			.from(schema.tickets).where(eq(schema.tickets.incident, incident + '-CNQ-OK'));
+		expect(compliance).toMatchObject([{ result: 'comply_ttr' }]);
 		expect((await request(mttr + '?' + mttrQuery, 'GET', undefined, '')).status).toBe(401);
 		const mttrResponse = await request(mttr + '?' + mttrQuery, 'GET', undefined, viewerToken);
 		expect(mttrResponse.status).toBe(200);
@@ -108,7 +116,8 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect(mttrReport).toMatchObject({ rows: [{ unitId: branch.id, unclassified: 1, metrics: {
 			minor: { comply: 1, not_comply: 1, unassessable: 0 },
 			premium: { comply: 1, not_comply: 1, unassessable: 0 },
-			low: { comply: 0, not_comply: 0, unassessable: 1 }
+			low: { comply: 0, not_comply: 0, unassessable: 1 },
+			cnq: { comply: 1, not_comply: 1, unassessable: 1 }
 		} }] });
 		const snapshot = encodeURIComponent(mttrReport.generatedAt);
 		const mttrDetail = (unit: string) => request(`${mttr}/tickets?${mttrQuery}&unitId=${unit}&metric=minor&result=comply&asOf=${snapshot}`,
@@ -117,6 +126,12 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			{ incident: incident + '-MINOR-OK', duration: 12, target: 12, result: 'comply' }
 		], nextCursor: null });
 		expect(await (await mttrDetail(secondBranch.id)).json()).toMatchObject({ items: [] });
+		const cnq = await request(`${mttr}/tickets?${mttrQuery}&unitId=${branch.id}&metric=cnq&result=comply&asOf=${snapshot}`,
+			'GET', undefined, viewerToken);
+		expect(cnq.status).toBe(200);
+		expect(await cnq.json()).toMatchObject({ items: [
+			{ incident: incident + '-CNQ-OK', duration: 6, target: 6, result: 'comply' }
+		], nextCursor: null });
 		expect(await (await request(`${mttr}?${mttrQuery}&regionIds=${secondRegion.id}`, 'GET', undefined, viewerToken)).json())
 			.toMatchObject({ rows: [] });
 		const summary = await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken);

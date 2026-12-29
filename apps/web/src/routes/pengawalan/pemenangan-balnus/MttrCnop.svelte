@@ -12,6 +12,7 @@
 	type Selection = { name: string; metric: MttrCnopMetric; result: MttrCnopResult; query: URLSearchParams };
 	const endpoint = '/api/pengawalan/pemenangan-balnus';
 	const metrics = Object.keys(mttrCnopMetrics) as MttrCnopMetric[];
+	const emptyCounts = { comply: 0, not_comply: 0, unassessable: 0 };
 	const counts = ['comply', 'not_comply'] as const;
 	const resultNames = { comply: 'Comply', not_comply: 'Not Comply', unassessable: 'Belum dapat dinilai' };
 	const number = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
@@ -121,6 +122,40 @@
 	onMount(() => { void loadGeography(); void load(); });
 </script>
 
+{#snippet metricTable(columns: readonly MttrCnopMetric[], rows: MttrCnopRow[], reportLevel: MttrCnopLevel)}
+	<div class="summary" role="region" aria-label="Tabel KPI MTTR">
+		<table>
+			<thead><tr><th rowspan="2" class="unit" scope="col">Wilayah</th>
+				{#each columns as metric}<th class="metric-heading metric-start" data-metric={metric} class:hidden-mobile={metric !== mobileMetric} colspan="4" scope="colgroup">{mttrCnopMetrics[metric].label}</th>{/each}
+			</tr><tr>
+				{#each columns as metric}
+					{#each ['Comply', 'Not Comply', 'Real', 'Ach (%)'] as label, index}
+						<th data-metric={metric} class:metric-start={index === 0} class:hidden-mobile={metric !== mobileMetric} scope="col">{label}</th>
+					{/each}
+				{/each}
+			</tr></thead>
+			<tbody>
+				{#each rows as row (row.unitId)}
+					<tr><th class="unit" scope="row">{row.name}</th>
+						{#each columns as metric}
+							{@const group = row.metrics[metric] ?? emptyCounts}
+							{@const rates = mttrCnopRates(group.comply, group.not_comply, reportLevel, metric)}
+							{#each counts as result}
+								<td data-metric={metric} class:metric-start={result === 'comply'} class:hidden-mobile={metric !== mobileMetric}>
+									{#if group[result]}<button class="count" onclick={() => open(row, metric, result)} aria-label={`${row.name}, ${mttrCnopMetrics[metric].label}, ${resultNames[result]}, ${group[result]} tiket`}>{number.format(group[result])}</button>
+									{:else}0{/if}
+								</td>
+							{/each}
+							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}>{number.format(rates.real)}%{#if !rates.hasSamples}<small title="Tidak ada tiket dinilai">Tanpa sampel</small>{/if}</td>
+							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}>{rates.ach === null ? '—' : `${number.format(rates.ach)}%`}</td>
+						{/each}
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+{/snippet}
+
 <section class="pg-stack" aria-labelledby="mttr-heading">
 	<div class="pg-head">
 		<div><h1 id="mttr-heading">MTTR CNOP</h1><p class="pg-muted">Kepatuhan waktu pemulihan tiket TSEL berdasarkan bulan laporan (WIB).</p></div>
@@ -143,48 +178,21 @@
 			</div>
 			{#if report.rows.length}
 				<label class="mobile-picker">Kelas MTTR <select bind:value={mobileMetric}>{#each metrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
-				<div class="summary" role="region" aria-label="Tabel KPI MTTR">
-					<table>
-						<thead><tr><th rowspan="2" class="unit" scope="col">Wilayah</th>
-							{#each metrics as metric}<th class="metric-heading metric-start" data-metric={metric} class:hidden-mobile={metric !== mobileMetric} colspan="4" scope="colgroup">{mttrCnopMetrics[metric].label}</th>{/each}
-						</tr><tr>
-							{#each metrics as metric}
-								{#each ['Comply', 'Not Comply', 'Real', 'Ach (%)'] as label, index}
-									<th data-metric={metric} class:metric-start={index === 0} class:hidden-mobile={metric !== mobileMetric} scope="col">{label}</th>
-								{/each}
-							{/each}
-						</tr></thead>
-						<tbody>
-							{#each report.rows as row (row.unitId)}
-								<tr><th class="unit" scope="row">{row.name}</th>
-									{#each metrics as metric}
-										{@const group = row.metrics[metric]}
-										{@const rates = mttrCnopRates(group.comply, group.not_comply, applied.level, metric)}
-										{#each counts as result}
-											<td data-metric={metric} class:metric-start={result === 'comply'} class:hidden-mobile={metric !== mobileMetric}>
-												{#if group[result]}<button class="count" onclick={() => open(row, metric, result)} aria-label={`${row.name}, ${mttrCnopMetrics[metric].label}, ${resultNames[result]}, ${group[result]} tiket`}>{number.format(group[result])}</button>
-												{:else}0{/if}
-											</td>
-										{/each}
-										<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}>{number.format(rates.real)}%{#if !rates.hasSamples}<small title="Tidak ada tiket dinilai">Tanpa sampel</small>{/if}</td>
-										<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}>{number.format(rates.ach)}%</td>
-									{/each}
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
+				{@render metricTable(metrics, report.rows, applied.level)}
 				<details><summary>Cara baca dan target Ach</summary>
 					<p>Real = Comply ÷ jumlah tiket yang dinilai. Ach = Real ÷ target × 100. Real menggunakan 100% jika belum ada tiket yang dinilai.</p>
-					<ul>{#each metrics as metric}<li>{mttrCnopMetrics[metric].label} · batas {mttrCnopMetrics[metric].hours} jam · target {mttrCnopRates(0, 0, applied.level, metric).target}%</li>{/each}</ul>
+					<ul>{#each metrics as metric}
+						{@const target = mttrCnopRates(0, 0, applied.level, metric).target}
+						<li>{mttrCnopMetrics[metric].label} · batas {mttrCnopMetrics[metric].hours} jam · {target === null ? 'Target Ach belum ditetapkan' : `target ${target}%`}</li>
+					{/each}</ul>
 				</details>
 				<section aria-labelledby="cnop-unassessed">
 					<h2 id="cnop-unassessed">Belum dapat dinilai</h2>
 					{#each report.rows as row (row.unitId)}
-						{#if row.unclassified || metrics.some((metric) => row.metrics[metric].unassessable)}
+						{#if row.unclassified || metrics.some((metric) => row.metrics[metric]?.unassessable)}
 							<div class="unassessed"><strong>{row.name}</strong>
 								{#each metrics as metric}
-									{#if row.metrics[metric].unassessable}
+									{#if row.metrics[metric]?.unassessable}
 										<button class="count" onclick={() => open(row, metric, 'unassessable')}>{mttrCnopMetrics[metric].label}: {number.format(row.metrics[metric].unassessable)}</button>
 									{/if}
 								{/each}
@@ -192,7 +200,7 @@
 							</div>
 						{/if}
 					{/each}
-					{#if !report.rows.some((row) => row.unclassified || metrics.some((metric) => row.metrics[metric].unassessable))}
+					{#if !report.rows.some((row) => row.unclassified || metrics.some((metric) => row.metrics[metric]?.unassessable))}
 						<p class="pg-muted">Semua tiket dalam hasil dapat dinilai.</p>
 					{/if}
 				</section>
@@ -259,6 +267,7 @@
 	.summary [data-metric="major"] { --metric-color: #bb6537; }
 	.summary [data-metric="critical"] { --metric-color: #b54862; }
 	.summary [data-metric="premium"] { --metric-color: #5a6aba; }
+	.summary [data-metric="cnq"] { --metric-color: #397a95; }
 	.summary [data-metric] {
 		--metric-tint: 8%;
 		background: color-mix(in srgb, var(--metric-color) var(--metric-tint), var(--surface));
@@ -284,6 +293,10 @@
 	.unassessed { display: flex; flex-wrap: wrap; gap: 12px; padding-block: 8px; border-bottom: 1px solid var(--line); }
 	dialog { margin: auto; width: min(1040px, calc(100% - 28px)); max-height: 85dvh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); }
 	dialog::backdrop { background: rgb(0 0 0 / .48); }
+	@container cnop-kpi (1212px <= width < 1320px) {
+		.summary [data-metric] { padding-inline: 3px; }
+		.summary td.rate { padding-inline: 3px; }
+	}
 	@container cnop-kpi (width < 1212px) {
 		.mobile-picker { display: grid; max-width: 18rem; }
 		.summary { --unit-width: min(128px, 32%); }

@@ -90,3 +90,11 @@ describe('evaluateB2bTicketTtrCompliance', () => {
 		).toBeNull();
 	});
 });
+
+test('TSEL CNQ complies at six hours and exceeds TTR one second later', () => {
+	const facts = { ...baseFacts, ticketTypeOne: 'TSEL', ticketTypeTwo: 'TSEL CNQ', reportedDate: '2026-12-01T08:00:00+07:00' };
+	expect(evaluateB2bTicketTtrCompliance({ ...facts, resolveDate: '2026-12-01T14:00:00+07:00' }))
+		.toEqual({ status: 'comply', thresholdHours: 6 });
+	expect(evaluateB2bTicketTtrCompliance({ ...facts, resolveDate: '2026-12-01T14:00:01+07:00' }))
+		.toEqual({ status: 'not_comply', thresholdHours: 6 });
+});

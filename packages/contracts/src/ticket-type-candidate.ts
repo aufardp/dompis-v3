@@ -1,3 +1,4 @@
+import { TSEL_CNQ_TYPE } from './tsel-cnq';
 import type { createSourceVlookupResolver } from './source-vlookup';
 
 export const TICKET_TYPE_CANDIDATE_RULE_VERSION = 'ticket-type-candidate-v1';
@@ -93,6 +94,9 @@ export function classifyTicketTypeCandidate(
 
 	if (normalizedSymptom.includes('C_KONTEN') || /\bNON[\s_-]*TECHNICAL\b/.test(normalizedSymptom)) return createTicketTypeOverrideCandidate('PERMINTAAN');
 	if (normalizedServiceType === 'SITE') {
+		if (normalizedCustomerSegment === 'INFRANEXIA' && /(?:^|[^A-Z0-9])CNQ(?:$|[^A-Z0-9])/.test(normalizedSummary)) {
+			return createTicketTypeOverrideCandidate('TSEL', TSEL_CNQ_TYPE);
+		}
 		const summaryType = tselSeverityMarkers.find(([marker]) => containsFlexibleTicketTypeMarker(normalizedSummary, marker))?.[1];
 		if (summaryType) return createTicketTypeOverrideCandidate('TSEL', summaryType);
 		if (ticketTypeFacts.topPriority) {

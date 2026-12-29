@@ -119,3 +119,13 @@ test('prioritizes MANJA and falls back to regular TTR using only the resolved ti
 	expect(calculateTicketTtrView({ ...facts, resolveDateUtc: '2026-12-01T07:00:01Z' }, now).compliance).toBe('not_comply');
 	expect(calculateTicketTtrView({ ...facts, resolveDateUtc: '2026-12-01T00:59:00Z' }, now).compliance).toBe('pending');
 });
+
+test('uses the CNQ deadline and compliance for INFRANEXIA', () => {
+	const facts = { ...baseFacts, customerSegment: 'INFRANEXIA', ticketTypeOne: 'TSEL',
+		ticketTypeTwo: 'TSEL CNQ', resolveDateUtc: '2026-11-27T09:00:00.000000Z' };
+	expect(calculateTicketTtrView(facts, currentTime)).toMatchObject({
+		displayedMaxTtrAt: '2026-11-27T09:00:00.000000Z', ttrComplianceStatus: 'comply'
+	});
+	expect(calculateTicketTtrView({ ...facts, resolveDateUtc: '2026-11-27T09:00:01.000000Z' }, currentTime))
+		.toMatchObject({ ttrComplianceStatus: 'not_comply' });
+});

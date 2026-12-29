@@ -1,3 +1,4 @@
+import { TSEL_CNQ_TYPE, TSEL_CNQ_TTR_HOURS } from './tsel-cnq';
 import { parseSourceTimestamp } from './source-timestamp';
 import { classifyTicketLifecycle } from './ticket-lifecycle';
 import { compareTicketTtrDeadline } from './ticket-ttr-compliance-utils';
@@ -42,6 +43,7 @@ export const ticketTypeThresholds: ReadonlyMap<string, number> = new Map<string,
 	['TSEL MAJOR', 8],
 	['TSEL CRITICAL', 4],
 	['TSEL PREMIUM SITE', 2],
+	[TSEL_CNQ_TYPE, TSEL_CNQ_TTR_HOURS],
 	['SQM CCAN', 4],
 	['DWDM', 7.2],
 	['SIP TRUNK', 10],

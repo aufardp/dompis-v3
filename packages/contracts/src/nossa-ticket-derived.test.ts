@@ -179,3 +179,14 @@ test('retains the last SITE priority across sparse NOSSA rows and clears it when
 	expect(cleared).toMatchObject({ jenisTiket2: 'TSEL', displayDetails: { tselTopPriority: null } });
 	expect(mergeNossaTicketObservation(cleared, update, derive).jenisTiket2).toBe('TSEL');
 });
+
+test('classifies the CNQ token in a SITE summary before generic severity or Top_Priority', () => {
+	const site = { serviceType: ' site ', customerSegment: ' infranexia ', sourceTicket: 'CUSTOMER', sourcePayload: { Top_Priority: 'LOW' } };
+	const cnq = deriveNossaTicketFields({ ...site, summary: 'Gangguan [cnq] LOW' }, resolver);
+	expect(cnq).toMatchObject({ jenisTiket1: 'TSEL', jenisTiket2: 'TSEL CNQ', kpiSeg: 'b2b' });
+	expect(cnq.ruleVersion).toContain('tsel-cnq-v1');
+	expect(deriveNossaTicketFields({ ...site, summary: 'Perangkat SCNQ01' }, resolver).jenisTiket2).toBe('TSEL LOW');
+	expect(deriveNossaTicketFields({ ...site, customerSegment: 'DCS', summary: 'Gangguan CNQ' }, resolver).jenisTiket2).toBe('TSEL LOW');
+	expect(deriveNossaTicketFields({ ...site, serviceType: 'DWDM', summary: 'Gangguan CNQ' }, resolver).jenisTiket2).toBe('DWDM');
+	expect(deriveNossaTicketFields({ ...site, symptom: 'NON TECHNICAL', summary: 'Gangguan CNQ' }, resolver).jenisTiket2).toBe('PERMINTAAN');
+});

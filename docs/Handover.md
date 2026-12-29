@@ -7909,3 +7909,18 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Tidak ada migrasi. Worker terbaru perlu dijalankan agar polling dan Tarik Incident memakai fallback; tidak perlu mengulang backfill 228 tiket Desember yang sudah dipetakan. Tiket tanpa penanda yang valid tetap membutuhkan informasi sumber.
 
 - Verifikasi classifier SITE TSEL, merge, writer NOSSA, dan detail tiket: 201 tes lulus dengan 641 assertions pada PostgreSQL disposable. Hasil terhadap polling produksi belum diverifikasi.
+
+## 2026-12-29 — Kelas TSEL CNQ dengan TTR 6 jam
+
+- Token CNQ di Summary tiket INFRANEXIA dengan Service Type SITE menetapkan TSEL CNQ dengan versi turunan tsel-cnq-v1. TSEL CNQ masuk segmen B2B dan menggunakan 6 jam pada compliance tiket serta MTTR CNOP. Perhitungan MANJA dan tampilan Max TTR yang didahului Booking atau Guarantee tetap memakai aturan yang sudah berlaku.
+- MTTR CNOP menyediakan kelompok CNQ, termasuk drilldown tiket dan kondisi Resolved Date belum valid. Pada panel lebar, kelompok CNQ tampil pada tabel tersendiri untuk menjaga lebar lima kelompok utama. Pemilih kelas pada panel sempit mencakup CNQ. Ach belum dihitung karena target persentase belum ditetapkan.
+- Tiket lama dipetakan saat worker versi baru menerima observasi yang diterima oleh writer. Tidak ada mutasi historis atau migration. Untuk menemukan kandidat Desember, periksa tiket customer_segment INFRANEXIA, service_type SITE, jenis_tiket_1 TSEL, jenis_tiket_2 TSEL, serta Summary dengan regex `(^|[^A-Z0-9])CNQ($|[^A-Z0-9])` setelah normalisasi kapital. Abaikan baris C_KONTEN dan NON TECHNICAL karena aturan PERMINTAAN lebih dahulu.
+- Verifikasi lokal: 197 tes kontrak, 9 tes API/TTR termasuk integrasi MTTR dengan role API di PostgreSQL disposable, dan typecheck lulus. Fixture CNQ menguji batas tepat 6 jam, lewat 1 detik, dan Resolved Date kosong. Tampilan belum diperiksa langsung di browser.
+
+- Sesuai arahan pemilik, kelompok MTTR CNQ digabungkan ke tabel utama di antara Major dan Critical. Lebar panel tetap menentukan penggunaan pemilih kelas.
+
+## 2026-12-29 — Skrip backfill historis TSEL CNQ
+
+- `scripts/backfill-tsel-cnq.sql` memiliki mode preview default, rentang Desember 2026 WIB, dan ringkasan kandidat per branch. Hanya tipe generik TSEL pada INFRANEXIA/SITE dengan token CNQ yang dipetakan. Aturan PERMINTAAN dan tipe yang sudah dinilai tidak disentuh.
+- Mode apply memerlukan nama database yang cocok dan jumlah persis dari preview, maksimal 500 tiket per transaksi. Apply memakai lock penulis NOSSA, memeriksa versi, dan mengirim satu revisi SSE setelah commit.
+- Uji disposable dengan delapan tiket sintetis berhasil: preview menemukan dua kandidat tanpa perubahan, jumlah salah ditolak, apply mengubah dua tiket, dan preview berikutnya nol. Belum diterapkan di produksi.

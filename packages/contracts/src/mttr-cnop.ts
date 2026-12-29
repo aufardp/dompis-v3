@@ -1,8 +1,11 @@
-export const mttrCnopVersion = 'mttr-cnop-v1';
+import { TSEL_CNQ_TYPE, TSEL_CNQ_TTR_HOURS } from './tsel-cnq';
+
+export const mttrCnopVersion = 'mttr-cnop-v2';
 export const mttrCnopMetrics = {
 	low: { label: 'MTTR Low', type: 'TSEL LOW', hours: 24, target: 90 },
 	minor: { label: 'MTTR Minor', type: 'TSEL MINOR', hours: 12, target: 90 },
 	major: { label: 'MTTR Major', type: 'TSEL MAJOR', hours: 8, target: 80 },
+	cnq: { label: 'MTTR CNQ', type: TSEL_CNQ_TYPE, hours: TSEL_CNQ_TTR_HOURS, target: null },
 	critical: { label: 'MTTR Critical', type: 'TSEL CRITICAL', hours: 4, target: 70 },
 	premium: { label: 'MTTR Premium', type: 'TSEL PREMIUM SITE', hours: 2, target: 90 }
 } as const;
@@ -21,8 +24,9 @@ export type MttrCnopRow = {
 export function mttrCnopRates(comply: number, notComply: number, level: MttrCnopLevel, metric: MttrCnopMetric) {
 	const total = comply + notComply;
 	const real = total ? comply * 100 / total : 100;
-	const target = level === 'area' ? 70 : mttrCnopMetrics[metric].target;
-	return { real, ach: real * 100 / target, target, hasSamples: total > 0 };
+	const metricTarget = mttrCnopMetrics[metric].target;
+	const target = metricTarget === null ? null : level === 'area' ? 70 : metricTarget;
+	return { real, ach: target === null ? null : real * 100 / target, target, hasSamples: total > 0 };
 }
 
 export function mttrCnopMonthBounds(month: string) {
