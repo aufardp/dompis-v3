@@ -131,14 +131,18 @@
 </script>
 
 {#snippet metricTable(columns: readonly MttrCnopMetric[], rows: MttrCnopRow[], reportLevel: MttrCnopLevel)}
-	<div class="summary" role="region" aria-label="Tabel KPI MTTR">
+	<div class="summary" style:--metric-columns={columns.length * 4} role="region" aria-label="Tabel KPI MTTR">
 		<table>
+			<colgroup><col class="unit-column" /></colgroup>
+			{#each columns as metric (metric)}
+				<colgroup class:hidden-mobile={metric !== mobileMetric}><col span="4" class="metric-column" /></colgroup>
+			{/each}
 			<thead><tr><th rowspan="2" class="unit" scope="col">Wilayah</th>
 				{#each columns as metric}<th class="metric-heading metric-start" data-metric={metric} class:hidden-mobile={metric !== mobileMetric} colspan="4" scope="colgroup">{mttrCnopMetrics[metric].label}</th>{/each}
 			</tr><tr>
 				{#each columns as metric}
 					{#each ['Comply', 'Not Comply', 'Real', 'Ach (%)'] as label, index}
-						<th data-metric={metric} class:metric-start={index === 0} class:hidden-mobile={metric !== mobileMetric} scope="col">{label}</th>
+						<th class="metric-label" data-metric={metric} class:metric-start={index === 0} class:hidden-mobile={metric !== mobileMetric} scope="col">{label}</th>
 					{/each}
 				{/each}
 			</tr></thead>
@@ -154,8 +158,8 @@
 									{:else}0{/if}
 								</td>
 							{/each}
-							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}>{number.format(rates.real)}%{#if !rates.hasSamples}<small title="Tidak ada tiket dinilai">Tanpa sampel</small>{/if}</td>
-							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}>{rates.ach === null ? '—' : `${number.format(rates.ach)}%`}</td>
+							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}><span>{number.format(rates.real)}%</span></td>
+							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}><span>{rates.ach === null ? '—' : `${number.format(rates.ach)}%`}</span></td>
 						{/each}
 					</tr>
 				{/each}
@@ -187,8 +191,9 @@
 			{#if report.rows.length}
 				<label class="mobile-picker">Kelas MTTR <select bind:value={mobileMetric}>{#each metrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
 				{@render metricTable(metrics, report.rows, applied.level)}
+				<p class="pg-muted">Real ditampilkan sebagai 100% jika belum ada tiket yang dapat dinilai.</p>
 				<details><summary>Cara baca dan target Ach</summary>
-					<p>Real = Comply ÷ jumlah tiket yang dinilai. Ach = Real ÷ target × 100. Real menggunakan 100% jika belum ada tiket yang dinilai.</p>
+					<p>Real = Comply ÷ jumlah tiket yang dinilai. Ach = Real ÷ target × 100.</p>
 					<ul>{#each metrics as metric}
 						{@const target = mttrCnopRates(0, 0, applied.level, metric).target}
 						<li>{mttrCnopMetrics[metric].label} · batas {mttrCnopMetrics[metric].hours} jam · {target === null ? 'Target Ach belum ditetapkan' : `target ${target}%`}</li>
@@ -263,23 +268,25 @@
 
 <style>
 	.filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 12px; }
-	.kpi-panel { container: cnop-kpi / inline-size; min-width: 0; }
+	.kpi-panel { container: cnop-kpi / inline-size; min-width: 0; padding-inline: clamp(8px, 1vw, 12px); }
 	.summary {
 		--unit-width: 128px;
 		border: 1px solid var(--line);
 		border-radius: 8px;
 	}
 	.summary table {
+		width: 100%;
 		table-layout: fixed;
 		font-size: 12px;
 		line-height: 1.3;
 		border-collapse: separate;
 		border-spacing: 0;
 	}
+	.summary .unit-column { width: var(--unit-width); }
+	.summary .metric-column { width: calc((100% - var(--unit-width)) / var(--metric-columns)); }
 	.summary th, .summary td { overflow-wrap: anywhere; padding: 5px 4px; text-align: center; vertical-align: middle; }
 	.summary .unit {
 		text-align: left;
-		width: var(--unit-width);
 		padding-inline: 8px;
 		white-space: normal;
 		overflow-wrap: anywhere;
@@ -309,12 +316,13 @@
 		font-size: 11px;
 	}
 	.summary thead .metric-heading { --metric-tint: 27%; }
+	.summary thead .metric-label { overflow-wrap: normal; padding-inline: 2px; }
 	.summary .metric-start { border-inline-start: 2px solid color-mix(in srgb, var(--metric-color) 65%, var(--line)); }
 	.summary tbody tr:hover [data-metric] { --metric-tint: 15%; }
 	.summary tbody tr:hover .unit { background: var(--raised); }
 	.summary tbody tr:last-child > * { border-block-end: 0; }
-	.summary td.rate { padding-inline: 6px; font-size: 11px; }
-	.summary small { display: block; color: var(--muted); white-space: normal; font-size: 10px; }
+	.summary td.rate { padding-inline: 3px; font-size: 11px; }
+	.summary .rate span { white-space: nowrap; }
 	.summary .count { max-width: 100%; padding: 2px 0; overflow-wrap: anywhere; }
 	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
 	.mobile-picker { display: none; }
@@ -329,11 +337,16 @@
 	dialog::backdrop { background: rgb(0 0 0 / .48); }
 	@container cnop-kpi (1212px <= width < 1320px) {
 		.summary [data-metric] { padding-inline: 3px; }
-		.summary td.rate { padding-inline: 3px; }
+		.summary thead .metric-label { font-size: 10px; }
+		.summary td.rate { padding-inline: 2px; font-size: 9.5px; }
+	}
+	@container cnop-kpi (1320px <= width < 1440px) {
+		.summary td.rate { font-size: 10px; }
 	}
 	@container cnop-kpi (width < 1212px) {
 		.mobile-picker { display: grid; max-width: 18rem; }
 		.summary { --unit-width: min(128px, 32%); }
+		.summary .metric-column { width: calc((100% - var(--unit-width)) / 4); }
 		.hidden-mobile { display: none; }
 	}
 	@media (max-width: 850px) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

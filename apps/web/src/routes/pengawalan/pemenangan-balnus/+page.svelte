@@ -40,7 +40,12 @@
 </main>
 
 <style>
-	.report-page { display: grid; gap: clamp(18px, 3vw, 28px); }
+	.report-page {
+		display: grid;
+		gap: clamp(18px, 3vw, 28px);
+		width: 100%;
+		padding-inline: clamp(8px, 1vw, 14px);
+	}
 	.report-navigation { display: grid; justify-items: start; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 	.back-link { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: .875rem; text-decoration: none; }
 	.back-link:hover { color: var(--text); text-decoration: underline; }

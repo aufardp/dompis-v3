@@ -350,7 +350,7 @@
 </div>
 
 <style>
-	.dashboard-section { margin-block: 8px; }
+	.dashboard-section { margin-block: 8px; padding-inline: clamp(8px, 1vw, 12px); }
 	.geography-panel { gap: 14px; }
 	.geography-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 	.geography-heading > div { display: grid; gap: 4px; }
@@ -379,7 +379,7 @@
 	.forecast-readout { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; min-height: 58px; }
 	.h1-value { display: grid; justify-items: center; gap: 1px; min-width: 64px; border: 1px solid var(--danger-text); border-radius: 5px; padding: 4px 6px; color: var(--text); font-variant-numeric: tabular-nums; }
 	.h1-value span { color: var(--muted); font-size: .62rem; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
-	.h1-value strong { font-size: .72rem; }
+	.h1-value strong { font-size: .72rem; white-space: nowrap; }
 	.today-value { min-width: 0; }
 	.today-rate { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 	.today-rate > strong { font-size: 1.1rem; }

@@ -7935,3 +7935,17 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Angka positif pada kolom Jenis belum terpetakan dan Resolved Date belum valid membuka daftar tiket sesuai filter dan waktu laporan. Endpoint rincian memakai kandidat dan scope yang sama dengan ringkasan dan memuat paling banyak 50 tiket per halaman.
 - Integrasi Pengawalan pada PostgreSQL disposable dengan `dompis_api` lulus (50 asersi), termasuk kategori, scope, dan filter wilayah. Grant `display_details` dari migrasi dipulihkan khusus di database uji setelah skrip provisioning mencabutnya. Tes kontrak CNOP (3 tes) serta typecheck web dan API lulus. Peringatan CSS lama tetap muncul. Belum diuji di browser.
+
+## 2026-12-29 — Lebar kolom tabel MTTR CNOP
+
+- Grup Low hingga Premium memakai empat kolom yang membagi sisa lebar tabel secara merata. Kolom Wilayah memakai lebar tersendiri. Panel sempit menampilkan empat kolom kelas yang dipilih.
+- Chrome headless pada tabel uji dengan CSS komponen memverifikasi panel 1.440, 1.212, 850, dan 360 px tanpa overflow. Perbedaan pembulatan maksimum 0,25 px. Typecheck web lulus dengan peringatan CSS lama di halaman utama.
+
+## 2026-12-29 — Ruang horizontal halaman MTTR
+
+- Kedua tab memakai lebar area konten dengan padding kiri dan kanan 8–14 px. Panel tabel memakai padding horizontal yang lebih kecil. Persentase CNOP dan nilai H-1 B2C tetap satu baris.
+- Chrome headless pada fixture layout memverifikasi angka hingga 142,86% pada lebar area 360–1.920 px, termasuk ambang peralihan pemilih kelas. Typecheck web lulus dengan peringatan CSS lama di halaman utama.
+
+- Header subkolom CNOP memakai padding horizontal yang lebih kecil dan membungkus label hanya di antara kata. Chrome headless memverifikasi kata Comply utuh dan lebar subkolom berbeda maksimal 0,25 px pada fixture panel 360–1.920 px. Typecheck web dan `git diff --check` lulus.
+
+- Keterangan nilai Real 100% ketika belum ada tiket yang dapat dinilai ditampilkan sekali di bawah tabel utama CNOP.
