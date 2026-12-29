@@ -8007,3 +8007,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Revisi capture menghapus Salin tabel dan menyisakan Salin gambar ke clipboard, Unduh PNG, serta Unduh JPG. Ketiganya memakai salinan tabel yang dirender browser, termasuk gaya asli dan perbaikan lebar kolom dengan atribut `span`. Judul tambahan di gambar dihapus agar area hasil mengikuti tabel di web. Uji Chrome desktop dan ponsel membandingkan hasil dengan screenshot tabel serta memeriksa bahwa aksi salin menghasilkan payload PNG tanpa memulai unduhan. Paste ke aplikasi eksternal belum diuji langsung.
 
 - Salin gambar memakai rasio hingga 4× dengan batas 12 juta piksel dan sisi maksimum 8.192 px. Unduhan memakai rasio hingga 2×. Chrome memverifikasi tabel uji desktop berukuran 1.268 × 113 px menghasilkan payload clipboard 5.072 × 452 px dan unduhan PNG 2.536 × 226 px. Typecheck web lulus.
+
+- Pesan capture berhasil hilang otomatis setelah 4 detik. Pesan gagal ditampilkan selama 8 detik. Timer dibersihkan ketika pesan diganti atau komponen ditutup, dan status persiapan tetap tampil sampai proses selesai.
+
+## 2026-12-29 — Istilah TTR pada Pengawalan
+
+- Judul, tab, label kelas, indikator CNOP, nama capture, dan label Akses Halaman memakai TTR. URL, API, ID halaman, dan rumus memakai kontrak existing agar tautan dan izin tetap kompatibel.

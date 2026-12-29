@@ -82,8 +82,8 @@ Tautan eksternal aktif ketika URL lengkap sudah tercantum di environment API `PE
 
 ### Akses Pengawalan per role
 
-Superadmin global dapat membuka **Administrasi → Akses Halaman**, memilih Pengawalan dan role, lalu memberikan atau mencabut akses baca. Perubahan berlaku pada semua akun dengan role tersebut. Topik harus terbit dan data tetap dibatasi oleh cakupan wilayah pengguna. Laporan MTTR juga memerlukan izin membaca tiket. Hak kelola topik diberikan secara terpisah.
+Superadmin global dapat membuka **Administrasi → Akses Halaman**, memilih Pengawalan dan role, lalu memberikan atau mencabut akses baca. Perubahan berlaku pada semua akun dengan role tersebut. Topik harus terbit dan data tetap dibatasi oleh cakupan wilayah pengguna. Laporan TTR juga memerlukan izin membaca tiket. Hak kelola topik diberikan secara terpisah.
 
-Pengaturan ini juga mencakup halaman operasional dan administrasi lainnya. MTTR B2C dan MTTR CNOP dapat diatur terpisah. Ticket Management dan seluruh bucket tiket menggunakan satu pengaturan. Akses Halaman, masuk, dan ganti password adalah jalur inti sistem.
+Pengaturan ini juga mencakup halaman operasional dan administrasi lainnya. TTR B2C dan TTR CNOP dapat diatur terpisah. Ticket Management dan seluruh bucket tiket menggunakan satu pengaturan. Akses Halaman, masuk, dan ganti password adalah jalur inti sistem.
 
 Migrasi `0045_manage_page_access.sql` menyediakan perubahan izin baca Pengawalan. Migrasi `0046_role_page_denials.sql` menambah pembatasan per halaman bagi role yang memiliki izin dasar. Setelan awal mengikuti akses yang sudah berlaku. API meminta password dan token CSRF, menolak perubahan dari formulir yang sudah kedaluwarsa, serta mencatat perubahan pada audit log dalam transaksi yang sama.

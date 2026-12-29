@@ -2,12 +2,12 @@ import { TSEL_CNQ_TYPE, TSEL_CNQ_TTR_HOURS } from './tsel-cnq';
 
 export const mttrCnopVersion = 'mttr-cnop-v3';
 export const mttrCnopMetrics = {
-	low: { label: 'MTTR Low', type: 'TSEL LOW', hours: 24, target: 90 },
-	minor: { label: 'MTTR Minor', type: 'TSEL MINOR', hours: 12, target: 90 },
-	major: { label: 'MTTR Major', type: 'TSEL MAJOR', hours: 8, target: 80 },
-	cnq: { label: 'MTTR CNQ', type: TSEL_CNQ_TYPE, hours: TSEL_CNQ_TTR_HOURS, target: null },
-	critical: { label: 'MTTR Critical', type: 'TSEL CRITICAL', hours: 4, target: 70 },
-	premium: { label: 'MTTR Premium', type: 'TSEL PREMIUM SITE', hours: 2, target: 90 }
+	low: { label: 'TTR Low', type: 'TSEL LOW', hours: 24, target: 90 },
+	minor: { label: 'TTR Minor', type: 'TSEL MINOR', hours: 12, target: 90 },
+	major: { label: 'TTR Major', type: 'TSEL MAJOR', hours: 8, target: 80 },
+	cnq: { label: 'TTR CNQ', type: TSEL_CNQ_TYPE, hours: TSEL_CNQ_TTR_HOURS, target: null },
+	critical: { label: 'TTR Critical', type: 'TSEL CRITICAL', hours: 4, target: 70 },
+	premium: { label: 'TTR Premium', type: 'TSEL PREMIUM SITE', hours: 2, target: 90 }
 } as const;
 
 export type MttrCnopMetric = keyof typeof mttrCnopMetrics;

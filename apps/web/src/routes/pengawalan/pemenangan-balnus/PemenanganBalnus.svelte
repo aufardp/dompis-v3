@@ -191,7 +191,7 @@
 
 <div class="pg-stack">
 	<header class="pg-head">
-		<div><h1>MTTR B2C</h1><p class="pg-muted">Tiket Customer yang dilaporkan pada Desember 2026 (WIB)</p></div>
+		<div><h1>TTR B2C</h1><p class="pg-muted">Tiket Customer yang dilaporkan pada Desember 2026 (WIB)</p></div>
 		<button class="pg-button" disabled={loading} onclick={() => void load()}>Muat ulang</button>
 	</header>
 	<section class="pg-panel pg-stack geography-panel dashboard-section" aria-labelledby="filter-wilayah">

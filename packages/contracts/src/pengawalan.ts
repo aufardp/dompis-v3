@@ -1,10 +1,10 @@
 export const cnopIndicators = [
 	{ id: 'availability', name: 'Transport Service Availability', target: 99.95 },
-	{ id: 'low', name: 'MTTR Low', target: 90 },
-	{ id: 'minor', name: 'MTTR Minor', target: 90 },
-	{ id: 'major', name: 'MTTR Major', target: 80 },
-	{ id: 'critical', name: 'MTTR Critical', target: 70 },
-	{ id: 'premium', name: 'MTTR Premium', target: 90 }
+	{ id: 'low', name: 'TTR Low', target: 90 },
+	{ id: 'minor', name: 'TTR Minor', target: 90 },
+	{ id: 'major', name: 'TTR Major', target: 80 },
+	{ id: 'critical', name: 'TTR Critical', target: 70 },
+	{ id: 'premium', name: 'TTR Premium', target: 90 }
 ] as const;
 
 export type TopicPublication = 'draft' | 'published' | 'archived';

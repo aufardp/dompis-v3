@@ -9,6 +9,12 @@
 	let message = $state('');
 	let failed = $state(false);
 
+	$effect(() => {
+		if (!message) return;
+		const timer = window.setTimeout(() => { message = ''; }, failed ? 8000 : 4000);
+		return () => window.clearTimeout(timer);
+	});
+
 	function closeOnEscape(event: KeyboardEvent) {
 		if (event.key !== 'Escape' || !menu?.open || !(event.target instanceof Node) || !menu.contains(event.target)) return;
 		menu.open = false;

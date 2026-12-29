@@ -137,7 +137,7 @@
 </script>
 
 {#snippet metricTable(columns: readonly MttrCnopMetric[], rows: MttrCnopRow[], reportLevel: MttrCnopLevel)}
-	<div class="summary" style:--metric-columns={columns.length * 4} role="region" aria-label="Tabel KPI MTTR">
+	<div class="summary" style:--metric-columns={columns.length * 4} role="region" aria-label="Tabel KPI TTR">
 		<table bind:this={kpiTable}>
 			<colgroup><col class="unit-column" /></colgroup>
 			{#each columns as metric (metric)}
@@ -184,7 +184,7 @@
 
 <section class="pg-stack cnop-report" aria-labelledby="mttr-heading">
 	<div class="pg-head">
-		<div><h1 id="mttr-heading">MTTR CNOP</h1><p class="pg-muted">Kepatuhan waktu pemulihan tiket TSEL berdasarkan bulan laporan (WIB).</p></div>
+		<div><h1 id="mttr-heading">TTR CNOP</h1><p class="pg-muted">Kepatuhan waktu pemulihan tiket TSEL berdasarkan bulan laporan (WIB).</p></div>
 	</div>
 	<form class="pg-panel filters" onsubmit={(event) => { event.preventDefault(); void load(); }}>
 		<div class="report-settings">
@@ -211,21 +211,21 @@
 			<button type="submit" class="pg-button pg-primary" disabled={loading}>Terapkan filter</button>
 		</div>
 	</form>
-	{#if loading}<p role="status">Memuat MTTR CNOP…</p>{/if}
+	{#if loading}<p role="status">Memuat TTR CNOP…</p>{/if}
 	{#if error}<p class="pg-error" role="alert">{error} <button class="pg-button" onclick={load}>Coba lagi</button></p>{/if}
 	{#if report && applied}
-		<section class="pg-panel pg-stack kpi-panel" aria-label="KPI MTTR bulanan">
+		<section class="pg-panel pg-stack kpi-panel" aria-label="KPI TTR bulanan">
 			<div class="pg-head">
 				<h2>{monthLabel.format(new Date(`${report.month}-15T00:00:00+07:00`))}</h2>
 				<div class="kpi-actions">
 					<p class="pg-muted">Dihitung {date.format(new Date(report.generatedAt))} WIB</p>
 					{#if report.rows.length}
-						<TableCapture table={kpiTable} filename={`mttr-cnop-${report.month}-${applied.level}`} />
+						<TableCapture table={kpiTable} filename={`ttr-cnop-${report.month}-${applied.level}`} />
 					{/if}
 				</div>
 			</div>
 			{#if report.rows.length}
-				<label class="mobile-picker">Kelas MTTR <select bind:value={mobileMetric}>{#each kpiMetrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
+				<label class="mobile-picker">Kelas TTR <select bind:value={mobileMetric}>{#each kpiMetrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
 				{@render metricTable(kpiMetrics, report.rows, applied.level)}
 				{#if report.showCalculationGuide === true}
 					<div class="calculation-guide">
@@ -245,9 +245,9 @@
 							</dl>
 						</section>
 						<section class="target-section" aria-labelledby="cnop-target-heading">
-							<h3 id="cnop-target-heading">Batas MTTR dan target</h3>
+							<h3 id="cnop-target-heading">Batas TTR dan target</h3>
 							<table class="targets" aria-labelledby="cnop-target-heading">
-								<thead><tr><th scope="col">Kelas MTTR</th><th scope="col">Batas waktu</th><th scope="col">Target</th></tr></thead>
+								<thead><tr><th scope="col">Kelas TTR</th><th scope="col">Batas waktu</th><th scope="col">Target</th></tr></thead>
 								<tbody>{#each kpiMetrics as metric (metric)}
 									{@const target = mttrCnopRates(0, 0, applied.level, metric).target}
 									<tr><th scope="row">{mttrCnopMetrics[metric].label}</th><td>{mttrCnopMetrics[metric].hours} jam</td><td>{target === null ? 'Belum ditetapkan' : `${target}%`}</td></tr>
@@ -286,7 +286,7 @@
 						<p class="pg-muted">Semua tiket dalam hasil dapat dinilai.</p>
 					{/if}
 				</section>
-			{:else}<p>Belum ada tiket dari lima kelas MTTR CNOP untuk bulan dan wilayah yang dipilih.</p>{/if}
+			{:else}<p>Belum ada tiket dari lima kelas TTR CNOP untuk bulan dan wilayah yang dipilih.</p>{/if}
 		</section>
 	{/if}
 </section>

@@ -7,8 +7,8 @@
 	import '#lib/pengawalan/pengawalan.css';
 
 	const reports = [
-		{ id: 'mttr-b2c', label: 'MTTR B2C', scope: 'Tiket Customer', href: '/pengawalan/pemenangan-balnus' },
-		{ id: 'mttr-cnop', label: 'MTTR CNOP', scope: 'Tiket TSEL', href: '/pengawalan/pemenangan-balnus?tab=mttr-cnop' }
+		{ id: 'mttr-b2c', label: 'TTR B2C', scope: 'Tiket Customer', href: '/pengawalan/pemenangan-balnus' },
+		{ id: 'mttr-cnop', label: 'TTR CNOP', scope: 'Tiket TSEL', href: '/pengawalan/pemenangan-balnus?tab=mttr-cnop' }
 	] as const;
 
 	const canOpen = getContext<((id: RolePageId) => boolean) | undefined>('can-open-dompis-page');
@@ -22,7 +22,7 @@
 <main class="pengawalan report-page">
 	<header class="report-navigation">
 		{#if canOpen?.('pengawalan') ?? true}<a class="back-link" href="/pengawalan"><span aria-hidden="true">←</span> Pengawalan</a>{/if}
-		<nav class="report-tabs" aria-label="Pilih laporan MTTR">
+		<nav class="report-tabs" aria-label="Pilih laporan TTR">
 			{#each visibleReports as report (report.id)}
 				<a href={report.href} aria-current={report.id === activeReport.id ? 'page' : undefined}>
 					<strong>{report.label}</strong>

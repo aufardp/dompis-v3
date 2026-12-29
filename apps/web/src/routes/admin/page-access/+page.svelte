@@ -130,7 +130,7 @@
 				{#if enabled}
 					<p class="pg-muted">Akses mengikuti izin dasar dan cakupan wilayah masing-masing pengguna.</p>
 					{#if selectedPage?.id === 'pengawalan' && !role.canReadTickets}
-						<p class="pg-muted">Role ini dapat melihat topik. Laporan MTTR juga memerlukan izin membaca tiket.</p>
+						<p class="pg-muted">Role ini dapat melihat topik. Laporan TTR juga memerlukan izin membaca tiket.</p>
 					{/if}
 				{/if}
 				{#if changed}

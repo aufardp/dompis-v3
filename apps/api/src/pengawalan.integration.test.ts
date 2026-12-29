@@ -70,7 +70,7 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const dashboard = await request(cnopPath, 'GET', undefined, viewerToken);
 		expect(dashboard.status).toBe(200);
 		expect(await dashboard.json()).toMatchObject({ month: '2026-12', topic: { title: 'Judul diperbarui' },
-			hierarchy: [{ branch: 'Branch sintetis' }], indicators: expect.arrayContaining([{ id: 'low', name: 'MTTR Low', target: 90, status: 'unavailable' }]) });
+			hierarchy: [{ branch: 'Branch sintetis' }], indicators: expect.arrayContaining([{ id: 'low', name: 'TTR Low', target: 90, status: 'unavailable' }]) });
 		const incident = `SYN-${suffix.slice(0, 8).toUpperCase()}`;
 		for (const [bucket, reported] of [['kpi_customer', '2026-12-01 08:00:00+07'], ['kpi_proactive', '2026-12-01 08:00:00+07'], ['kpi_customer', '2026-11-30 23:59:59+07']] as const) {
 			await fixture`INSERT INTO tickets(incident, workzone_id, status, lifecycle, data_origin, migrated_at, operational_bucket, kpi_seg, rule_version,
