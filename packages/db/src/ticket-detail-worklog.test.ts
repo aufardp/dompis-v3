@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/bun-sql';
 import { getVerifiedTestDatabaseUrl } from './test-database-guard';
 import { findTicketDetail, listTickets } from './tickets';
@@ -31,13 +32,13 @@ test('work log is returned in scoped detail and only in the scoped validation li
 				operationalBucket: 'unknown', kpiSeg: 'unknown', ruleVersion: 'synthetic', lastUpdatedWorkLog: worklog,
 				needsValidation: true, assignTo: ` ${technicianId} `,
 				summary: 'Synthetic detail summary', sourceTicket: 'PROACTIVE', ownerGroup: 'Synthetic group',
-				displayDetails: {
+				displayDetails: sql`${JSON.stringify({
 					incidentDomain: 'Synthetic domain', deviceName: 'Synthetic device', rkInformation: null, tknode: null,
 					impactedSite: null, tscResult: 'Synthetic TSC', tscResultCategory: null, sccResult: null,
 					rca: null, rootCause: null, ctsCause: null, ctsResolution: null, solutionDescription: null,
 					mycxResult: null, serviceCategory: null, serviceImpactGamas: null, workingHour: null,
-					slgNcx: null, datek: null, dcType: null, oltHostname: null, gaul: null
-				}
+					slgNcx: null, datek: null, dcType: null, oltHostname: null, gaul: null, tselTopPriority: 'LOW'
+				})}::text::jsonb`
 			});
 			const context: AuthorizationContext = {
 				userId: user!.id, username: user!.username, displayName: user!.displayName,
@@ -49,6 +50,7 @@ test('work log is returned in scoped detail and only in the scoped validation li
 			expect(detail).toMatchObject({ summary: 'Synthetic detail summary', sourceTicket: 'PROACTIVE', ownerGroup: 'Synthetic group' });
 			expect(detail?.displayDetails).toMatchObject({ incidentDomain: 'Synthetic domain', deviceName: 'Synthetic device' });
 			expect(Object.hasOwn(detail?.displayDetails ?? {}, 'customerName')).toBe(false);
+			expect(Object.hasOwn(detail?.displayDetails ?? {}, 'tselTopPriority')).toBe(false);
 			const list = await listTickets(tx, context, { population: 'all' }, 10);
 			const listRow = list.find((row) => row.incident === incident);
 			expect(listRow).toBeDefined();

@@ -1,4 +1,5 @@
 import type { NossaTicketDisplayDetails, NossaTicketSourceFields } from './nossa-ticket-projection';
+import { readNossaTselTopPriority } from './ticket-type-candidate';
 
 export interface NossaTicketObservationForMerge {
 	readonly incident: string;
@@ -27,7 +28,7 @@ export function mergeNossaTicketObservation<Derived extends object>(
 		...previousDetails?.gamas, ...incoming?.gamas,
 		counts: { ...previousDetails?.gamas?.counts, ...incoming?.gamas?.counts }
 	} : undefined;
-	const effectiveSourceState: Readonly<Record<string, unknown>> = {
+	const effectiveSourceState: Record<string, unknown> = {
 		...(previous ?? {}),
 		...observation.fields,
 		...(observation.displayDetails === undefined ? {} : { displayDetails: { ...incoming, ...(gamas ? { gamas } : {}) } }),
@@ -35,10 +36,26 @@ export function mergeNossaTicketObservation<Derived extends object>(
 		incident: observation.incident,
 		status: observation.status
 	};
+	const serviceType = effectiveSourceState.serviceType;
+	if (typeof serviceType === 'string' && serviceType.trim().toUpperCase() === 'SITE') {
+		// Keep the known priority across sparse observations without changing the retained source row.
+		const incomingPriority = readNossaTselTopPriority(observation.sourcePayload);
+		const previousServiceType = previous?.serviceType;
+		let previousPriority: ReturnType<typeof readNossaTselTopPriority>;
+		if (typeof previousServiceType === 'string' && previousServiceType.trim().toUpperCase() === 'SITE') {
+			previousPriority = previousDetails?.tselTopPriority === undefined
+				? readNossaTselTopPriority(previous?.sourcePayload) : previousDetails.tselTopPriority;
+		}
+		const priority = incomingPriority === undefined ? previousPriority : incomingPriority;
+		const details = (effectiveSourceState.displayDetails as NossaTicketDisplayDetails | null | undefined) ?? {};
+		if (priority || previousPriority || previousDetails?.tselTopPriority !== undefined) {
+			effectiveSourceState.displayDetails = { ...details, tselTopPriority: priority ?? null };
+		}
+	}
 	const previousSqmUpdateReason = previous?.sqmUpdateReason;
 	const hasPreviousSqmUpdateReason = typeof previousSqmUpdateReason === 'string' && previousSqmUpdateReason.trim().length > 0;
 	if (hasPreviousSqmUpdateReason) {
-		(effectiveSourceState as Record<string, unknown>).sqmUpdateReason = previousSqmUpdateReason;
+		effectiveSourceState.sqmUpdateReason = previousSqmUpdateReason;
 	}
 	const merged: Record<string, unknown> = { ...effectiveSourceState, ...derive(effectiveSourceState) };
 	merged.incident = observation.incident;

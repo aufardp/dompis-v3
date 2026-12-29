@@ -1,16 +1,17 @@
 import { classifyOperationalBucket, operationalBucketRuleVersion, OPERATIONAL_BUCKET_RULE_VERSION } from './operational-bucket';
 import { classifyTicketKpiSegment, TICKET_KPI_SEGMENT_RULE_VERSION } from './ticket-kpi-segment';
 import { classifyTicketLifecycle, TICKET_LIFECYCLE_RULE_VERSION } from './ticket-lifecycle';
-import { classifyTicketTypeCandidate, TICKET_TYPE_CANDIDATE_RULE_VERSION } from './ticket-type-candidate';
+import { classifyTicketTypeCandidate, normalizeTselTopPriority, readNossaTselTopPriority, TICKET_TYPE_CANDIDATE_RULE_VERSION, TSEL_TOP_PRIORITY_RULE_VERSION } from './ticket-type-candidate';
 import { resolveNossaClassificationCategory } from './nossa-symptom-classification';
-import { TECH_CLOSED_VALIDATION_REASON } from './nossa-ticket-projection';
+import { TECH_CLOSED_VALIDATION_REASON, type NossaTicketDisplayDetails } from './nossa-ticket-projection';
 import type { createSourceVlookupResolver } from './source-vlookup';
 
 type SourceVlookupResolver = ReturnType<typeof createSourceVlookupResolver>;
 
-const derivedRuleVersion = (bucketVersion: string) => [
+const derivedRuleVersion = (bucketVersion: string, usedTselPriority = false) => [
 	'nossa-derived-v3', TICKET_TYPE_CANDIDATE_RULE_VERSION, TICKET_KPI_SEGMENT_RULE_VERSION,
-	TICKET_LIFECYCLE_RULE_VERSION, bucketVersion, 'ticket-validation-v2'
+	TICKET_LIFECYCLE_RULE_VERSION, bucketVersion, 'ticket-validation-v2',
+	...(usedTselPriority ? [TSEL_TOP_PRIORITY_RULE_VERSION] : [])
 ].join('+');
 
 export const NOSSA_TICKET_DERIVED_RULE_VERSION = derivedRuleVersion(OPERATIONAL_BUCKET_RULE_VERSION);
@@ -45,9 +46,12 @@ export function deriveNossaTicketFields(
 	const sqmUpdateReason = nullableText(state, 'sqmUpdateReason');
 	const datinServiceIdDescription = nullableText(state, 'cDescriptionServiceId');
 
+	const rawPriority = readNossaTselTopPriority(state.sourcePayload);
+	const details = state.displayDetails as NossaTicketDisplayDetails | null | undefined;
+	const topPriority = rawPriority === undefined ? normalizeTselTopPriority(details?.tselTopPriority) : rawPriority;
 	const classification = classifyTicketTypeCandidate({
 		customerSegment, sourceTicket, serviceType, serviceNo, realm, channel, customerType,
-		symptom, summary, classificationPath, datinServiceIdDescription
+		symptom, summary, topPriority, classificationPath, datinServiceIdDescription
 	}, resolver);
 	const lifecycle = classifyTicketLifecycle(status);
 	const kpiSeg = classifyTicketKpiSegment({ ticketTypeTwo: classification.ticketTypeTwo, customerSegment });
@@ -67,6 +71,7 @@ export function deriveNossaTicketFields(
 		operationalBucket,
 		needsValidation,
 		validationReason: hasTechClosedWorkLog ? TECH_CLOSED_VALIDATION_REASON : null,
-		ruleVersion: derivedRuleVersion(operationalBucketRuleVersion(operationalBucket, classification.ticketTypeOne, channel, sourceTicket))
+		ruleVersion: derivedRuleVersion(operationalBucketRuleVersion(operationalBucket, classification.ticketTypeOne, channel, sourceTicket),
+			classification.reason === 'top_priority')
 	} as const;
 }

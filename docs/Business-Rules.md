@@ -39,3 +39,5 @@ The v3 matrix keeps its approved `operational_bucket`, `kpi_seg`, lifecycle, dat
 ## Status Date harian untuk Customer dan Gamas
 
 Ticket Management, Rekap Workorder, Detail WO HI, dan Monitoring Durasi membatasi bucket `kpi_customer` serta `gamas` pada `status_at` mulai pukul 00.00 WIB hingga sebelum pukul 00.00 WIB berikutnya. Tiket kedua bucket dengan Status Date kosong juga tersaring. Predikat berlaku pada tabel gabungan, ringkasan, drilldown, dan ekspor yang tersedia. Detail WO HI memakai tanggal laporan yang ditetapkan saat ekspor diminta. Monitoring Durasi menyediakan pilihan Gamas dan menghitung usia tiket aktif dari Reported Date. Riwayat dapat ditelusuri lewat Semesta.
+
+Untuk tiket dengan Service Type `SITE`, aturan klasifikasi TSEL menggunakan penanda kelas pada Summary terlebih dahulu. Jika Summary tidak menentukan kelas, `Top_Priority` dari NOSSA dipakai untuk nilai LOW, MINOR, MAJOR, atau PREMIUM, dengan PREMIUM dipetakan ke `TSEL PREMIUM SITE`. Aturan ini tidak mengubah syarat Resolved Date yang valid pada MTTR CNOP.

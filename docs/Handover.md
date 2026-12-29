@@ -7885,3 +7885,27 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Dua tes kebijakan API lulus dengan 12 assertions. Tes integrasi PostgreSQL disposable lulus dengan 35 assertions, termasuk batas hari dan scope anak. Typecheck lulus dengan satu peringatan CSS lama pada halaman depan. Belum ada pemeriksaan browser atau benchmark dengan volume produksi. Tidak ada migration atau backfill.
 
 - Badge lifecycle induk dan anak pada Monitoring GAMAS sekarang menampilkan “Open” dan “Close”.
+
+## 2026-12-29 — Pemisah dan warna tabel MTTR CNOP
+
+- Tabel KPI bulanan memakai garis antar kolom dan pemisah lebih tegas di awal setiap kelas MTTR. Header dan sel berbagi lima warna kelas, angka diratakan ke kanan, dan kolom wilayah tetap menempel saat tabel digulir. Pemilih kelas di layar kecil tetap memakai penanda kelas yang sama.
+
+- Semua kolom angka pada tabel MTTR CNOP memakai lebar seragam. Kolom Wilayah mempunyai lebar tersendiri, dan ukuran minimum tabel mengikuti jumlah kolom yang terlihat.
+
+- Lebar minimum tabel MTTR CNOP dirapatkan menjadi 1.252 px pada desktop dan 328 px saat satu kelas tampil di layar kecil. Jarak sel diperkecil dan header dapat turun baris.
+
+- Header dan isi kolom angka tabel KPI MTTR CNOP diratakan ke tengah. Kolom Wilayah rata kiri. Semua sel rata tengah secara vertikal.
+
+- Persentase Real dan Ach di tabel MTTR CNOP mendapat jarak kiri dan kanan yang lebih lega. Seluruh kolom angka tetap memakai lebar yang sama.
+
+- Kolom Wilayah MTTR CNOP dipersempit menjadi 96 px. Ringkasan mengikuti lebar panel dan memakai pemilih satu kelas ketika ruang panel kurang dari 1.180 px, sehingga tabel ringkasan tidak perlu pengguliran horizontal.
+
+- Lebar Wilayah disesuaikan lagi ke 128 px pada panel lebar dan maksimal 32% pada tampilan satu kelas agar nama wilayah lebih mudah dibaca.
+
+## 2026-12-29 — Fallback Top_Priority untuk kelas SITE TSEL
+
+- Update manual pemilik sudah menurunkan jenis belum terpetakan Desember dari 447 ke 219. Classifier kini memakai Top_Priority LOW, MINOR, MAJOR, dan PREMIUM sebagai fallback ketika Summary tidak menentukan kelas. PREMIUM menjadi TSEL PREMIUM SITE. Penanda Summary tetap diprioritaskan apabila bertentangan.
+- Merge mempertahankan nilai prioritas SITE yang sudah diketahui bila respons berikutnya menghilangkan kunci tersebut. Nilai kosong yang dikirim secara eksplisit membersihkan fallback. Metadata disimpan di JSON detail internal, dikecualikan dari DTO detail tiket, dan payload sumber tersimpan tetap berisi respons yang diterima. Versi turunan menambahkan tsel-top-priority-v1 hanya ketika fallback dipakai.
+- Tidak ada migrasi. Worker terbaru perlu dijalankan agar polling dan Tarik Incident memakai fallback; tidak perlu mengulang backfill 228 tiket Desember yang sudah dipetakan. Tiket tanpa penanda yang valid tetap membutuhkan informasi sumber.
+
+- Verifikasi classifier SITE TSEL, merge, writer NOSSA, dan detail tiket: 201 tes lulus dengan 641 assertions pada PostgreSQL disposable. Hasil terhadap polling produksi belum diverifikasi.

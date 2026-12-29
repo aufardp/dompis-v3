@@ -136,20 +136,22 @@
 	{#if loading}<p role="status">Memuat MTTR CNOP…</p>{/if}
 	{#if error}<p class="pg-error" role="alert">{error} <button class="pg-button" onclick={load}>Coba lagi</button></p>{/if}
 	{#if report && applied}
-		<section class="pg-panel pg-stack" aria-label="KPI MTTR bulanan">
+		<section class="pg-panel pg-stack kpi-panel" aria-label="KPI MTTR bulanan">
 			<div class="pg-head">
 				<h2>{monthLabel.format(new Date(`${report.month}-15T00:00:00+07:00`))}</h2>
 				<p class="pg-muted">Dihitung {date.format(new Date(report.generatedAt))} WIB</p>
 			</div>
 			{#if report.rows.length}
 				<label class="mobile-picker">Kelas MTTR <select bind:value={mobileMetric}>{#each metrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
-				<div class="pg-scroll summary" role="region" aria-label="Tabel KPI MTTR">
+				<div class="summary" role="region" aria-label="Tabel KPI MTTR">
 					<table>
 						<thead><tr><th rowspan="2" class="unit" scope="col">Wilayah</th>
-							{#each metrics as metric}<th class:hidden-mobile={metric !== mobileMetric} colspan="4" scope="colgroup">{mttrCnopMetrics[metric].label}</th>{/each}
+							{#each metrics as metric}<th class="metric-heading metric-start" data-metric={metric} class:hidden-mobile={metric !== mobileMetric} colspan="4" scope="colgroup">{mttrCnopMetrics[metric].label}</th>{/each}
 						</tr><tr>
 							{#each metrics as metric}
-								{#each ['Comply', 'Not Comply', 'Real', 'Ach (%)'] as label}<th class:hidden-mobile={metric !== mobileMetric} scope="col">{label}</th>{/each}
+								{#each ['Comply', 'Not Comply', 'Real', 'Ach (%)'] as label, index}
+									<th data-metric={metric} class:metric-start={index === 0} class:hidden-mobile={metric !== mobileMetric} scope="col">{label}</th>
+								{/each}
 							{/each}
 						</tr></thead>
 						<tbody>
@@ -159,13 +161,13 @@
 										{@const group = row.metrics[metric]}
 										{@const rates = mttrCnopRates(group.comply, group.not_comply, applied.level, metric)}
 										{#each counts as result}
-											<td class:hidden-mobile={metric !== mobileMetric}>
+											<td data-metric={metric} class:metric-start={result === 'comply'} class:hidden-mobile={metric !== mobileMetric}>
 												{#if group[result]}<button class="count" onclick={() => open(row, metric, result)} aria-label={`${row.name}, ${mttrCnopMetrics[metric].label}, ${resultNames[result]}, ${group[result]} tiket`}>{number.format(group[result])}</button>
 												{:else}0{/if}
 											</td>
 										{/each}
-										<td class:hidden-mobile={metric !== mobileMetric}>{number.format(rates.real)}%{#if !rates.hasSamples}<small>Tidak ada tiket dinilai</small>{/if}</td>
-										<td class:hidden-mobile={metric !== mobileMetric}>{number.format(rates.ach)}%</td>
+										<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}>{number.format(rates.real)}%{#if !rates.hasSamples}<small title="Tidak ada tiket dinilai">Tanpa sampel</small>{/if}</td>
+										<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}>{number.format(rates.ach)}%</td>
 									{/each}
 								</tr>
 							{/each}
@@ -225,19 +227,68 @@
 
 <style>
 	.filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 12px; }
-	.summary th, .summary td { white-space: nowrap; }
-	.summary thead { background: var(--surface); }
-	.summary .unit { position: sticky; left: 0; background: var(--surface); z-index: 1; }
-	.summary small { display: block; color: var(--muted); }
+	.kpi-panel { container: cnop-kpi / inline-size; min-width: 0; }
+	.summary {
+		--unit-width: 128px;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+	}
+	.summary table {
+		table-layout: fixed;
+		font-size: 12px;
+		line-height: 1.3;
+		border-collapse: separate;
+		border-spacing: 0;
+	}
+	.summary th, .summary td { overflow-wrap: anywhere; padding: 5px 4px; text-align: center; vertical-align: middle; }
+	.summary .unit {
+		text-align: left;
+		width: var(--unit-width);
+		padding-inline: 8px;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		position: sticky;
+		inset-inline-start: 0;
+		background: var(--surface);
+		border-inline-end: 1px solid var(--line);
+		z-index: 1;
+	}
+	.summary thead .unit { background: var(--raised); }
+	.summary [data-metric="low"] { --metric-color: #23836b; }
+	.summary [data-metric="minor"] { --metric-color: #b28128; }
+	.summary [data-metric="major"] { --metric-color: #bb6537; }
+	.summary [data-metric="critical"] { --metric-color: #b54862; }
+	.summary [data-metric="premium"] { --metric-color: #5a6aba; }
+	.summary [data-metric] {
+		--metric-tint: 8%;
+		background: color-mix(in srgb, var(--metric-color) var(--metric-tint), var(--surface));
+		border-inline-start: 1px solid var(--line);
+		font-variant-numeric: tabular-nums;
+	}
+	.summary thead [data-metric] {
+		--metric-tint: 15%;
+		text-align: center;
+		white-space: normal;
+		font-size: 11px;
+	}
+	.summary thead .metric-heading { --metric-tint: 27%; }
+	.summary .metric-start { border-inline-start: 2px solid color-mix(in srgb, var(--metric-color) 65%, var(--line)); }
+	.summary tbody tr:hover [data-metric] { --metric-tint: 15%; }
+	.summary tbody tr:hover .unit { background: var(--raised); }
+	.summary tbody tr:last-child > * { border-block-end: 0; }
+	.summary td.rate { padding-inline: 6px; font-size: 11px; }
+	.summary small { display: block; color: var(--muted); white-space: normal; font-size: 10px; }
+	.summary .count { max-width: 100%; padding: 2px 0; overflow-wrap: anywhere; }
 	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
 	.mobile-picker { display: none; }
 	.unassessed { display: flex; flex-wrap: wrap; gap: 12px; padding-block: 8px; border-bottom: 1px solid var(--line); }
 	dialog { margin: auto; width: min(1040px, calc(100% - 28px)); max-height: 85dvh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); }
 	dialog::backdrop { background: rgb(0 0 0 / .48); }
-	@media (max-width: 850px) {
-		.filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	@container cnop-kpi (width < 1212px) {
 		.mobile-picker { display: grid; max-width: 18rem; }
+		.summary { --unit-width: min(128px, 32%); }
 		.hidden-mobile { display: none; }
 	}
+	@media (max-width: 850px) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 	@media (max-width: 460px) { .filters { grid-template-columns: minmax(0, 1fr); } }
 </style>

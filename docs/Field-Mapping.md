@@ -51,7 +51,7 @@ The detail drawer groups these approved fields into Umum, SLA & usia, and Kronol
 | `service_id` | — | restricted identifier; no initial PRD use | 96 |
 | `service_no` | `service_no` | typed exact-search key required by F01; enforce scope and avoid logging | 96 |
 | `service_type` | `service_type` | typed column | 96 |
-| `Top_Priority` | `detail.Top_Priority` | allowlist only if needed | 1 |
+| `Top_Priority` | `source_payload` dan metadata internal `display_details.tselTopPriority` | Fallback untuk SITE tanpa penanda kelas pada Summary. Hanya LOW, MINOR, MAJOR, dan PREMIUM diterima. | 1 |
 | `Slg` | `detail.Slg` | allowlist only if needed | 3 |
 | `Datek` | `tickets.display_details.datek` | fixed detail-only operational field; returned only by the scoped ticket detail API | 2 |
 | `RK` | `tickets.display_details.rkInformation` | fixed detail-only operational field; returned only by the scoped ticket detail API | 77 |

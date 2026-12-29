@@ -2,6 +2,7 @@ import { gamasServiceFields, readGamasCount, type GamasSourceCounts } from './ga
 import { normalizeIncident } from './incident';
 import { readNossaRowAliases } from './nossa-row-aliases';
 import { parseSourceTimestamp } from './source-timestamp';
+import type { TselTopPriority } from './ticket-type-candidate';
 
 type TicketSourceField =
 	| 'sourceTicket' | 'sourceSegment' | 'channel' | 'customerSegment' | 'serviceId' | 'serviceType'
@@ -14,8 +15,10 @@ type TicketSourceField =
 
 export type NossaTicketSourceFields = Partial<Record<TicketSourceField, string | number | boolean | null>>;
 
-/** Detail-only operational source fields; never copied from the unfiltered source payload. */
+/** Allowlisted source details and internal classification metadata. */
 export interface NossaTicketDisplayDetails {
+	/** Internal allowlisted class marker retained when an observation omits Top_Priority. */
+	readonly tselTopPriority?: TselTopPriority | null;
 	readonly gamas?: { counts: GamasSourceCounts; alertId?: string | null };
 	readonly incidentDomain: string | null;
 	readonly deviceName: string | null;

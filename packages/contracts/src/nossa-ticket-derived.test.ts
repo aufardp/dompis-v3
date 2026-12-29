@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createSourceVlookupResolver, type SourceVlookupCatalogRow } from './source-vlookup';
 import { deriveNossaTicketFields } from './nossa-ticket-derived';
+import { mergeNossaTicketObservation } from './nossa-ticket-merge';
 
 const catalogRows: SourceVlookupCatalogRow[] = [
 	{ sourceValueId: 10, ticketType: 'REGULER', customerTypeKey: 'HVC_GOLD', secondTicketTypeValue: 'HVC', businessRealm: null, firstFlagValue: null },
@@ -140,4 +141,41 @@ test('re-derives a later open observation as a reopen without relying on timesta
 		classificationFlag: null, classificationPath: null, sqmUpdateReason: null, isObsolete: null
 	}, resolver);
 	expect(result.lifecycle).toBe('open');
+});
+
+test.each([
+	[' LOW ', 'TSEL LOW'],
+	['minor', 'TSEL MINOR'],
+	['MAJOR', 'TSEL MAJOR'],
+	['PREMIUM', 'TSEL PREMIUM SITE']
+] as const)('uses NOSSA Top_Priority %s as the SITE fallback', (priority, jenisTiket2) => {
+	const result = deriveNossaTicketFields({ serviceType: 'SITE', summary: 'Gangguan perangkat', sourcePayload: { Top_Priority: priority } }, resolver);
+	expect(result).toMatchObject({ jenisTiket1: 'TSEL', jenisTiket2 });
+	expect(result.ruleVersion).toContain('tsel-top-priority-v1');
+});
+
+test('preserves Summary precedence and skips absent, unsupported, and non-SITE priority', () => {
+	const run = (serviceType: string, summary: string | null, priority: unknown) =>
+		deriveNossaTicketFields({ serviceType, summary, sourcePayload: { Top_Priority: priority } }, resolver);
+	expect(run('SITE', 'Gangguan CRITICAL', 'LOW').jenisTiket2).toBe('TSEL CRITICAL');
+	expect(run('SITE', null, 'CRITICAL').jenisTiket2).toBe('TSEL');
+	expect(run('SITE', null, null).jenisTiket2).toBe('TSEL');
+	expect(run('SITE', null, 1).jenisTiket2).toBe('TSEL');
+	expect(run('DWDM', null, 'PREMIUM').jenisTiket2).toBe('DWDM');
+	expect(run('SITE', 'Gangguan CRITICAL', 'LOW').ruleVersion).not.toContain('tsel-top-priority-v1');
+});
+
+test('retains the last SITE priority across sparse NOSSA rows and clears it when explicitly reset', () => {
+	const derive = (state: Readonly<Record<string, unknown>>) => deriveNossaTicketFields(state, resolver);
+	const migrate = { incident: 'SYN-SITE', serviceType: 'SITE', jenisTiket2: 'TSEL PREMIUM SITE',
+		sourcePayload: { Top_Priority: 'PREMIUM' } };
+	const update = { incident: 'SYN-SITE', status: 'BACKEND', fields: { status: 'BACKEND' },
+		sourcePayload: { Incident: 'SYN-SITE' } };
+	const first = mergeNossaTicketObservation(migrate, update, derive);
+	const next = mergeNossaTicketObservation(first, update, derive);
+	expect(next).toMatchObject({ jenisTiket2: 'TSEL PREMIUM SITE', displayDetails: { tselTopPriority: 'PREMIUM' } });
+	expect(next.sourcePayload).toEqual(update.sourcePayload);
+	const cleared = mergeNossaTicketObservation(next, { ...update, sourcePayload: { Top_Priority: null } }, derive);
+	expect(cleared).toMatchObject({ jenisTiket2: 'TSEL', displayDetails: { tselTopPriority: null } });
+	expect(mergeNossaTicketObservation(cleared, update, derive).jenisTiket2).toBe('TSEL');
 });

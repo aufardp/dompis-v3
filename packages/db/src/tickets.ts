@@ -193,7 +193,9 @@ export async function findTicketDetail(
 			flaggingManja: schema.tickets.flaggingManja,
 			classificationFlag: schema.tickets.classificationFlag,
 			lastUpdatedWorkLog: schema.tickets.lastUpdatedWorkLog,
-			displayDetails: sql<Omit<NonNullable<typeof schema.tickets.$inferSelect.displayDetails>, 'gamas'> | null>`${schema.tickets.displayDetails} - 'gamas'`,
+			displayDetails: sql<Omit<NonNullable<typeof schema.tickets.$inferSelect.displayDetails>, 'gamas' | 'tselTopPriority'> | null>`CASE WHEN jsonb_typeof(${schema.tickets.displayDetails}) = 'object'
+				THEN ${schema.tickets.displayDetails} - 'gamas' - 'tselTopPriority'
+				ELSE NULL END`,
 			summary: schema.tickets.summary,
 			sourceTicket: schema.tickets.sourceTicket,
 			serviceNo: schema.tickets.serviceNo,

@@ -1,6 +1,21 @@
 import type { createSourceVlookupResolver } from './source-vlookup';
 
 export const TICKET_TYPE_CANDIDATE_RULE_VERSION = 'ticket-type-candidate-v1';
+export const TSEL_TOP_PRIORITY_RULE_VERSION = 'tsel-top-priority-v1';
+const tselTopPriorityTypes = {
+	LOW: 'TSEL LOW', MINOR: 'TSEL MINOR', MAJOR: 'TSEL MAJOR', PREMIUM: 'TSEL PREMIUM SITE'
+} as const;
+export type TselTopPriority = keyof typeof tselTopPriorityTypes;
+
+export function normalizeTselTopPriority(value: unknown): TselTopPriority | null {
+	const normalized = typeof value === 'string' ? value.trim().toUpperCase() : '';
+	return Object.hasOwn(tselTopPriorityTypes, normalized) ? normalized as TselTopPriority : null;
+}
+
+export function readNossaTselTopPriority(payload: unknown): TselTopPriority | null | undefined {
+	if (!payload || typeof payload !== 'object' || !Object.hasOwn(payload, 'Top_Priority')) return undefined;
+	return normalizeTselTopPriority((payload as Record<string, unknown>).Top_Priority);
+}
 
 export interface TicketTypeFacts {
 	readonly customerSegment: string | null;
@@ -12,6 +27,7 @@ export interface TicketTypeFacts {
 	readonly customerType: string | null;
 	readonly symptom: string | null;
 	readonly summary: string | null;
+	readonly topPriority?: TselTopPriority | null;
 	readonly classificationPath: string | null;
 	readonly datinServiceIdDescription: string | null;
 }
@@ -21,7 +37,7 @@ type CatalogResolver = ReturnType<typeof createSourceVlookupResolver>;
 export interface TicketTypeCandidate {
 	readonly ticketTypeOne: string | null;
 	readonly ticketTypeTwo: string | null;
-	readonly reason: 'override' | 'catalog' | 'catalog_miss' | 'unsupported_route';
+	readonly reason: 'override' | 'top_priority' | 'catalog' | 'catalog_miss' | 'unsupported_route';
 }
 
 const b2cPassThrough = new Set(['SQM', 'CCAN', 'CCAN-PREV', 'UNSPEC', 'PERMINTAAN', 'INFRACARE']);
@@ -77,7 +93,12 @@ export function classifyTicketTypeCandidate(
 
 	if (normalizedSymptom.includes('C_KONTEN') || /\bNON[\s_-]*TECHNICAL\b/.test(normalizedSymptom)) return createTicketTypeOverrideCandidate('PERMINTAAN');
 	if (normalizedServiceType === 'SITE') {
-		return createTicketTypeOverrideCandidate('TSEL', tselSeverityMarkers.find(([marker]) => containsFlexibleTicketTypeMarker(normalizedSummary, marker))?.[1] ?? 'TSEL');
+		const summaryType = tselSeverityMarkers.find(([marker]) => containsFlexibleTicketTypeMarker(normalizedSummary, marker))?.[1];
+		if (summaryType) return createTicketTypeOverrideCandidate('TSEL', summaryType);
+		if (ticketTypeFacts.topPriority) {
+			return { ticketTypeOne: 'TSEL', ticketTypeTwo: tselTopPriorityTypes[ticketTypeFacts.topPriority], reason: 'top_priority' };
+		}
+		return createTicketTypeOverrideCandidate('TSEL');
 	}
 	if (normalizedCustomerSegment === 'DWS') return createTicketTypeOverrideCandidate('TOP OLO');
 	if (normalizedSourceTicket === 'GAMAS') {
