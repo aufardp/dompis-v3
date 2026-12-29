@@ -7968,3 +7968,7 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - MTTR CNQ dikeluarkan dari tabel KPI utama, pemilih kelas pada panel sempit, dan tabel referensi batas waktu serta target Ach. Klasifikasi dan rincian tiket yang belum dapat dinilai tetap mengikuti data laporan.
 
 - Sel Ach diberi latar dan teks merah jika Real sebelum pembulatan lebih rendah dari target kelas dan tingkat laporan yang sedang ditampilkan.
+
+- Prognosa dalam sel Ach menampilkan jumlah minimum tiket Comply tambahan, dengan jumlah Not Comply tetap. Perhitungan menggunakan jumlah tiket sebelum pembulatan dan target tingkat laporan. Empat tes kontrak CNOP, uji Chrome pada panel 360 dan 960 px dengan data simulasi, serta typecheck web lulus. Peringatan CSS lama tetap ada.
+
+- Sel Ach tanpa tiket yang dinilai menampilkan Tercapai jika kelas memiliki target, sesuai nilai Real default 100%.

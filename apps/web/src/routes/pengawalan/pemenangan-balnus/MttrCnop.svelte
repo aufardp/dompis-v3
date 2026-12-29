@@ -157,7 +157,8 @@
 						{#each columns as metric}
 							{@const group = row.metrics[metric] ?? emptyCounts}
 							{@const rates = mttrCnopRates(group.comply, group.not_comply, reportLevel, metric)}
-							{@const belowTarget = rates.target !== null && rates.real < rates.target}
+							{@const additionalComply = rates.additionalComply}
+							{@const belowTarget = additionalComply !== null && additionalComply > 0}
 							{#each counts as result}
 								<td data-metric={metric} class:metric-start={result === 'comply'} class:hidden-mobile={metric !== mobileMetric}>
 									{#if group[result]}<button class="count" onclick={() => open(row, metric, result)} aria-label={`${row.name}, ${mttrCnopMetrics[metric].label}, ${resultNames[result]}, ${group[result]} tiket`}>{number.format(group[result])}</button>
@@ -166,7 +167,12 @@
 							{/each}
 							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}><span>{number.format(rates.real)}%</span></td>
 							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric} class:below-target={belowTarget}
-								title={belowTarget ? 'Real di bawah target' : undefined}><span>{rates.ach === null ? '—' : `${number.format(rates.ach)}%`}</span></td>
+								title={belowTarget ? `Perlu ${number.format(additionalComply)} tiket Comply tambahan` : undefined}>
+								<span>{rates.ach === null ? '—' : `${number.format(rates.ach)}%`}</span>
+								{#if rates.target !== null}
+									<small class="forecast">{belowTarget ? `+${number.format(additionalComply)} Comply` : 'Tercapai'}</small>
+								{/if}
+							</td>
 						{/each}
 					</tr>
 				{/each}
@@ -226,7 +232,8 @@
 							<div>
 								<dt>Ach (%)</dt>
 								<dd><p class="equation">Real (%) ÷ Target (%) × 100</p>
-									<p class="pg-muted">Ach melebihi 100% jika Real melampaui target.</p></dd>
+									<p class="pg-muted">Ach melebihi 100% jika Real melampaui target.</p>
+									<p class="pg-muted">+N Comply menunjukkan jumlah minimum tiket Comply tambahan agar Real mencapai target, jika jumlah Not Comply tetap.</p></dd>
 							</div>
 						</dl>
 					</section>
@@ -401,6 +408,8 @@
 	.summary tbody tr:last-child > * { border-block-end: 0; }
 	.summary td.rate { padding-inline: 3px; font-size: 11px; }
 	.summary td.below-target { background: color-mix(in srgb, var(--danger-text) 15%, var(--surface)); color: var(--danger-text); }
+	.summary .forecast { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); }
+	.summary .below-target .forecast { color: inherit; }
 	.summary .rate span { white-space: nowrap; }
 	.summary .count { max-width: 100%; padding: 2px 0; overflow-wrap: anywhere; }
 	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }

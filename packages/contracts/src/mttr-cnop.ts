@@ -27,7 +27,10 @@ export function mttrCnopRates(comply: number, notComply: number, level: MttrCnop
 	const real = total ? comply * 100 / total : 100;
 	const metricTarget = mttrCnopMetrics[metric].target;
 	const target = metricTarget === null ? null : level === 'area' ? 70 : metricTarget;
-	return { real, ach: target === null ? null : real * 100 / target, target, hasSamples: total > 0 };
+	const additionalComply = total > 0 && target !== null
+		? Math.max(0, Math.ceil((target * total - 100 * comply) / (100 - target)))
+		: null;
+	return { real, ach: target === null ? null : real * 100 / target, target, hasSamples: total > 0, additionalComply };
 }
 
 export function mttrCnopMonthBounds(month: string) {

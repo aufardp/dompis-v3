@@ -6,7 +6,7 @@ test('CNOP uses its own durations and published targets', () => {
 	expect(mttrCnopRates(1179, 20, 'area', 'low').ach).toBeCloseTo(140.4742, 4);
 	expect(mttrCnopRates(8, 1, 'branch', 'minor').ach).toBeCloseTo(98.7654, 4);
 	expect(mttrCnopRates(1, 1, 'region', 'premium')).toMatchObject({ real: 50, target: 90 });
-	expect(mttrCnopRates(0, 0, 'branch', 'major')).toEqual({ real: 100, ach: 125, target: 80, hasSamples: false });
+	expect(mttrCnopRates(0, 0, 'branch', 'major')).toEqual({ real: 100, ach: 125, target: 80, hasSamples: false, additionalComply: null });
 });
 
 test('December uses a half-open month in WIB', () => {
@@ -18,6 +18,15 @@ test('December uses a half-open month in WIB', () => {
 
 test('reports CNQ Real without an unapproved Ach target at any level', () => {
 	for (const level of ['area', 'region', 'branch'] as const) {
-		expect(mttrCnopRates(3, 1, level, 'cnq')).toEqual({ real: 75, ach: null, target: null, hasSamples: true });
+		expect(mttrCnopRates(3, 1, level, 'cnq')).toEqual({ real: 75, ach: null, target: null, hasSamples: true, additionalComply: null });
 	}
+});
+
+test('forecasts the minimum number of new compliant tickets at the applied target', () => {
+	expect(mttrCnopRates(8, 1, 'branch', 'minor').additionalComply).toBe(1);
+	expect(mttrCnopRates(80, 20, 'region', 'premium').additionalComply).toBe(100);
+	expect(mttrCnopRates(9, 1, 'branch', 'low').additionalComply).toBe(0);
+	expect(mttrCnopRates(8, 1, 'area', 'minor').additionalComply).toBe(0);
+	expect(mttrCnopRates(1, 1, 'area', 'low').additionalComply).toBe(2);
+	expect(mttrCnopRates(89_999, 10_001, 'branch', 'low').additionalComply).toBe(10);
 });
