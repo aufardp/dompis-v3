@@ -6,7 +6,8 @@
 	"dependencies": {
 		"@dompis/contracts": "workspace:*",
 		"@tanstack/table-core": "8.21.3",
-		"echarts": "6.1.0"
+		"echarts": "6.1.0",
+		"html-to-image": "1.11.13"
 	},
 	"imports": {
 		"#lib": "./src/lib/index.js",

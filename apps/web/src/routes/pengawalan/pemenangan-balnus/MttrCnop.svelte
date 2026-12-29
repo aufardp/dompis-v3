@@ -3,6 +3,7 @@
 	import { jakartaDate, mttrCnopMetrics, mttrCnopRates, mttrCnopReportMetrics, type MttrCnopLevel,
 		type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '@dompis/contracts';
 	import GeographyMultiSelect from '#lib/pengawalan/GeographyMultiSelect.svelte';
+	import TableCapture from '#lib/components/TableCapture.svelte';
 	import { pengawalanRequest } from '#lib/pengawalan/client.js';
 
 	type Geography = { regionId: string; regionName: string; branchId: string; branchName: string };
@@ -31,6 +32,7 @@
 	let branchOptions = $derived([...new Map(geography.filter((item) => !regions.length || regions.includes(item.regionId))
 		.map((item) => [item.branchId, { id: item.branchId, label: item.branchName, context: item.regionName }])).values()]);
 	let report = $state<Reply | null>(null);
+	let kpiTable = $state<HTMLTableElement>();
 	let unassessedRows = $derived((report?.rows ?? []).map((row) => {
 		const classes = kpiMetrics.map((metric) => ({ metric, count: row.metrics[metric].unassessable }))
 			.filter(({ count }) => count > 0);
@@ -136,7 +138,7 @@
 
 {#snippet metricTable(columns: readonly MttrCnopMetric[], rows: MttrCnopRow[], reportLevel: MttrCnopLevel)}
 	<div class="summary" style:--metric-columns={columns.length * 4} role="region" aria-label="Tabel KPI MTTR">
-		<table>
+		<table bind:this={kpiTable}>
 			<colgroup><col class="unit-column" /></colgroup>
 			{#each columns as metric (metric)}
 				<colgroup class:hidden-mobile={metric !== mobileMetric}><col span="4" class="metric-column" /></colgroup>
@@ -215,7 +217,12 @@
 		<section class="pg-panel pg-stack kpi-panel" aria-label="KPI MTTR bulanan">
 			<div class="pg-head">
 				<h2>{monthLabel.format(new Date(`${report.month}-15T00:00:00+07:00`))}</h2>
-				<p class="pg-muted">Dihitung {date.format(new Date(report.generatedAt))} WIB</p>
+				<div class="kpi-actions">
+					<p class="pg-muted">Dihitung {date.format(new Date(report.generatedAt))} WIB</p>
+					{#if report.rows.length}
+						<TableCapture table={kpiTable} filename={`mttr-cnop-${report.month}-${applied.level}`} />
+					{/if}
+				</div>
 			</div>
 			{#if report.rows.length}
 				<label class="mobile-picker">Kelas MTTR <select bind:value={mobileMetric}>{#each kpiMetrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
@@ -330,6 +337,7 @@
 		.filter-actions { margin-block-start: calc(var(--filter-label-line) + var(--filter-label-gap)); }
 	}
 	.kpi-panel { container: cnop-kpi / inline-size; min-width: 0; padding-inline: clamp(8px, 1vw, 12px); }
+	.kpi-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 	.calculation-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 8px; }
 	.calculation-guide section { min-width: 0; padding: 12px; }
 	.calculation-guide h3 { margin: 0 0 10px; font-size: .95rem; }

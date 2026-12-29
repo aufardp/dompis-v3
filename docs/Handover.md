@@ -7997,3 +7997,13 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Uji kontrak dan integrasi Pengawalan dengan role `dompis_api` di PostgreSQL disposable lulus (5 tes, 69 asersi), termasuk dua label Premium dan pengecualian CNQ. Typecheck web, API, dan worker serta `git diff --check` lulus. Peringatan CSS lama tetap ada.
 
 - Panduan Real, Ach, prognosa, serta tabel batas dan target CNOP dirender untuk Superadmin. Ringkasan API mengirim flag dari role sesi aktif. Tabel KPI dan rincian tetap mengikuti izin laporan. Uji integrasi untuk dua role (54 asersi), simulasi browser, typecheck, dan pemeriksaan diff lulus.
+
+## 2026-12-29 — Capture tabel reusable
+
+- `apps/web/src/lib/components/TableCapture.svelte` menerima elemen `table`, nama file, dan judul gambar opsional. Implementasi pertama memakai tabel KPI MTTR CNOP. Untuk menggunakannya pada tabel lain, ikat elemen HTML melalui `bind:this` dan teruskan ke prop `table`.
+- `apps/web/src/lib/table-capture.ts` menyalin HTML tabel dan TSV, serta merender gambar PNG/JPG dari salinan teks dan gaya sel. Header bertingkat dan sel gabungan dipertahankan. Hasil mengikuti baris dan kolom yang sudah dirender, termasuk pilihan kelas pada panel sempit. Batas jumlah baris, kolom, sel, dan piksel menjaga penggunaan memori. Renderer `html-to-image` dipin ke 1.11.13 dan dimuat ketika dibutuhkan.
+- Uji Chrome headless dengan data simulasi pada panel 360 dan 1.360 px memverifikasi payload clipboard, struktur header, serta PNG/JPG yang dapat didekode dan berisi teks. Clipboard sistem dan paste ke aplikasi eksternal belum diuji langsung. Typecheck web, build, dan `git diff --check` lulus. Peringatan CSS lama tetap ada.
+
+- Revisi capture menghapus Salin tabel dan menyisakan Salin gambar ke clipboard, Unduh PNG, serta Unduh JPG. Ketiganya memakai salinan tabel yang dirender browser, termasuk gaya asli dan perbaikan lebar kolom dengan atribut `span`. Judul tambahan di gambar dihapus agar area hasil mengikuti tabel di web. Uji Chrome desktop dan ponsel membandingkan hasil dengan screenshot tabel serta memeriksa bahwa aksi salin menghasilkan payload PNG tanpa memulai unduhan. Paste ke aplikasi eksternal belum diuji langsung.
+
+- Salin gambar memakai rasio hingga 4× dengan batas 12 juta piksel dan sisi maksimum 8.192 px. Unduhan memakai rasio hingga 2×. Chrome memverifikasi tabel uji desktop berukuran 1.268 × 113 px menghasilkan payload clipboard 5.072 × 452 px dan unduhan PNG 2.536 × 226 px. Typecheck web lulus.
