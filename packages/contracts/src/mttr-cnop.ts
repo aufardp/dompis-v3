@@ -1,6 +1,6 @@
 import { TSEL_CNQ_TYPE, TSEL_CNQ_TTR_HOURS } from './tsel-cnq';
 
-export const mttrCnopVersion = 'mttr-cnop-v2';
+export const mttrCnopVersion = 'mttr-cnop-v3';
 export const mttrCnopMetrics = {
 	low: { label: 'MTTR Low', type: 'TSEL LOW', hours: 24, target: 90 },
 	minor: { label: 'MTTR Minor', type: 'TSEL MINOR', hours: 12, target: 90 },
@@ -11,6 +11,7 @@ export const mttrCnopMetrics = {
 } as const;
 
 export type MttrCnopMetric = keyof typeof mttrCnopMetrics;
+export const mttrCnopReportMetrics = ['low', 'minor', 'major', 'critical', 'premium'] as const satisfies readonly MttrCnopMetric[];
 export type MttrCnopDetailMetric = MttrCnopMetric | 'unclassified' | 'all_classified';
 export type MttrCnopLevel = 'area' | 'region' | 'branch';
 export type MttrCnopResult = 'comply' | 'not_comply' | 'unassessable';

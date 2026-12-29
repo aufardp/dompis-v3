@@ -1,4 +1,4 @@
-import { mttrCnopMetrics, type MttrCnopDetailMetric, type MttrCnopLevel, type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '../../contracts/src/mttr-cnop';
+import { mttrCnopMetrics, mttrCnopReportMetrics, type MttrCnopDetailMetric, type MttrCnopLevel, type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '../../contracts/src/mttr-cnop';
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import type { AuthorizationContext } from './authorization';
@@ -13,11 +13,14 @@ type Query = {
 };
 const units = { area: areas, region: regions, branch: branches };
 const normalizedType = sql<string>`upper(btrim(${tickets.jenisTiket2}))`;
-const entries = Object.entries(mttrCnopMetrics) as [MttrCnopMetric, (typeof mttrCnopMetrics)[MttrCnopMetric]][];
-const metric = sql<MttrCnopMetric | null>`CASE ${normalizedType} ${sql.join(entries.map(([key, spec]) =>
-	sql`WHEN ${spec.type} THEN ${key}::text`), sql` `)} END`;
-const target = sql<number | null>`CASE ${normalizedType} ${sql.join(entries.map(([, spec]) =>
-	sql`WHEN ${spec.type} THEN ${spec.hours}::int`), sql` `)} END`;
+const reportTypes = [
+	...mttrCnopReportMetrics.map((key) => [key, mttrCnopMetrics[key].type] as const),
+	['premium', 'TSEL PREMIUM'] as const
+];
+const metric = sql<MttrCnopMetric | null>`CASE ${normalizedType} ${sql.join(reportTypes.map(([key, type]) =>
+	sql`WHEN ${type} THEN ${key}::text`), sql` `)} END`;
+const target = sql<number | null>`CASE ${normalizedType} ${sql.join(reportTypes.map(([key, type]) =>
+	sql`WHEN ${type} THEN ${mttrCnopMetrics[key].hours}::int`), sql` `)} END`;
 
 function candidate(db: Db, auth: AuthorizationContext, query: Query) {
 	const unit = units[query.level];
@@ -39,6 +42,7 @@ function candidate(db: Db, auth: AuthorizationContext, query: Query) {
 		.innerJoin(regions, eq(regions.id, branches.regionId))
 		.innerJoin(areas, eq(areas.id, regions.areaId))
 		.where(and(pemenanganPublishedScope(auth), sql`upper(btrim(${tickets.jenisTiket1})) = 'TSEL'`,
+			inArray(normalizedType, reportTypes.map(([, type]) => type)),
 			gte(tickets.reportedAt, query.from), lt(tickets.reportedAt, query.until), lte(tickets.reportedAt, query.asOf),
 			query.regionIds?.length ? inArray(regions.id, query.regionIds) : undefined,
 			query.branchIds?.length ? inArray(branches.id, query.branchIds) : undefined)).as('cnop_candidate');
@@ -53,11 +57,10 @@ export async function readMttrCnopGroups(db: Db, auth: AuthorizationContext, que
 		let unit = grouped.get(row.unitId);
 		if (!unit) {
 			unit = { unitId: row.unitId, name: row.name, unclassified: 0,
-				metrics: Object.fromEntries(entries.map(([key]) => [key, { comply: 0, not_comply: 0, unassessable: 0 }])) as MttrCnopRow['metrics'] };
+				metrics: Object.fromEntries(Object.keys(mttrCnopMetrics).map((key) => [key, { comply: 0, not_comply: 0, unassessable: 0 }])) as MttrCnopRow['metrics'] };
 			grouped.set(row.unitId, unit);
 		}
 		if (row.metric) unit.metrics[row.metric][row.result] = row.total;
-		else unit.unclassified += row.total;
 	}
 	return [...grouped.values()];
 }

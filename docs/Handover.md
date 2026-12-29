@@ -7989,3 +7989,11 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Aturan `tsel-cnq-v2` menetapkan TSEL CNQ dari Service Type SITE dan token CNQ di Summary, termasuk segment kosong. Presedensi PERMINTAAN, Booking, dan Guarantee tetap mengikuti aturan sebelumnya. Penilaian SLA CNQ 6 jam berlaku juga pada DCS dan PL-TSEL di detail, filter SQL, dan proyeksi legacy.
 - `scripts/backfill-tsel-cnq.sql` memasukkan kandidat TSEL generik dan kelas SITE TSEL yang didahului CNQ. Tiket CNQ lama dapat tetap memakai versi sebelumnya sampai observasi diproses ulang. Preview historis perlu diulang dengan skrip terkini sebelum apply. Tidak ada migrasi atau backfill produksi.
 - Lulus 54 tes unit, integrasi Pengawalan dengan role `dompis_api` (51 asersi), preview/apply/replay backfill pada enam tiket sintetis (dua dipetakan, preview ulang nol), dan typecheck web, API, serta worker. Peringatan CSS lama tetap ada.
+
+## 2026-12-29 — Cakupan lima kelas MTTR CNOP
+
+- `mttr-cnop-v3` memakai filter Jenis Tiket 1 TSEL dan daftar tipe yang sama untuk ringkasan dan rincian. Low, Minor, Major, Critical, dan Premium masuk laporan. Kedua label `TSEL PREMIUM` dan `TSEL PREMIUM SITE` dihitung dalam satu kelas. Data CNQ, TSEL generik, dan tipe lain berada di luar populasi laporan ini.
+- Bagian Belum dapat dinilai berisi tiket dari lima kelas dengan Resolved Date tidak valid. API lama untuk rincian tipe di luar cakupan mengembalikan hasil kosong, dan bentuk respons ringkasan lama tetap dapat dibaca. Klasifikasi dan TTR pada fitur tiket tetap menggunakan aturan masing-masing.
+- Uji kontrak dan integrasi Pengawalan dengan role `dompis_api` di PostgreSQL disposable lulus (5 tes, 69 asersi), termasuk dua label Premium dan pengecualian CNQ. Typecheck web, API, dan worker serta `git diff --check` lulus. Peringatan CSS lama tetap ada.
+
+- Panduan Real, Ach, prognosa, serta tabel batas dan target CNOP dirender untuk Superadmin. Ringkasan API mengirim flag dari role sesi aktif. Tabel KPI dan rincian tetap mengikuti izin laporan. Uji integrasi untuk dua role (54 asersi), simulasi browser, typecheck, dan pemeriksaan diff lulus.

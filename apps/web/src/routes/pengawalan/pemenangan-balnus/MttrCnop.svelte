@@ -1,22 +1,21 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { jakartaDate, mttrCnopMetrics, mttrCnopRates, type MttrCnopLevel,
-		type MttrCnopDetailMetric, type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '@dompis/contracts';
+	import { jakartaDate, mttrCnopMetrics, mttrCnopRates, mttrCnopReportMetrics, type MttrCnopLevel,
+		type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '@dompis/contracts';
 	import GeographyMultiSelect from '#lib/pengawalan/GeographyMultiSelect.svelte';
 	import { pengawalanRequest } from '#lib/pengawalan/client.js';
 
 	type Geography = { regionId: string; regionName: string; branchId: string; branchName: string };
-	type Reply = { rows: MttrCnopRow[]; generatedAt: string; month: string };
+	type Reply = { rows: MttrCnopRow[]; generatedAt: string; month: string; showCalculationGuide: boolean };
 	type Ticket = { id: string; incident: string; ticketType: string | null; branch: string;
 		reportedAt: string; resolvedAt: string | null; duration: number | null; target: number | null; result: MttrCnopResult };
 	type Selection = { name: string; title: string; query: URLSearchParams };
 	const endpoint = '/api/pengawalan/pemenangan-balnus';
-	const metrics = Object.keys(mttrCnopMetrics) as MttrCnopMetric[];
-	const kpiMetrics = metrics.filter((metric) => metric !== 'cnq');
+	const kpiMetrics = mttrCnopReportMetrics;
 	const emptyCounts = { comply: 0, not_comply: 0, unassessable: 0 };
 	const counts = ['comply', 'not_comply'] as const;
 	const resultNames = { comply: 'Comply', not_comply: 'Not Comply', unassessable: 'Belum dapat dinilai' };
-	const exceptionNames = { unclassified: 'Jenis belum terpetakan', all_classified: 'Resolved Date belum valid' };
+	const invalidResolutionLabel = 'Resolved Date belum valid';
 	const number = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 	const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
 	const monthLabel = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
@@ -33,10 +32,10 @@
 		.map((item) => [item.branchId, { id: item.branchId, label: item.branchName, context: item.regionName }])).values()]);
 	let report = $state<Reply | null>(null);
 	let unassessedRows = $derived((report?.rows ?? []).map((row) => {
-		const classes = metrics.map((metric) => ({ metric, count: row.metrics[metric].unassessable }))
+		const classes = kpiMetrics.map((metric) => ({ metric, count: row.metrics[metric].unassessable }))
 			.filter(({ count }) => count > 0);
 		return { row, classes, invalidResolution: classes.reduce((sum, { count }) => sum + count, 0) };
-	}).filter(({ row, invalidResolution }) => row.unclassified > 0 || invalidResolution > 0));
+	}).filter(({ invalidResolution }) => invalidResolution > 0));
 	let applied = $state<{ query: string; level: MttrCnopLevel } | null>(null);
 	let loading = $state(true);
 	let error = $state('');
@@ -90,7 +89,7 @@
 		}
 	}
 
-	async function open(row: MttrCnopRow, metric: MttrCnopDetailMetric, result: MttrCnopResult) {
+	async function open(row: MttrCnopRow, metric: MttrCnopMetric | 'all_classified', result: MttrCnopResult) {
 		if (!report || !applied) return;
 		const query = new URLSearchParams(applied.query);
 		query.set('unitId', row.unitId);
@@ -99,7 +98,7 @@
 		query.set('asOf', report.generatedAt);
 		items = [];
 		cursor = null;
-		const title = metric === 'unclassified' || metric === 'all_classified' ? exceptionNames[metric]
+		const title = metric === 'all_classified' ? invalidResolutionLabel
 			: `${mttrCnopMetrics[metric].label} · ${resultNames[result]}`;
 		selection = { name: row.name, title, query };
 		await tick();
@@ -221,43 +220,44 @@
 			{#if report.rows.length}
 				<label class="mobile-picker">Kelas MTTR <select bind:value={mobileMetric}>{#each kpiMetrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
 				{@render metricTable(kpiMetrics, report.rows, applied.level)}
-				<div class="calculation-guide">
-					<section class="formula-section" aria-labelledby="cnop-formula-heading">
-						<dl class="formulas">
-							<div>
-								<dt>Real (%)</dt>
-								<dd><p class="equation">Comply ÷ (Comply + Not Comply) × 100</p>
-									<p class="pg-muted">Real tampil 100% jika belum ada tiket yang dapat dinilai.</p></dd>
-							</div>
-							<div>
-								<dt>Ach (%)</dt>
-								<dd><p class="equation">Real (%) ÷ Target (%) × 100</p>
-									<p class="pg-muted">Ach melebihi 100% jika Real melampaui target.</p>
-									<p class="pg-muted">+N Comply menunjukkan jumlah minimum tiket Comply tambahan agar Real mencapai target, jika jumlah Not Comply tetap.</p></dd>
-							</div>
-						</dl>
-					</section>
-					<section class="target-section" aria-labelledby="cnop-target-heading">
-						<h3 id="cnop-target-heading">Batas MTTR dan target</h3>
-						<table class="targets" aria-labelledby="cnop-target-heading">
-							<thead><tr><th scope="col">Kelas MTTR</th><th scope="col">Batas waktu</th><th scope="col">Target</th></tr></thead>
-							<tbody>{#each kpiMetrics as metric (metric)}
-								{@const target = mttrCnopRates(0, 0, applied.level, metric).target}
-								<tr><th scope="row">{mttrCnopMetrics[metric].label}</th><td>{mttrCnopMetrics[metric].hours} jam</td><td>{target === null ? 'Belum ditetapkan' : `${target}%`}</td></tr>
-							{/each}</tbody>
-						</table>
-					</section>
-				</div>
+				{#if report.showCalculationGuide === true}
+					<div class="calculation-guide">
+						<section class="formula-section" aria-label="Rumus Real dan Ach">
+							<dl class="formulas">
+								<div>
+									<dt>Real (%)</dt>
+									<dd><p class="equation">Comply ÷ (Comply + Not Comply) × 100</p>
+										<p class="pg-muted">Real tampil 100% jika belum ada tiket yang dapat dinilai.</p></dd>
+								</div>
+								<div>
+									<dt>Ach (%)</dt>
+									<dd><p class="equation">Real (%) ÷ Target (%) × 100</p>
+										<p class="pg-muted">Ach melebihi 100% jika Real melampaui target.</p>
+										<p class="pg-muted">+N Comply menunjukkan jumlah minimum tiket Comply tambahan agar Real mencapai target, jika jumlah Not Comply tetap.</p></dd>
+								</div>
+							</dl>
+						</section>
+						<section class="target-section" aria-labelledby="cnop-target-heading">
+							<h3 id="cnop-target-heading">Batas MTTR dan target</h3>
+							<table class="targets" aria-labelledby="cnop-target-heading">
+								<thead><tr><th scope="col">Kelas MTTR</th><th scope="col">Batas waktu</th><th scope="col">Target</th></tr></thead>
+								<tbody>{#each kpiMetrics as metric (metric)}
+									{@const target = mttrCnopRates(0, 0, applied.level, metric).target}
+									<tr><th scope="row">{mttrCnopMetrics[metric].label}</th><td>{mttrCnopMetrics[metric].hours} jam</td><td>{target === null ? 'Belum ditetapkan' : `${target}%`}</td></tr>
+								{/each}</tbody>
+							</table>
+						</section>
+					</div>
+				{/if}
 				<section aria-labelledby="cnop-unassessed">
 					<h2 id="cnop-unassessed">Belum dapat dinilai</h2>
 					{#if unassessedRows.length}
-						<p class="pg-muted">Untuk tiket yang belum terpetakan jenis tiketnya dan resolved date masih kosong.</p>
+						<p class="pg-muted">Tiket pada lima kelas laporan yang Resolved Date-nya kosong atau di luar rentang Reported Date hingga waktu laporan.</p>
 						<table class="exceptions" aria-labelledby="cnop-unassessed">
 							<thead>
 								<tr>
 									<th scope="col">Wilayah</th>
-									<th scope="col" class="numeric">{exceptionNames.unclassified}</th>
-									<th scope="col" class="numeric">{exceptionNames.all_classified}</th>
+									<th scope="col" class="numeric">{invalidResolutionLabel}</th>
 									<th scope="col">Rincian per kelas</th>
 								</tr>
 							</thead>
@@ -265,8 +265,7 @@
 								{#each unassessedRows as { row, classes, invalidResolution } (row.unitId)}
 									<tr>
 										<th scope="row">{row.name}</th>
-									<td class="numeric">{@render exceptionCount(row, 'unclassified', row.unclassified)}</td>
-									<td class="numeric">{@render exceptionCount(row, 'all_classified', invalidResolution)}</td>
+										<td class="numeric"><button class="count" onclick={() => open(row, 'all_classified', 'unassessable')} aria-label={`${row.name}, ${invalidResolutionLabel}, ${number.format(invalidResolution)} tiket`}>{number.format(invalidResolution)}</button></td>
 										<td><div class="exception-classes">
 											{#each classes as { metric, count } (metric)}
 												<button class="count" onclick={() => open(row, metric, 'unassessable')} aria-label={`${row.name}, ${mttrCnopMetrics[metric].label}, ${number.format(count)} tiket belum dapat dinilai`}>{mttrCnopMetrics[metric].label}: {number.format(count)}</button>
@@ -280,16 +279,10 @@
 						<p class="pg-muted">Semua tiket dalam hasil dapat dinilai.</p>
 					{/if}
 				</section>
-			{:else}<p>Belum ada tiket TSEL untuk bulan dan wilayah yang dipilih.</p>{/if}
+			{:else}<p>Belum ada tiket dari lima kelas MTTR CNOP untuk bulan dan wilayah yang dipilih.</p>{/if}
 		</section>
 	{/if}
 </section>
-
-{#snippet exceptionCount(row: MttrCnopRow, metric: keyof typeof exceptionNames, count: number)}
-	{#if count > 0}
-		<button class="count" onclick={() => open(row, metric, 'unassessable')} aria-label={`${row.name}, ${exceptionNames[metric]}, ${number.format(count)} tiket`}>{number.format(count)}</button>
-	{:else}0{/if}
-{/snippet}
 
 <dialog bind:this={dialog} onclose={closeDetail} aria-labelledby="cnop-detail-heading">
 	{#if selection}

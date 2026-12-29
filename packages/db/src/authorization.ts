@@ -43,13 +43,14 @@ export async function loadAuthorizationContext(
 	database: AuthorizationReader,
 	tokenHash: Uint8Array,
 	now = new Date()
-): Promise<(AuthorizationContext & { readonly pageDenials: ReadonlySet<string> }) | null> {
+): Promise<(AuthorizationContext & { readonly roleCode: string; readonly pageDenials: ReadonlySet<string> }) | null> {
 	const [identity] = await database
 		.select({
 			userId: schema.users.id,
 			username: schema.users.username,
 			displayName: schema.users.displayName,
 			roleId: schema.users.roleId,
+			roleCode: schema.roles.code,
 			globalScope: schema.users.globalScope,
 			mustChangePassword: schema.users.mustChangePassword,
 			scopeVersion: schema.users.scopeVersion
@@ -80,6 +81,7 @@ export async function loadAuthorizationContext(
 		userId: identity.userId,
 		username: identity.username,
 		displayName: identity.displayName,
+		roleCode: identity.roleCode,
 		globalScope: identity.globalScope,
 		mustChangePassword: identity.mustChangePassword,
 		scopeVersion: identity.scopeVersion,

@@ -89,12 +89,14 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			['MINOR-OK', 'TSEL MINOR', workzone.id, '2026-01-01 00:00+07', '2026-01-01 12:00+07'],
 			['MINOR-LATE', 'TSEL MINOR', workzone.id, '2026-01-01 00:00+07', '2026-01-01 12:00:01+07'],
 			['PREMIUM-OK', 'TSEL PREMIUM SITE', workzone.id, '2026-01-01 00:00+07', '2026-01-01 02:00+07'],
+			['PREMIUM-ALIAS', 'TSEL PREMIUM', workzone.id, '2026-01-01 00:00+07', '2026-01-01 02:00+07'],
 			['PREMIUM-LATE', 'TSEL PREMIUM SITE', workzone.id, '2026-01-01 00:00+07', '2026-01-01 02:00:01+07'],
 			['CNQ-OK', 'TSEL CNQ', workzone.id, '2026-01-01 00:00+07', '2026-01-01 06:00+07'],
 			['CNQ-LATE', 'TSEL CNQ', workzone.id, '2026-01-01 00:00+07', '2026-01-01 06:00:01+07'],
 			['CNQ-PENDING', 'TSEL CNQ', workzone.id, '2026-01-01 00:00+07', null],
 			['NO-DURATION', 'TSEL LOW', workzone.id, '2026-01-29 00:00+07', null],
 			['NO-CLASS', 'TSEL', workzone.id, '2026-01-29 00:00+07', null],
+			['UNSUPPORTED', 'TSEL OTHER', workzone.id, '2026-01-01 00:00+07', '2026-01-01 02:00+07'],
 			['WRONG-WORKZONE', 'TSEL LOW', secondWorkzone.id, '2026-01-29 00:00+07', null],
 			['WRONG-MONTH', 'TSEL LOW', workzone.id, '2026-02-01 00:00+07', null]
 		] as const;
@@ -116,12 +118,15 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const mttrResponse = await request(mttr + '?' + mttrQuery, 'GET', undefined, viewerToken);
 		expect(mttrResponse.status).toBe(200);
 		const mttrReport = await mttrResponse.json();
-		expect(mttrReport).toMatchObject({ rows: [{ unitId: branch.id, unclassified: 1, metrics: {
+		expect(mttrReport).toMatchObject({ showCalculationGuide: false, policyVersion: 'mttr-cnop-v3', rows: [{ unitId: branch.id, unclassified: 0, metrics: {
 			minor: { comply: 1, not_comply: 1, unassessable: 0 },
-			premium: { comply: 1, not_comply: 1, unassessable: 0 },
+			premium: { comply: 2, not_comply: 1, unassessable: 0 },
 			low: { comply: 0, not_comply: 0, unassessable: 1 },
-			cnq: { comply: 1, not_comply: 1, unassessable: 1 }
+			cnq: { comply: 0, not_comply: 0, unassessable: 0 }
 		} }] });
+		const adminReport = await request(mttr + '?' + mttrQuery);
+		expect(adminReport.status).toBe(200);
+		expect(await adminReport.json()).toMatchObject({ showCalculationGuide: true });
 		const snapshot = encodeURIComponent(mttrReport.generatedAt);
 		const mttrDetail = (unit: string) => request(`${mttr}/tickets?${mttrQuery}&unitId=${unit}&metric=minor&result=comply&asOf=${snapshot}`,
 			'GET', undefined, viewerToken);
@@ -132,27 +137,27 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const cnq = await request(`${mttr}/tickets?${mttrQuery}&unitId=${branch.id}&metric=cnq&result=comply&asOf=${snapshot}`,
 			'GET', undefined, viewerToken);
 		expect(cnq.status).toBe(200);
-		expect(await cnq.json()).toMatchObject({ items: [
-			{ incident: incident + '-CNQ-OK', duration: 6, target: 6, result: 'comply' }
-		], nextCursor: null });
+		expect(await cnq.json()).toEqual({ items: [], nextCursor: null });
 		const exceptionDetail = (metric: string, unit = branch.id, result = 'unassessable', extra = '') => request(
 			`${mttr}/tickets?${mttrQuery}&unitId=${unit}&metric=${metric}&result=${result}&asOf=${snapshot}${extra}`,
 			'GET', undefined, viewerToken
 		);
 		const unclassified = await exceptionDetail('unclassified');
 		expect(unclassified.status).toBe(200);
-		expect(await unclassified.json()).toMatchObject({ items: [
-			{ incident: incident + '-NO-CLASS', target: null }
-		], nextCursor: null });
+		expect(await unclassified.json()).toEqual({ items: [], nextCursor: null });
+		const premium = await (await exceptionDetail('premium', branch.id, 'comply')).json() as { items: { incident: string; target: number }[] };
+		expect(premium.items.map(({ incident, target }) => [incident, target]).sort()).toEqual([
+			[incident + '-PREMIUM-ALIAS', 2], [incident + '-PREMIUM-OK', 2]
+		]);
 		const invalidResolution = await exceptionDetail('all_classified');
 		expect(invalidResolution.status).toBe(200);
 		const invalidResolutionBody = await invalidResolution.json() as { items: { incident: string }[]; nextCursor: string | null };
 		expect(invalidResolutionBody.items.map((ticket) => ticket.incident).sort()).toEqual([
-			incident + '-CNQ-PENDING', incident + '-NO-DURATION'
+			incident + '-NO-DURATION'
 		]);
 		expect(invalidResolutionBody.nextCursor).toBeNull();
 		expect(await (await exceptionDetail('all_classified', secondBranch.id)).json()).toMatchObject({ items: [] });
-		expect(await (await exceptionDetail('unclassified', branch.id, 'unassessable', `&regionIds=${secondRegion.id}`)).json())
+		expect(await (await exceptionDetail('all_classified', branch.id, 'unassessable', `&regionIds=${secondRegion.id}`)).json())
 			.toMatchObject({ items: [] });
 		expect((await exceptionDetail('all_classified', branch.id, 'comply')).status).toBe(400);
 		expect(await (await request(`${mttr}?${mttrQuery}&regionIds=${secondRegion.id}`, 'GET', undefined, viewerToken)).json())

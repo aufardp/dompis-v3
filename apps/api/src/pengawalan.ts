@@ -144,6 +144,7 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 			if (!filters) return status(400, { error: 'invalid_cnop_filters' });
 			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
 			return { month: query.month, generatedAt: asOf.toISOString(), policyVersion: mttrCnopVersion,
+				showCalculationGuide: authorization.roleCode === 'superadmin',
 				rows: await readMttrCnopGroups(db, authorization, { ...filters, asOf, level: query.level }) };
 		}, { query: t.Object(mttrCnopQuery), requirePermission: 'pengawalan.read' })
 		.get('/pengawalan/pemenangan-balnus/mttr-cnop/tickets', async ({ authorization, query }) => {
