@@ -7949,3 +7949,20 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Header subkolom CNOP memakai padding horizontal yang lebih kecil dan membungkus label hanya di antara kata. Chrome headless memverifikasi kata Comply utuh dan lebar subkolom berbeda maksimal 0,25 px pada fixture panel 360–1.920 px. Typecheck web dan `git diff --check` lulus.
 
 - Keterangan nilai Real 100% ketika belum ada tiket yang dapat dinilai ditampilkan sekali di bawah tabel utama CNOP.
+
+## 2026-12-29 — Filter ringkas MTTR CNOP
+
+- Bulan, tingkat agregasi, Region, Branch, dan tindakan filter berada dalam satu baris pada panel lebar. Region dan Branch tetap berdampingan pada panel sempit. Pilihan tunggal menampilkan nama wilayah, sementara Reset wilayah hanya muncul ketika ada pilihan.
+- Uji Chrome dengan data simulasi mencakup pembukaan satu panel pilihan pada satu waktu, cabang mengikuti region, parameter Apply dan Reset, serta tinggi form pada panel 360 dan 960 px. Typecheck web dan `git diff --check` lulus. Peringatan CSS lama tetap ada.
+
+- Pemilih Region dan Branch pada CNOP memakai satu baris setinggi 36 px saat tertutup. Nilai Semua disembunyikan dan pilihan aktif ditampilkan di samping label. Uji Chrome pada kedua lebar panel dan typecheck web lulus.
+
+- Label Region dan Branch berada di atas dropdown. Keempat input filter memakai lebar yang sama dan tinggi 36 px. Chrome memverifikasi ukuran pada panel 360 dan 960 px serta posisi tombol Terapkan filter pada panel lebar. Typecheck web lulus dengan peringatan CSS lama.
+
+- Rumus Real dan Ach ditampilkan langsung di bawah tabel MTTR CNOP. Keterangan menjelaskan kondisi Real 100% saat belum ada tiket yang dinilai dan kondisi Ach di atas 100%.
+
+- Panduan perhitungan menempatkan rumus Real dan Ach berdampingan pada panel lebar dan bertumpuk pada panel sempit. Rincian batas waktu dan target memakai tabel ringkas yang dapat dibuka. Uji Chrome dengan data simulasi memverifikasi layout, target Branch dan Area, serta CNQ tanpa target. Typecheck web lulus dengan peringatan CSS lama.
+
+- Susunan akhir panduan menempatkan kedua rumus di panel kiri dan tabel batas serta target yang langsung terlihat di panel kanan. Keduanya bertumpuk pada panel sempit. Uji Chrome pada lebar 360 dan 960 px memverifikasi posisi, visibilitas tabel, dan target Branch serta Area. Typecheck web lulus dengan peringatan CSS lama.
+
+- MTTR CNQ dikeluarkan dari tabel KPI utama, pemilih kelas pada panel sempit, dan tabel referensi batas waktu serta target Ach. Klasifikasi dan rincian tiket yang belum dapat dinilai tetap mengikuti data laporan.

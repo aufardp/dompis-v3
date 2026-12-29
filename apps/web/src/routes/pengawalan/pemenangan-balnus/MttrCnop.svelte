@@ -12,6 +12,7 @@
 	type Selection = { name: string; title: string; query: URLSearchParams };
 	const endpoint = '/api/pengawalan/pemenangan-balnus';
 	const metrics = Object.keys(mttrCnopMetrics) as MttrCnopMetric[];
+	const kpiMetrics = metrics.filter((metric) => metric !== 'cnq');
 	const emptyCounts = { comply: 0, not_comply: 0, unassessable: 0 };
 	const counts = ['comply', 'not_comply'] as const;
 	const resultNames = { comply: 'Comply', not_comply: 'Not Comply', unassessable: 'Belum dapat dinilai' };
@@ -40,6 +41,7 @@
 	let loading = $state(true);
 	let error = $state('');
 	let geographyError = $state('');
+	let geographyLoading = $state(true);
 	let dialog: HTMLDialogElement;
 	let selection = $state<Selection | null>(null);
 	let items = $state<Ticket[]>([]);
@@ -56,11 +58,14 @@
 	}
 
 	async function loadGeography() {
+		geographyLoading = true;
 		geographyError = '';
 		try {
 			geography = (await pengawalanRequest<{ rows: Geography[] }>(`${endpoint}/organization`)).rows;
 		} catch (err) {
 			geographyError = (err as Error).message;
+		} finally {
+			geographyLoading = false;
 		}
 	}
 
@@ -168,17 +173,34 @@
 	</div>
 {/snippet}
 
-<section class="pg-stack" aria-labelledby="mttr-heading">
+<section class="pg-stack cnop-report" aria-labelledby="mttr-heading">
 	<div class="pg-head">
 		<div><h1 id="mttr-heading">MTTR CNOP</h1><p class="pg-muted">Kepatuhan waktu pemulihan tiket TSEL berdasarkan bulan laporan (WIB).</p></div>
 	</div>
 	<form class="pg-panel filters" onsubmit={(event) => { event.preventDefault(); void load(); }}>
-		<label>Bulan laporan <input type="month" bind:value={month} max={currentMonth} required /></label>
-		<GeographyMultiSelect label="Region" options={regionOptions} selected={regions} onChange={changeRegions} />
-		<GeographyMultiSelect label="Branch" options={branchOptions} selected={branches} onChange={(ids) => branches = ids} />
-		<label>Tampilkan per <select bind:value={level}><option value="area">Area</option><option value="region">Region</option><option value="branch">Branch</option></select></label>
-		<button class="pg-button pg-primary" disabled={loading}>Terapkan</button>
-		{#if geographyError}<p class="pg-error" role="alert">{geographyError} <button type="button" class="pg-button" onclick={loadGeography}>Muat ulang wilayah</button></p>{/if}
+		<div class="report-settings">
+			<label>Bulan laporan <input type="month" lang="id" bind:value={month} max={currentMonth} required /></label>
+			<label>Tampilkan per <select bind:value={level}><option value="area">Area</option><option value="region">Region</option><option value="branch">Branch</option></select></label>
+		</div>
+		<fieldset class="territory-filter" aria-label="Wilayah laporan">
+			{#if geographyLoading}
+				<p class="pg-muted" role="status">Memuat pilihan wilayah…</p>
+			{:else if geographyError}
+				<p class="pg-error" role="alert">{geographyError}</p>
+				<button type="button" class="pg-button" onclick={loadGeography}>Muat ulang wilayah</button>
+			{:else}
+				<div class="territory-options">
+					<GeographyMultiSelect label="Region" group="cnop-territory" compact options={regionOptions} selected={regions} onChange={changeRegions} />
+					<GeographyMultiSelect label="Branch" group="cnop-territory" compact options={branchOptions} selected={branches} onChange={(ids) => branches = ids} />
+				</div>
+			{/if}
+		</fieldset>
+		<div class="filter-actions">
+			{#if regions.length || branches.length}
+				<button type="button" class="pg-button" onclick={() => { regions = []; branches = []; }}>Reset wilayah</button>
+			{/if}
+			<button type="submit" class="pg-button pg-primary" disabled={loading}>Terapkan filter</button>
+		</div>
 	</form>
 	{#if loading}<p role="status">Memuat MTTR CNOP…</p>{/if}
 	{#if error}<p class="pg-error" role="alert">{error} <button class="pg-button" onclick={load}>Coba lagi</button></p>{/if}
@@ -189,20 +211,38 @@
 				<p class="pg-muted">Dihitung {date.format(new Date(report.generatedAt))} WIB</p>
 			</div>
 			{#if report.rows.length}
-				<label class="mobile-picker">Kelas MTTR <select bind:value={mobileMetric}>{#each metrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
-				{@render metricTable(metrics, report.rows, applied.level)}
-				<p class="pg-muted">Real ditampilkan sebagai 100% jika belum ada tiket yang dapat dinilai.</p>
-				<details><summary>Cara baca dan target Ach</summary>
-					<p>Real = Comply ÷ jumlah tiket yang dinilai. Ach = Real ÷ target × 100.</p>
-					<ul>{#each metrics as metric}
-						{@const target = mttrCnopRates(0, 0, applied.level, metric).target}
-						<li>{mttrCnopMetrics[metric].label} · batas {mttrCnopMetrics[metric].hours} jam · {target === null ? 'Target Ach belum ditetapkan' : `target ${target}%`}</li>
-					{/each}</ul>
-				</details>
+				<label class="mobile-picker">Kelas MTTR <select bind:value={mobileMetric}>{#each kpiMetrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
+				{@render metricTable(kpiMetrics, report.rows, applied.level)}
+				<div class="calculation-guide">
+					<section class="formula-section" aria-labelledby="cnop-formula-heading">
+						<dl class="formulas">
+							<div>
+								<dt>Real (%)</dt>
+								<dd><p class="equation">Comply ÷ (Comply + Not Comply) × 100</p>
+									<p class="pg-muted">Real tampil 100% jika belum ada tiket yang dapat dinilai.</p></dd>
+							</div>
+							<div>
+								<dt>Ach (%)</dt>
+								<dd><p class="equation">Real (%) ÷ Target (%) × 100</p>
+									<p class="pg-muted">Ach melebihi 100% jika Real melampaui target.</p></dd>
+							</div>
+						</dl>
+					</section>
+					<section class="target-section" aria-labelledby="cnop-target-heading">
+						<h3 id="cnop-target-heading">Batas MTTR dan target Ach</h3>
+						<table class="targets" aria-labelledby="cnop-target-heading">
+							<thead><tr><th scope="col">Kelas MTTR</th><th scope="col">Batas waktu</th><th scope="col">Target Ach</th></tr></thead>
+							<tbody>{#each kpiMetrics as metric (metric)}
+								{@const target = mttrCnopRates(0, 0, applied.level, metric).target}
+								<tr><th scope="row">{mttrCnopMetrics[metric].label}</th><td>{mttrCnopMetrics[metric].hours} jam</td><td>{target === null ? 'Belum ditetapkan' : `${target}%`}</td></tr>
+							{/each}</tbody>
+						</table>
+					</section>
+				</div>
 				<section aria-labelledby="cnop-unassessed">
 					<h2 id="cnop-unassessed">Belum dapat dinilai</h2>
 					{#if unassessedRows.length}
-						<p class="pg-muted">Untuk tiket yang sudah memiliki kelas MTTR, Resolved Date harus terisi dan berada antara Reported Date dan waktu laporan.</p>
+						<p class="pg-muted">Untuk tiket yang belum terpetakan jenis tiketnya dan resolved date masih kosong.</p>
 						<table class="exceptions" aria-labelledby="cnop-unassessed">
 							<thead>
 								<tr>
@@ -267,8 +307,45 @@
 </dialog>
 
 <style>
-	.filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 12px; }
+	.cnop-report { container: cnop-layout / inline-size; }
+	.filters {
+		--filter-control-height: 36px;
+		--filter-label-line: 16px;
+		--filter-label-gap: 4px;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+		align-items: start;
+		gap: 8px;
+		padding: 10px;
+	}
+	.report-settings, .territory-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; }
+	.report-settings label { gap: var(--filter-label-gap); font-size: .8rem; line-height: var(--filter-label-line); }
+	.report-settings :is(input, select) { height: var(--filter-control-height); padding: 3px 6px; }
+	.territory-filter { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+	.filter-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+	.filter-actions .pg-button { min-height: var(--filter-control-height); padding: 4px 8px; font-size: .8rem; }
+	@container cnop-layout (width >= 760px) {
+		.filter-actions { margin-block-start: calc(var(--filter-label-line) + var(--filter-label-gap)); }
+	}
 	.kpi-panel { container: cnop-kpi / inline-size; min-width: 0; padding-inline: clamp(8px, 1vw, 12px); }
+	.calculation-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 8px; }
+	.calculation-guide section { min-width: 0; padding: 12px; }
+	.calculation-guide h3 { margin: 0 0 10px; font-size: .95rem; }
+	.formulas { display: grid; gap: 12px; margin: 0; }
+	.formulas dt { margin-bottom: 4px; font-weight: 650; }
+	.formulas dd { display: grid; gap: 4px; margin: 0; }
+	.equation { font-size: .875rem; font-variant-numeric: tabular-nums; }
+	.target-section { border-inline-start: 1px solid var(--line); }
+	.targets { width: 100%; font-size: .8rem; }
+	.targets :is(th, td) { padding: 5px 8px; font-variant-numeric: tabular-nums; }
+	.targets thead { background: var(--raised); }
+	.targets tbody th { font-weight: 550; }
+	.targets tr :not(:first-child) { text-align: center; }
+	.targets tbody tr:last-child > * { border-block-end: 0; }
+	@container cnop-kpi (width < 640px) {
+		.calculation-guide { grid-template-columns: minmax(0, 1fr); }
+		.target-section { border-inline-start: 0; border-block-start: 1px solid var(--line); }
+	}
 	.summary {
 		--unit-width: 128px;
 		border: 1px solid var(--line);
@@ -302,7 +379,6 @@
 	.summary [data-metric="major"] { --metric-color: #bb6537; }
 	.summary [data-metric="critical"] { --metric-color: #b54862; }
 	.summary [data-metric="premium"] { --metric-color: #5a6aba; }
-	.summary [data-metric="cnq"] { --metric-color: #397a95; }
 	.summary [data-metric] {
 		--metric-tint: 8%;
 		background: color-mix(in srgb, var(--metric-color) var(--metric-tint), var(--surface));
@@ -349,6 +425,7 @@
 		.summary .metric-column { width: calc((100% - var(--unit-width)) / 4); }
 		.hidden-mobile { display: none; }
 	}
-	@media (max-width: 850px) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-	@media (max-width: 460px) { .filters { grid-template-columns: minmax(0, 1fr); } }
+	@container cnop-layout (width < 760px) {
+		.filters { grid-template-columns: minmax(0, 1fr); }
+	}
 </style>
