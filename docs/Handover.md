@@ -8013,3 +8013,5 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 ## 2026-12-29 — Istilah TTR pada Pengawalan
 
 - Judul, tab, label kelas, indikator CNOP, nama capture, dan label Akses Halaman memakai TTR. URL, API, ID halaman, dan rumus memakai kontrak existing agar tautan dan izin tetap kompatibel.
+
+- Pemilih satu kelas TTR CNOP mengikuti ambang ponsel 760 px yang sama dengan AppShell. Di desktop kelima kelas tampil, dengan scroll terbatas pada tabel bila panel lebih sempit dari 1.040 px. Uji Chrome dengan peran simulasi Officer, Team Leader, Senior Leader, dan Superadmin memverifikasi layout yang sama pada viewport 500, 1.280, 1.366, dan 1.536 px, dengan panduan tampil khusus Superadmin. Typecheck web dan `git diff --check` lulus.

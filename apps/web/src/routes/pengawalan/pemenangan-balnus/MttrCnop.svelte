@@ -358,11 +358,14 @@
 	}
 	.summary {
 		--unit-width: 128px;
+		min-width: 0;
+		overflow-x: auto;
 		border: 1px solid var(--line);
 		border-radius: 8px;
 	}
 	.summary table {
 		width: 100%;
+		min-width: 1040px;
 		table-layout: fixed;
 		font-size: 12px;
 		line-height: 1.3;
@@ -411,7 +414,7 @@
 	.summary td.below-target { background: color-mix(in srgb, var(--danger-text) 15%, var(--surface)); color: var(--danger-text); }
 	.summary .forecast { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); }
 	.summary .below-target .forecast { color: inherit; }
- 	.summary .rate span { white-space: nowrap; }
+	.summary .rate span { white-space: nowrap; }
 	.summary .count { max-width: 100%; padding: 2px 0; overflow-wrap: anywhere; }
 	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
 	.mobile-picker { display: none; }
@@ -424,7 +427,7 @@
 	.exception-classes .count { text-align: left; max-width: 100%; }
 	dialog { margin: auto; width: min(1040px, calc(100% - 28px)); max-height: 85dvh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); }
 	dialog::backdrop { background: rgb(0 0 0 / .48); }
-	@container cnop-kpi (1212px <= width < 1320px) {
+	@container cnop-kpi (width < 1320px) {
 		.summary [data-metric] { padding-inline: 3px; }
 		.summary thead .metric-label { font-size: 10px; }
 		.summary td.rate { padding-inline: 2px; font-size: 9.5px; }
@@ -432,9 +435,10 @@
 	@container cnop-kpi (1320px <= width < 1440px) {
 		.summary td.rate { font-size: 10px; }
 	}
-	@container cnop-kpi (width < 1212px) {
+	@media (max-width: 760px) {
 		.mobile-picker { display: grid; max-width: 18rem; }
 		.summary { --unit-width: min(128px, 32%); }
+		.summary table { min-width: 0; }
 		.summary .metric-column { width: calc((100% - var(--unit-width)) / 4); }
 		.hidden-mobile { display: none; }
 	}
