@@ -7978,3 +7978,14 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Antrean manual menyediakan Lihat batch untuk batch aktif serta hingga 20 batch selesai terbaru milik akun yang sama selama rincian item tersedia. Akses status memakai API detail yang sudah memeriksa kepemilikan. Tabel hasil dapat difilter ke Gagal atau Tidak ditemukan, dan tinjauan penghapusan tetap memakai aturan kelayakan existing.
 - Riwayat membaca metadata batch, tanpa perubahan skema atau masa simpan. `EXPLAIN` pada database disposable memilih indeks expiry dengan filter pemilik dan sort. Dampak produksi belum diukur.
 - Tes integrasi API dengan `dompis_api` pada PostgreSQL disposable lulus (5 asersi). Uji Chrome dengan data simulasi memverifikasi pembukaan dari tab tanpa sesi sebelumnya, hasil aktif, kedua filter, dan akses tinjauan untuk batch selesai. Typecheck web/API dan pemeriksaan diff file batch lulus. Peringatan CSS lama masih muncul.
+
+## 2026-12-29 — Rancangan Pengaturan KPI dan TTR Global
+
+- [Rencana implementasi](superpowers/plans/2026-12-29-pengaturan-kpi-ttr-global.md) memetakan baseline CNOP, B2C, compliance, Max TTR, dan countdown. Nilai MTTR Minor 12 jam di CNOP dan 16 jam di compliance B2B memakai cakupan kebijakan terpisah.
+- Rencana mencakup desain menu Superadmin, versi kebijakan di PostgreSQL, preview dan publikasi yang diaudit, konsistensi ringkasan/rincian, urutan rollout dan kriteria lulus. Validasi tahap ini berdasarkan audit source lokal. Implementasi, migration, pengujian runtime, dan benchmark masih menunggu tahap pelaksanaan.
+
+## 2026-12-29 — TSEL CNQ lintas Customer Segment
+
+- Aturan `tsel-cnq-v2` menetapkan TSEL CNQ dari Service Type SITE dan token CNQ di Summary, termasuk segment kosong. Presedensi PERMINTAAN, Booking, dan Guarantee tetap mengikuti aturan sebelumnya. Penilaian SLA CNQ 6 jam berlaku juga pada DCS dan PL-TSEL di detail, filter SQL, dan proyeksi legacy.
+- `scripts/backfill-tsel-cnq.sql` memasukkan kandidat TSEL generik dan kelas SITE TSEL yang didahului CNQ. Tiket CNQ lama dapat tetap memakai versi sebelumnya sampai observasi diproses ulang. Preview historis perlu diulang dengan skrip terkini sebelum apply. Tidak ada migrasi atau backfill produksi.
+- Lulus 54 tes unit, integrasi Pengawalan dengan role `dompis_api` (51 asersi), preview/apply/replay backfill pada enam tiket sintetis (dua dipetakan, preview ulang nol), dan typecheck web, API, serta worker. Peringatan CSS lama tetap ada.

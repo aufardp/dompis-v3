@@ -1,6 +1,7 @@
 import { parseSourceTimestamp } from './source-timestamp';
 import { resolveB2bTicketTtrThresholdHours } from './ticket-b2b-ttr-compliance';
 import { resolveB2cComplianceThresholdHours } from './ticket-b2c-ttr-compliance';
+import { isTselCnqTicketType } from './tsel-cnq';
 
 export interface TicketDisplayedMaxTtrFacts {
 	readonly reportedDate: unknown;
@@ -51,7 +52,7 @@ function addHoursPreservingMicroseconds(utcTimestamp: string, hours: number): st
 
 function resolveComplianceThresholdHours(facts: TicketDisplayedMaxTtrFacts): number | null {
 	const customerSegment = typeof facts.customerSegment === 'string' ? facts.customerSegment.trim().toUpperCase() : '';
-	if (customerSegment === 'DCS' || customerSegment === 'PL-TSEL') {
+	if ((customerSegment === 'DCS' || customerSegment === 'PL-TSEL') && !isTselCnqTicketType(facts.ticketTypeTwo)) {
 		return resolveB2cComplianceThresholdHours(facts.customerType);
 	}
 	return resolveB2bTicketTtrThresholdHours(facts.ticketTypeOne, facts.ticketTypeTwo, facts.ticketIdGamas);

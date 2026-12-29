@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test';
 import { projectTicketTtrCompliance } from './ticket-ttr-compliance-projection';
 
+test('applies the CNQ threshold to legacy projections with a B2C customer segment', () => {
+	expect(projectTicketTtrCompliance({
+		status: 'CLOSED', customerSegment: 'DCS', customerType: 'HVC_GOLD',
+		ticketTypeOne: 'TSEL', ticketTypeTwo: 'TSEL CNQ', ticketIdGamas: null,
+		reportedDate: '2026-12-01T00:00:00+07:00', resolveDate: '2026-12-01T06:00:01+07:00'
+	})).toEqual({ slaSeconds: 21600, deadlineAt: '2026-11-30T23:00:00.000000Z', status: 'not_comply' });
+});
+
 test('projects closed B2C Diamond compliance deadline from the reported WIB instant', () => {
 	const projection = projectTicketTtrCompliance({
 		status: 'CLOSED', customerSegment: 'DCS', customerType: 'Diamond',

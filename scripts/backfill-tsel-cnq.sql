@@ -39,7 +39,7 @@ SELECT (:'until_date'::date - :'from_date'::date) BETWEEN 1 AND 31 AS valid_rang
   \endif
 \endif
 
--- Kriteria klasifikasi mengikuti fallback historis yang dibatasi pada tipe generik TSEL.
+-- CNQ pada SITE mendahului jenis TSEL generik, penanda kelas lain, dan fallback prioritas.
 CREATE TEMP TABLE cnq_backfill_candidates ON COMMIT DROP AS
 SELECT t.id, t.version, t.jenis_tiket_2, t.rule_version, b.name AS branch,
        coalesce(t.resolved_at >= t.reported_at AND t.resolved_at <= transaction_timestamp(), false) AS resolusi_valid
@@ -50,10 +50,11 @@ JOIN public.branches b ON b.id = sa.branch_id
 WHERE t.reported_at >= (:'from_date'::date::timestamp AT TIME ZONE 'Asia/Jakarta')
   AND t.reported_at < (:'until_date'::date::timestamp AT TIME ZONE 'Asia/Jakarta')
   AND t.reported_at <= transaction_timestamp()
-  AND upper(btrim(t.customer_segment)) = 'INFRANEXIA'
   AND upper(btrim(t.service_type)) = 'SITE'
   AND upper(btrim(t.jenis_tiket_1)) = 'TSEL'
-  AND upper(btrim(t.jenis_tiket_2)) = 'TSEL'
+  AND upper(btrim(t.jenis_tiket_2)) IN (
+      'TSEL', 'TSEL LOW', 'TSEL MINOR', 'TSEL MAJOR', 'TSEL CRITICAL', 'TSEL PREMIUM SITE'
+  )
   AND upper(coalesce(t.summary, '')) ~ '(^|[^A-Z0-9])CNQ($|[^A-Z0-9])'
   AND strpos(upper(coalesce(t.symptom, '')), 'C_KONTEN') = 0
   AND upper(coalesce(t.symptom, '')) !~ '(^|[^A-Z0-9_])NON[[:space:]_-]*TECHNICAL($|[^A-Z0-9_])'
@@ -82,10 +83,9 @@ ORDER BY kandidat DESC, branch;
         UPDATE public.tickets t
         SET jenis_tiket_2 = 'TSEL CNQ',
             kpi_seg = 'b2b',
-            rule_version = CASE
-                WHEN 'tsel-cnq-v1' = ANY(string_to_array(t.rule_version, '+')) THEN t.rule_version
-                ELSE t.rule_version || '+tsel-cnq-v1'
-            END,
+            rule_version = concat_ws('+', nullif(array_to_string(
+                array_remove(array_remove(array_remove(string_to_array(t.rule_version, '+'),
+                    'tsel-top-priority-v1'), 'tsel-cnq-v1'), 'tsel-cnq-v2'), '+'), ''), 'tsel-cnq-v2'),
             version = t.version + 1,
             updated_at = transaction_timestamp()
         FROM cnq_backfill_candidates c

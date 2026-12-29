@@ -94,7 +94,7 @@ export function classifyTicketTypeCandidate(
 
 	if (normalizedSymptom.includes('C_KONTEN') || /\bNON[\s_-]*TECHNICAL\b/.test(normalizedSymptom)) return createTicketTypeOverrideCandidate('PERMINTAAN');
 	if (normalizedServiceType === 'SITE') {
-		if (normalizedCustomerSegment === 'INFRANEXIA' && /(?:^|[^A-Z0-9])CNQ(?:$|[^A-Z0-9])/.test(normalizedSummary)) {
+		if (/(?:^|[^A-Z0-9])CNQ(?:$|[^A-Z0-9])/.test(normalizedSummary)) {
 			return createTicketTypeOverrideCandidate('TSEL', TSEL_CNQ_TYPE);
 		}
 		const summaryType = tselSeverityMarkers.find(([marker]) => containsFlexibleTicketTypeMarker(normalizedSummary, marker))?.[1];

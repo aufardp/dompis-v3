@@ -104,11 +104,14 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 				VALUES (${incident + '-' + key},${zone},${resolved ? 'CLOSED' : 'BACKEND'},${resolved ? 'closed' : 'open'},
 					'legacy',now(),'unknown','b2b','synthetic','TSEL',${kind},'SITE',${reported}::timestamptz,${resolved}::timestamptz)`;
 		}
-		await fixture`UPDATE public.tickets SET customer_segment = 'INFRANEXIA'
+		await fixture`UPDATE public.tickets SET customer_segment = 'PL-TSEL', customer_type = 'HVC_GOLD'
 			WHERE incident IN (${incident + '-CNQ-OK'}, ${incident + '-CNQ-LATE'})`;
 		const compliance = await database.select({ incident: schema.tickets.incident, result: ticketComplianceLabelSql() })
 			.from(schema.tickets).where(eq(schema.tickets.incident, incident + '-CNQ-OK'));
 		expect(compliance).toMatchObject([{ result: 'comply_ttr' }]);
+		const lateCompliance = await database.select({ result: ticketComplianceLabelSql() })
+			.from(schema.tickets).where(eq(schema.tickets.incident, incident + '-CNQ-LATE'));
+		expect(lateCompliance).toEqual([{ result: 'not_comply' }]);
 		expect((await request(mttr + '?' + mttrQuery, 'GET', undefined, '')).status).toBe(401);
 		const mttrResponse = await request(mttr + '?' + mttrQuery, 'GET', undefined, viewerToken);
 		expect(mttrResponse.status).toBe(200);

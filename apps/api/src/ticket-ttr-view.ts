@@ -3,6 +3,7 @@ import {
 	evaluateB2bTicketTtrCompliance,
 	evaluateB2cTicketTtrCompliance,
 	evaluateManjaTicketTtrCompliance,
+	isTselCnqTicketType,
 	parseSourceTimestamp,
 	resolveTicketDisplayedMaxTtrDeadline,
 	resolveTicketComplianceLabel,
@@ -74,7 +75,8 @@ export function calculateTicketTtrView(
 	const closed = (facts.lifecycle ?? classifyTicketLifecycle(facts.status)) === 'closed';
 
 	const normalizedCustomerSegment = facts.customerSegment?.trim().toUpperCase();
-	const isB2cSegment = normalizedCustomerSegment === 'DCS' || normalizedCustomerSegment === 'PL-TSEL';
+	const isB2cSegment = (normalizedCustomerSegment === 'DCS' || normalizedCustomerSegment === 'PL-TSEL') &&
+		!isTselCnqTicketType(facts.ticketTypeTwo);
 	const complianceFacts = {
 		status: facts.status,
 		reportedDate: facts.reportedDateUtc,

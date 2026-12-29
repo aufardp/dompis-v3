@@ -1,6 +1,7 @@
 import { evaluateB2bTicketTtrCompliance, resolveB2bTicketTtrThresholdHours } from './ticket-b2b-ttr-compliance';
 import { evaluateB2cTicketTtrCompliance, resolveB2cComplianceThresholdHours } from './ticket-b2c-ttr-compliance';
 import { parseSourceTimestamp } from './source-timestamp';
+import { isTselCnqTicketType } from './tsel-cnq';
 
 export interface TicketTtrComplianceProjectionFacts {
 	readonly status: string | null;
@@ -47,7 +48,8 @@ export function projectTicketTtrCompliance(
 	facts: TicketTtrComplianceProjectionFacts
 ): TicketTtrComplianceProjection {
 	const normalizedCustomerSegment = facts.customerSegment?.trim().toUpperCase() ?? '';
-	const isBusinessToConsumerSegment = normalizedCustomerSegment === 'DCS' || normalizedCustomerSegment === 'PL-TSEL';
+	const isBusinessToConsumerSegment = (normalizedCustomerSegment === 'DCS' || normalizedCustomerSegment === 'PL-TSEL') &&
+		!isTselCnqTicketType(facts.ticketTypeTwo);
 	const thresholdHours = isBusinessToConsumerSegment
 		? resolveB2cComplianceThresholdHours(facts.customerType)
 		: resolveB2bTicketTtrThresholdHours(facts.ticketTypeOne, facts.ticketTypeTwo, facts.ticketIdGamas);

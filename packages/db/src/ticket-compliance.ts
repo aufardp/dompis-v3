@@ -3,6 +3,7 @@ import { b2cComplianceThresholds } from '../../contracts/src/ticket-b2c-ttr-comp
 import { datinFamilyTicketTypes, neutralTicketTypes, ticketTypeThresholds } from '../../contracts/src/ticket-b2b-ttr-compliance';
 import { CLOSED_TICKET_STATUSES } from '../../contracts/src/ticket-lifecycle';
 import type { TicketComplianceLabel } from '../../contracts/src/ticket-compliance-label';
+import { TSEL_CNQ_TYPE } from '../../contracts/src/tsel-cnq';
 import { tickets } from './schema';
 
 const list = (values: Iterable<string>) => sql.join([...values].map((value) => sql`${value}`), sql`, `);
@@ -10,7 +11,8 @@ const trim = (value: SQL) => sql`regexp_replace(coalesce(${value}, ''), '^[[:spa
 const normalize = (value: SQL, separator: string) => sql`regexp_replace(upper(${trim(value)}), ${separator === ' ' ? '[[:space:]_-]+' : '[[:space:]-]+'}, ${separator}, 'g')`;
 const fromMap = (value: SQL, items: Iterable<readonly [string, number]>) => sql`CASE ${value} ${sql.join([...items].map(([key, hours]) => sql`WHEN ${key} THEN ${hours}::numeric`), sql` `)} END`;
 
-export const isB2cCompliance = sql`upper(${trim(sql`${tickets.customerSegment}`)}) IN ('DCS','PL-TSEL')`;
+export const isB2cCompliance = sql`(upper(${trim(sql`${tickets.customerSegment}`)}) IN ('DCS','PL-TSEL')
+	AND ${normalize(sql`${tickets.jenisTiket2}`, ' ')} <> ${TSEL_CNQ_TYPE})`;
 export const manjaApplies = sql`upper(${trim(sql`${tickets.flaggingManja}`)}) = 'P1'`;
 export const b2cComplianceHours = fromMap(normalize(sql`${tickets.customerType}`, '_'), Object.entries(b2cComplianceThresholds));
 const closed = sql`${tickets.status} IN (${list(CLOSED_TICKET_STATUSES)})`;
