@@ -6,7 +6,7 @@
 
 	type BatchItem = { incident: string; status: 'queued' | 'processing' | 'succeeded' | 'not_found' | 'failed' | 'expired' | 'cancelled'; attempts: number; lookupEndpoint: 'nossa' | 'nossa_closed' | null; sourceEndpoint: string | null; outcome: string | null; errorCode: string | null; startedAt: string | null; finishedAt: string | null };
 	type Batch = { id: string; requestId: string; status: string; totalItems: number; completedItems: number; succeededItems: number; notFoundItems: number; failedItems: number; expiredItems: number; cancelledItems: number; createdAt: string; startedAt: string | null; finishedAt: string | null; expiresAt: string; cancelRequestedAt: string | null; duplicateCount: number; items: BatchItem[] };
-	type ActiveBatch = { id: string; requestId: string; status: string; totalItems: number; completedItems: number; createdAt: string };
+	type BatchSummary = { id: string; requestId: string; status: string; totalItems: number; completedItems: number; createdAt: string };
 	type QueueSummary = { activeBatches: number; totalItems: number; completedItems: number; queuedItems: number; processingItems: number };
 	type ApiError = { error?: string; invalid?: string[]; invalidCount?: number };
 	type Session = { userId: string; globalScope: boolean; permissions: string[] };
@@ -17,11 +17,16 @@
 	let parsed = $derived<NossaIncidentBatchInputResult>(parseNossaIncidentBatchInput(input));
 	let batch = $state<Batch | null>(null);
 	let purgeEnabled = $state(false);
-	let activeBatches = $state<ActiveBatch[]>([]);
+	let activeBatches = $state<BatchSummary[]>([]);
+	let recentBatches = $state<BatchSummary[]>([]);
+	let resultFilter = $state<'all' | 'failed' | 'not_found'>('all');
+	let visibleItems = $derived(batch?.items.filter((item) => resultFilter === 'all' || item.status === resultFilter) ?? []);
 	let queueSummary = $state<QueueSummary | null>(null);
 	let requestId = $state('');
 	let submitting = $state(false);
 	let loading = $state(true);
+	let loadingBatch = $state(false);
+	let loadingQueue = $state(false);
 	let allowed = $state(false);
 	let notice = $state('');
 	let noticeError = $state(false);
@@ -104,6 +109,7 @@
 				body: JSON.stringify({ requestId: id, incidents: ids })
 			});
 			batch = response.batch;
+			resultFilter = 'all';
 			notice = response.replayed ? 'Permintaan yang sama ditemukan; status batch dipulihkan.' : 'Permintaan masuk antrean.';
 			noticeError = false;
 		} catch (cause) {
@@ -123,28 +129,45 @@
 		if (parsed.ok && requestId) await submit(parsed.incidents, requestId);
 	}
 
-	async function loadBatch(showNotice = true): Promise<void> {
-		const requested = requestId;
-		if (!requested) return;
+	async function loadBatch(showNotice = true, openRequestId?: string): Promise<void> {
+		const previous = requestId;
+		const requested = openRequestId ?? previous;
+		if (!requested || loadingBatch) return;
+		loadingBatch = true;
 		try {
 			const response = await requestJson<{ batch: Batch; purgeEnabled?: boolean }>(`/api/admin/nossa/incident-batches/${encodeURIComponent(requested)}`);
-			if (requested !== requestId) return;
+			if (previous !== requestId) return;
+			if (openRequestId) {
+				rememberRequest(requested, []);
+				resultFilter = 'all';
+			}
 			batch = response.batch;
 			purgeEnabled = response.purgeEnabled === true;
-			if (showNotice) { notice = 'Status batch diperbarui.'; noticeError = false; }
+			if (openRequestId) {
+				notice = '';
+				await tick();
+				document.getElementById('incident-batch-results')?.focus();
+			} else if (showNotice) { notice = 'Status batch diperbarui.'; noticeError = false; }
 		} catch (cause) {
+			if (previous !== requestId) return;
+			if (openRequestId && cause instanceof Error && cause.message === 'incident_batch_not_found') {
+				notice = 'Batch ini sudah tidak tersedia.'; noticeError = true; return;
+			}
 			if (showNotice) { notice = cause instanceof Error && cause.message === 'incident_batch_not_found' ? 'Batch belum ditemukan. Anda dapat melanjutkan pengiriman dengan ID permintaan yang sama.' : 'Status batch belum dapat dimuat.'; noticeError = true; }
-		}
+		} finally { loadingBatch = false; }
 	}
 
 	async function loadQueueSummary(showNotice = true): Promise<void> {
+		if (loadingQueue) return;
+		loadingQueue = true;
 		try {
-			const response = await requestJson<{ summary: QueueSummary; activeBatches: ActiveBatch[] }>('/api/admin/nossa/incident-batches/queue-summary');
+			const response = await requestJson<{ summary: QueueSummary; activeBatches: BatchSummary[]; recentBatches?: BatchSummary[] }>('/api/admin/nossa/incident-batches/queue-summary');
 			queueSummary = response.summary;
 			activeBatches = response.activeBatches;
+			recentBatches = response.recentBatches ?? [];
 		} catch {
 			if (showNotice) { notice = 'Progres antrean belum dapat dimuat.'; noticeError = true; }
-		}
+		} finally { loadingQueue = false; }
 	}
 
 	async function cancelBatch(targetRequestId: string): Promise<void> {
@@ -239,7 +262,7 @@
 
 <main class="ingestion-page">
 	<header class="page-heading"><div><p class="eyebrow">ADMINISTRASI · NOSSA</p><h1>Tarik incident NOSSA</h1><p>Masukkan daftar incident untuk diperiksa ulang melalui antrean worker.</p></div>
-		{#if activeTab === 'manual'}<button type="button" class="secondary" onclick={() => void loadBatch()} disabled={!requestId || submitting}>Muat status</button>{/if}
+		{#if activeTab === 'manual'}<button type="button" class="secondary" onclick={() => { void loadQueueSummary(); void loadBatch(); }} disabled={!allowed || loadingQueue || loadingBatch || submitting}>Muat status</button>{/if}
 	</header>
 	{#if loading}<section class="panel" aria-live="polite">Memeriksa akses…</section>
 	{:else if !allowed}<section class="panel alert" role="alert"><strong>Akses tidak tersedia</strong><p>Halaman ini hanya tersedia untuk superadmin global dengan izin sinkronisasi.</p></section>
@@ -263,11 +286,11 @@
 				{:else}<p class="queue-status">Tidak ada penarikan incident yang sedang berjalan.</p>{/if}
 				{#if activeBatches.length > 0}
 					<h3>Batch aktif Anda</h3>
-					<ul class="active-batches">{#each activeBatches as active (active.requestId)}
-						<li><div><strong>{active.totalItems} incident</strong><span>{statusLabel(active.status)} · {active.completedItems}/{active.totalItems} selesai · dibuat {formatTime(active.createdAt)}</span></div>
-							<button type="button" class="secondary cancel-button" onclick={() => void cancelBatch(active.requestId)} disabled={cancellingRequestId !== '' || active.status === 'cancelling'}>{cancellingRequestId === active.requestId ? 'Mengirim…' : active.status === 'cancelling' ? 'Menghentikan…' : 'Batalkan sisa'}</button>
-						</li>
-					{/each}</ul>
+					{@render batchList(activeBatches, true)}
+				{/if}
+				{#if recentBatches.length > 0}
+					<h3>Batch selesai terbaru</h3>
+					{@render batchList(recentBatches, false)}
 				{/if}
 			{:else}<p class="queue-status">Memuat progres antrean…</p>{/if}
 		</section>
@@ -283,13 +306,13 @@
 			</div>
 			<div class="actions">
 				<button type="button" class="primary" onclick={() => void submitCurrent()} disabled={!parsed.ok || submitting}>{submitting ? 'Mengirim…' : 'Tarik incident'}</button>
-					{#if requestId && (!batch || !isTerminal(batch.status))}<button type="button" class="secondary" onclick={() => void resumeRequest()} disabled={!parsed.ok || submitting}>Lanjutkan pengiriman</button>{/if}
+				{#if requestId && !batch && parsed.ok}<button type="button" class="secondary" onclick={() => void resumeRequest()} disabled={submitting}>Lanjutkan pengiriman</button>{/if}
 				<button type="button" class="secondary" onclick={startNew} disabled={submitting}>Daftar baru</button>
 			</div>
 		</section>
 		{#if batch}
 			<section class="panel results">
-				<div class="result-heading"><div><h2>Hasil batch</h2><p>Dibuat {formatTime(batch.createdAt)} · kedaluwarsa {formatTime(batch.expiresAt)}</p></div><span class="state">{statusLabel(batch.status)}</span></div>
+				<div class="result-heading"><div><h2 id="incident-batch-results" tabindex="-1">Hasil batch</h2><p>Dibuat {formatTime(batch.createdAt)} · kedaluwarsa {formatTime(batch.expiresAt)}</p></div><span class="state">{statusLabel(batch.status)}</span></div>
 				<div class="summary" aria-label="Ringkasan hasil">
 					<div><strong>{batch.completedItems}/{batch.totalItems}</strong><span>Selesai</span></div>
 					<div><strong>{batch.succeededItems}</strong><span>Berhasil</span></div>
@@ -299,9 +322,18 @@
 					<div><strong>{batch.cancelledItems}</strong><span>Dibatalkan</span></div>
 				</div>
 				<p class="hint">Polling rutin didahulukan. Incident yang belum ditemukan di NOSSA Open diteruskan ke NOSSA Closed. Jika request timeout, retry melanjutkan dari endpoint yang belum terkonfirmasi. Timeout tidak dihitung sebagai “tidak ditemukan”. Incident yang sedang dalam request saat pembatalan mungkin tetap selesai.</p>
-				{#if batch.failedItems > 0}<button type="button" class="secondary" onclick={() => void retryFailed()} disabled={submitting}>Coba ulang yang gagal ({batch.failedItems})</button>{/if}
+				<div class="result-controls">
+					<label for="incident-result-filter">Tampilkan hasil</label>
+					<select id="incident-result-filter" bind:value={resultFilter}>
+						<option value="all">Semua</option>
+						<option value="failed">Gagal ({batch.failedItems})</option>
+						<option value="not_found">Tidak ditemukan ({batch.notFoundItems})</option>
+					</select>
+					{#if batch.failedItems > 0}<button type="button" class="secondary" onclick={() => void retryFailed()} disabled={submitting}>Coba ulang yang gagal ({batch.failedItems})</button>{/if}
+				</div>
 				<div class="table-wrap"><table><thead><tr><th>Incident</th><th>Status</th><th>Tahap pemeriksaan</th><th>Sumber</th><th>Hasil</th><th>Percobaan</th></tr></thead>
-					<tbody>{#each batch.items as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{lookupStage(item)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{resultLabel(item)}</td><td>{item.attempts}</td></tr>{/each}</tbody>
+					<tbody>{#each visibleItems as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{lookupStage(item)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{resultLabel(item)}</td><td>{item.attempts}</td></tr>
+					{:else}<tr><td colspan="6">Tidak ada incident untuk hasil yang dipilih.</td></tr>{/each}</tbody>
 				</table></div>
 				{#if purgeEnabled && batch.notFoundItems > 0 && batch.finishedAt && !batch.cancelRequestedAt}
 					{#key batch.requestId}
@@ -313,6 +345,21 @@
 		{/if}
 	{/if}
 </main>
+
+{#snippet batchList(batches: readonly BatchSummary[], canCancel: boolean)}
+	<ul class="batch-list" class:recent-list={!canCancel}>
+		{#each batches as item (item.requestId)}
+			<li><div class="batch-info"><strong>{item.totalItems} incident</strong><span>{statusLabel(item.status)} · {item.completedItems}/{item.totalItems} selesai · dibuat {formatTime(item.createdAt)}</span></div>
+				<div class="batch-actions">
+					<button type="button" class="secondary" onclick={() => void loadBatch(true, item.requestId)} disabled={loadingBatch || submitting}>Lihat batch</button>
+					{#if canCancel}
+						<button type="button" class="secondary" onclick={() => void cancelBatch(item.requestId)} disabled={cancellingRequestId !== '' || item.status === 'cancelling'}>{cancellingRequestId === item.requestId ? 'Mengirim…' : item.status === 'cancelling' ? 'Menghentikan…' : 'Batalkan sisa'}</button>
+					{/if}
+				</div>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
 
 <style>
 	.ingestion-page { width: min(1180px, calc(100% - 48px)); margin: 0 auto; padding: 42px 0 64px; color: var(--text); }
@@ -338,11 +385,19 @@
 	.primary { border: 1px solid var(--primary-deep); color: #fff; background: var(--primary); }.secondary { border: 1px solid var(--line); color: var(--text); background: var(--surface); }
 	.notice { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; color: var(--status-open); background: var(--surface); font-size: 13px; }.alert,.alert-text { color: var(--danger-text); }.alert p { margin-bottom: 0; }
 	.queue-panel h2 { margin-bottom: 5px; }.queue-panel .hint { margin-bottom: 0; }.queue-status { margin: 14px 0 0; color: var(--text); font-size: 13px; line-height: 1.55; }.queue-status strong { font-variant-numeric: tabular-nums; }
-	.queue-panel h3 { margin: 18px 0 8px; font-size: 13px; }.active-batches { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }.active-batches li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }.active-batches li > div { display: grid; gap: 3px; min-width: 0; }.active-batches strong { font-size: 12px; }.active-batches span { color: var(--muted); font-size: 11px; }.cancel-button { flex: 0 0 auto; }
+	.queue-panel h3 { margin: 18px 0 8px; font-size: 13px; }
+	.batch-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+	.recent-list { max-height: 16rem; overflow-y: auto; }
+	.batch-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+	.batch-info { display: grid; gap: 3px; min-width: 0; font-size: 12px; }
+	.batch-info span { color: var(--muted); font-size: 11px; }
+	.batch-actions, .result-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+	.result-controls label { margin: 0; }
+	.result-controls select { min-height: 39px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
 	.state { padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--line)); border-radius: 99px; color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, var(--surface)); font-size: 12px; font-weight: 700; }
 	.summary { display: grid; grid-template-columns: repeat(6, minmax(90px, 1fr)); gap: 9px; margin: 20px 0 16px; }
 	.summary div { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }.summary strong { font-size: 18px; }.summary span { color: var(--muted); font-size: 11px; }
 	.table-wrap { max-height: 520px; margin-top: 16px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 	table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }th,td { padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }th { position: sticky; top: 0; color: var(--muted); background: var(--surface-soft); font-weight: 650; }tbody tr:last-child td { border-bottom: 0; }
-	@media (max-width: 650px) { .ingestion-page { width: min(100% - 28px, 1180px); padding-top: 26px; }.page-heading { align-items: flex-start; flex-direction: column; }.panel { padding: 17px; }.summary { grid-template-columns: repeat(2, 1fr); }.result-heading { align-items: flex-start; }.table-wrap { max-height: 60vh; }.active-batches li { align-items: flex-start; flex-direction: column; }.cancel-button { width: 100%; } }
+	@media (max-width: 650px) { .ingestion-page { width: min(100% - 28px, 1180px); padding-top: 26px; }.page-heading { align-items: flex-start; flex-direction: column; }.panel { padding: 17px; }.summary { grid-template-columns: repeat(2, 1fr); }.result-heading { align-items: flex-start; }.table-wrap { max-height: 60vh; } }
 </style>

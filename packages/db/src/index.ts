@@ -44,7 +44,7 @@ export {
 	type SyncWorkerHeartbeat
 } from './sync-control';
 export { createSession, findActiveLoginIdentity, revokeSession } from './authentication';
-export { cancelIncidentBatchForCreator, createOrResumeIncidentBatch, getIncidentBatchForCreator, getIncidentQueueSummary, IncidentBatchConflictError, IncidentBatchNotCancellableError, listActiveIncidentBatchesForCreator } from './sync-ingestion-batches';
+export { cancelIncidentBatchForCreator, createOrResumeIncidentBatch, getIncidentBatchForCreator, getIncidentQueueSummary, IncidentBatchConflictError, IncidentBatchNotCancellableError, listActiveIncidentBatchesForCreator, listRecentIncidentBatchesForCreator } from './sync-ingestion-batches';
 export type { IncidentActiveBatchSummary, IncidentBatchItemView, IncidentBatchView, IncidentQueueSummary } from './sync-ingestion-batches';
 export { findTicketDetail, getTicketOverview, countTicketsForFilters, getTicketSyncHealth, listTickets, buildTicketPredicates, type TicketListFilters, type TicketListPosition } from './tickets';
 export { getSemestaTrends, getWorkorderMatrix, getWorkorderHourlyClose, getSemestaFilterValues, listScopedSemestaOrganizationOptions, listSemestaExportRows, listSemestaSourceExportRows, type SemestaOrganizationLevel } from './reports';

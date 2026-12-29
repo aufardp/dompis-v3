@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import { appendAuditEvent } from './audit';
 import * as schema from './schema';
@@ -130,14 +130,22 @@ export interface IncidentQueueSummary {
 	readonly processingItems: number;
 }
 
-export async function listActiveIncidentBatchesForCreator(db: Db, creatorId: string): Promise<readonly IncidentActiveBatchSummary[]> {
-	const batches = await db.select({ id: schema.syncIngestionBatches.id, requestId: schema.syncIngestionBatches.requestId,
-		status: schema.syncIngestionBatches.status, totalItems: schema.syncIngestionBatches.totalItems,
-		completedItems: schema.syncIngestionBatches.completedItems, createdAt: schema.syncIngestionBatches.createdAt })
-		.from(schema.syncIngestionBatches)
-		.where(and(eq(schema.syncIngestionBatches.createdBy, creatorId), inArray(schema.syncIngestionBatches.status, activeBatchStatuses), eq(schema.syncIngestionBatches.csvImport, false)))
-		.orderBy(asc(schema.syncIngestionBatches.createdAt)).limit(50);
-	return batches.map((batch) => ({ ...batch, status: batch.status as BatchStatus }));
+export function listActiveIncidentBatchesForCreator(db: Db, creatorId: string) {
+	const b = schema.syncIngestionBatches;
+	return incidentBatchSummaries(db).where(and(eq(b.createdBy, creatorId), eq(b.csvImport, false), inArray(b.status, activeBatchStatuses)))
+		.orderBy(asc(b.createdAt)).limit(50);
+}
+
+export function listRecentIncidentBatchesForCreator(db: Db, creatorId: string) {
+	const b = schema.syncIngestionBatches;
+	return incidentBatchSummaries(db).where(and(eq(b.createdBy, creatorId), eq(b.csvImport, false), isNotNull(b.finishedAt), isNull(b.itemsPurgedAt)))
+		.orderBy(sql`${b.createdAt} DESC NULLS LAST`).limit(20);
+}
+
+function incidentBatchSummaries(db: Db) {
+	const b = schema.syncIngestionBatches;
+	return db.select({ id: b.id, requestId: b.requestId, status: sql<IncidentActiveBatchSummary['status']>`${b.status}`,
+		totalItems: b.totalItems, completedItems: b.completedItems, createdAt: b.createdAt }).from(b);
 }
 
 /** Queue-level counts expose no incident IDs and include every active batch. */

@@ -3,7 +3,7 @@ import { Elysia, t } from 'elysia';
 import {
 	cancelIncidentBatchForCreator, createOrResumeIncidentBatch, database, getIncidentBatchForCreator,
 	getIncidentQueueSummary, IncidentBatchConflictError, IncidentBatchNotCancellableError,
-	listActiveIncidentBatchesForCreator, schema
+	listActiveIncidentBatchesForCreator, listRecentIncidentBatchesForCreator, schema
 } from '@dompis/db';
 import { parseNossaIncidentBatchInput } from '@dompis/contracts';
 import { validateMutationSecurity } from './auth';
@@ -87,10 +87,11 @@ export function createNossaIncidentBatchRoutes(db: BatchDatabase | undefined, ap
 			}
 			const retryAfter = consumeRouteRateLimit(authorization.userId, 'status', 30, Date.now());
 			if (retryAfter !== null) { set.status = 429; set.headers['retry-after'] = String(retryAfter); return { error: 'rate_limited' }; }
-			const [summary, activeBatches] = await Promise.all([
-				getIncidentQueueSummary(db), listActiveIncidentBatchesForCreator(db, authorization.userId)
+			const [summary, activeBatches, recentBatches] = await Promise.all([
+				getIncidentQueueSummary(db), listActiveIncidentBatchesForCreator(db, authorization.userId),
+				listRecentIncidentBatchesForCreator(db, authorization.userId)
 			]);
-			return { summary, activeBatches };
+			return { summary, activeBatches, recentBatches };
 		}, { requirePermission: 'sync.manage' })
 		.get('/api/admin/nossa/incident-batches/:requestId', async ({ authorization, params, set }) => {
 			set.headers['cache-control'] = 'private, no-store';

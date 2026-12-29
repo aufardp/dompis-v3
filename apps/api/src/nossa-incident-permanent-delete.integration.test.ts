@@ -12,6 +12,56 @@ import { processOneNossaIncidentBatchItem } from '../../worker/src/nossa-inciden
 import { createNossaRunTelemetry } from '../../worker/src/nossa-run-telemetry';
 import { runNossaSyncStream } from '../../worker/src/nossa-sync-run';
 
+test('manual batch history restores active and completed results for the creator only', async () => {
+	const url = getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
+	const owner = new SQL(url, { max: 1 });
+	const runtime = new SQL(url, { max: 1 });
+	const suffix = randomUUID().slice(0, 8);
+	const token = randomBytes(32).toString('base64url');
+	const origin = 'https://localhost';
+	const path = '/api/admin/nossa/incident-batches';
+	try {
+		const [actor, other] = await owner<{ id: string }[]>`INSERT INTO users(username,display_name,password_hash,role_id,global_scope)
+			SELECT usernames.name,'Synthetic','fixture',r.id,true FROM roles r
+			CROSS JOIN (VALUES (${'history-' + suffix}),(${'outside-' + suffix})) usernames(name)
+			WHERE r.code='superadmin' RETURNING id`;
+		if (!actor || !other) throw new Error('synthetic_actors_missing');
+		const [active, completed, removed, csv, outside] = await owner<{ id: string; request_id: string }[]>`
+			INSERT INTO sync_ingestion_batches(created_by,request_id,request_hash,total_items,status,completed_items,
+				failed_items,not_found_items,finished_at,items_purged_at,expires_at,csv_import)
+			SELECT creator,uuidv7(),decode(repeat('00',32),'hex'),2,status,
+				CASE WHEN status='queued' THEN 0 ELSE 2 END,
+				CASE WHEN status='queued' THEN 0 ELSE 1 END,CASE WHEN status='queued' THEN 0 ELSE 1 END,
+				CASE WHEN status='queued' THEN NULL ELSE now() END,
+				CASE WHEN purged THEN now() ELSE NULL END,now()+interval '1 hour',imported
+			FROM (VALUES (${actor.id}::uuid,'queued',false,false),(${actor.id}::uuid,'partial',false,false),
+				(${actor.id}::uuid,'partial',true,false),(${actor.id}::uuid,'partial',false,true),(${other.id}::uuid,'partial',false,false))
+				AS fixtures(creator,status,purged,imported)
+			RETURNING id,request_id`;
+		if (!active || !completed || !removed || !csv || !outside) throw new Error('synthetic_batches_missing');
+		await owner`INSERT INTO sync_ingestion_batch_items(batch_id,incident,position,status,finished_at)
+			VALUES (${completed.id}::uuid,${'HISTORY-FAILED-' + suffix.toUpperCase()},0,'failed',now()),
+			(${completed.id}::uuid,${'HISTORY-MISSING-' + suffix.toUpperCase()},1,'not_found',now())`;
+		await createSession(drizzle({ client: owner, schema }), actor.id, hashSessionToken(token), new Date(Date.now() + 120_000));
+		await runtime`SET ROLE dompis_api`;
+		const app = new Elysia().use(createNossaIncidentBatchRoutes(drizzle({ client: runtime, schema }), origin,
+			{ NOSSA_INCIDENT_PERMANENT_DELETE_ENABLED: 'true' }));
+		const get = (suffix: string) => app.handle(new Request(origin + path + suffix,
+			{ headers: { cookie: `__Host-dompis_session=${token}`, origin } }));
+		const response = await get('/queue-summary');
+		expect(response.status).toBe(200);
+		const lists = await response.json() as { activeBatches: { requestId: string }[]; recentBatches: { requestId: string }[] };
+		expect(lists.activeBatches.map((item) => item.requestId)).toEqual([active.request_id]);
+		expect(lists.recentBatches.map((item) => item.requestId)).toEqual([completed.request_id]);
+		expect(await (await get('/' + completed.request_id)).json()).toMatchObject({ purgeEnabled: true,
+			batch: { items: [{ status: 'failed' }, { status: 'not_found' }] } });
+		expect((await get('/' + outside.request_id)).status).toBe(404);
+	} finally {
+		await owner`DELETE FROM users WHERE username IN (${'history-' + suffix},${'outside-' + suffix})`;
+		await Promise.all([owner.close(), runtime.close()]);
+	}
+});
+
 test('hard deletion accepts exact misses from a long batch until it expires', async () => {
 	const url = getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
 	const owner = new SQL(url, { max: 1 });

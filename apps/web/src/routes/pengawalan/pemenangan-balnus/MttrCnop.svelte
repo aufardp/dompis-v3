@@ -410,7 +410,7 @@
 	.summary td.below-target { background: color-mix(in srgb, var(--danger-text) 15%, var(--surface)); color: var(--danger-text); }
 	.summary .forecast { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); }
 	.summary .below-target .forecast { color: inherit; }
-	.summary .rate span { white-space: nowrap; }
+ 	.summary .rate span { white-space: nowrap; }
 	.summary .count { max-width: 100%; padding: 2px 0; overflow-wrap: anywhere; }
 	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
 	.mobile-picker { display: none; }

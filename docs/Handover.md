@@ -7972,3 +7972,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Prognosa dalam sel Ach menampilkan jumlah minimum tiket Comply tambahan, dengan jumlah Not Comply tetap. Perhitungan menggunakan jumlah tiket sebelum pembulatan dan target tingkat laporan. Empat tes kontrak CNOP, uji Chrome pada panel 360 dan 960 px dengan data simulasi, serta typecheck web lulus. Peringatan CSS lama tetap ada.
 
 - Sel Ach tanpa tiket yang dinilai menampilkan Tercapai jika kelas memiliki target, sesuai nilai Real default 100%.
+
+## 2026-12-29 — Buka kembali batch Tarik Incident NOSSA
+
+- Antrean manual menyediakan Lihat batch untuk batch aktif serta hingga 20 batch selesai terbaru milik akun yang sama selama rincian item tersedia. Akses status memakai API detail yang sudah memeriksa kepemilikan. Tabel hasil dapat difilter ke Gagal atau Tidak ditemukan, dan tinjauan penghapusan tetap memakai aturan kelayakan existing.
+- Riwayat membaca metadata batch, tanpa perubahan skema atau masa simpan. `EXPLAIN` pada database disposable memilih indeks expiry dengan filter pemilik dan sort. Dampak produksi belum diukur.
+- Tes integrasi API dengan `dompis_api` pada PostgreSQL disposable lulus (5 asersi). Uji Chrome dengan data simulasi memverifikasi pembukaan dari tab tanpa sesi sebelumnya, hasil aktif, kedua filter, dan akses tinjauan untuk batch selesai. Typecheck web/API dan pemeriksaan diff file batch lulus. Peringatan CSS lama masih muncul.
