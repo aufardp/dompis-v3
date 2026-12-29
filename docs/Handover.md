@@ -7966,3 +7966,5 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Susunan akhir panduan menempatkan kedua rumus di panel kiri dan tabel batas serta target yang langsung terlihat di panel kanan. Keduanya bertumpuk pada panel sempit. Uji Chrome pada lebar 360 dan 960 px memverifikasi posisi, visibilitas tabel, dan target Branch serta Area. Typecheck web lulus dengan peringatan CSS lama.
 
 - MTTR CNQ dikeluarkan dari tabel KPI utama, pemilih kelas pada panel sempit, dan tabel referensi batas waktu serta target Ach. Klasifikasi dan rincian tiket yang belum dapat dinilai tetap mengikuti data laporan.
+
+- Sel Ach diberi latar dan teks merah jika Real sebelum pembulatan lebih rendah dari target kelas dan tingkat laporan yang sedang ditampilkan.

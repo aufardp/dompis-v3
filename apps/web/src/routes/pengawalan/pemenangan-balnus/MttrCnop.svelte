@@ -157,6 +157,7 @@
 						{#each columns as metric}
 							{@const group = row.metrics[metric] ?? emptyCounts}
 							{@const rates = mttrCnopRates(group.comply, group.not_comply, reportLevel, metric)}
+							{@const belowTarget = rates.target !== null && rates.real < rates.target}
 							{#each counts as result}
 								<td data-metric={metric} class:metric-start={result === 'comply'} class:hidden-mobile={metric !== mobileMetric}>
 									{#if group[result]}<button class="count" onclick={() => open(row, metric, result)} aria-label={`${row.name}, ${mttrCnopMetrics[metric].label}, ${resultNames[result]}, ${group[result]} tiket`}>{number.format(group[result])}</button>
@@ -164,7 +165,8 @@
 								</td>
 							{/each}
 							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}><span>{number.format(rates.real)}%</span></td>
-							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}><span>{rates.ach === null ? '—' : `${number.format(rates.ach)}%`}</span></td>
+							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric} class:below-target={belowTarget}
+								title={belowTarget ? 'Real di bawah target' : undefined}><span>{rates.ach === null ? '—' : `${number.format(rates.ach)}%`}</span></td>
 						{/each}
 					</tr>
 				{/each}
@@ -229,9 +231,9 @@
 						</dl>
 					</section>
 					<section class="target-section" aria-labelledby="cnop-target-heading">
-						<h3 id="cnop-target-heading">Batas MTTR dan target Ach</h3>
+						<h3 id="cnop-target-heading">Batas MTTR dan target</h3>
 						<table class="targets" aria-labelledby="cnop-target-heading">
-							<thead><tr><th scope="col">Kelas MTTR</th><th scope="col">Batas waktu</th><th scope="col">Target Ach</th></tr></thead>
+							<thead><tr><th scope="col">Kelas MTTR</th><th scope="col">Batas waktu</th><th scope="col">Target</th></tr></thead>
 							<tbody>{#each kpiMetrics as metric (metric)}
 								{@const target = mttrCnopRates(0, 0, applied.level, metric).target}
 								<tr><th scope="row">{mttrCnopMetrics[metric].label}</th><td>{mttrCnopMetrics[metric].hours} jam</td><td>{target === null ? 'Belum ditetapkan' : `${target}%`}</td></tr>
@@ -247,8 +249,8 @@
 							<thead>
 								<tr>
 									<th scope="col">Wilayah</th>
-								<th scope="col" class="numeric">{exceptionNames.unclassified}</th>
-								<th scope="col" class="numeric">{exceptionNames.all_classified}</th>
+									<th scope="col" class="numeric">{exceptionNames.unclassified}</th>
+									<th scope="col" class="numeric">{exceptionNames.all_classified}</th>
 									<th scope="col">Rincian per kelas</th>
 								</tr>
 							</thead>
@@ -398,6 +400,7 @@
 	.summary tbody tr:hover .unit { background: var(--raised); }
 	.summary tbody tr:last-child > * { border-block-end: 0; }
 	.summary td.rate { padding-inline: 3px; font-size: 11px; }
+	.summary td.below-target { background: color-mix(in srgb, var(--danger-text) 15%, var(--surface)); color: var(--danger-text); }
 	.summary .rate span { white-space: nowrap; }
 	.summary .count { max-width: 100%; padding: 2px 0; overflow-wrap: anywhere; }
 	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
