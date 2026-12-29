@@ -1,5 +1,5 @@
-import { mttrCnopMetrics, type MttrCnopLevel, type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '../../contracts/src/mttr-cnop';
-import { and, asc, eq, gt, gte, inArray, lt, lte, sql } from 'drizzle-orm';
+import { mttrCnopMetrics, type MttrCnopDetailMetric, type MttrCnopLevel, type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '../../contracts/src/mttr-cnop';
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import type { AuthorizationContext } from './authorization';
 import { pemenanganPublishedScope } from './pengawalan-pemenangan';
@@ -63,11 +63,13 @@ export async function readMttrCnopGroups(db: Db, auth: AuthorizationContext, que
 }
 
 export function readMttrCnopTickets(db: Db, auth: AuthorizationContext, query: Query & {
-	unitId: string; metric: MttrCnopMetric; result: MttrCnopResult; after?: string;
+	unitId: string; metric: MttrCnopDetailMetric; result: MttrCnopResult; after?: string;
 }) {
 	const c = candidate(db, auth, query);
+	const metricFilter = query.metric === 'unclassified' ? isNull(c.metric)
+		: query.metric === 'all_classified' ? isNotNull(c.metric) : eq(c.metric, query.metric);
 	return db.select({ id: c.id, incident: c.incident, ticketType: c.ticketType, branch: c.branch,
 		reportedAt: c.reportedAt, resolvedAt: c.resolvedAt, duration: c.duration, target: c.target, result: c.result })
-		.from(c).where(and(eq(c.unitId, query.unitId), eq(c.metric, query.metric), eq(c.result, query.result),
+		.from(c).where(and(eq(c.unitId, query.unitId), metricFilter, eq(c.result, query.result),
 			query.after ? gt(c.id, query.after) : undefined)).orderBy(asc(c.id)).limit(51);
 }

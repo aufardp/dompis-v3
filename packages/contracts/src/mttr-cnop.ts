@@ -11,6 +11,7 @@ export const mttrCnopMetrics = {
 } as const;
 
 export type MttrCnopMetric = keyof typeof mttrCnopMetrics;
+export type MttrCnopDetailMetric = MttrCnopMetric | 'unclassified' | 'all_classified';
 export type MttrCnopLevel = 'area' | 'region' | 'branch';
 export type MttrCnopResult = 'comply' | 'not_comply' | 'unassessable';
 export type MttrCnopCounts = Record<MttrCnopResult, number>;

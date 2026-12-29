@@ -132,6 +132,26 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect(await cnq.json()).toMatchObject({ items: [
 			{ incident: incident + '-CNQ-OK', duration: 6, target: 6, result: 'comply' }
 		], nextCursor: null });
+		const exceptionDetail = (metric: string, unit = branch.id, result = 'unassessable', extra = '') => request(
+			`${mttr}/tickets?${mttrQuery}&unitId=${unit}&metric=${metric}&result=${result}&asOf=${snapshot}${extra}`,
+			'GET', undefined, viewerToken
+		);
+		const unclassified = await exceptionDetail('unclassified');
+		expect(unclassified.status).toBe(200);
+		expect(await unclassified.json()).toMatchObject({ items: [
+			{ incident: incident + '-NO-CLASS', target: null }
+		], nextCursor: null });
+		const invalidResolution = await exceptionDetail('all_classified');
+		expect(invalidResolution.status).toBe(200);
+		const invalidResolutionBody = await invalidResolution.json() as { items: { incident: string }[]; nextCursor: string | null };
+		expect(invalidResolutionBody.items.map((ticket) => ticket.incident).sort()).toEqual([
+			incident + '-CNQ-PENDING', incident + '-NO-DURATION'
+		]);
+		expect(invalidResolutionBody.nextCursor).toBeNull();
+		expect(await (await exceptionDetail('all_classified', secondBranch.id)).json()).toMatchObject({ items: [] });
+		expect(await (await exceptionDetail('unclassified', branch.id, 'unassessable', `&regionIds=${secondRegion.id}`)).json())
+			.toMatchObject({ items: [] });
+		expect((await exceptionDetail('all_classified', branch.id, 'comply')).status).toBe(400);
 		expect(await (await request(`${mttr}?${mttrQuery}&regionIds=${secondRegion.id}`, 'GET', undefined, viewerToken)).json())
 			.toMatchObject({ rows: [] });
 		const summary = await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken);

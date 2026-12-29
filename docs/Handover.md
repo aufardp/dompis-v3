@@ -7924,3 +7924,14 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - `scripts/backfill-tsel-cnq.sql` memiliki mode preview default, rentang Desember 2026 WIB, dan ringkasan kandidat per branch. Hanya tipe generik TSEL pada INFRANEXIA/SITE dengan token CNQ yang dipetakan. Aturan PERMINTAAN dan tipe yang sudah dinilai tidak disentuh.
 - Mode apply memerlukan nama database yang cocok dan jumlah persis dari preview, maksimal 500 tiket per transaksi. Apply memakai lock penulis NOSSA, memeriksa versi, dan mengirim satu revisi SSE setelah commit.
 - Uji disposable dengan delapan tiket sintetis berhasil: preview menemukan dua kandidat tanpa perubahan, jumlah salah ditolak, apply mengubah dua tiket, dan preview berikutnya nol. Belum diterapkan di produksi.
+
+## 2026-12-29 — Tabel tiket belum dapat dinilai di MTTR CNOP
+
+- Ringkasan per wilayah memisahkan tiket dengan jenis belum terpetakan dari tiket yang sudah memiliki kelas MTTR dengan Resolved Date kosong atau di luar rentang Reported Date hingga waktu laporan. Rincian per kelas tetap membuka daftar tiket yang sesuai.
+- Perubahan ada di tampilan. Kriteria penilaian dan perhitungan Real tetap mengikuti aturan laporan sebelumnya.
+- `bun run typecheck:web` selesai tanpa error dengan satu peringatan CSS lama di halaman utama. `git diff --check` lulus. Tampilan belum diperiksa langsung di browser.
+
+## 2026-12-29 — Rincian dari kedua kolom pengecualian MTTR CNOP
+
+- Angka positif pada kolom Jenis belum terpetakan dan Resolved Date belum valid membuka daftar tiket sesuai filter dan waktu laporan. Endpoint rincian memakai kandidat dan scope yang sama dengan ringkasan dan memuat paling banyak 50 tiket per halaman.
+- Integrasi Pengawalan pada PostgreSQL disposable dengan `dompis_api` lulus (50 asersi), termasuk kategori, scope, dan filter wilayah. Grant `display_details` dari migrasi dipulihkan khusus di database uji setelah skrip provisioning mencabutnya. Tes kontrak CNOP (3 tes) serta typecheck web dan API lulus. Peringatan CSS lama tetap muncul. Belum diuji di browser.

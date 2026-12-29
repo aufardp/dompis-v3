@@ -152,16 +152,19 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 			const now = new Date();
 			const asOf = new Date(query.asOf);
 			const filters = mttrCnopFilters(query, now);
-			if (!filters || !Number.isFinite(asOf.getTime()) || asOf > now || asOf < filters.from) {
+			const { level, unitId, metric, result, after } = query;
+			const exceptionTotal = metric === 'unclassified' || metric === 'all_classified';
+			if (!filters || !Number.isFinite(asOf.getTime()) || asOf > now || asOf < filters.from ||
+				(exceptionTotal && result !== 'unassessable')) {
 				return status(400, { error: 'invalid_cnop_filters' });
 			}
 			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
-			const { level, unitId, metric, result, after } = query;
 			const rows = await readMttrCnopTickets(db, authorization, { ...filters, level, unitId, metric, result, asOf,
 				...(after ? { after } : {}) });
 			return { items: rows.slice(0, 50), nextCursor: rows.length > 50 ? rows[49]?.id ?? null : null };
 		}, { query: t.Object({ ...mttrCnopQuery, unitId: uuid, after: t.Optional(uuid), asOf: t.String({ maxLength: 40 }),
-			metric: t.Union([t.Literal('low'), t.Literal('minor'), t.Literal('major'), t.Literal('critical'), t.Literal('premium'), t.Literal('cnq')]),
+			metric: t.Union([t.Literal('low'), t.Literal('minor'), t.Literal('major'), t.Literal('critical'), t.Literal('premium'), t.Literal('cnq'),
+				t.Literal('unclassified'), t.Literal('all_classified')]),
 			result: t.Union([t.Literal('comply'), t.Literal('not_comply'), t.Literal('unassessable')]) }),
 			requirePermission: 'pengawalan.read' })
 		.get('/pengawalan/topics/:slug/cnop', async ({ authorization, params, query }) => {

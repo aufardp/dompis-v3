@@ -1,20 +1,21 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { jakartaDate, mttrCnopMetrics, mttrCnopRates, type MttrCnopLevel,
-		type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '@dompis/contracts';
+		type MttrCnopDetailMetric, type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '@dompis/contracts';
 	import GeographyMultiSelect from '#lib/pengawalan/GeographyMultiSelect.svelte';
 	import { pengawalanRequest } from '#lib/pengawalan/client.js';
 
 	type Geography = { regionId: string; regionName: string; branchId: string; branchName: string };
 	type Reply = { rows: MttrCnopRow[]; generatedAt: string; month: string };
-	type Ticket = { id: string; incident: string; ticketType: string; branch: string;
-		reportedAt: string; resolvedAt: string | null; duration: number | null; target: number; result: MttrCnopResult };
-	type Selection = { name: string; metric: MttrCnopMetric; result: MttrCnopResult; query: URLSearchParams };
+	type Ticket = { id: string; incident: string; ticketType: string | null; branch: string;
+		reportedAt: string; resolvedAt: string | null; duration: number | null; target: number | null; result: MttrCnopResult };
+	type Selection = { name: string; title: string; query: URLSearchParams };
 	const endpoint = '/api/pengawalan/pemenangan-balnus';
 	const metrics = Object.keys(mttrCnopMetrics) as MttrCnopMetric[];
 	const emptyCounts = { comply: 0, not_comply: 0, unassessable: 0 };
 	const counts = ['comply', 'not_comply'] as const;
 	const resultNames = { comply: 'Comply', not_comply: 'Not Comply', unassessable: 'Belum dapat dinilai' };
+	const exceptionNames = { unclassified: 'Jenis belum terpetakan', all_classified: 'Resolved Date belum valid' };
 	const number = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 	const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
 	const monthLabel = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
@@ -30,6 +31,11 @@
 	let branchOptions = $derived([...new Map(geography.filter((item) => !regions.length || regions.includes(item.regionId))
 		.map((item) => [item.branchId, { id: item.branchId, label: item.branchName, context: item.regionName }])).values()]);
 	let report = $state<Reply | null>(null);
+	let unassessedRows = $derived((report?.rows ?? []).map((row) => {
+		const classes = metrics.map((metric) => ({ metric, count: row.metrics[metric].unassessable }))
+			.filter(({ count }) => count > 0);
+		return { row, classes, invalidResolution: classes.reduce((sum, { count }) => sum + count, 0) };
+	}).filter(({ row, invalidResolution }) => row.unclassified > 0 || invalidResolution > 0));
 	let applied = $state<{ query: string; level: MttrCnopLevel } | null>(null);
 	let loading = $state(true);
 	let error = $state('');
@@ -79,7 +85,7 @@
 		}
 	}
 
-	async function open(row: MttrCnopRow, metric: MttrCnopMetric, result: MttrCnopResult) {
+	async function open(row: MttrCnopRow, metric: MttrCnopDetailMetric, result: MttrCnopResult) {
 		if (!report || !applied) return;
 		const query = new URLSearchParams(applied.query);
 		query.set('unitId', row.unitId);
@@ -88,7 +94,9 @@
 		query.set('asOf', report.generatedAt);
 		items = [];
 		cursor = null;
-		selection = { name: row.name, metric, result, query };
+		const title = metric === 'unclassified' || metric === 'all_classified' ? exceptionNames[metric]
+			: `${mttrCnopMetrics[metric].label} · ${resultNames[result]}`;
+		selection = { name: row.name, title, query };
 		await tick();
 		if (!dialog.open) dialog.showModal();
 		await loadTickets();
@@ -188,19 +196,33 @@
 				</details>
 				<section aria-labelledby="cnop-unassessed">
 					<h2 id="cnop-unassessed">Belum dapat dinilai</h2>
-					{#each report.rows as row (row.unitId)}
-						{#if row.unclassified || metrics.some((metric) => row.metrics[metric]?.unassessable)}
-							<div class="unassessed"><strong>{row.name}</strong>
-								{#each metrics as metric}
-									{#if row.metrics[metric]?.unassessable}
-										<button class="count" onclick={() => open(row, metric, 'unassessable')}>{mttrCnopMetrics[metric].label}: {number.format(row.metrics[metric].unassessable)}</button>
-									{/if}
+					{#if unassessedRows.length}
+						<p class="pg-muted">Untuk tiket yang sudah memiliki kelas MTTR, Resolved Date harus terisi dan berada antara Reported Date dan waktu laporan.</p>
+						<table class="exceptions" aria-labelledby="cnop-unassessed">
+							<thead>
+								<tr>
+									<th scope="col">Wilayah</th>
+								<th scope="col" class="numeric">{exceptionNames.unclassified}</th>
+								<th scope="col" class="numeric">{exceptionNames.all_classified}</th>
+									<th scope="col">Rincian per kelas</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each unassessedRows as { row, classes, invalidResolution } (row.unitId)}
+									<tr>
+										<th scope="row">{row.name}</th>
+									<td class="numeric">{@render exceptionCount(row, 'unclassified', row.unclassified)}</td>
+									<td class="numeric">{@render exceptionCount(row, 'all_classified', invalidResolution)}</td>
+										<td><div class="exception-classes">
+											{#each classes as { metric, count } (metric)}
+												<button class="count" onclick={() => open(row, metric, 'unassessable')} aria-label={`${row.name}, ${mttrCnopMetrics[metric].label}, ${number.format(count)} tiket belum dapat dinilai`}>{mttrCnopMetrics[metric].label}: {number.format(count)}</button>
+											{:else}—{/each}
+										</div></td>
+									</tr>
 								{/each}
-								{#if row.unclassified}<span>Jenis belum terpetakan: {number.format(row.unclassified)}</span>{/if}
-							</div>
-						{/if}
-					{/each}
-					{#if !report.rows.some((row) => row.unclassified || metrics.some((metric) => row.metrics[metric]?.unassessable))}
+							</tbody>
+						</table>
+					{:else}
 						<p class="pg-muted">Semua tiket dalam hasil dapat dinilai.</p>
 					{/if}
 				</section>
@@ -209,11 +231,17 @@
 	{/if}
 </section>
 
+{#snippet exceptionCount(row: MttrCnopRow, metric: keyof typeof exceptionNames, count: number)}
+	{#if count > 0}
+		<button class="count" onclick={() => open(row, metric, 'unassessable')} aria-label={`${row.name}, ${exceptionNames[metric]}, ${number.format(count)} tiket`}>{number.format(count)}</button>
+	{:else}0{/if}
+{/snippet}
+
 <dialog bind:this={dialog} onclose={closeDetail} aria-labelledby="cnop-detail-heading">
 	{#if selection}
 		<div class="pg-stack">
 			<div class="pg-head">
-				<div><h2 id="cnop-detail-heading">{mttrCnopMetrics[selection.metric].label} · {resultNames[selection.result]}</h2><p class="pg-muted">{selection.name} · {report?.month}</p></div>
+				<div><h2 id="cnop-detail-heading">{selection.title}</h2><p class="pg-muted">{selection.name} · {report?.month}</p></div>
 				<button class="pg-button" onclick={() => dialog.close()}>Tutup</button>
 			</div>
 			{#if detailLoading}<p role="status">Memuat tiket…</p>{/if}
@@ -222,9 +250,9 @@
 				<div class="pg-scroll"><table>
 					<thead><tr><th>Incident</th><th>Jenis</th><th>Branch</th><th>Dilaporkan (WIB)</th><th>Resolved (WIB)</th><th>Durasi</th><th>Batas</th></tr></thead>
 					<tbody>{#each items as item (item.id)}<tr>
-						<td>{item.incident}</td><td>{item.ticketType}</td><td>{item.branch}</td><td>{date.format(new Date(item.reportedAt))}</td>
+						<td>{item.incident}</td><td>{item.ticketType?.trim() || '—'}</td><td>{item.branch}</td><td>{date.format(new Date(item.reportedAt))}</td>
 						<td>{item.resolvedAt ? date.format(new Date(item.resolvedAt)) : '—'}</td>
-						<td>{item.duration !== null ? `${number.format(item.duration)} jam` : '—'}</td><td>{item.target} jam</td>
+						<td>{item.duration !== null ? `${number.format(item.duration)} jam` : '—'}</td><td>{item.target !== null ? `${number.format(item.target)} jam` : '—'}</td>
 					</tr>{/each}</tbody>
 				</table></div>
 			{:else if !detailLoading && !detailError}<p>Tidak ada tiket dalam hasil ini.</p>{/if}
@@ -290,7 +318,13 @@
 	.summary .count { max-width: 100%; padding: 2px 0; overflow-wrap: anywhere; }
 	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
 	.mobile-picker { display: none; }
-	.unassessed { display: flex; flex-wrap: wrap; gap: 12px; padding-block: 8px; border-bottom: 1px solid var(--line); }
+	.exceptions { table-layout: fixed; width: 100%; font-size: 12px; border-collapse: collapse; }
+	.exceptions th, .exceptions td { padding: 6px 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; vertical-align: middle; border: 1px solid var(--line); }
+	.exceptions thead th { background: var(--raised); }
+	.exceptions thead th:first-child { width: 24%; }
+	.exceptions .numeric { width: 19%; text-align: center; font-variant-numeric: tabular-nums; }
+	.exception-classes { display: flex; flex-wrap: wrap; gap: 3px 10px; }
+	.exception-classes .count { text-align: left; max-width: 100%; }
 	dialog { margin: auto; width: min(1040px, calc(100% - 28px)); max-height: 85dvh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); }
 	dialog::backdrop { background: rgb(0 0 0 / .48); }
 	@container cnop-kpi (1212px <= width < 1320px) {
