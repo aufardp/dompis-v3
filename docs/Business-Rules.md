@@ -46,7 +46,7 @@ Untuk tiket dengan Service Type `SITE`, token `CNQ` di Summary memetakan jenis m
 
 Laporan MTTR CNOP memakai tiket Jenis Tiket 1 `TSEL` dengan Jenis Tiket 2 `TSEL LOW`, `TSEL MINOR`, `TSEL MAJOR`, `TSEL CRITICAL`, `TSEL PREMIUM`, atau `TSEL PREMIUM SITE`. Kedua nilai Premium digabung dalam satu kelas. Batas ini berlaku untuk ringkasan, rincian tiket, dan kelompok Resolved Date belum valid.
 
-Mulai kebijakan `mttr-cnop-v5`, tiket TSEL berstatus Exclude jika Incident Domain memuat penanda aktif sebagai kata atau frasa utuh. Pencocokan mengabaikan kapitalisasi dan menerima spasi, tab, tanda hubung, atau underscore sebagai pemisah dalam frasa. Incident Domain kosong memperoleh flag Include. Tiket Include dalam lima kelas tetap memerlukan Resolved Date yang valid agar dapat dinilai.
+Mulai kebijakan `mttr-cnop-v6`, tiket TSEL berstatus Exclude jika Incident Domain memuat penanda aktif, termasuk saat penanda menempel pada teks lain. Contohnya, `POWER` cocok dengan `POWERLINK`. Pencocokan mengabaikan kapitalisasi. Bagian frasa dapat tersambung langsung atau dipisahkan spasi dan tanda baca, sehingga `DOUBLE TICKET` juga cocok dengan `DOUBLETICKET` dan `DOUBLE.TICKET`. Incident Domain kosong memperoleh flag Include. Tiket Include dalam lima kelas tetap memerlukan Resolved Date yang valid agar dapat dinilai.
 
 Ringkasan CNOP menghitung setiap tiket Exclude sekali per wilayah. Tabel pengecualian beserta rincian alasan hanya tersedia bagi Superadmin dalam cakupan laporan. Comply, Not Comply, Belum dapat dinilai, Real, Ach, dan prognosa memakai populasi Include untuk setiap role yang memiliki akses laporan. Detail Ticket Management menampilkan flag di dekat Incident Domain untuk tiket TSEL.
 

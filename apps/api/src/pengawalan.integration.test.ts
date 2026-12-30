@@ -103,7 +103,7 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			['NO-DURATION', 'TSEL LOW', workzone.id, '2026-01-29 00:00+07', null],
 			['EXCLUDE-RESOLVED', 'TSEL MINOR', workzone.id, '2026-01-01 00:00+07', '2026-01-01 12:00+07'],
 			['EXCLUDE-PENDING', 'TSEL LOW', workzone.id, '2026-01-01 00:00+07', null],
-			['EXCLUDE-ONLY', 'TSEL LOW', secondWorkzone.id, '2026-02-01 00:00+07', null],
+			['EXCLUDE-ONLY', 'TSEL LOW', secondWorkzone.id, '2026-02-01 00:00+07', '2026-02-02 01:00+07'],
 			['NOT-TSEL', 'TSEL LOW', workzone.id, '2026-01-01 00:00+07', null],
 			['NO-CLASS', 'TSEL', workzone.id, '2026-01-29 00:00+07', null],
 			['UNSUPPORTED', 'TSEL OTHER', workzone.id, '2026-01-01 00:00+07', '2026-01-01 02:00+07'],
@@ -124,10 +124,11 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			if (!projected.ok) throw new Error('fixture projection invalid');
 			await fixture`UPDATE public.tickets SET display_details = ${JSON.stringify(projected.displayDetails)}::text::jsonb WHERE incident = ${incidentId}`;
 		};
-		await domainFor('EXCLUDE-RESOLVED', 'Power, TELKOMSEL, double-ticket');
-		await domainFor('EXCLUDE-PENDING', 'CRA\tACTIVITY / CANCEL_TIKET');
-		await domainFor('MINOR-OK', 'POWERLINK / TELKOMSELNET');
-		for (const key of ['EXCLUDE-ONLY', 'CNQ-PENDING', 'NOT-TSEL']) await domainFor(key, 'POWER');
+		await domainFor('EXCLUDE-RESOLVED', 'BackupPoWeRLink / TELKOMSELNET / double.ticket');
+		await domainFor('EXCLUDE-PENDING', 'CRA\tACTIVITY / CANCELTIKET');
+		await domainFor('MINOR-OK', 'FIBERLINK');
+		await domainFor('EXCLUDE-ONLY', 'POWERLINK');
+		for (const key of ['CNQ-PENDING', 'NOT-TSEL']) await domainFor(key, 'POWER');
 		await fixture`UPDATE public.tickets SET actual_solution = 'POWER' WHERE incident = ${incident + '-MINOR-OK'}`;
 		await fixture`UPDATE public.tickets SET jenis_tiket_1 = 'DATIN' WHERE incident = ${incident + '-NOT-TSEL'}`;
 		const compliance = await database.select({ incident: schema.tickets.incident, result: ticketComplianceLabelSql() })
@@ -145,7 +146,7 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect(await (await request(revisionsPath, 'GET', undefined, viewerToken)).json())
 			.toEqual({ ruleRevision: 1, ticketRevision: mttrReport.ticketRevision });
 		expect(mttrReport).not.toHaveProperty('exclusions');
-		expect(mttrReport).toMatchObject({ showCalculationGuide: false, policyVersion: 'mttr-cnop-v5', ruleRevision: 1,
+		expect(mttrReport).toMatchObject({ showCalculationGuide: false, policyVersion: 'mttr-cnop-v6', ruleRevision: 1,
 			rows: [{ unitId: branch.id, unclassified: 0, metrics: {
 			minor: { comply: 1, not_comply: 1, unassessable: 0 },
 			premium: { comply: 2, not_comply: 1, unassessable: 0 },
@@ -181,7 +182,13 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect(await (await exceptionDetail('all_classified', branch.id, 'excluded', `&regionIds=${secondRegion.id}`, token)).json())
 			.toEqual({ items: [], nextCursor: null });
 		const onlyExcluded = await request(`${mttr}?month=2026-02&level=branch&branchIds=${secondBranch.id}`);
-		expect(await onlyExcluded.json()).toMatchObject({ rows: [], exclusions: [{ unitId: secondBranch.id, total: 1 }] });
+		const februaryReport = await onlyExcluded.json();
+		expect(februaryReport).toMatchObject({ rows: [], exclusions: [{ unitId: secondBranch.id, total: 1 }] });
+		const februaryDetails = `${mttr}/tickets?month=2026-02&level=branch&unitId=${secondBranch.id}&metric=low&asOf=${encodeURIComponent(februaryReport.generatedAt)}&ruleRevision=${februaryReport.ruleRevision}`;
+		expect(await (await request(februaryDetails + '&result=not_comply')).json()).toEqual({ items: [], nextCursor: null });
+		expect(await (await request(februaryDetails + '&result=excluded')).json()).toMatchObject({
+			items: [{ incident: incident + '-EXCLUDE-ONLY', exclusionReasons: ['POWER'] }]
+		});
 		for (const [key, cnopEligibility] of [
 			['EXCLUDE-RESOLVED', { flag: 'exclude', reasons: ['TELKOMSEL', 'DOUBLE TICKET', 'POWER'] }],
 			['MINOR-OK', { flag: 'include', reasons: [] }], ['NOT-TSEL', null]
@@ -227,14 +234,14 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		await fixture`UPDATE users SET global_scope = true WHERE id = ${admin.id}`;
 		const { active: initial } = await (await request(rulesPath)).json();
 		expect(initial).toMatchObject({ revision: 1 });
-		const rules = [{ term: 'PowerLink', enabled: true }, { term: 'CRA ACTIVITY', enabled: false }];
+		const rules = [{ term: 'FiberLink', enabled: true }, { term: 'CRA ACTIVITY', enabled: false }];
 		const proposal = { expectedRevision: 1, rules, confirmEmpty: false, currentPassword: password };
 		expect((await request(rulesPath, 'POST', proposal, token, false)).status).toBe(403);
 		expect((await request(rulesPath, 'POST', { ...proposal, currentPassword: 'incorrect' })).status).toBe(403);
 		expect((await request(rulesPath, 'POST', { ...proposal, rules: [] })).status).toBe(400);
 		const previewPath = rulesPath + '/preview';
-		expect(await (await request(previewPath, 'POST', { kind: 'sample', domain: 'POWERLINK CRA-ACTIVITY', expectedRevision: 1, rules })).json())
-			.toMatchObject({ reasons: ['POWERLINK'] });
+		expect(await (await request(previewPath, 'POST', { kind: 'sample', domain: 'BACKUPFIBERLINK CRA-ACTIVITY', expectedRevision: 1, rules })).json())
+			.toMatchObject({ reasons: ['FIBERLINK'] });
 		expect(await (await request(previewPath, 'POST', { kind: 'impact', month: '2026-01', branchIds: branch.id, expectedRevision: 1, rules })).json())
 			.toMatchObject({ impact: { candidates: 8, blankDomain: 5, excludedBefore: 1, excludedAfter: 1, becameExcluded: 1, becameIncluded: 1 } });
 		const publishes = await Promise.all([request(rulesPath, 'POST', proposal), request(rulesPath, 'POST', proposal)]);

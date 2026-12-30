@@ -279,7 +279,7 @@
 			<div class="pg-head">
 				<h2>{monthLabel.format(new Date(`${report.month}-15T00:00:00+07:00`))}</h2>
 				<div class="kpi-actions">
-					<p class="pg-muted">{refreshing ? 'Memperbarui laporan…' : `Dihitung ${date.format(new Date(report.generatedAt))} WIB · Revisi aturan ${report.ruleRevision}`}</p>
+					<p class="pg-muted">{refreshing ? 'Memperbarui laporan…' : `Dihitung ${date.format(new Date(report.generatedAt))} WIB`}</p>
 					{#if report.rows.length}
 						<TableCapture table={kpiTable} filename={`ttr-cnop-${report.month}-${applied.level}`} />
 					{/if}

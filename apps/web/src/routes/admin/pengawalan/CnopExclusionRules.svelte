@@ -180,6 +180,7 @@
 				<label>Contoh Incident Domain<input bind:value={sample} maxlength="512" disabled={busy} /></label>
 				<button class="pg-button" disabled={busy || !normalized}>Uji contoh</button>
 			</form>
+			<p class="pg-muted">Penanda tetap cocok saat menempel pada teks lain. Contohnya, POWER cocok dengan POWERLINK.</p>
 			{#if sampleResult?.key === sampleKey}
 				<p class="preview-result" role="status">{sampleResult.reasons.length ? `Exclude · ${sampleResult.reasons.join(', ')}` : 'Include'}</p>
 			{/if}

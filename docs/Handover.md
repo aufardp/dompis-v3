@@ -8089,3 +8089,10 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Sebelumnya laporan mengambil data terbaru hanya saat dibuka atau filter diterapkan. Sekarang tab yang terlihat memeriksa revisi aturan dan revisi tiket setiap 15 detik serta saat kembali menjadi aktif. Agregat dimuat ulang ketika salah satu revisi berubah, memakai filter terakhir yang telah diterapkan.
 - Endpoint revisi memakai izin laporan dan membaca metadata dari tabel revisi aturan serta `sync_revision`. Tiket baru atau perubahan tiket tercermin setelah penulis tiket menyelesaikan transaksi. Pemeriksaan jeda saat dialog rincian terbuka dan dilanjutkan setelah ditutup.
 - Lima tes dengan 108 asersi, typecheck, dan build lulus. Chrome dengan API simulasi memverifikasi perubahan jumlah setelah revisi tiket naik, pembaruan aturan, filter draf yang tidak ikut diterapkan, dan penundaan saat dialog terbuka.
+
+## 2026-12-30 — Pencocokan penanda Exclude yang menempel pada teks
+
+- `mttr-cnop-v6` mencocokkan penanda aktif di bagian mana pun dari Incident Domain. Frasa juga cocok saat kata-katanya digabung atau dipisah spasi maupun tanda baca. Ringkasan, rincian, badge dan pratinjau memakai ekspresi bersama.
+- Uji PostgreSQL disposable mereproduksi kenaikan Comply yang keliru pada kebijakan sebelumnya. Setelah perbaikan, skenario yang cocok masuk daftar Exclude dan tidak menambah Comply, Not Comply, atau Belum dapat dinilai. Tujuh tes dengan 119 asersi dan typecheck lulus. Data produksi belum diperiksa.
+
+- Header laporan TTR CNOP menampilkan waktu perhitungan tanpa nomor revisi. Nomor revisi tetap dipakai untuk pembaruan otomatis dan pemeriksaan konsistensi rincian.
