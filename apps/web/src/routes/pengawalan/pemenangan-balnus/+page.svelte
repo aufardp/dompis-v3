@@ -56,7 +56,7 @@
 		gap: 4px;
 		padding: 4px;
 		border: 1px solid var(--line);
-		border-radius: 10px;
+		border-radius: var(--radius-surface);
 		background: var(--canvas);
 	}
 	.report-tabs a {

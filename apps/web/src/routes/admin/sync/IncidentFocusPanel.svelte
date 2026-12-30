@@ -225,7 +225,7 @@
 <style>
 	.focus-target { display: grid; gap: 5px; font-size: 12px; }
 	.focus-target span { color: var(--muted); }
-	.focus-panel { display:grid; gap:16px; padding:22px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
+	.focus-panel { display:grid; gap:16px; padding:22px; border:1px solid var(--line); border-radius: var(--radius-surface-large); background:var(--surface); }
 	.panel-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
 	.panel-heading h2 { margin:0; color:var(--text); font-size:20px; }
 	.panel-heading p:not(.eyebrow) { margin:7px 0 0; color:var(--muted); font-size:14px; line-height:1.5; }

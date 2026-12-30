@@ -373,7 +373,7 @@
 	}
 	.kpi-panel { container: cnop-kpi / inline-size; min-width: 0; padding-inline: clamp(8px, 1vw, 12px); }
 	.kpi-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-	.calculation-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 8px; }
+	.calculation-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--radius-surface); }
 	.calculation-guide section { min-width: 0; padding: 12px; }
 	.calculation-guide h3 { margin: 0 0 10px; font-size: .95rem; }
 	.formulas { display: grid; gap: 12px; margin: 0; }
@@ -396,7 +396,7 @@
 		min-width: 0;
 		overflow-x: auto;
 		border: 1px solid var(--line);
-		border-radius: 8px;
+		border-radius: var(--radius-surface);
 	}
 	.summary table {
 		width: 100%;
@@ -465,7 +465,7 @@
 	.excluded-summary .numeric { width: 34%; }
 	.exception-classes { display: flex; flex-wrap: wrap; gap: 3px 10px; }
 	.exception-classes .count { text-align: left; max-width: 100%; }
-	dialog { margin: auto; width: min(1040px, calc(100% - 28px)); max-height: 85dvh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); }
+	dialog { margin: auto; width: min(1040px, calc(100% - 28px)); max-height: 85dvh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius-dialog); background: var(--surface); color: var(--text); }
 	dialog::backdrop { background: rgb(0 0 0 / .48); }
 	@container cnop-kpi (width < 1320px) {
 		.summary [data-metric] { padding-inline: 3px; }

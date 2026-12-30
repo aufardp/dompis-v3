@@ -62,7 +62,7 @@
 </section>
 
 <style>
-	.panel { border: 1px solid var(--line); border-radius: 9px; background: var(--surface); padding: 17px 19px; margin-bottom: 12px; overflow: hidden; }
+	.panel { border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--surface); padding: 17px 19px; margin-bottom: 12px; overflow: hidden; }
 	.panel h2 { margin: 0 0 14px; color: var(--text); font-size: 15px; letter-spacing: -.015em; }
 	.state { color: var(--muted); font-size: 12px; }
 	.error-state { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }

@@ -237,14 +237,14 @@
 {/if}
 
 <style>
-	.recovery-panel { display: grid; gap: 14px; min-width: 0; padding: 20px; margin-bottom: 17px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
+	.recovery-panel { display: grid; gap: 14px; min-width: 0; padding: 20px; margin-bottom: 17px; border: 1px solid var(--line); border-radius: var(--radius-surface-large); background: var(--surface); color: var(--text); }
 	header, .actions, .unresolved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; justify-content: space-between; }
 	h3 { margin: 0 0 4px; font-size: 18px; }
 	p { margin: 0; font-size: 13px; color: var(--muted); }
 	small { color: var(--muted); }
 	.state { font-size: 12px; padding: 5px 9px; border-radius: 6px; background: var(--raised); }
 	.stats, .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 8px; }
-	.stats > div { display: grid; gap: 3px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--canvas); }
+	.stats > div { display: grid; gap: 3px; border: 1px solid var(--line); border-radius: var(--radius-surface); padding: 10px; background: var(--canvas); }
 	.context, .progress-layout, form { display: grid; gap: 8px; }
 	progress { width: min(100%, 480px); accent-color: var(--primary); }
 	label { display: grid; gap: 5px; font-size: 12px; font-weight: 650; }

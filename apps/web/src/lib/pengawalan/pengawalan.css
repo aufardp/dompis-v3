@@ -4,7 +4,7 @@
 .pengawalan p { margin: 0; }
 .pengawalan .pg-head,.pengawalan .pg-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .pengawalan .pg-muted { color: var(--muted, var(--text)); font-size: .875rem; }
-.pengawalan .pg-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.pengawalan .pg-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-surface); padding: 16px; }
 .pengawalan .pg-stack { display: grid; gap: 16px; }
 .pengawalan .pg-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 285px), 1fr)); }
 .pengawalan .pg-button { display: inline-flex; justify-content: center; align-items: center; min-height: 40px; border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px; background: var(--surface); color: var(--text); font-size: .875rem; font-weight: 650; text-decoration: none; cursor: pointer; }

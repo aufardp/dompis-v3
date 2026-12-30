@@ -656,7 +656,7 @@
 		margin: 16px 0 0;
 		padding: 11px 12px;
 		border: 1px solid var(--dompis-raised);
-		border-radius: 6px;
+		border-radius: var(--radius-surface-compact);
 		background: var(--dompis-surface);
 		color: var(--dompis-muted);
 		font-size: 13px;

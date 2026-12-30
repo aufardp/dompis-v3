@@ -74,8 +74,8 @@
 <style>
 	:global(body){margin:0;background:#111820;color:#e9edf1;font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 	.page{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,#25333d 0%,#111820 60%)}
-	.card{width:min(100%,440px);padding:32px;border:1px solid #35434c;border-radius:12px;background:#19232b;box-shadow:0 24px 70px #0005}
+	.card{width:min(100%,440px);padding:32px;border:1px solid #35434c;border-radius: var(--radius-surface-large);background:#19232b;box-shadow:0 24px 70px #0005}
 	.eyebrow{margin:0 0 8px;color:#9daeb8;font-size:11px;font-weight:700;letter-spacing:.12em}
 	h1{margin:0 0 8px;font-size:26px;letter-spacing:-.03em}.intro{margin:0 0 22px;color:#bbc5cb}.intro strong{color:#fff}
-	form{display:grid;gap:15px}label{display:grid;gap:7px;font-weight:600}input{width:100%;min-height:44px;padding:10px 12px;border:1px solid #45545e;border-radius:7px;background:#10181e;color:#fff;font:inherit}input:focus-visible,button:focus-visible{outline:2px solid #53a7da;outline-offset:2px}.hint{margin:-8px 0 0;color:#9daeb8;font-size:12px}button{min-height:44px;border:0;border-radius:7px;background:#1978ac;color:white;font:inherit;font-weight:700;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}.error{padding:10px 12px;border:1px solid #a83a4a;border-radius:7px;color:#ffd5da;background:#4a2028}
+	form{display:grid;gap:15px}label{display:grid;gap:7px;font-weight:600}input{width:100%;min-height:44px;padding:10px 12px;border:1px solid #45545e;border-radius:7px;background:#10181e;color:#fff;font:inherit}input:focus-visible,button:focus-visible{outline:2px solid #53a7da;outline-offset:2px}.hint{margin:-8px 0 0;color:#9daeb8;font-size:12px}button{min-height:44px;border:0;border-radius:7px;background:#1978ac;color:white;font:inherit;font-weight:700;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}.error{padding:10px 12px;border:1px solid #a83a4a;border-radius: var(--radius-surface-compact);color:#ffd5da;background:#4a2028}
 </style>

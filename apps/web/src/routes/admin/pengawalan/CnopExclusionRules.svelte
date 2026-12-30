@@ -30,7 +30,9 @@
 	let error = $state('');
 	let message = $state('');
 	const regions = $derived([...new Map(geography.map((row) => [row.regionId, row.regionName])).entries()]);
-	const branches = $derived(geography.filter((row) => !region || row.regionId === region));
+	const branches = $derived([...new Map(geography
+		.filter((row) => !region || row.regionId === region)
+		.map((row) => [row.branchId, row.branchName])).entries()]);
 	const normalized = $derived(normalizeTselCnopRules(draft));
 	const rulesKey = $derived(JSON.stringify(normalized));
 	const dirty = $derived(active !== null && JSON.stringify(active.rules) !== rulesKey);
@@ -122,86 +124,100 @@
 {#if message}<p role="status">{message}</p>{/if}
 {#if busy && !active}<p role="status">Memuat aturan…</p>{/if}
 {#if active}
-	<section class="pg-panel pg-stack" aria-labelledby="cnop-rules-active">
-		<h3 id="cnop-rules-active">Aturan aktif · Revisi {active.revision}</h3>
-		<p class="pg-muted">{date.format(new Date(active.createdAt))} WIB · Sumber Incident Domain</p>
-		<p>{active.rules.filter(({ enabled }) => enabled).map(({ term }) => term).join(', ') || 'Tanpa penanda aktif'}</p>
-	</section>
-
-	<section class="pg-panel pg-stack" aria-labelledby="cnop-rules-draft">
-		<div class="pg-head">
-			<h3 id="cnop-rules-draft">Draf penanda</h3>
-			<button class="pg-button" type="button" disabled={busy || draft.length >= tselCnopRuleLimit}
-				onclick={() => { draft = [...draft, { term: '', enabled: true }]; }}>Tambah penanda</button>
+	<section class="revision-summary" aria-labelledby="cnop-rules-active">
+		<div>
+			<h2 id="cnop-rules-active">Revisi aktif {active.revision}</h2>
+			<p class="pg-muted">Incident Domain · {date.format(new Date(active.createdAt))} WIB</p>
 		</div>
-		{#if draft.length}
-			<div class="pg-scroll"><table class="rule-table">
-				<thead><tr><th scope="col">Kata atau frasa</th><th scope="col">Aktif</th><th scope="col">Tindakan</th></tr></thead>
-				<tbody>
-					{#each draft as rule, index (rule)}
-						<tr>
-							<td><input aria-label={`Penanda ${index + 1}`} bind:value={rule.term} maxlength={tselCnopTermLimit} disabled={busy} /></td>
-							<td><input type="checkbox" aria-label={`Aktifkan penanda ${index + 1}`} bind:checked={rule.enabled} disabled={busy} /></td>
-							<td><button type="button" class="pg-button" disabled={busy} aria-label={`Hapus penanda ${index + 1} dari draf`}
-								onclick={() => { draft = draft.filter((entry) => entry !== rule); }}>Hapus</button></td>
-						</tr>
-					{/each}
-				</tbody>
-			</table></div>
-		{:else}<p>Draf belum berisi penanda.</p>{/if}
-		{#if !normalized}<p class="pg-error">Isi dengan penanda unik yang memakai huruf A–Z, angka, spasi, strip, atau garis bawah.</p>{/if}
+		{#if dirty}
+			<details>
+				<summary>Lihat penanda aktif</summary>
+				<p>{active.rules.filter(({ enabled }) => enabled).map(({ term }) => term).join(', ') || 'Tanpa penanda aktif'}</p>
+			</details>
+		{:else}
+			<span class="pg-muted">{number.format(active.rules.filter(({ enabled }) => enabled).length)} penanda aktif</span>
+		{/if}
 	</section>
 
-	<section class="pg-panel pg-stack" aria-labelledby="cnop-rules-preview">
-		<h3 id="cnop-rules-preview">Pratinjau draf</h3>
-		<form class="preview-fields" onsubmit={(event) => { event.preventDefault(); void preview('sample'); }}>
-			<label>Contoh Incident Domain<input bind:value={sample} maxlength="512" disabled={busy} /></label>
-			<button class="pg-button" disabled={busy || !normalized}>Uji contoh</button>
-		</form>
-		{#if sampleResult?.key === sampleKey}
-			<p role="status">{sampleResult.reasons.length ? `Exclude · ${sampleResult.reasons.join(', ')}` : 'Include'}</p>
-		{/if}
-		<form class="pg-stack" onsubmit={(event) => { event.preventDefault(); void preview('impact'); }}>
-			<div class="preview-fields">
-				<label>Bulan laporan<input type="month" bind:value={month} max={jakartaDate().slice(0, 7)} required disabled={busy} /></label>
-				<label>Region<select bind:value={region} onchange={() => { branch = ''; }} disabled={busy || !regions.length}>
-					<option value="">Semua Region</option>
-					{#each regions as [id, name] (id)}<option value={id}>{name}</option>{/each}
-				</select></label>
-				<label>Branch<select bind:value={branch} disabled={busy || !branches.length}>
-					<option value="">Semua Branch</option>
-					{#each branches as row (row.branchId)}<option value={row.branchId}>{row.branchName}</option>{/each}
-				</select></label>
-				<button class="pg-button" disabled={busy || !normalized || !month}>Hitung dampak</button>
+	<div class="rules-workspace">
+		<section class="pg-panel rule-panel" aria-labelledby="cnop-rules-draft">
+			<div class="pg-head">
+				<h2 id="cnop-rules-draft">Draf penanda</h2>
+				<button class="pg-button" type="button" disabled={busy || draft.length >= tselCnopRuleLimit}
+					onclick={() => { draft = [...draft, { term: '', enabled: true }]; }}>Tambah penanda</button>
 			</div>
-			<label class="check"><input type="checkbox" bind:checked={compareLegacy} disabled={busy} /> Bandingkan dengan aturan lama dari Actual Solution</label>
-			{#if geographyError}<p class="pg-muted">{geographyError}</p>{/if}
-		</form>
-		{#if impactResult?.key === impactKey}
-			{@const impact = impactResult.impact}
-			<dl class="impact" aria-live="polite">
-				<div><dt>Kandidat</dt><dd>{number.format(impact.candidates)}</dd></div>
-				<div><dt>Incident Domain kosong</dt><dd>{number.format(impact.blankDomain)}</dd></div>
-				<div><dt>Exclude sebelum</dt><dd>{number.format(impact.excludedBefore)}</dd></div>
-				<div><dt>Exclude draf</dt><dd>{number.format(impact.excludedAfter)}</dd></div>
-				<div><dt>Menjadi Exclude</dt><dd>{number.format(impact.becameExcluded)}</dd></div>
-				<div><dt>Menjadi Include</dt><dd>{number.format(impact.becameIncluded)}</dd></div>
-			</dl>
-		{/if}
-	</section>
+			{#if draft.length}
+				<div class="pg-scroll"><table class="rule-table editor-table">
+					<thead><tr><th scope="col">Kata atau frasa</th><th class="column-active" scope="col">Aktif</th><th class="column-action" scope="col">Tindakan</th></tr></thead>
+					<tbody>
+						{#each draft as rule, index (rule)}
+							<tr>
+								<td><input aria-label={`Penanda ${index + 1}`} bind:value={rule.term} maxlength={tselCnopTermLimit} disabled={busy} /></td>
+								<td class="column-active"><input type="checkbox" aria-label={`Aktifkan penanda ${index + 1}`} bind:checked={rule.enabled} disabled={busy} /></td>
+								<td class="column-action"><button type="button" class="row-remove" disabled={busy} aria-label={`Hapus penanda ${index + 1} dari draf`}
+									onclick={() => { draft = draft.filter((entry) => entry !== rule); }}>Hapus</button></td>
+							</tr>
+						{/each}
+					</tbody>
+				</table></div>
+			{:else}<p>Draf belum berisi penanda.</p>{/if}
+			{#if !normalized}<p class="pg-error">Isi dengan penanda unik yang memakai huruf A–Z, angka, spasi, strip, atau garis bawah.</p>{/if}
+			<form class="publish-form" onsubmit={(event) => { event.preventDefault(); void publish(); }}>
+				<h3>Terbitkan revisi</h3>
+				<p class="pg-muted">Revisi terbit langsung berlaku pada laporan TTR CNOP, termasuk periode sebelumnya.</p>
+				<div class="publish-actions">
+					<label>Konfirmasi kata sandi Superadmin<input type="password" bind:value={currentPassword}
+						autocomplete="current-password" maxlength="1024" required disabled={busy || !dirty} /></label>
+					<button class="pg-button pg-primary" disabled={busy || !normalized || !dirty || !currentPassword || (noActiveRules && !confirmEmpty)}>Terbitkan aturan</button>
+				</div>
+				{#if noActiveRules && dirty}<label class="check"><input type="checkbox" bind:checked={confirmEmpty} disabled={busy} />
+					Saya mengonfirmasi aturan tanpa penanda aktif.</label>{/if}
+			</form>
+		</section>
 
-	<form class="pg-panel pg-stack" onsubmit={(event) => { event.preventDefault(); void publish(); }}>
-		<h3>Terbitkan revisi</h3>
-		<p class="pg-muted">Revisi terbit langsung berlaku pada laporan TTR CNOP, termasuk periode sebelumnya.</p>
-		<label>Konfirmasi kata sandi Superadmin<input type="password" bind:value={currentPassword}
-			autocomplete="current-password" maxlength="1024" required disabled={busy || !dirty} /></label>
-		{#if noActiveRules && dirty}<label class="check"><input type="checkbox" bind:checked={confirmEmpty} disabled={busy} />
-			Saya mengonfirmasi aturan tanpa penanda aktif.</label>{/if}
-		<div><button class="pg-button pg-primary" disabled={busy || !normalized || !dirty || !currentPassword || (noActiveRules && !confirmEmpty)}>Terbitkan aturan</button></div>
-	</form>
+		<section class="pg-panel rule-panel" aria-labelledby="cnop-rules-preview">
+			<h2 id="cnop-rules-preview">Pratinjau draf</h2>
+			<form class="sample-fields" onsubmit={(event) => { event.preventDefault(); void preview('sample'); }}>
+				<label>Contoh Incident Domain<input bind:value={sample} maxlength="512" disabled={busy} /></label>
+				<button class="pg-button" disabled={busy || !normalized}>Uji contoh</button>
+			</form>
+			{#if sampleResult?.key === sampleKey}
+				<p class="preview-result" role="status">{sampleResult.reasons.length ? `Exclude · ${sampleResult.reasons.join(', ')}` : 'Include'}</p>
+			{/if}
+			<form class="impact-form" onsubmit={(event) => { event.preventDefault(); void preview('impact'); }}>
+				<div class="preview-fields">
+					<label>Bulan laporan<input type="month" bind:value={month} max={jakartaDate().slice(0, 7)} required disabled={busy} /></label>
+					<label>Region<select bind:value={region} onchange={() => { branch = ''; }} disabled={busy || !regions.length}>
+						<option value="">Semua Region</option>
+						{#each regions as [id, name] (id)}<option value={id}>{name}</option>{/each}
+					</select></label>
+					<label>Branch<select bind:value={branch} disabled={busy || !branches.length}>
+						<option value="">Semua Branch</option>
+						{#each branches as [id, name] (id)}<option value={id}>{name}</option>{/each}
+					</select></label>
+				</div>
+				<div class="impact-actions">
+					<label class="check"><input type="checkbox" bind:checked={compareLegacy} disabled={busy} /> Bandingkan dengan aturan lama (Actual Solution)</label>
+					<button class="pg-button" disabled={busy || !normalized || !month}>Hitung dampak</button>
+				</div>
+				{#if geographyError}<p class="pg-muted">{geographyError}</p>{/if}
+			</form>
+			{#if impactResult?.key === impactKey}
+				{@const impact = impactResult.impact}
+				<dl class="impact" aria-live="polite">
+					<div><dt>Kandidat</dt><dd>{number.format(impact.candidates)}</dd></div>
+					<div><dt>Incident Domain kosong</dt><dd>{number.format(impact.blankDomain)}</dd></div>
+					<div><dt>Exclude sebelum</dt><dd>{number.format(impact.excludedBefore)}</dd></div>
+					<div><dt>Exclude draf</dt><dd>{number.format(impact.excludedAfter)}</dd></div>
+					<div><dt>Menjadi Exclude</dt><dd>{number.format(impact.becameExcluded)}</dd></div>
+					<div><dt>Menjadi Include</dt><dd>{number.format(impact.becameIncluded)}</dd></div>
+				</dl>
+			{/if}
+		</section>
+	</div>
 
-	<section class="pg-panel pg-stack" aria-labelledby="cnop-rules-history">
-		<h3 id="cnop-rules-history">Riwayat revisi</h3>
+	<section class="pg-panel rule-panel" aria-labelledby="cnop-rules-history">
+		<h2 id="cnop-rules-history">Riwayat revisi</h2>
 		<div class="pg-scroll"><table class="rule-table">
 			<thead><tr><th scope="col">Revisi</th><th scope="col">Waktu publikasi (WIB)</th><th scope="col">Penanda aktif</th><th scope="col">Tindakan</th></tr></thead>
 			<tbody>
@@ -217,13 +233,33 @@
 {/if}
 
 <style>
-	.preview-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
-	.preview-fields label { flex: 1 1 10rem; }
-	.pg-panel > label { max-width: 26rem; }
-	.rule-table { width: 100%; }
-	.rule-table :is(th, td) { overflow-wrap: anywhere; }
-	.rule-table input[type='checkbox'], .check input { width: auto; }
+	.revision-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding-block: 10px; border-block: 1px solid var(--line); }
+	.revision-summary h2 { font-size: .9rem; }
+	.revision-summary details { max-width: 420px; font-size: .875rem; }
+	.revision-summary summary { cursor: pointer; color: var(--accent-text); font-weight: 600; }
+	.revision-summary details p { margin-top: 6px; overflow-wrap: anywhere; }
+	.rules-workspace { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: 16px; }
+	.rule-panel { display: grid; min-width: 0; gap: 12px; }
+	.rule-table { width: 100%; font-size: .875rem; }
+	.rule-table :is(th, td) { padding: 6px 8px; overflow-wrap: anywhere; }
+	.rule-table thead th { background: var(--raised); }
+	.editor-table { table-layout: fixed; }
+	.editor-table .column-active { width: 58px; text-align: center; }
+	.editor-table .column-action { width: 88px; text-align: right; white-space: nowrap; }
+	.rule-table input[type='checkbox'], .check input { width: 16px; height: 16px; flex: none; padding: 0; accent-color: var(--primary); }
+	.row-remove { min-height: 36px; padding: 4px 6px; border: 0; background: transparent; color: var(--danger-text); font-weight: 600; cursor: pointer; }
+	.row-remove:hover:not(:disabled) { text-decoration: underline; }
+	.publish-form, .impact-form { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+	.publish-form h3 { margin: 0; font-size: .95rem; font-weight: 650; }
+	.sample-fields, .publish-actions, .impact-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+	.sample-fields label, .publish-actions label { flex: 1 1 12rem; }
+	.preview-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 10px; }
+	.preview-fields :is(select, input), .sample-fields input, .publish-actions input { min-height: 40px; }
+	.preview-fields :is(select, input) { min-width: 0; }
+	.impact-actions { align-items: center; justify-content: space-between; }
 	.check { display: flex; align-items: center; gap: 8px; }
-	.impact { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 8px 12px; }
-	.impact dd { margin: 0; font-weight: 650; }
+	.preview-result { color: var(--accent-text); font-weight: 650; }
+	.impact { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 8px 12px; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); }
+	.impact dt { color: var(--muted); font-size: .8rem; }
+	.impact dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
 </style>

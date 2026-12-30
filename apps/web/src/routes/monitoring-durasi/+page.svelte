@@ -309,7 +309,7 @@
 	.tabs button { padding: 10px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); }
 	.tabs .active { border-bottom-color: var(--primary); color: var(--text); font-weight: 650; }
 	.snapshot { margin: 12px 0; }
-	.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+	.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-surface); overflow: hidden; }
 	.table-scroll { max-width: 100%; overflow: auto; }
 	table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 	.duration-matrix {
@@ -362,7 +362,7 @@
 		overflow: hidden;
 		padding: 0;
 		border: 1px solid var(--line);
-		border-radius: 12px;
+		border-radius: var(--radius-dialog);
 		background: var(--surface);
 		color: var(--text);
 	}

@@ -370,7 +370,7 @@
 	.eyebrow { margin: 0 0 7px; color: var(--accent-text); font-size: 11px; font-weight: 750; letter-spacing: .1em; }
 	h1 { margin: 0; font-size: clamp(27px, 4vw, 36px); letter-spacing: -.035em; }
 	.page-heading p:last-child,.result-heading p { margin: 8px 0 0; color: var(--muted); }
-	.panel { margin: 0 0 18px; padding: 23px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+	.panel { margin: 0 0 18px; padding: 23px; border: 1px solid var(--line); border-radius: var(--radius-surface-large); background: var(--surface); box-shadow: var(--shadow); }
 	h2 { margin: 0 0 9px; font-size: 18px; }
 	.hint { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 	label { display: block; margin-bottom: 7px; font-size: 13px; font-weight: 650; }
@@ -383,12 +383,12 @@
 	button { min-height: 39px; padding: 0 14px; border-radius: 7px; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
 	button:disabled { opacity: .5; cursor: not-allowed; }
 	.primary { border: 1px solid var(--primary-deep); color: #fff; background: var(--primary); }.secondary { border: 1px solid var(--line); color: var(--text); background: var(--surface); }
-	.notice { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; color: var(--status-open); background: var(--surface); font-size: 13px; }.alert,.alert-text { color: var(--danger-text); }.alert p { margin-bottom: 0; }
+	.notice { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-surface); color: var(--status-open); background: var(--surface); font-size: 13px; }.alert,.alert-text { color: var(--danger-text); }.alert p { margin-bottom: 0; }
 	.queue-panel h2 { margin-bottom: 5px; }.queue-panel .hint { margin-bottom: 0; }.queue-status { margin: 14px 0 0; color: var(--text); font-size: 13px; line-height: 1.55; }.queue-status strong { font-variant-numeric: tabular-nums; }
 	.queue-panel h3 { margin: 18px 0 8px; font-size: 13px; }
 	.batch-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
 	.recent-list { max-height: 16rem; overflow-y: auto; }
-	.batch-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+	.batch-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-surface); }
 	.batch-info { display: grid; gap: 3px; min-width: 0; font-size: 12px; }
 	.batch-info span { color: var(--muted); font-size: 11px; }
 	.batch-actions, .result-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -396,8 +396,8 @@
 	.result-controls select { min-height: 39px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
 	.state { padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--line)); border-radius: 99px; color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, var(--surface)); font-size: 12px; font-weight: 700; }
 	.summary { display: grid; grid-template-columns: repeat(6, minmax(90px, 1fr)); gap: 9px; margin: 20px 0 16px; }
-	.summary div { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }.summary strong { font-size: 18px; }.summary span { color: var(--muted); font-size: 11px; }
-	.table-wrap { max-height: 520px; margin-top: 16px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+	.summary div { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--raised); }.summary strong { font-size: 18px; }.summary span { color: var(--muted); font-size: 11px; }
+	.table-wrap { max-height: 520px; margin-top: 16px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-surface); }
 	table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }th,td { padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }th { position: sticky; top: 0; color: var(--muted); background: var(--surface-soft); font-weight: 650; }tbody tr:last-child td { border-bottom: 0; }
 	@media (max-width: 650px) { .ingestion-page { width: min(100% - 28px, 1180px); padding-top: 26px; }.page-heading { align-items: flex-start; flex-direction: column; }.panel { padding: 17px; }.summary { grid-template-columns: repeat(2, 1fr); }.result-heading { align-items: flex-start; }.table-wrap { max-height: 60vh; } }
 </style>

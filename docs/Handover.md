@@ -8052,3 +8052,18 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - PostgreSQL disposable memverifikasi 15 tes dengan 148 asersi, termasuk perbandingan sumber lama, pembatasan role dan scope, publikasi serentak, rollback saat audit gagal, penolakan revisi kedaluwarsa, dan pemulihan aturan. Chrome simulasi pada lebar 1366 dan 390 memverifikasi pengisian draf, pratinjau, dan publikasi. Typecheck dan build lulus, dengan peringatan CSS lama pada halaman awal.
 - `EXPLAIN` pada PostgreSQL disposable memakai indeks `tickets_history_scope_date` untuk ringkasan dan pratinjau, serta `tickets_history_date` dan limit untuk rincian. Ini memeriksa bentuk kueri pada fixture.
 - Pratinjau dengan data produksi, benchmark volume representatif, dan deployment belum dilakukan. Periksa jumlah perubahan serta domain kosong sebelum aktivasi. Laporan periode lama mengikuti revisi aktif.
+
+## 2026-12-30 — Migrasi CNOP pada database lokal
+
+- PostgreSQL 18 lokal `dompis_v3` menerapkan 12 migrasi tertunda dari `0047` sampai `0058` melalui migrator Drizzle setelah skema dan jurnal dicadangkan. Jurnal terbaru tercatat dengan timestamp `1798595774165`.
+- Koneksi runtime `dompis_api` berhasil membaca revisi awal dan lima penanda. Izin insert pada kolom aturan tersedia, sedangkan izin update riwayat tidak diberikan. Verifikasi ini memakai database lokal.
+
+- Dropdown Branch pada pratinjau CNOP kini menampilkan satu opsi per ID Branch setelah filter Region diterapkan. API organisasi menyediakan satu baris per Service Area. Uji Chrome mereproduksi `each_key_duplicate` dengan Branch yang memiliki dua Service Area, lalu memverifikasi pemilihan Region dan alur pratinjau setelah perbaikan.
+
+## 2026-12-30 — Tata letak Aturan CNOP dan radius wadah
+
+- Halaman Aturan CNOP menempatkan draf dan publikasi dalam satu panel di samping pratinjau pada layar lebar. Pada layar sempit panel tersusun vertikal. Revisi aktif dan riwayat tetap tersedia.
+- Token radius di `apps/web/src/app.css` mengurangi radius tabel berwadah, modal, kartu, dan panel yang sudah membulat pada halaman publik, operasional, serta admin. Bentuk pil status, indikator bulat, dan tombol tetap mengikuti gaya komponennya.
+- Chrome headless dengan data simulasi menguji tata letak lebar dan sempit, dropdown Branch, pratinjau, dan publikasi. Typecheck dan build web lulus dengan peringatan CSS lama pada halaman awal.
+
+- Navigasi Kelola Pengawalan memakai tautan kembali berikon panah dan tab berbasis URL. Tab aktif ditandai secara visual dan melalui `aria-current`. Chrome pada build web dengan API simulasi memverifikasi tautan langsung, perpindahan tab, riwayat browser, dan tautan kembali pada layar lebar serta sempit. Typecheck dan build web lulus.

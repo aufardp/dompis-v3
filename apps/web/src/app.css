@@ -48,6 +48,10 @@
 	--red: var(--primary);
 	--deep: var(--primary-deep);
 	--shadow: 0 12px 32px rgb(0 0 0 / 20%);
+	--radius-surface-compact: 4px;
+	--radius-surface: 7px;
+	--radius-surface-large: 10px;
+	--radius-dialog: 8px;
 	color-scheme: dark;
 }
 

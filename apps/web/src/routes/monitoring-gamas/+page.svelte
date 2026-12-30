@@ -677,7 +677,7 @@
 	p, small, .freshness, .quiet, .metrics span, .cell-detail { color: var(--muted); }
 	.freshness { display: grid; gap: 3px; font-size: 11px; }
 	.stale, .problem { color: var(--danger-text); }
-	.panel { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); min-width: 0; }
+	.panel { border: 1px solid var(--line); border-radius: var(--radius-surface-large); background: var(--surface); min-width: 0; }
 	.views { gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 	.views button { border-color: transparent; background: transparent; }
 	.views button[aria-pressed="true"] { color: var(--accent-text); background: var(--gamas-selected); font-weight: 700; }
@@ -707,7 +707,7 @@
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
 		border: 1px solid var(--line);
 		background: var(--surface);
-		border-radius: 12px;
+		border-radius: var(--radius-surface-large);
 		overflow: hidden;
 	}
 	.metrics > div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 15px 18px; }
@@ -783,7 +783,7 @@
 	.expand[aria-expanded="true"] .chevron { transform: rotate(225deg) translate(-1px, -1px); }
 	.child-row { background: var(--gamas-selected); }
 	.child-row > div { padding: 0 14px 13px 25px; }
-	.child-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
+	.child-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-surface); }
 	.child-heading {
 		display: flex;
 		justify-content: space-between;

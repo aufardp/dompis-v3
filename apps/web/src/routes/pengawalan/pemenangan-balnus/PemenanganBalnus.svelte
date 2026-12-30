@@ -400,7 +400,7 @@
 	.detail-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: rgb(12 18 25 / 55%); cursor: default; }
 	.detail { position: relative; inset: auto; z-index: 1; width: min(780px, 100%); max-width: none; max-height: min(82vh, 760px); min-height: 0; overflow-y: auto; margin: 0; color: var(--text); background: var(--surface); box-shadow: 0 12px 40px #0004; }
 	.detail-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-	.detail-totals section { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
+	.detail-totals section { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: var(--radius-surface-compact); padding: 12px; }
 	.detail-totals strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
 	.cause-list { display: grid; }
 	.cause-list > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding: 9px 2px; }

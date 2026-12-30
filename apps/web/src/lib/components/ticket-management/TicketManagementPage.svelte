@@ -1360,7 +1360,7 @@
 	.page-summary { display: grid; gap: 2px; text-align: right; }
 	.page-summary strong { font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 620; }
 	.page-summary span { color: var(--muted); font-size: 11px; }
-	.filter-panel, .table-panel, .state-card { border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+	.filter-panel, .table-panel, .state-card { border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--surface); }
 	.filter-panel { padding: 14px; }
 	.filter-form { display: grid; grid-template-columns: minmax(250px, 1.6fr) minmax(160px, .8fr) minmax(170px, .9fr) auto; align-items: end; gap: 11px; }
 	.filter-form.bucket-filter-form { grid-template-columns: minmax(250px, 1fr) minmax(160px, .8fr) auto; }
@@ -1395,7 +1395,7 @@
 	.view-tabs button:hover { color: var(--text); }
 	.view-tabs button.tab-active { border-bottom-color: var(--primary); color: var(--text); }
 	.view-tabs button.tab-active strong { color: var(--text); }
-	.overview-panel { margin-bottom: 13px; padding: 13px 14px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+	.overview-panel { margin-bottom: 13px; padding: 13px 14px 11px; border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--surface); }
 	.overview-topline { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 	.overview-total, .overview-lifecycle { display: flex; align-items: baseline; gap: 11px; }
 	.overview-total > span, .overview-lifecycle, .overview-footnote, .overview-state { color: var(--muted); font-size: 11px; }
@@ -1409,7 +1409,7 @@
 	.overview-buckets strong { color: var(--text); font-variant-numeric: tabular-nums; }
 	.overview-footnote { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 14px; margin-top: 9px; font-size: 10px; }
 	.overview-state { margin: 0; }
-	.pagination-notice { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px; color: var(--muted); background: var(--surface); font-size: 12px; }
+	.pagination-notice { margin: 0 0 12px; border: 1px solid var(--line); border-radius: var(--radius-surface-compact); padding: 10px 12px; color: var(--muted); background: var(--surface); font-size: 12px; }
 	.sync-health { display: flex; flex-wrap: wrap; gap: 5px 16px; margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
 	.sync-health span { font-variant-numeric: tabular-nums; }
 	.table-panel { overflow: hidden; }
@@ -1459,7 +1459,7 @@
 	.data-note { display: flex; align-items: center; gap: 7px; margin: 12px 2px; color: var(--muted); font-size: 10px; }
 	.drawer-backdrop { position: fixed; z-index: 10; inset: 0; display: flex; justify-content: end; background: rgba(6, 7, 13, .62); }
 	.sqm-dialog-backdrop { z-index: 12; justify-content: center; align-items: center; padding: 18px; }
-	.sqm-dialog { position: relative; inset: auto; width: min(460px, 100%); max-height: calc(100vh - 36px); overflow-y: auto; margin: 0; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 20px 70px rgba(0,0,0,.38); }
+	.sqm-dialog { position: relative; inset: auto; width: min(460px, 100%); max-height: calc(100vh - 36px); overflow-y: auto; margin: 0; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-dialog); background: var(--surface); color: var(--text); box-shadow: 0 20px 70px rgba(0,0,0,.38); }
 	.sqm-dialog .drawer-header { margin-bottom: 12px; }
 	.sqm-dialog-incident { color: var(--muted); font-size: 12px; }
 	.sqm-reason-label { display: block; margin: 14px 0 6px; font-size: 12px; font-weight: 700; }
@@ -1513,7 +1513,7 @@
 	dl > div { display: grid; grid-template-columns: minmax(130px, .8fr) minmax(0, 1.2fr); gap: 12px; padding: 7px 0; }
 	dt { color: var(--muted); font-size: 11px; }
 	dd { margin: 0; overflow-wrap: anywhere; color: var(--text); font-size: 11px; text-align: right; }
-	.quality-notice { margin-bottom: 14px; padding: 11px 12px; border: 1px solid rgba(229, 181, 92, .35); border-radius: 7px; color: var(--warning); font-size: 11px; }
+	.quality-notice { margin-bottom: 14px; padding: 11px 12px; border: 1px solid rgba(229, 181, 92, .35); border-radius: var(--radius-surface-compact); color: var(--warning); font-size: 11px; }
 	.quality-notice > p { margin: 4px 0 0; color: var(--muted); }
 	.quality-notice ul { display: grid; gap: 5px; margin: 7px 0 0; padding-left: 17px; }
 	.drawer-footnote, .drawer-loading, .drawer-error { margin: 12px 0; color: var(--muted); font-size: 11px; }

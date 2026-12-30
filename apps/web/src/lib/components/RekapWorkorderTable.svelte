@@ -308,7 +308,7 @@
 </div>
 
 <style>
-	.table-card { overflow: hidden; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); }
+	.table-card { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-surface-compact); background: var(--surface); }
 	.table-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--raised); }
 	.table-toolbar strong { color: var(--text); font-size: 13px; }
 	.eyebrow { margin: 0 0 3px; color: var(--muted); font-size: 9px; font-weight: 750; letter-spacing: .16em; text-transform: uppercase; }

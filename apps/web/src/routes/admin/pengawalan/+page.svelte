@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { page } from '$app/state';
 	import { jakartaDate, pengawalanDashboardHref, topicPhase, validPengawalanPath, validTopicDate, type PengawalanTopic, type TopicInput } from '@dompis/contracts';
 	import TopicCard from '#lib/pengawalan/TopicCard.svelte';
 	import CnopExclusionRules from './CnopExclusionRules.svelte';
@@ -12,7 +13,7 @@
 	const publicationLabels = { draft: 'Draf', published: 'Terbit', archived: 'Arsip' };
 	let topics = $state<PengawalanTopic[]>([]);
 	let canManage = $state(false);
-	let section = $state<'topics' | 'cnop-rules'>('topics');
+	const section = $derived(canManage && page.url.searchParams.get('tab') === 'cnop-rules' ? 'cnop-rules' : 'topics');
 	let areas = $state<Area[]>([]);
 	let next = $state<string | null>(null);
 	let form = $state<TopicInput | null>(null);
@@ -102,16 +103,18 @@
 	onMount(() => { void refresh(); });
 </script>
 
-<svelte:head><title>Kelola Pengawalan | DOMPIS</title></svelte:head>
+<svelte:head><title>{section === 'cnop-rules' ? 'Aturan CNOP' : 'Kelola Pengawalan'} | DOMPIS</title></svelte:head>
 
 <main class="pengawalan pg-stack">
-	<div><a href="/pengawalan">Kembali ke Pengawalan</a></div>
-	{#if canManage}
-		<nav class="pg-actions" aria-label="Kelola Pengawalan">
-			<button class="pg-button" aria-pressed={section === 'topics'} onclick={() => { section = 'topics'; }}>Topik</button>
-			<button class="pg-button" aria-pressed={section === 'cnop-rules'} onclick={() => { section = 'cnop-rules'; }}>Aturan Exclude TTR CNOP</button>
-		</nav>
-	{/if}
+	<header class="management-navigation">
+		<a class="back-link" href="/pengawalan"><span aria-hidden="true">←</span> Kembali ke Pengawalan</a>
+		{#if canManage}
+			<nav class="management-tabs" aria-label="Kelola Pengawalan">
+				<a href="/admin/pengawalan" aria-current={section === 'topics' ? 'page' : undefined} data-sveltekit-noscroll>Topik</a>
+				<a href="/admin/pengawalan?tab=cnop-rules" aria-current={section === 'cnop-rules' ? 'page' : undefined} data-sveltekit-noscroll>Aturan CNOP</a>
+			</nav>
+		{/if}
+	</header>
 	{#if section === 'cnop-rules'}
 		<CnopExclusionRules />
 	{:else}
@@ -199,12 +202,22 @@
 	.editor { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 	.dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 	.row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-	nav.pg-actions { justify-content: flex-start; }
-	nav [aria-pressed='true'] { border-color: var(--primary); color: var(--primary); }
+	.management-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; min-width: 0; border-bottom: 1px solid var(--line); }
+	.back-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: var(--radius-surface-compact); color: var(--muted); font-size: .875rem; text-decoration: none; }
+	.back-link span { font-size: 1.125rem; line-height: 1; }
+	.back-link:hover { background: var(--raised); color: var(--text); }
+	.management-tabs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+	.management-tabs a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-bottom: 2px solid transparent; border-radius: var(--radius-surface-compact) var(--radius-surface-compact) 0 0; color: var(--muted); font-size: .875rem; font-weight: 650; text-decoration: none; }
+	.management-tabs a:hover { color: var(--text); background: var(--raised); }
+	.management-tabs a[aria-current='page'] { color: var(--accent-text); background: var(--surface-soft); border-bottom-color: var(--primary); }
 	.topic-url { min-width: 12rem; max-width: 20rem; font-size: .875rem; }
 	.topic-url :is(a, span) { display: block; }
 	.topic-url button { margin-top: 6px; }
 	td,th { overflow-wrap: anywhere; }
 	@media (max-width: 720px) { .editor { grid-template-columns: 1fr; } }
+	@media (max-width: 540px) {
+		.management-navigation { align-items: flex-start; flex-direction: column; }
+		.management-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+	}
 	@media (max-width: 400px) { .dates { grid-template-columns: 1fr; } }
 </style>

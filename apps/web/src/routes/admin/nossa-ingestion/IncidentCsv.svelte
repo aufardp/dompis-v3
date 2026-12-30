@@ -383,7 +383,7 @@
 </section>
 
 <style>
-	.csv-panel { padding: 1.25rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); color: var(--text); }
+	.csv-panel { padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-surface-large); background: var(--surface); color: var(--text); }
 	.row, .actions, .filters { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
 	.row { justify-content: space-between; }
 	h2, h3, p { margin: 0; }
