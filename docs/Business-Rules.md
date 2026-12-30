@@ -38,7 +38,7 @@ Owner Group yang persis `ERM-RETENSI` setelah normalisasi kapitalisasi dan spasi
 
 Segmen KPI mengikuti keluarga Permintaan. Customer Segment `DCS` dan `PL-TSEL` masuk B2C, sedangkan segmen lain mengikuti B2B. Bucket mengikuti aturan yang sudah berlaku untuk jenis `PERMINTAAN`, termasuk prioritas Obsolete dan SQM Update.
 
-Worker menerapkan aturan pada observasi NOSSA yang diterima. Untuk histori yang perlu dipetakan segera, ukur kandidat berdasarkan Owner Group dan pasangan jenis saat ini. Tinjau sampel yang mewakili kandidat dan dampak per bucket, lalu proses kandidat terpilih melalui Tarik Incident NOSSA atau backfill terpisah yang dibatasi dan memakai derivasi kanonis. Verifikasi jenis, bucket, dan segmen KPI setelah pemrosesan.
+Worker menerapkan aturan pada observasi NOSSA yang diterima. Untuk histori, `scripts/backfill-retensi-ticket-types.ts preview` menghitung kandidat dan transisi bucket dari data yang sudah tersimpan. Jalankan `apply --confirm=dompis_v3 --expected=<eligible>` melalui socket PostgreSQL lokal setelah meninjau hasil dan memastikan backup tersedia. Skrip memproses maksimal 200 tiket per transaksi, melewati pasangan yang sudah benar, dan menolak lebih dari 10.000 kandidat per eksekusi. Bila batch berhenti, jalankan preview kembali untuk menghitung sisa. Simpan direktori jurnal untuk pemeriksaan versi sebelum memulihkan perubahan. Tarik Incident NOSSA tetap tersedia jika operator juga ingin memuat data sumber terbaru.
 
 ## Rekap Workorder display breakdown
 
