@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { gamasTicketTypes, isGamasTicketType, ticketComplianceLabels, type TicketComplianceLabel, SQM_UPDATE_NOTE_MAX_LENGTH, SQM_UPDATE_NOTE_MIN_LENGTH, SQM_UPDATE_REASON_OPTIONS, type SqmUpdateReasonCode } from '@dompis/contracts';
 	import { onMount } from 'svelte';
+	import { tselCnopExclusionLabels, type TselCnopEligibility } from '@dompis/contracts';
 	import { ticketManagementBuckets, type TicketBucket } from '#lib/ticket-management-buckets.js';
 	import { ticketComplianceLabel } from './ticket-compliance-label';
 	import { formatTicketAge } from './ticket-age';
@@ -57,6 +58,7 @@
 		realm: string | null;
 		gamasIncident: string | null;
 		actualSolution: string | null;
+		cnopEligibility?: TselCnopEligibility | null;
 		symptom: string | null;
 		classificationId: string | null;
 		assignTo: string | null;
@@ -1284,6 +1286,19 @@
 						<div><dt>Root Cause</dt><dd>{selectedTicket.displayDetails?.rootCause ?? selectedTicket.displayDetails?.ctsCause ?? '—'}</dd></div>
 						<div><dt>Resolution</dt><dd>{selectedTicket.displayDetails?.ctsResolution ?? selectedTicket.displayDetails?.solutionDescription ?? selectedTicket.actualSolution ?? '—'}</dd></div>
 						<div><dt>Actual Solution</dt><dd>{selectedTicket.actualSolution ?? '—'}</dd></div>
+						{#if selectedTicket.cnopEligibility}
+							<div>
+								<dt>Kelayakan TTR CNOP</dt>
+								<dd>
+									<span class="status-pill cnop-flag" class:cnop-excluded={selectedTicket.cnopEligibility.flag === 'exclude'}>
+										{selectedTicket.cnopEligibility.flag === 'exclude' ? 'Exclude' : 'Include'}
+									</span>
+									{#if selectedTicket.cnopEligibility.reasons.length}
+										<span>{selectedTicket.cnopEligibility.reasons.map((reason) => tselCnopExclusionLabels[reason]).join(', ')}</span>
+									{/if}
+								</dd>
+							</div>
+						{/if}
 						<div><dt>Technician</dt><dd>{selectedTicket.assignTo ? `${selectedTicket.assignTo}${selectedTicket.technicianName ? ` · ${selectedTicket.technicianName}` : ''}` : '—'}</dd></div>
 						<div><dt>GAUL</dt><dd>{selectedTicket.displayDetails?.gaul ?? '—'}</dd></div>
 						<div><dt>LAPUL</dt><dd>—</dd></div>
@@ -1410,6 +1425,8 @@
 	.priority-tag { display: block; width: fit-content; margin-top: 2px; color: #e96c7d; font-size: 9px; }
 	.status-pill { width: fit-content; display: inline-flex; align-items: center; gap: 6px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 10px; white-space: nowrap; }
 	.status-pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+	.cnop-flag { color: var(--lifecycle-open); margin-inline-end: 6px; }
+	.cnop-flag.cnop-excluded { color: var(--danger-text); }
 	.status-open { color: var(--lifecycle-open); }
 	.status-closed { color: var(--lifecycle-close); }
 	.status-unknown { color: var(--status-unknown); }

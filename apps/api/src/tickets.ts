@@ -478,6 +478,10 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				realm: ticket.realm,
 				gamasIncident: ticket.gamasIncident,
 				actualSolution: ticket.actualSolution,
+				cnopEligibility: ticket.cnopExclusionReasons === null ? null : {
+					flag: ticket.cnopExclusionReasons.length ? 'exclude' as const : 'include' as const,
+					reasons: [...ticket.cnopExclusionReasons]
+				},
 				symptom: ticket.symptom,
 				classificationId: ticket.classificationId,
 				assignTo: ticket.assignTo,
@@ -534,6 +538,9 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					realm: t.Nullable(t.String()),
 					gamasIncident: t.Nullable(t.String()),
 					actualSolution: t.Nullable(t.String()),
+					cnopEligibility: t.Nullable(t.Object({
+						flag: t.Union([t.Literal('include'), t.Literal('exclude')]), reasons: t.Array(t.String())
+					})),
 					symptom: t.Nullable(t.String()),
 					classificationId: t.Nullable(t.String()),
 					assignTo: t.Nullable(t.String()),

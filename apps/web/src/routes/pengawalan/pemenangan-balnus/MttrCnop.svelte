@@ -1,21 +1,23 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { jakartaDate, mttrCnopMetrics, mttrCnopRates, mttrCnopReportMetrics, type MttrCnopLevel,
-		type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '@dompis/contracts';
+	import { jakartaDate, mttrCnopMetrics, mttrCnopRates, mttrCnopReportMetrics, tselCnopExclusionLabels, type MttrCnopLevel,
+		type MttrCnopMetric, type MttrCnopDetailResult, type MttrCnopExclusionSummary, type MttrCnopRow,
+		type TselCnopExclusionReason } from '@dompis/contracts';
 	import GeographyMultiSelect from '#lib/pengawalan/GeographyMultiSelect.svelte';
 	import TableCapture from '#lib/components/TableCapture.svelte';
 	import { pengawalanRequest } from '#lib/pengawalan/client.js';
 
 	type Geography = { regionId: string; regionName: string; branchId: string; branchName: string };
-	type Reply = { rows: MttrCnopRow[]; generatedAt: string; month: string; showCalculationGuide: boolean };
+	type Reply = { rows: MttrCnopRow[]; exclusions?: MttrCnopExclusionSummary[]; generatedAt: string; month: string; showCalculationGuide: boolean };
 	type Ticket = { id: string; incident: string; ticketType: string | null; branch: string;
-		reportedAt: string; resolvedAt: string | null; duration: number | null; target: number | null; result: MttrCnopResult };
-	type Selection = { name: string; title: string; query: URLSearchParams };
+		reportedAt: string; resolvedAt: string | null; duration: number | null; target: number | null;
+		exclusionReasons: readonly TselCnopExclusionReason[] | null };
+	type Selection = { name: string; title: string; excluded: boolean; query: URLSearchParams };
 	const endpoint = '/api/pengawalan/pemenangan-balnus';
 	const kpiMetrics = mttrCnopReportMetrics;
 	const emptyCounts = { comply: 0, not_comply: 0, unassessable: 0 };
 	const counts = ['comply', 'not_comply'] as const;
-	const resultNames = { comply: 'Comply', not_comply: 'Not Comply', unassessable: 'Belum dapat dinilai' };
+	const resultNames = { comply: 'Comply', not_comply: 'Not Comply', unassessable: 'Belum dapat dinilai', excluded: 'Tiket dikecualikan' };
 	const invalidResolutionLabel = 'Resolved Date belum valid';
 	const number = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 	const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
@@ -91,7 +93,7 @@
 		}
 	}
 
-	async function open(row: MttrCnopRow, metric: MttrCnopMetric | 'all_classified', result: MttrCnopResult) {
+	async function open(row: Pick<MttrCnopRow, 'name' | 'unitId'>, metric: MttrCnopMetric | 'all_classified', result: MttrCnopDetailResult) {
 		if (!report || !applied) return;
 		const query = new URLSearchParams(applied.query);
 		query.set('unitId', row.unitId);
@@ -100,9 +102,10 @@
 		query.set('asOf', report.generatedAt);
 		items = [];
 		cursor = null;
-		const title = metric === 'all_classified' ? invalidResolutionLabel
+		const excluded = result === 'excluded';
+		const title = excluded ? resultNames.excluded : metric === 'all_classified' ? invalidResolutionLabel
 			: `${mttrCnopMetrics[metric].label} · ${resultNames[result]}`;
-		selection = { name: row.name, title, query };
+		selection = { name: row.name, title, excluded, query };
 		await tick();
 		if (!dialog.open) dialog.showModal();
 		await loadTickets();
@@ -227,6 +230,21 @@
 			{#if report.rows.length}
 				<label class="mobile-picker">Kelas TTR <select bind:value={mobileMetric}>{#each kpiMetrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
 				{@render metricTable(kpiMetrics, report.rows, applied.level)}
+			{:else}<p>Belum ada tiket Include dari lima kelas TTR CNOP untuk bulan dan wilayah yang dipilih.</p>{/if}
+			{#if report.exclusions?.length}
+				<section class="excluded-summary" aria-labelledby="cnop-excluded">
+					<h2 id="cnop-excluded">Tiket dikecualikan</h2>
+					<ul>
+						{#each report.exclusions as row (row.unitId)}
+							<li><span>{row.name}</span>
+								<button class="count" onclick={() => open(row, 'all_classified', 'excluded')}
+									aria-label={`${row.name}, ${number.format(row.total)} tiket dikecualikan`}>{number.format(row.total)} tiket</button>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
+			{#if report.rows.length}
 				{#if report.showCalculationGuide === true}
 					<div class="calculation-guide">
 						<section class="formula-section" aria-label="Rumus Real dan Ach">
@@ -286,7 +304,7 @@
 						<p class="pg-muted">Semua tiket dalam hasil dapat dinilai.</p>
 					{/if}
 				</section>
-			{:else}<p>Belum ada tiket dari lima kelas TTR CNOP untuk bulan dan wilayah yang dipilih.</p>{/if}
+			{/if}
 		</section>
 	{/if}
 </section>
@@ -302,11 +320,18 @@
 			{#if detailError}<p role="alert" class="pg-error">{detailError} <button class="pg-button" onclick={() => loadTickets(cursor ?? undefined)}>Coba lagi</button></p>{/if}
 			{#if items.length}
 				<div class="pg-scroll"><table>
-					<thead><tr><th>Incident</th><th>Jenis</th><th>Branch</th><th>Dilaporkan (WIB)</th><th>Resolved (WIB)</th><th>Durasi</th><th>Batas</th></tr></thead>
+					<thead><tr><th>Incident</th><th>Jenis</th><th>Branch</th>
+						{#if selection.excluded}<th>Alasan Exclude</th>
+						{:else}<th>Dilaporkan (WIB)</th><th>Resolved (WIB)</th><th>Durasi</th><th>Batas</th>{/if}
+					</tr></thead>
 					<tbody>{#each items as item (item.id)}<tr>
-						<td>{item.incident}</td><td>{item.ticketType?.trim() || '—'}</td><td>{item.branch}</td><td>{date.format(new Date(item.reportedAt))}</td>
-						<td>{item.resolvedAt ? date.format(new Date(item.resolvedAt)) : '—'}</td>
-						<td>{item.duration !== null ? `${number.format(item.duration)} jam` : '—'}</td><td>{item.target !== null ? `${number.format(item.target)} jam` : '—'}</td>
+						<td>{item.incident}</td><td>{item.ticketType?.trim() || '—'}</td><td>{item.branch}</td>
+						{#if selection.excluded}<td>{item.exclusionReasons?.map((reason) => tselCnopExclusionLabels[reason]).join(', ') || '—'}</td>
+						{:else}
+							<td>{date.format(new Date(item.reportedAt))}</td>
+							<td>{item.resolvedAt ? date.format(new Date(item.resolvedAt)) : '—'}</td>
+							<td>{item.duration !== null ? `${number.format(item.duration)} jam` : '—'}</td><td>{item.target !== null ? `${number.format(item.target)} jam` : '—'}</td>
+						{/if}
 					</tr>{/each}</tbody>
 				</table></div>
 			{:else if !detailLoading && !detailError}<p>Tidak ada tiket dalam hasil ini.</p>{/if}
@@ -418,6 +443,10 @@
 	.summary .count { max-width: 100%; padding: 2px 0; overflow-wrap: anywhere; }
 	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
 	.mobile-picker { display: none; }
+	.excluded-summary { display: grid; gap: 8px; }
+	.excluded-summary ul { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; }
+	.excluded-summary li { display: flex; align-items: center; gap: 6px; font-size: .8rem; }
+	.excluded-summary .count { color: var(--danger-text); white-space: nowrap; }
 	.exceptions { table-layout: fixed; width: 100%; font-size: 12px; border-collapse: collapse; }
 	.exceptions th, .exceptions td { padding: 6px 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; vertical-align: middle; border: 1px solid var(--line); }
 	.exceptions thead th { background: var(--raised); }

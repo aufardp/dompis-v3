@@ -8015,3 +8015,15 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Judul, tab, label kelas, indikator CNOP, nama capture, dan label Akses Halaman memakai TTR. URL, API, ID halaman, dan rumus memakai kontrak existing agar tautan dan izin tetap kompatibel.
 
 - Pemilih satu kelas TTR CNOP mengikuti ambang ponsel 760 px yang sama dengan AppShell. Di desktop kelima kelas tampil, dengan scroll terbatas pada tabel bila panel lebih sempit dari 1.040 px. Uji Chrome dengan peran simulasi Officer, Team Leader, Senior Leader, dan Superadmin memverifikasi layout yang sama pada viewport 500, 1.280, 1.366, dan 1.536 px, dengan panduan tampil khusus Superadmin. Typecheck web dan `git diff --check` lulus.
+
+## 2026-12-30 — Rancangan Include dan Exclude untuk tiket TSEL
+
+- [Rencana flagging TSEL](superpowers/plans/2026-12-30-flagging-include-exclude-tsel-cnop.md) memakai `tickets.actual_solution` dan aturan pencocokan token yang dipakai bersama oleh CNOP serta detail tiket. Tahap awal dirancang tanpa migrasi. Dokumen mencakup rincian pengecualian, scope, pratinjau, dan skenario pengujian. Implementasi dan pratinjau produksi belum dijalankan.
+
+## 2026-12-30 — Implementasi kelayakan TTR CNOP berdasarkan Actual Solution
+
+- `packages/db/src/tsel-cnop-eligibility.ts` memakai daftar alasan dari kontrak bersama. Kueri laporan dan detail tiket menggunakan aturan yang sama. `mttr-cnop-v4` menghitung Exclude per wilayah, menyediakan rincian berhalaman, dan mempertahankan cakupan lima kelas serta scope pengguna.
+- Tab TTR CNOP menampilkan jumlah **Tiket dikecualikan** yang dapat diklik, termasuk pada wilayah yang seluruh kandidatnya Exclude. Ticket Management menampilkan badge dan alasan di bagian Actual Solution. Flag dihitung saat dibaca dan dapat berubah mengikuti pembaruan dari sumber. Implementasi ini tidak memerlukan migrasi, backfill, atau perubahan alur sinkronisasi.
+- Uji kontrak dan integrasi Pengawalan pada PostgreSQL disposable dengan role `dompis_api` lulus dengan 5 tes dan 82 asersi. Chrome headless dengan respons simulasi memverifikasi dialog dan beberapa alasan pada desktop dan ukuran ponsel dalam mode gelap. Typecheck dan build lulus dengan satu peringatan CSS lama pada halaman awal.
+- `EXPLAIN` pada database disposable menunjukkan ringkasan memakai indeks `tickets_history_scope_date` dan rincian memakai indeks `tickets_history_date` dengan limit. Rencana ini belum mengukur biaya pada volume produksi.
+- Pratinjau agregat serta pengukuran pada data representatif belum dijalankan. Gunakan hasilnya untuk meninjau dampak ke periode terdahulu dan kecocokan seperti `BUKAN POWER`. Rollback memakai build aplikasi sebelumnya, tanpa perubahan data.

@@ -7,6 +7,7 @@ import { database, schema } from '@dompis/db';
 import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
 import { hashSessionToken } from './auth';
 import { createPengawalanRoutes } from './pengawalan';
+import { createTicketRoutes } from './tickets';
 
 const testName = Bun.env.DOMPIS_TEST_DATABASE_NAME;
 getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, testName);
@@ -22,6 +23,7 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 	const viewerToken = randomBytes(32).toString('base64url');
 	const topicId = crypto.randomUUID();
 	const app = createPengawalanRoutes(database, origin, []);
+	const ticketApp = createTicketRoutes(database);
 	try {
 		const [area] = await fixture`INSERT INTO areas(code,name) VALUES (${suffix},'Area sintetis') RETURNING id`;
 		const [region] = await fixture`INSERT INTO regions(area_id,code,name) VALUES (${area.id},'R','Region sintetis') RETURNING id`;
@@ -95,6 +97,10 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			['CNQ-LATE', 'TSEL CNQ', workzone.id, '2026-01-01 00:00+07', '2026-01-01 06:00:01+07'],
 			['CNQ-PENDING', 'TSEL CNQ', workzone.id, '2026-01-01 00:00+07', null],
 			['NO-DURATION', 'TSEL LOW', workzone.id, '2026-01-29 00:00+07', null],
+			['EXCLUDE-RESOLVED', 'TSEL MINOR', workzone.id, '2026-01-01 00:00+07', '2026-01-01 12:00+07'],
+			['EXCLUDE-PENDING', 'TSEL LOW', workzone.id, '2026-01-01 00:00+07', null],
+			['EXCLUDE-ONLY', 'TSEL LOW', secondWorkzone.id, '2026-02-01 00:00+07', null],
+			['NOT-TSEL', 'TSEL LOW', workzone.id, '2026-01-01 00:00+07', null],
 			['NO-CLASS', 'TSEL', workzone.id, '2026-01-29 00:00+07', null],
 			['UNSUPPORTED', 'TSEL OTHER', workzone.id, '2026-01-01 00:00+07', '2026-01-01 02:00+07'],
 			['WRONG-WORKZONE', 'TSEL LOW', secondWorkzone.id, '2026-01-29 00:00+07', null],
@@ -108,6 +114,14 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		}
 		await fixture`UPDATE public.tickets SET customer_segment = 'PL-TSEL', customer_type = 'HVC_GOLD'
 			WHERE incident IN (${incident + '-CNQ-OK'}, ${incident + '-CNQ-LATE'})`;
+		await fixture`UPDATE public.tickets SET actual_solution = CASE incident
+			WHEN ${incident + '-EXCLUDE-RESOLVED'} THEN ${'Power, TELKOMSEL, double-ticket'}
+			WHEN ${incident + '-EXCLUDE-PENDING'} THEN ${'CRA\tACTIVITY / CANCEL_TIKET'}
+			WHEN ${incident + '-MINOR-OK'} THEN 'POWERLINK / TELKOMSELNET'
+			ELSE 'POWER' END
+			WHERE incident IN (${incident + '-EXCLUDE-RESOLVED'}, ${incident + '-EXCLUDE-PENDING'}, ${incident + '-EXCLUDE-ONLY'},
+				${incident + '-MINOR-OK'}, ${incident + '-CNQ-PENDING'}, ${incident + '-NOT-TSEL'})`;
+		await fixture`UPDATE public.tickets SET jenis_tiket_1 = 'DATIN' WHERE incident = ${incident + '-NOT-TSEL'}`;
 		const compliance = await database.select({ incident: schema.tickets.incident, result: ticketComplianceLabelSql() })
 			.from(schema.tickets).where(eq(schema.tickets.incident, incident + '-CNQ-OK'));
 		expect(compliance).toMatchObject([{ result: 'comply_ttr' }]);
@@ -118,7 +132,8 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const mttrResponse = await request(mttr + '?' + mttrQuery, 'GET', undefined, viewerToken);
 		expect(mttrResponse.status).toBe(200);
 		const mttrReport = await mttrResponse.json();
-		expect(mttrReport).toMatchObject({ showCalculationGuide: false, policyVersion: 'mttr-cnop-v3', rows: [{ unitId: branch.id, unclassified: 0, metrics: {
+		expect(mttrReport).toMatchObject({ showCalculationGuide: false, policyVersion: 'mttr-cnop-v4',
+			exclusions: [{ unitId: branch.id, total: 2 }], rows: [{ unitId: branch.id, unclassified: 0, metrics: {
 			minor: { comply: 1, not_comply: 1, unassessable: 0 },
 			premium: { comply: 2, not_comply: 1, unassessable: 0 },
 			low: { comply: 0, not_comply: 0, unassessable: 1 },
@@ -142,6 +157,25 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			`${mttr}/tickets?${mttrQuery}&unitId=${unit}&metric=${metric}&result=${result}&asOf=${snapshot}${extra}`,
 			'GET', undefined, viewerToken
 		);
+		const excluded = await exceptionDetail('all_classified', branch.id, 'excluded');
+		expect(excluded.status).toBe(200);
+		expect(await excluded.json()).toMatchObject({ items: [
+			{ incident: incident + '-EXCLUDE-RESOLVED', exclusionReasons: ['telkomsel', 'double_ticket', 'power'] },
+			{ incident: incident + '-EXCLUDE-PENDING', exclusionReasons: ['cancel_tiket', 'cra_activity'] }
+		], nextCursor: null });
+		expect(await (await exceptionDetail('all_classified', secondBranch.id, 'excluded')).json()).toEqual({ items: [], nextCursor: null });
+		const onlyExcluded = await request(`${mttr}?month=2026-02&level=branch&branchIds=${secondBranch.id}`);
+		expect(await onlyExcluded.json()).toMatchObject({ rows: [], exclusions: [{ unitId: secondBranch.id, total: 1 }] });
+		for (const [key, cnopEligibility] of [
+			['EXCLUDE-RESOLVED', { flag: 'exclude', reasons: ['telkomsel', 'double_ticket', 'power'] }],
+			['MINOR-OK', { flag: 'include', reasons: [] }], ['NOT-TSEL', null]
+		] as const) {
+			const detail = await ticketApp.handle(new Request(origin + '/tickets/' + incident + '-' + key, {
+				headers: { cookie: `__Host-dompis_session=${viewerToken}` }
+			}));
+			expect(detail.status).toBe(200);
+			expect(await detail.json()).toMatchObject({ cnopEligibility });
+		}
 		const unclassified = await exceptionDetail('unclassified');
 		expect(unclassified.status).toBe(200);
 		expect(await unclassified.json()).toEqual({ items: [], nextCursor: null });
@@ -162,6 +196,12 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect((await exceptionDetail('all_classified', branch.id, 'comply')).status).toBe(400);
 		expect(await (await request(`${mttr}?${mttrQuery}&regionIds=${secondRegion.id}`, 'GET', undefined, viewerToken)).json())
 			.toMatchObject({ rows: [] });
+		await fixture`UPDATE tickets SET actual_solution = 'Perbaikan selesai' WHERE incident = ${incident + '-EXCLUDE-RESOLVED'}`;
+		const refreshed = await request(mttr + '?' + mttrQuery, 'GET', undefined, viewerToken);
+		expect(await refreshed.json()).toMatchObject({
+			rows: [{ unitId: branch.id, metrics: { minor: { comply: 2 } } }],
+			exclusions: [{ unitId: branch.id, total: 1 }]
+		});
 		const summary = await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken);
 		expect(summary.status).toBe(200);
 		expect(await summary.json()).toMatchObject({ rows: [{ hours: 6, classResult: 'comply', manjaResult: 'comply', day: '2026-12-01', total: 1 }] });

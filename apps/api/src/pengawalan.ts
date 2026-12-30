@@ -145,7 +145,7 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
 			return { month: query.month, generatedAt: asOf.toISOString(), policyVersion: mttrCnopVersion,
 				showCalculationGuide: authorization.roleCode === 'superadmin',
-				rows: await readMttrCnopGroups(db, authorization, { ...filters, asOf, level: query.level }) };
+				...await readMttrCnopGroups(db, authorization, { ...filters, asOf, level: query.level }) };
 		}, { query: t.Object(mttrCnopQuery), requirePermission: 'pengawalan.read' })
 		.get('/pengawalan/pemenangan-balnus/mttr-cnop/tickets', async ({ authorization, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });
@@ -154,9 +154,10 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 			const asOf = new Date(query.asOf);
 			const filters = mttrCnopFilters(query, now);
 			const { level, unitId, metric, result, after } = query;
-			const exceptionTotal = metric === 'unclassified' || metric === 'all_classified';
+			const invalidCombination = metric === 'unclassified' ? result !== 'unassessable'
+				: metric === 'all_classified' && result !== 'unassessable' && result !== 'excluded';
 			if (!filters || !Number.isFinite(asOf.getTime()) || asOf > now || asOf < filters.from ||
-				(exceptionTotal && result !== 'unassessable')) {
+				invalidCombination) {
 				return status(400, { error: 'invalid_cnop_filters' });
 			}
 			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
@@ -166,7 +167,7 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 		}, { query: t.Object({ ...mttrCnopQuery, unitId: uuid, after: t.Optional(uuid), asOf: t.String({ maxLength: 40 }),
 			metric: t.Union([t.Literal('low'), t.Literal('minor'), t.Literal('major'), t.Literal('critical'), t.Literal('premium'), t.Literal('cnq'),
 				t.Literal('unclassified'), t.Literal('all_classified')]),
-			result: t.Union([t.Literal('comply'), t.Literal('not_comply'), t.Literal('unassessable')]) }),
+			result: t.Union([t.Literal('comply'), t.Literal('not_comply'), t.Literal('unassessable'), t.Literal('excluded')]) }),
 			requirePermission: 'pengawalan.read' })
 		.get('/pengawalan/topics/:slug/cnop', async ({ authorization, params, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });

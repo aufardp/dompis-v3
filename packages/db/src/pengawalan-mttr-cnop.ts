@@ -1,9 +1,10 @@
-import { mttrCnopMetrics, mttrCnopReportMetrics, type MttrCnopDetailMetric, type MttrCnopLevel, type MttrCnopMetric, type MttrCnopResult, type MttrCnopRow } from '../../contracts/src/mttr-cnop';
+import { mttrCnopMetrics, mttrCnopReportMetrics, type MttrCnopDetailMetric, type MttrCnopDetailResult, type MttrCnopExclusionSummary, type MttrCnopLevel, type MttrCnopMetric, type MttrCnopRow } from '../../contracts/src/mttr-cnop';
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import type { AuthorizationContext } from './authorization';
 import { pemenanganPublishedScope } from './pengawalan-pemenangan';
 import * as schema from './schema';
+import { cnopExcludedSql, cnopExclusionReasonsSql, cnopIsTselSql } from './tsel-cnop-eligibility';
 
 const { tickets, workzones, serviceAreas, branches, regions, areas } = schema;
 type Db = BunSQLDatabase<typeof schema>;
@@ -27,13 +28,15 @@ function candidate(db: Db, auth: AuthorizationContext, query: Query) {
 	const validResolution = sql`${tickets.resolvedAt} >= ${tickets.reportedAt} AND ${tickets.resolvedAt} <= ${query.asOf}`;
 	const duration = sql<number | null>`CASE WHEN ${validResolution}
 		THEN (extract(epoch from (${tickets.resolvedAt} - ${tickets.reportedAt})) / 3600)::double precision END`;
-	const result = sql<MttrCnopResult>`CASE
+	const result = sql<MttrCnopDetailResult>`CASE
+		WHEN ${cnopExcludedSql} THEN 'excluded'
 		WHEN ${target} IS NULL OR ${tickets.resolvedAt} IS NULL OR NOT (${validResolution}) THEN 'unassessable'
 		WHEN ${tickets.resolvedAt} <= ${tickets.reportedAt} + (${target}) * interval '1 hour' THEN 'comply'
 		ELSE 'not_comply' END`;
 	return db.select({
 		unitId: sql<string>`${unit.id}`.as('unit_id'), name: unit.name, id: tickets.id, incident: tickets.incident, ticketType: tickets.jenisTiket2,
 		branch: sql<string>`${branches.name}`.as('branch_name'), reportedAt: tickets.reportedAt, resolvedAt: tickets.resolvedAt,
+		actualSolution: tickets.actualSolution,
 		metric: metric.as('metric'), result: result.as('result'), duration: duration.as('duration'), target: target.as('target')
 	}).from(tickets)
 		.innerJoin(workzones, eq(workzones.id, tickets.workzoneId))
@@ -41,19 +44,26 @@ function candidate(db: Db, auth: AuthorizationContext, query: Query) {
 		.innerJoin(branches, eq(branches.id, serviceAreas.branchId))
 		.innerJoin(regions, eq(regions.id, branches.regionId))
 		.innerJoin(areas, eq(areas.id, regions.areaId))
-		.where(and(pemenanganPublishedScope(auth), sql`upper(btrim(${tickets.jenisTiket1})) = 'TSEL'`,
+		.where(and(pemenanganPublishedScope(auth), cnopIsTselSql,
 			inArray(normalizedType, reportTypes.map(([, type]) => type)),
 			gte(tickets.reportedAt, query.from), lt(tickets.reportedAt, query.until), lte(tickets.reportedAt, query.asOf),
 			query.regionIds?.length ? inArray(regions.id, query.regionIds) : undefined,
 			query.branchIds?.length ? inArray(branches.id, query.branchIds) : undefined)).as('cnop_candidate');
 }
 
-export async function readMttrCnopGroups(db: Db, auth: AuthorizationContext, query: Query): Promise<MttrCnopRow[]> {
+export async function readMttrCnopGroups(db: Db, auth: AuthorizationContext, query: Query) {
 	const c = candidate(db, auth, query);
 	const rows = await db.select({ unitId: c.unitId, name: c.name, metric: c.metric, result: c.result, total: sql<number>`count(*)::int` })
 		.from(c).groupBy(c.unitId, c.name, c.metric, c.result).orderBy(asc(c.name), asc(c.unitId));
 	const grouped = new Map<string, MttrCnopRow>();
+	const excluded = new Map<string, MttrCnopExclusionSummary>();
 	for (const row of rows) {
+		if (row.result === 'excluded') {
+			const entry = excluded.get(row.unitId);
+			if (entry) entry.total += row.total;
+			else excluded.set(row.unitId, { unitId: row.unitId, name: row.name, total: row.total });
+			continue;
+		}
 		let unit = grouped.get(row.unitId);
 		if (!unit) {
 			unit = { unitId: row.unitId, name: row.name, unclassified: 0,
@@ -62,17 +72,18 @@ export async function readMttrCnopGroups(db: Db, auth: AuthorizationContext, que
 		}
 		if (row.metric) unit.metrics[row.metric][row.result] = row.total;
 	}
-	return [...grouped.values()];
+	return { rows: [...grouped.values()], exclusions: [...excluded.values()] };
 }
 
 export function readMttrCnopTickets(db: Db, auth: AuthorizationContext, query: Query & {
-	unitId: string; metric: MttrCnopDetailMetric; result: MttrCnopResult; after?: string;
+	unitId: string; metric: MttrCnopDetailMetric; result: MttrCnopDetailResult; after?: string;
 }) {
 	const c = candidate(db, auth, query);
 	const metricFilter = query.metric === 'unclassified' ? isNull(c.metric)
 		: query.metric === 'all_classified' ? isNotNull(c.metric) : eq(c.metric, query.metric);
 	return db.select({ id: c.id, incident: c.incident, ticketType: c.ticketType, branch: c.branch,
-		reportedAt: c.reportedAt, resolvedAt: c.resolvedAt, duration: c.duration, target: c.target, result: c.result })
+		reportedAt: c.reportedAt, resolvedAt: c.resolvedAt, duration: c.duration, target: c.target, result: c.result,
+		exclusionReasons: query.result === 'excluded' ? cnopExclusionReasonsSql(c.actualSolution) : sql<null>`NULL` })
 		.from(c).where(and(eq(c.unitId, query.unitId), metricFilter, eq(c.result, query.result),
 			query.after ? gt(c.id, query.after) : undefined)).orderBy(asc(c.id)).limit(51);
 }

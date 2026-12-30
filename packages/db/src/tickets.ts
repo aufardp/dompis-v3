@@ -6,6 +6,8 @@ import type { TicketComplianceLabel } from '../../contracts/src/ticket-complianc
 import { ticketComplianceLabelSql } from './ticket-compliance';
 import { operationalStatusDayPredicate, type OperationalStatusDay } from './operational-status-day';
 import * as schema from './schema';
+import { cnopExclusionReasonsSql, cnopIsTselSql } from './tsel-cnop-eligibility';
+import type { TselCnopExclusionReason } from '../../contracts/src/tsel-cnop-eligibility';
 
 type TicketReader = Pick<BunSQLDatabase<typeof schema>, 'select'>;
 
@@ -204,6 +206,8 @@ export async function findTicketDetail(
 			ownerGroup: schema.tickets.ownerGroup,
 			realm: schema.tickets.realm,
 			actualSolution: schema.tickets.actualSolution,
+			cnopExclusionReasons: sql<readonly TselCnopExclusionReason[] | null>`CASE WHEN ${cnopIsTselSql}
+				THEN ${cnopExclusionReasonsSql(schema.tickets.actualSolution)} END`,
 			symptom: schema.tickets.symptom,
 			classificationId: schema.tickets.classificationId,
 			assignTo: schema.tickets.assignTo,
