@@ -8067,3 +8067,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Chrome headless dengan data simulasi menguji tata letak lebar dan sempit, dropdown Branch, pratinjau, dan publikasi. Typecheck dan build web lulus dengan peringatan CSS lama pada halaman awal.
 
 - Navigasi Kelola Pengawalan memakai tautan kembali berikon panah dan tab berbasis URL. Tab aktif ditandai secara visual dan melalui `aria-current`. Chrome pada build web dengan API simulasi memverifikasi tautan langsung, perpindahan tab, riwayat browser, dan tautan kembali pada layar lebar serta sempit. Typecheck dan build web lulus.
+
+## 2026-12-30 — Tata letak Akses Halaman
+
+- Halaman `/admin/page-access` menyandingkan daftar halaman yang bisa dicari dengan tabel semua role. Layar sempit memakai pemilih halaman. Tabel menampilkan status, perlindungan Superadmin, dan kebutuhan izin dasar.
+- Dialog perubahan menyebutkan role, halaman, dampak, dan tindakan, lalu meminta kata sandi. Permintaan tetap memakai endpoint, CSRF, serta pemeriksaan status sebelumnya yang berlaku. Konflik memuat ulang data dan mengembalikan fokus ke tombol tindakan.
+- Typecheck dan build web lulus. Chrome pada lebar 1366 dan 500 piksel dengan API simulasi memverifikasi pencarian atau pemilihan halaman, pembatalan, fokus, kata sandi salah, penyimpanan, dan pemulihan konflik.
