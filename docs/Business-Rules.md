@@ -32,6 +32,14 @@ Rules that depend on unresolved menu/KPI definitions remain **candidate**. Owner
 
 The operational bucket classifier lives in `packages/contracts` and returns one of six classified buckets or `unknown`. Case and surrounding whitespace are normalized. Type matching stays exact after those transformations and the approved Reseller-to-Indibiz conversion. The Non Technical and SQM Update predicates use the documented legacy fact shapes. Missing facts remain unclassified unless another explicit rule matches. The authoritative `source_vlookup` still determines type 1 upstream of bucket classification. The domain function is available for future wiring and has no database or menu side effects.
 
+## Jenis tiket Retensi
+
+Owner Group yang persis `ERM-RETENSI` setelah normalisasi kapitalisasi dan spasi di awal atau akhir menghasilkan Jenis Tiket 1 `PERMINTAAN` dan Jenis Tiket 2 `RETENSI`. Aturan `retensi-ticket-type-v1` didahulukan dari klasifikasi berdasarkan Symptom, Summary, Classification Path, Service Type, dan katalog.
+
+Segmen KPI mengikuti keluarga Permintaan. Customer Segment `DCS` dan `PL-TSEL` masuk B2C, sedangkan segmen lain mengikuti B2B. Bucket mengikuti aturan yang sudah berlaku untuk jenis `PERMINTAAN`, termasuk prioritas Obsolete dan SQM Update.
+
+Worker menerapkan aturan pada observasi NOSSA yang diterima. Untuk histori yang perlu dipetakan segera, ukur kandidat berdasarkan Owner Group dan pasangan jenis saat ini. Tinjau sampel yang mewakili kandidat dan dampak per bucket, lalu proses kandidat terpilih melalui Tarik Incident NOSSA atau backfill terpisah yang dibatasi dan memakai derivasi kanonis. Verifikasi jenis, bucket, dan segmen KPI setelah pemrosesan.
+
 ## Rekap Workorder display breakdown
 
 The v3 matrix keeps its approved `operational_bucket`, `kpi_seg`, lifecycle, date-population, and authorization predicates. The additional detail query only groups those already-selected ticket rows for display: Customer B2C by recognized `customer_type` tier; Customer B2B by `jenis_tiket_1` with display aliases for VPN-IP/DATIN, Non Datin, and TOP OLO; Unspec by its B2C/B2B label; and the other buckets by `jenis_tiket_1`. Unknown customer/type values remain visible as their stored value or `BELUM DIPETAKAN`; they are not silently assigned to Regular. Clicking a category sends the same display key through the report drilldown predicate. These display groups do not reclassify tickets and are not an additional KPI. Legacy SQM/GAMAS overlays and technician/load metrics are not included because they are not part of the v3 F03 matrix contract.

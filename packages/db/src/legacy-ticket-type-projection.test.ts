@@ -61,8 +61,19 @@ test('uses the verified B2B realm lookup and keeps omitted DATIN tier input expl
 	expect(projectionResult).toEqual({
 		ok: true,
 		classification: { ticketTypeOne: 'DATIN', ticketTypeTwo: 'ASTINET K3', reason: 'catalog' },
-		operationalBucket: 'unknown',
+		operationalBucket: 'kpi_customer',
 		kpiSegment: 'b2b'
+	});
+});
+
+test('classifies historical ERM-RETENSI tickets from their stored owner group', () => {
+	expect(projectLegacyTicketTypeCandidate({
+		owner_group: 'ERM-RETENSI', customer_segment: 'B2B', service_type: 'SITE'
+	}, sourceVlookupResolver)).toMatchObject({
+		ok: true,
+		classification: { ticketTypeOne: 'PERMINTAAN', ticketTypeTwo: 'RETENSI' },
+		kpiSegment: 'b2b',
+		operationalBucket: 'non_technical'
 	});
 });
 

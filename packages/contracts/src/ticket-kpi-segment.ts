@@ -86,13 +86,13 @@ function removeDatinTierSuffix(normalizedTicketType: string): string {
 	return normalizedTicketType.replace(/-k[123]$/, '');
 }
 
-/** Classifies KPI segment from the resolved type 2 and only uses customer segment for PERMINTAAN. */
+/** Classifies KPI segment from the resolved type 2 and uses customer segment for the PERMINTAAN family. */
 export function classifyTicketKpiSegment(ticketKpiSegmentFacts: TicketKpiSegmentFacts): TicketKpiSegment {
 	const normalizedTicketType = normalizeTicketKpiType(ticketKpiSegmentFacts.ticketTypeTwo);
 	if (!normalizedTicketType) return 'unknown';
 	if (neutralTicketTypes.has(normalizedTicketType)) return 'netral';
 
-	if (normalizedTicketType === 'permintaan' || normalizedTicketType.startsWith('permintaan-')) {
+	if (normalizedTicketType === 'retensi' || normalizedTicketType === 'permintaan' || normalizedTicketType.startsWith('permintaan-')) {
 		const normalizedCustomerSegment = normalizeTicketCustomerSegment(ticketKpiSegmentFacts.customerSegment);
 		return normalizedCustomerSegment === 'DCS' || normalizedCustomerSegment === 'PL-TSEL' ? 'b2c' : 'b2b';
 	}

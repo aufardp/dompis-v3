@@ -2,6 +2,7 @@ import { TSEL_CNQ_TYPE } from './tsel-cnq';
 import type { createSourceVlookupResolver } from './source-vlookup';
 
 export const TICKET_TYPE_CANDIDATE_RULE_VERSION = 'ticket-type-candidate-v1';
+export const RETENSI_TICKET_TYPE_RULE_VERSION = 'retensi-ticket-type-v1';
 export const TSEL_TOP_PRIORITY_RULE_VERSION = 'tsel-top-priority-v1';
 const tselTopPriorityTypes = {
 	LOW: 'TSEL LOW', MINOR: 'TSEL MINOR', MAJOR: 'TSEL MAJOR', PREMIUM: 'TSEL PREMIUM SITE'
@@ -19,6 +20,7 @@ export function readNossaTselTopPriority(payload: unknown): TselTopPriority | nu
 }
 
 export interface TicketTypeFacts {
+	readonly ownerGroup: string | null;
 	readonly customerSegment: string | null;
 	readonly sourceTicket: string | null;
 	readonly serviceType: string | null;
@@ -84,6 +86,10 @@ export function classifyTicketTypeCandidate(
 	ticketTypeFacts: TicketTypeFacts,
 	sourceVlookupResolver: CatalogResolver
 ): TicketTypeCandidate {
+	if (normalizeTicketTypeFact(ticketTypeFacts.ownerGroup) === 'ERM-RETENSI') {
+		return createTicketTypeOverrideCandidate('PERMINTAAN', 'RETENSI');
+	}
+
 	const normalizedCustomerSegment = normalizeTicketTypeFact(ticketTypeFacts.customerSegment);
 	const normalizedSourceTicket = normalizeTicketTypeFact(ticketTypeFacts.sourceTicket);
 	const normalizedServiceType = normalizeTicketTypeFact(ticketTypeFacts.serviceType);

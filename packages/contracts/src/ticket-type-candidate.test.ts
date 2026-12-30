@@ -15,6 +15,7 @@ const catalogRows: SourceVlookupCatalogRow[] = [
 ];
 const catalog = createSourceVlookupResolver(catalogRows);
 const businessFacts: TicketTypeFacts = {
+	ownerGroup: null,
 	customerSegment: 'B2B-DEMO', sourceTicket: 'CUSTOMER', serviceType: 'SERVICE-DEMO', serviceNo: '000123',
 	realm: null, channel: '10', customerType: 'HVC_GOLD', symptom: null, summary: null, classificationPath: null,
 	datinServiceIdDescription: null
@@ -22,6 +23,13 @@ const businessFacts: TicketTypeFacts = {
 
 const classify = (facts: Partial<TicketTypeFacts> = {}) =>
 	classifyTicketTypeCandidate({ ...businessFacts, ...facts }, catalog);
+
+test('matches ERM-RETENSI exactly before other ticket type rules', () => {
+	const site = { serviceType: 'SITE', summary: 'Gangguan CNQ', symptom: 'NON TECHNICAL' };
+	expect(classify({ ...site, ownerGroup: ' erm-retensi ' }))
+		.toEqual({ ticketTypeOne: 'PERMINTAAN', ticketTypeTwo: 'RETENSI', reason: 'override' });
+	expect(classify({ ...site, ownerGroup: 'ERM-RETENSI-BACKUP' }).ticketTypeTwo).toBe('PERMINTAAN');
+});
 
 test('keeps explicit override precedence ahead of lookup', () => {
 	expect(classify({ serviceType: 'SITE', summary: 'CRITICAL', symptom: 'C_KONTEN BILLING' }))

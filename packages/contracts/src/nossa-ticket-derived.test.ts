@@ -10,6 +10,20 @@ const catalogRows: SourceVlookupCatalogRow[] = [
 ];
 const resolver = createSourceVlookupResolver(catalogRows);
 
+test('classifies ERM-RETENSI under the Permintaan family and recalculates when owner changes', () => {
+	const state = { status: 'BACKEND', ownerGroup: 'ERM-RETENSI', sourceTicket: 'CUSTOMER',
+		customerSegment: 'PL-TSEL', channel: '10', serviceType: 'REG' };
+	const result = deriveNossaTicketFields(state, resolver);
+	expect(result).toMatchObject({
+		jenisTiket1: 'PERMINTAAN', jenisTiket2: 'RETENSI', kpiSeg: 'b2c', operationalBucket: 'non_technical'
+	});
+	expect(result.ruleVersion).toEndWith('+retensi-ticket-type-v1');
+	expect(deriveNossaTicketFields({ ...state, customerSegment: 'RBS' }, resolver).kpiSeg).toBe('b2b');
+	expect(deriveNossaTicketFields({ ...state, ownerGroup: 'ERM-LAIN' }, resolver)).toMatchObject({
+		jenisTiket1: 'REGULER', jenisTiket2: 'REG', operationalBucket: 'kpi_customer'
+	});
+});
+
 test('derives lifecycle, source_vlookup ticket types, KPI and version from approved state', () => {
 	const result = deriveNossaTicketFields({
 		status: 'BACKEND', customerSegment: 'DCS', channel: '10', customerType: 'HVC_GOLD',

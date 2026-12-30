@@ -27,7 +27,7 @@ export function projectLegacyTicketTypeCandidate(
 	sourceVlookupResolver: SourceVlookupResolver
 ): LegacyTicketTypeProjectionResult {
 	const sourceFieldNames = [
-		'customer_segment', 'source_ticket', 'service_type', 'service_no', 'realm', 'channel',
+		'owner_group', 'customer_segment', 'source_ticket', 'service_type', 'service_no', 'realm', 'channel',
 		'customer_type', 'symptom', 'summary', 'classification_path', 'classification_flag', 'sqm_update_reason'
 	] as const;
 	if (sourceFieldNames.some((fieldName) => {
@@ -36,6 +36,7 @@ export function projectLegacyTicketTypeCandidate(
 	})) return { ok: false, error: 'legacy_ticket_type_input_invalid' };
 
 	const ticketTypeFacts: TicketTypeFacts = {
+		ownerGroup: readNullableText(sourceRow, 'owner_group') ?? null,
 		customerSegment: readNullableText(sourceRow, 'customer_segment') ?? null,
 		sourceTicket: readNullableText(sourceRow, 'source_ticket') ?? null,
 		serviceType: readNullableText(sourceRow, 'service_type') ?? null,
