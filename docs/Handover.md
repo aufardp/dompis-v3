@@ -8038,3 +8038,17 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Ringkasan pengecualian memakai tabel Wilayah dan Jumlah tiket. Klik jumlah untuk membuka rincian dengan filter laporan yang sama.
 - API hanya mengirim jumlah kepada Superadmin dan mengembalikan 403 jika role lain meminta rincian Exclude. KPI tetap dihitung dari tiket Include untuk setiap role pemegang akses laporan. Badge pada detail tiket tetap mengikuti izin Ticket Management.
 - Typecheck, build web dan API, serta lima tes dengan 85 asersi lulus. Chrome headless dengan sesi simulasi memverifikasi tabel dan dialog Superadmin serta ketiadaan tabel pada role lain.
+
+## 2026-12-30 — Rencana konfigurasi Exclude dari Incident Domain
+
+- Pemilik meralat sumber aturan TSEL menjadi `INCIDENT_DOMAIN`. Proyeksi `tickets.display_details` sudah menyediakan `incidentDomain`. [Rencana revisi](superpowers/plans/2026-12-30-aturan-exclude-incident-domain-cnop.md) mencakup tab Superadmin, revisi terbit, pratinjau, otorisasi, audit, dan perbandingan laporan sebelum cutover.
+- Tahap ini menghasilkan rancangan. Perubahan aplikasi dan pengujian terhadap distribusi Incident Domain belum dijalankan.
+
+## 2026-12-30 — Implementasi konfigurasi Exclude TTR CNOP
+
+- `mttr-cnop-v5` membaca `tickets.display_details.incidentDomain`. Revisi konfigurasi yang sama memandu ringkasan dan rincian. Rincian mengembalikan 409 jika revisi berubah sejak laporan dimuat. Badge di detail tiket menggunakan penanda yang sama dari revisi aktif.
+- Tab **Aturan Exclude TTR CNOP** pada **Kelola Pengawalan** mendukung draf, uji teks, pratinjau satu bulan dengan filter wilayah, publikasi, dan riwayat berhalaman. Publikasi memerlukan Superadmin global, izin Pengawalan, Origin/CSRF, kata sandi, dan revisi yang sesuai. Audit disimpan dalam transaksi publikasi.
+- Migrasi `0058_cnop_exclusion_rules.sql` menambahkan tabel revisi dan daftar awal. Pasang migrasi sebelum API dan web baru. Penerapan tidak membutuhkan backfill, perubahan konfigurasi worker, atau panggilan NOSSA. Aturan dapat dipulihkan dengan menyalin revisi lama ke draf dan menerbitkannya lagi.
+- PostgreSQL disposable memverifikasi 15 tes dengan 148 asersi, termasuk perbandingan sumber lama, pembatasan role dan scope, publikasi serentak, rollback saat audit gagal, penolakan revisi kedaluwarsa, dan pemulihan aturan. Chrome simulasi pada lebar 1366 dan 390 memverifikasi pengisian draf, pratinjau, dan publikasi. Typecheck dan build lulus, dengan peringatan CSS lama pada halaman awal.
+- `EXPLAIN` pada PostgreSQL disposable memakai indeks `tickets_history_scope_date` untuk ringkasan dan pratinjau, serta `tickets_history_date` dan limit untuk rincian. Ini memeriksa bentuk kueri pada fixture.
+- Pratinjau dengan data produksi, benchmark volume representatif, dan deployment belum dilakukan. Periksa jumlah perubahan serta domain kosong sebelum aktivasi. Laporan periode lama mengikuti revisi aktif.

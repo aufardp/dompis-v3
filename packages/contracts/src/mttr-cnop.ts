@@ -1,6 +1,6 @@
 import { TSEL_CNQ_TYPE, TSEL_CNQ_TTR_HOURS } from './tsel-cnq';
 
-export const mttrCnopVersion = 'mttr-cnop-v4';
+export const mttrCnopVersion = 'mttr-cnop-v5';
 export const mttrCnopMetrics = {
 	low: { label: 'TTR Low', type: 'TSEL LOW', hours: 24, target: 90 },
 	minor: { label: 'TTR Minor', type: 'TSEL MINOR', hours: 12, target: 90 },

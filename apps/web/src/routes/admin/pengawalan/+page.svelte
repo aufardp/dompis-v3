@@ -2,6 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { jakartaDate, pengawalanDashboardHref, topicPhase, validPengawalanPath, validTopicDate, type PengawalanTopic, type TopicInput } from '@dompis/contracts';
 	import TopicCard from '#lib/pengawalan/TopicCard.svelte';
+	import CnopExclusionRules from './CnopExclusionRules.svelte';
 	import { pengawalanRequest } from '#lib/pengawalan/client.js';
 	import '#lib/pengawalan/pengawalan.css';
 
@@ -10,6 +11,8 @@
 	const endpoint = '/api/admin/pengawalan/topics';
 	const publicationLabels = { draft: 'Draf', published: 'Terbit', archived: 'Arsip' };
 	let topics = $state<PengawalanTopic[]>([]);
+	let canManage = $state(false);
+	let section = $state<'topics' | 'cnop-rules'>('topics');
 	let areas = $state<Area[]>([]);
 	let next = $state<string | null>(null);
 	let form = $state<TopicInput | null>(null);
@@ -32,6 +35,7 @@
 		loading = true;
 		try {
 			const data = await pengawalanRequest<Listing>(endpoint + (after ? `?after=${encodeURIComponent(after)}` : ''));
+			canManage = true;
 			topics = after ? [...topics, ...data.items] : data.items;
 			areas = data.areas;
 			next = data.nextCursor;
@@ -102,6 +106,15 @@
 
 <main class="pengawalan pg-stack">
 	<div><a href="/pengawalan">Kembali ke Pengawalan</a></div>
+	{#if canManage}
+		<nav class="pg-actions" aria-label="Kelola Pengawalan">
+			<button class="pg-button" aria-pressed={section === 'topics'} onclick={() => { section = 'topics'; }}>Topik</button>
+			<button class="pg-button" aria-pressed={section === 'cnop-rules'} onclick={() => { section = 'cnop-rules'; }}>Aturan Exclude TTR CNOP</button>
+		</nav>
+	{/if}
+	{#if section === 'cnop-rules'}
+		<CnopExclusionRules />
+	{:else}
 	<header class="pg-head">
 		<h1>Kelola topik</h1>
 		{#if !form}<button class="pg-button pg-primary" disabled={loading || !areas.length} onclick={() => void openForm()}>Buat topik</button>{/if}
@@ -179,12 +192,15 @@
 		{/if}
 	</section>
 	{#if next}<div><button class="pg-button" disabled={loading || saving} onclick={() => void refresh(next ?? undefined)}>Muat topik lainnya</button></div>{/if}
+	{/if}
 </main>
 
 <style>
 	.editor { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 	.dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 	.row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+	nav.pg-actions { justify-content: flex-start; }
+	nav [aria-pressed='true'] { border-color: var(--primary); color: var(--primary); }
 	.topic-url { min-width: 12rem; max-width: 20rem; font-size: .875rem; }
 	.topic-url :is(a, span) { display: block; }
 	.topic-url button { margin-top: 6px; }

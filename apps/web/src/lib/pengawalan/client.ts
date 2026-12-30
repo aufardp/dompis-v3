@@ -1,5 +1,7 @@
 import type { TopicPhase } from '@dompis/contracts';
 
+export const cnopRulesChangedMessage = 'Aturan Exclude sudah berubah. Muat data terbaru.';
+
 export const phaseLabels: Record<TopicPhase, string> = {
 	active: 'Sedang berlangsung', upcoming: 'Akan datang', ended: 'Sudah berakhir'
 };
@@ -12,7 +14,12 @@ export async function pengawalanRequest<T>(url: string, init?: RequestInit): Pro
 	const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init });
 	if (!response.ok) {
 		const body = await response.json().catch(() => ({})) as { error?: string };
-		const message = response.status === 409 ? 'Topik sudah berubah. Muat versi terbaru untuk melanjutkan.'
+		const message = body.error === 'cnop_rules_changed' ? cnopRulesChangedMessage
+			: body.error === 'invalid_cnop_rules' ? 'Periksa penanda dan konfirmasi daftar tanpa penanda aktif.'
+			: body.error === 'reauthentication_required' ? 'Konfirmasi kata sandi tidak berhasil.'
+			: body.error === 'cnop_rules_busy' ? 'Terlalu banyak permintaan. Coba lagi sebentar.'
+			: body.error === 'cnop_rules_unavailable' ? 'Konfigurasi Exclude belum tersedia.'
+			: response.status === 409 ? 'Topik sudah berubah. Muat versi terbaru untuk melanjutkan.'
 			: response.status === 401 ? 'Sesi berakhir. Masuk kembali ke DOMPIS.'
 			: response.status === 403 ? 'Akses Pengawalan tidak tersedia untuk akun ini.'
 			: response.status === 404 ? 'Topik tidak tersedia.'

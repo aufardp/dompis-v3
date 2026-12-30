@@ -246,3 +246,10 @@ BEGIN
         GRANT SELECT (code) ON public.roles TO dompis_worker;
     END IF;
 END $$;
+
+DO $$
+BEGIN
+    IF to_regclass('public.cnop_exclusion_rule_revisions') IS NOT NULL THEN
+        GRANT SELECT, INSERT (revision, rules, created_by) ON public.cnop_exclusion_rule_revisions TO dompis_api;
+    END IF;
+END $$;

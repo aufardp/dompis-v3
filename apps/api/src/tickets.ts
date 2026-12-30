@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { Elysia, t } from 'elysia';
 import { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, setTicketSqmUpdateReason, type TicketListFilters } from '@dompis/db';
 import { formatSqmUpdateReason, hasGamasParentReference, normalizeIncident } from '@dompis/contracts';
-import { database } from '@dompis/db';
+import { database, matchCnopExclusionTerms, readCnopExclusionRules } from '@dompis/db';
 import { hashSessionToken, validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
 import { createTicketCursorCodec } from './ticket-cursor';
@@ -441,6 +441,8 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				set.status = 404;
 				return { error: 'ticket_not_found' as const };
 			}
+			const cnopRules = ticket.jenisTiket1?.trim().toUpperCase() === 'TSEL' ? await readCnopExclusionRules(database) : null;
+			const cnopReasons = cnopRules ? await matchCnopExclusionTerms(database, ticket.displayDetails?.incidentDomain ?? null, cnopRules.rules) : null;
 			const ticketTtrView = calculateTicketTtrView({
 				status: ticket.status,
 				lifecycle: ticket.lifecycle,
@@ -478,9 +480,9 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				realm: ticket.realm,
 				gamasIncident: ticket.gamasIncident,
 				actualSolution: ticket.actualSolution,
-				cnopEligibility: ticket.cnopExclusionReasons === null ? null : {
-					flag: ticket.cnopExclusionReasons.length ? 'exclude' as const : 'include' as const,
-					reasons: [...ticket.cnopExclusionReasons]
+				cnopEligibility: cnopReasons === null ? null : {
+					flag: cnopReasons.length ? 'exclude' as const : 'include' as const,
+					reasons: cnopReasons
 				},
 				symptom: ticket.symptom,
 				classificationId: ticket.classificationId,

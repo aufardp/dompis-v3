@@ -1,18 +1,22 @@
 import { sql, type SQLWrapper } from 'drizzle-orm';
-import { tselCnopExclusionLabels, type TselCnopExclusionReason } from '../../contracts/src/tsel-cnop-eligibility';
+import type { TselCnopRule } from '../../contracts/src/tsel-cnop-eligibility';
 import { tickets } from './schema';
 
-const terms = Object.entries(tselCnopExclusionLabels).map(([reason, label]) => ({
-	reason, phrase: label.replaceAll(' ', '[[:space:]_-]+')
-}));
+const activeTerms = (rules: readonly TselCnopRule[]) => rules.filter(({ enabled }) => enabled)
+	.map(({ term }) => ({ term, phrase: term.replaceAll(' ', '[[:space:]_-]+') }));
 const wholeWords = (phrase: string) => `(^|[^[:alnum:]])(${phrase})($|[^[:alnum:]])`;
-const matches = (solution: SQLWrapper, pattern: string) => sql<boolean>`coalesce(${solution}, '') ~* ${pattern}`;
+const matches = (domain: SQLWrapper, pattern: string) => sql<boolean>`coalesce(${domain}, '') ~* ${pattern}`;
 
 export const cnopIsTselSql = sql<boolean>`upper(btrim(${tickets.jenisTiket1})) = 'TSEL'`;
-export const cnopExcludedSql = matches(tickets.actualSolution, wholeWords(terms.map(({ phrase }) => phrase).join('|')));
+export const cnopIncidentDomainSql = sql<string | null>`${tickets.displayDetails}->>'incidentDomain'`;
 
-export function cnopExclusionReasonsSql(solution: SQLWrapper) {
-	const reasons = sql.join(terms.map(({ reason, phrase }) =>
-		sql`CASE WHEN ${matches(solution, wholeWords(phrase))} THEN ${reason}::text END`), sql`, `);
-	return sql<readonly TselCnopExclusionReason[]>`to_jsonb(array_remove(ARRAY[${reasons}], NULL))`;
+export function cnopExcludedSql(domain: SQLWrapper, rules: readonly TselCnopRule[]) {
+	const terms = activeTerms(rules);
+	return terms.length ? matches(domain, wholeWords(terms.map(({ phrase }) => phrase).join('|'))) : sql<boolean>`false`;
+}
+
+export function cnopExclusionReasonsSql(domain: SQLWrapper, rules: readonly TselCnopRule[]) {
+	const reasons = sql.join(activeTerms(rules).map(({ term, phrase }) =>
+		sql`CASE WHEN ${matches(domain, wholeWords(phrase))} THEN ${term}::text END`), sql`, `);
+	return sql<readonly string[]>`to_jsonb(array_remove(ARRAY[${reasons}]::text[], NULL))`;
 }

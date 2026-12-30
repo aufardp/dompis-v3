@@ -1,6 +1,7 @@
 import type { FullOpenRecoveryCounters, FullOpenRecoveryIssue, FullOpenRecoveryResource } from '../../contracts/src/nossa-full-open-recovery';
 import { sql } from 'drizzle-orm';
 import type { NossaTicketDisplayDetails } from '../../contracts/src/nossa-ticket-projection';
+import type { TselCnopRule } from '../../contracts/src/tsel-cnop-eligibility';
 import type { LegacyTicketArchiveEnvelope } from './legacy-ticket-archive-encryption';
 import {
 	bigint,
@@ -833,6 +834,18 @@ export const nossaHistoricalWindows = pgTable('nossa_historical_windows', {
 	check('nossa_historical_windows_state', sql`${table.state} IN ('pending','observed','split','unresolved')`),
 	check('nossa_historical_windows_resource', sql`${table.resource} IN ('nossa','nossa_closed')`),
 	check('nossa_historical_windows_range', sql`${table.startAt} < ${table.endAt}`)
+]);
+
+export const cnopExclusionRuleRevisions = pgTable('cnop_exclusion_rule_revisions', {
+	id: id(),
+	revision: integer('revision').notNull().unique(),
+	rules: jsonb('rules').$type<TselCnopRule[]>().notNull(),
+	createdBy: uuid('created_by').references(() => users.id),
+	createdAt: timestamptz('created_at').notNull().defaultNow()
+}, (table) => [
+	check('cnop_exclusion_revision_positive', sql`${table.revision} > 0`),
+	check('cnop_exclusion_rules_bounded', sql`CASE WHEN jsonb_typeof(${table.rules}) = 'array'
+		THEN jsonb_array_length(${table.rules}) <= 32 ELSE false END`)
 ]);
 
 export const pengawalanTopics = pgTable('pengawalan_topics', {

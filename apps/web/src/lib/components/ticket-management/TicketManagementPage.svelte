@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { gamasTicketTypes, isGamasTicketType, ticketComplianceLabels, type TicketComplianceLabel, SQM_UPDATE_NOTE_MAX_LENGTH, SQM_UPDATE_NOTE_MIN_LENGTH, SQM_UPDATE_REASON_OPTIONS, type SqmUpdateReasonCode } from '@dompis/contracts';
 	import { onMount } from 'svelte';
-	import { tselCnopExclusionLabels, type TselCnopEligibility } from '@dompis/contracts';
+	import type { TselCnopEligibility } from '@dompis/contracts';
 	import { ticketManagementBuckets, type TicketBucket } from '#lib/ticket-management-buckets.js';
 	import { ticketComplianceLabel } from './ticket-compliance-label';
 	import { formatTicketAge } from './ticket-age';
@@ -1273,6 +1273,19 @@
 				{:else if activeDetailTab === 'technical'}
 					<div id="ticket-panel-technical"><section class="detail-section"><h3>Perangkat & gejala</h3><dl>
 						<div><dt>Incident Domain</dt><dd>{selectedTicket.displayDetails?.incidentDomain ?? '—'}</dd></div>
+						{#if selectedTicket.cnopEligibility}
+							<div>
+								<dt>Kelayakan TTR CNOP</dt>
+								<dd>
+									<span class="status-pill cnop-flag" class:cnop-excluded={selectedTicket.cnopEligibility.flag === 'exclude'}>
+										{selectedTicket.cnopEligibility.flag === 'exclude' ? 'Exclude' : 'Include'}
+									</span>
+									{#if selectedTicket.cnopEligibility.reasons.length}
+										<span>{selectedTicket.cnopEligibility.reasons.join(', ')}</span>
+									{/if}
+								</dd>
+							</div>
+						{/if}
 						<div><dt>Device Name</dt><dd>{selectedTicket.displayDetails?.deviceName ?? '—'}</dd></div>
 						<div><dt>Symptom</dt><dd>{selectedTicket.symptom ?? '—'}</dd></div>
 						<div><dt>RK Information</dt><dd>{selectedTicket.displayDetails?.rkInformation ?? '—'}</dd></div>
@@ -1286,19 +1299,6 @@
 						<div><dt>Root Cause</dt><dd>{selectedTicket.displayDetails?.rootCause ?? selectedTicket.displayDetails?.ctsCause ?? '—'}</dd></div>
 						<div><dt>Resolution</dt><dd>{selectedTicket.displayDetails?.ctsResolution ?? selectedTicket.displayDetails?.solutionDescription ?? selectedTicket.actualSolution ?? '—'}</dd></div>
 						<div><dt>Actual Solution</dt><dd>{selectedTicket.actualSolution ?? '—'}</dd></div>
-						{#if selectedTicket.cnopEligibility}
-							<div>
-								<dt>Kelayakan TTR CNOP</dt>
-								<dd>
-									<span class="status-pill cnop-flag" class:cnop-excluded={selectedTicket.cnopEligibility.flag === 'exclude'}>
-										{selectedTicket.cnopEligibility.flag === 'exclude' ? 'Exclude' : 'Include'}
-									</span>
-									{#if selectedTicket.cnopEligibility.reasons.length}
-										<span>{selectedTicket.cnopEligibility.reasons.map((reason) => tselCnopExclusionLabels[reason]).join(', ')}</span>
-									{/if}
-								</dd>
-							</div>
-						{/if}
 						<div><dt>Technician</dt><dd>{selectedTicket.assignTo ? `${selectedTicket.assignTo}${selectedTicket.technicianName ? ` · ${selectedTicket.technicianName}` : ''}` : '—'}</dd></div>
 						<div><dt>GAUL</dt><dd>{selectedTicket.displayDetails?.gaul ?? '—'}</dd></div>
 						<div><dt>LAPUL</dt><dd>—</dd></div>

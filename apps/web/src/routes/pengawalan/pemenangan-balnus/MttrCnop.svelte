@@ -1,17 +1,16 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { jakartaDate, mttrCnopMetrics, mttrCnopRates, mttrCnopReportMetrics, tselCnopExclusionLabels, type MttrCnopLevel,
-		type MttrCnopMetric, type MttrCnopDetailResult, type MttrCnopExclusionSummary, type MttrCnopRow,
-		type TselCnopExclusionReason } from '@dompis/contracts';
+	import { jakartaDate, mttrCnopMetrics, mttrCnopRates, mttrCnopReportMetrics, type MttrCnopLevel,
+		type MttrCnopMetric, type MttrCnopDetailResult, type MttrCnopExclusionSummary, type MttrCnopRow } from '@dompis/contracts';
 	import GeographyMultiSelect from '#lib/pengawalan/GeographyMultiSelect.svelte';
 	import TableCapture from '#lib/components/TableCapture.svelte';
-	import { pengawalanRequest } from '#lib/pengawalan/client.js';
+	import { cnopRulesChangedMessage, pengawalanRequest } from '#lib/pengawalan/client.js';
 
 	type Geography = { regionId: string; regionName: string; branchId: string; branchName: string };
-	type Reply = { rows: MttrCnopRow[]; exclusions?: MttrCnopExclusionSummary[]; generatedAt: string; month: string; showCalculationGuide: boolean };
+	type Reply = { rows: MttrCnopRow[]; exclusions?: MttrCnopExclusionSummary[]; generatedAt: string; month: string; showCalculationGuide: boolean; ruleRevision: number };
 	type Ticket = { id: string; incident: string; ticketType: string | null; branch: string;
 		reportedAt: string; resolvedAt: string | null; duration: number | null; target: number | null;
-		exclusionReasons: readonly TselCnopExclusionReason[] | null };
+		exclusionReasons: readonly string[] | null };
 	type Selection = { name: string; title: string; excluded: boolean; query: URLSearchParams };
 	const endpoint = '/api/pengawalan/pemenangan-balnus';
 	const kpiMetrics = mttrCnopReportMetrics;
@@ -100,6 +99,7 @@
 		query.set('metric', metric);
 		query.set('result', result);
 		query.set('asOf', report.generatedAt);
+		query.set('ruleRevision', String(report.ruleRevision));
 		items = [];
 		cursor = null;
 		const excluded = result === 'excluded';
@@ -321,7 +321,13 @@
 				<button class="pg-button" onclick={() => dialog.close()}>Tutup</button>
 			</div>
 			{#if detailLoading}<p role="status">Memuat tiket…</p>{/if}
-			{#if detailError}<p role="alert" class="pg-error">{detailError} <button class="pg-button" onclick={() => loadTickets(cursor ?? undefined)}>Coba lagi</button></p>{/if}
+			{#if detailError}
+				<p role="alert" class="pg-error">{detailError}
+					{#if detailError === cnopRulesChangedMessage}
+						<button class="pg-button" onclick={() => { dialog.close(); void load(); }}>Muat laporan</button>
+					{:else}<button class="pg-button" onclick={() => loadTickets(cursor ?? undefined)}>Coba lagi</button>{/if}
+				</p>
+			{/if}
 			{#if items.length}
 				<div class="pg-scroll"><table>
 					<thead><tr><th>Incident</th><th>Jenis</th><th>Branch</th>
@@ -330,7 +336,7 @@
 					</tr></thead>
 					<tbody>{#each items as item (item.id)}<tr>
 						<td>{item.incident}</td><td>{item.ticketType?.trim() || '—'}</td><td>{item.branch}</td>
-						{#if selection.excluded}<td>{item.exclusionReasons?.map((reason) => tselCnopExclusionLabels[reason]).join(', ') || '—'}</td>
+						{#if selection.excluded}<td>{item.exclusionReasons?.join(', ') || '—'}</td>
 						{:else}
 							<td>{date.format(new Date(item.reportedAt))}</td>
 							<td>{item.resolvedAt ? date.format(new Date(item.resolvedAt)) : '—'}</td>

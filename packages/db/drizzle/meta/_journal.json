@@ -407,6 +407,13 @@
       "when": 1798427204124,
       "tag": "0057_monitoring_durasi",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798595774165,
+      "tag": "0058_cnop_exclusion_rules",
+      "breakpoints": true
     }
   ]
 }

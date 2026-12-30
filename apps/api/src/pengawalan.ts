@@ -1,5 +1,6 @@
-import { mttrCnopMonthBounds, mttrCnopVersion } from '@dompis/contracts';
-import { readMttrCnopGroups, readMttrCnopTickets } from '@dompis/db';
+import { mttrCnopMonthBounds, mttrCnopVersion, normalizeTselCnopRules, tselCnopRuleLimit, tselCnopTermLimit } from '@dompis/contracts';
+import { listCnopExclusionRevisions, matchCnopExclusionTerms, previewMttrCnopExclusions, publishCnopExclusionRules,
+	readCnopExclusionRules, readMttrCnopGroups, readMttrCnopTickets } from '@dompis/db';
 import { Elysia, status, t } from 'elysia';
 import { allowedPengawalanUrl, cnopIndicators, cnopMonth, jakartaDate, topicPhase, validPengawalanPath, validTopicDate, type TopicInput } from '@dompis/contracts';
 import { canReadPemenangan, readPemenanganGeography, readPemenanganGroups, readPemenanganTickets, database, isPengawalanManager, listPengawalanAreas, listPengawalanTopics, readPengawalanCnop, savePengawalanTopic, type PemenanganGeographyFilter, type PemenanganReason } from '@dompis/db';
@@ -57,6 +58,10 @@ const fields = {
 	internalPath: t.Optional(t.String({ maxLength: 500 }))
 };
 const version = t.Integer({ minimum: 1, maximum: 2147483647 });
+const cnopRulesRoute = '/admin/pengawalan/cnop-exclusion-rules';
+const cnopRulesInput = t.Array(t.Object({
+	term: t.String({ minLength: 1, maxLength: tselCnopTermLimit }), enabled: t.Boolean()
+}), { maxItems: tselCnopRuleLimit });
 type Db = NonNullable<typeof database>;
 
 function validatedValues(input: Omit<TopicInput, 'internalPath'> & { internalPath?: string }, allowed: readonly string[]) {
@@ -76,6 +81,17 @@ function resultStatus(result: Awaited<ReturnType<typeof savePengawalanTopic>>) {
 }
 
 export function createPengawalanRoutes(db: typeof database, origin: string | undefined, allowed: readonly string[]) {
+	let previewRunning = false;
+	let adminWindow = 0;
+	let adminRequests = 0;
+	function reserveCnopAdminRequest() {
+		const now = Date.now();
+		if (now >= adminWindow) {
+			adminWindow = now + 60_000;
+			adminRequests = 0;
+		}
+		return ++adminRequests <= 20;
+	}
 	async function list(db: Db, auth: Parameters<typeof listPengawalanTopics>[1], admin: boolean, after?: string) {
 		const rows = await listPengawalanTopics(db, auth, admin, after);
 		const today = jakartaDate();
@@ -144,9 +160,11 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 			if (!filters) return status(400, { error: 'invalid_cnop_filters' });
 			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
 			const isSuperadmin = authorization.roleCode === 'superadmin';
-			const { rows, exclusions } = await readMttrCnopGroups(db, authorization, { ...filters, asOf, level: query.level });
+			const config = await readCnopExclusionRules(db);
+			if (!config) return status(503, { error: 'cnop_rules_unavailable' });
+			const { rows, exclusions } = await readMttrCnopGroups(db, authorization, { ...filters, asOf, level: query.level }, config.rules);
 			return { month: query.month, generatedAt: asOf.toISOString(), policyVersion: mttrCnopVersion,
-				showCalculationGuide: isSuperadmin, rows, ...(isSuperadmin ? { exclusions } : {}) };
+				ruleRevision: config.revision, showCalculationGuide: isSuperadmin, rows, ...(isSuperadmin ? { exclusions } : {}) };
 		}, { query: t.Object(mttrCnopQuery), requirePermission: 'pengawalan.read' })
 		.get('/pengawalan/pemenangan-balnus/mttr-cnop/tickets', async ({ authorization, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });
@@ -164,10 +182,14 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 				return status(400, { error: 'invalid_cnop_filters' });
 			}
 			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
+			const config = await readCnopExclusionRules(db);
+			if (!config) return status(503, { error: 'cnop_rules_unavailable' });
+			if (query.ruleRevision !== config.revision) return status(409, { error: 'cnop_rules_changed' });
 			const rows = await readMttrCnopTickets(db, authorization, { ...filters, level, unitId, metric, result, asOf,
-				...(after ? { after } : {}) });
+				...(after ? { after } : {}) }, config.rules);
 			return { items: rows.slice(0, 50), nextCursor: rows.length > 50 ? rows[49]?.id ?? null : null };
 		}, { query: t.Object({ ...mttrCnopQuery, unitId: uuid, after: t.Optional(uuid), asOf: t.String({ maxLength: 40 }),
+			ruleRevision: t.Optional(t.Numeric({ minimum: 1, maximum: 2147483647 })),
 			metric: t.Union([t.Literal('low'), t.Literal('minor'), t.Literal('major'), t.Literal('critical'), t.Literal('premium'), t.Literal('cnq'),
 				t.Literal('unclassified'), t.Literal('all_classified')]),
 			result: t.Union([t.Literal('comply'), t.Literal('not_comply'), t.Literal('unassessable'), t.Literal('excluded')]) }),
@@ -186,6 +208,63 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 				hierarchy: data.hierarchy, indicators: cnopIndicators.map((indicator) => ({ ...indicator, status: 'unavailable' as const }))
 			};
 		}, { params: t.Object({ slug: t.String({ pattern: '^[a-z0-9-]{1,100}$' }) }), query: t.Object({ month: t.Optional(t.String({ maxLength: 7 })) }), requirePermission: 'pengawalan.read' })
+		.get(cnopRulesRoute, async ({ authorization, query }) => {
+			if (!db) return status(503, { error: 'unavailable' });
+			if (!(await isPengawalanManager(db, authorization.userId))) return status(403, { error: 'forbidden' });
+			const active = await readCnopExclusionRules(db);
+			if (!active) return status(503, { error: 'cnop_rules_unavailable' });
+			const history = await listCnopExclusionRevisions(db, query.before);
+			return { active, history: history.slice(0, 20), nextBefore: history.length > 20 ? history[19]?.revision ?? null : null };
+		}, { query: t.Object({ before: t.Optional(t.Numeric({ minimum: 1, maximum: 2147483647 })) }), requirePermission: 'pengawalan.manage' })
+		.post(`${cnopRulesRoute}/preview`, async ({ authorization, request, cookie, body }) => {
+			if (!db) return status(503, { error: 'unavailable' });
+			if (!mutationAllowed(request, cookie[csrfName]?.value) || !(await isPengawalanManager(db, authorization.userId))) {
+				return status(403, { error: 'forbidden' });
+			}
+			const rules = normalizeTselCnopRules(body.rules);
+			if (!rules) return status(400, { error: 'invalid_cnop_rules' });
+			if (previewRunning || !reserveCnopAdminRequest()) return status(429, { error: 'cnop_rules_busy' });
+			const active = await readCnopExclusionRules(db);
+			if (!active) return status(503, { error: 'cnop_rules_unavailable' });
+			if (active.revision !== body.expectedRevision) return status(409, { error: 'cnop_rules_changed' });
+			if (body.kind === 'sample') return { reasons: await matchCnopExclusionTerms(db, body.domain, rules) };
+			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });
+			const asOf = new Date();
+			const filters = mttrCnopFilters(body, asOf);
+			if (!filters) return status(400, { error: 'invalid_cnop_filters' });
+			if (previewRunning) return status(429, { error: 'cnop_rules_busy' });
+			previewRunning = true;
+			try {
+				const legacyConfig = body.compareLegacy ? (await listCnopExclusionRevisions(db, 2))[0] : undefined;
+				const previous = body.compareLegacy ? normalizeTselCnopRules(legacyConfig?.rules) : active.rules;
+				if (!previous) return status(503, { error: 'cnop_rules_unavailable' });
+				const impact = await previewMttrCnopExclusions(db, authorization, { ...filters, asOf, level: 'branch' },
+					previous, rules, body.compareLegacy);
+				return { impact, ruleRevision: active.revision };
+			} finally {
+				previewRunning = false;
+			}
+		}, { body: t.Union([
+			t.Object({ kind: t.Literal('sample'), domain: t.String({ maxLength: 512 }), expectedRevision: version, rules: cnopRulesInput }),
+			t.Object({ kind: t.Literal('impact'), month: mttrCnopQuery.month, regionIds: mttrCnopQuery.regionIds,
+				branchIds: mttrCnopQuery.branchIds, compareLegacy: t.Optional(t.Boolean()), expectedRevision: version, rules: cnopRulesInput })
+		]), cookie: csrfCookie, requirePermission: 'pengawalan.manage' })
+		.post(cnopRulesRoute, async ({ authorization, request, cookie, body, set }) => {
+			if (!db) return status(503, { error: 'unavailable' });
+			if (!mutationAllowed(request, cookie[csrfName]?.value) || !(await isPengawalanManager(db, authorization.userId))) {
+				return status(403, { error: 'forbidden' });
+			}
+			const rules = normalizeTselCnopRules(body.rules);
+			if (!rules || (!rules.some(({ enabled }) => enabled) && !body.confirmEmpty)) return status(400, { error: 'invalid_cnop_rules' });
+			if (!reserveCnopAdminRequest()) return status(429, { error: 'cnop_rules_busy' });
+			const saved = await publishCnopExclusionRules(db, { actorId: authorization.userId,
+				expectedRevision: body.expectedRevision, rules, currentPassword: body.currentPassword, requestId: auditId(set.headers['x-request-id']) });
+			if (typeof saved !== 'string') return { active: saved };
+			if (saved === 'conflict') return status(409, { error: 'cnop_rules_changed' });
+			if (saved === 'unavailable') return status(503, { error: 'cnop_rules_unavailable' });
+			return status(403, { error: saved });
+		}, { body: t.Object({ rules: cnopRulesInput, expectedRevision: version, confirmEmpty: t.Boolean(),
+			currentPassword: t.String({ minLength: 1, maxLength: 1024 }) }), cookie: csrfCookie, requirePermission: 'pengawalan.manage' })
 		.get('/admin/pengawalan/topics', async ({ authorization, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });
 			if (!(await isPengawalanManager(db, authorization.userId))) return status(403, { error: 'forbidden' });

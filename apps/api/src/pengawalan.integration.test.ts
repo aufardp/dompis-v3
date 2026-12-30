@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { ticketComplianceLabelSql } from '../../../packages/db/src/ticket-compliance';
 import { database, schema } from '@dompis/db';
+import { projectNossaTicketSourceFields } from '@dompis/contracts';
 import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
 import { hashSessionToken } from './auth';
 import { createPengawalanRoutes } from './pengawalan';
@@ -24,6 +25,8 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 	const topicId = crypto.randomUUID();
 	const app = createPengawalanRoutes(database, origin, []);
 	const ticketApp = createTicketRoutes(database);
+	const password = 'fixture-current-password';
+	let createdRuleActor: string | undefined;
 	try {
 		const [area] = await fixture`INSERT INTO areas(code,name) VALUES (${suffix},'Area sintetis') RETURNING id`;
 		const [region] = await fixture`INSERT INTO regions(area_id,code,name) VALUES (${area.id},'R','Region sintetis') RETURNING id`;
@@ -35,7 +38,8 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const [secondService] = await fixture`INSERT INTO service_areas(branch_id,code,name) VALUES (${secondBranch.id},'S2','Service kedua') RETURNING id`;
 		const [secondWorkzone] = await fixture`INSERT INTO workzones(service_area_id,code,name) VALUES (${secondService.id},'W2','Workzone kedua') RETURNING id`;
 		const [admin] = await fixture`INSERT INTO users(username,display_name,password_hash,global_scope,role_id)
-			SELECT ${suffix},'Admin sintetis','synthetic',true,id FROM roles WHERE code='superadmin' RETURNING id`;
+			SELECT ${suffix},'Admin sintetis',${await Bun.password.hash(password)},true,id FROM roles WHERE code='superadmin' RETURNING id`;
+		createdRuleActor = admin.id;
 		const [viewerRole] = await fixture`INSERT INTO roles(code,name) VALUES (${'viewer-' + suffix},'Viewer sintetis') RETURNING id`;
 		await fixture`INSERT INTO role_permissions(role_id,permission_id)
 			SELECT ${viewerRole.id},id FROM permissions WHERE code IN ('pengawalan.read','tickets.read')`;
@@ -114,13 +118,17 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		}
 		await fixture`UPDATE public.tickets SET customer_segment = 'PL-TSEL', customer_type = 'HVC_GOLD'
 			WHERE incident IN (${incident + '-CNQ-OK'}, ${incident + '-CNQ-LATE'})`;
-		await fixture`UPDATE public.tickets SET actual_solution = CASE incident
-			WHEN ${incident + '-EXCLUDE-RESOLVED'} THEN ${'Power, TELKOMSEL, double-ticket'}
-			WHEN ${incident + '-EXCLUDE-PENDING'} THEN ${'CRA\tACTIVITY / CANCEL_TIKET'}
-			WHEN ${incident + '-MINOR-OK'} THEN 'POWERLINK / TELKOMSELNET'
-			ELSE 'POWER' END
-			WHERE incident IN (${incident + '-EXCLUDE-RESOLVED'}, ${incident + '-EXCLUDE-PENDING'}, ${incident + '-EXCLUDE-ONLY'},
-				${incident + '-MINOR-OK'}, ${incident + '-CNQ-PENDING'}, ${incident + '-NOT-TSEL'})`;
+		const domainFor = async (key: string, domain: string) => {
+			const incidentId = incident + '-' + key;
+			const projected = projectNossaTicketSourceFields({ Incident: incidentId, Status: 'BACKEND', INCIDENT_DOMAIN: domain });
+			if (!projected.ok) throw new Error('fixture projection invalid');
+			await fixture`UPDATE public.tickets SET display_details = ${JSON.stringify(projected.displayDetails)}::text::jsonb WHERE incident = ${incidentId}`;
+		};
+		await domainFor('EXCLUDE-RESOLVED', 'Power, TELKOMSEL, double-ticket');
+		await domainFor('EXCLUDE-PENDING', 'CRA\tACTIVITY / CANCEL_TIKET');
+		await domainFor('MINOR-OK', 'POWERLINK / TELKOMSELNET');
+		for (const key of ['EXCLUDE-ONLY', 'CNQ-PENDING', 'NOT-TSEL']) await domainFor(key, 'POWER');
+		await fixture`UPDATE public.tickets SET actual_solution = 'POWER' WHERE incident = ${incident + '-MINOR-OK'}`;
 		await fixture`UPDATE public.tickets SET jenis_tiket_1 = 'DATIN' WHERE incident = ${incident + '-NOT-TSEL'}`;
 		const compliance = await database.select({ incident: schema.tickets.incident, result: ticketComplianceLabelSql() })
 			.from(schema.tickets).where(eq(schema.tickets.incident, incident + '-CNQ-OK'));
@@ -133,7 +141,7 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect(mttrResponse.status).toBe(200);
 		const mttrReport = await mttrResponse.json();
 		expect(mttrReport).not.toHaveProperty('exclusions');
-		expect(mttrReport).toMatchObject({ showCalculationGuide: false, policyVersion: 'mttr-cnop-v4',
+		expect(mttrReport).toMatchObject({ showCalculationGuide: false, policyVersion: 'mttr-cnop-v5', ruleRevision: 1,
 			rows: [{ unitId: branch.id, unclassified: 0, metrics: {
 			minor: { comply: 1, not_comply: 1, unassessable: 0 },
 			premium: { comply: 2, not_comply: 1, unassessable: 0 },
@@ -143,7 +151,7 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const adminReport = await request(`${mttr}?${mttrQuery}&branchIds=${branch.id}`);
 		expect(adminReport.status).toBe(200);
 		expect(await adminReport.json()).toMatchObject({ showCalculationGuide: true, exclusions: [{ unitId: branch.id, total: 2 }] });
-		const snapshot = encodeURIComponent(mttrReport.generatedAt);
+		const snapshot = encodeURIComponent(mttrReport.generatedAt) + '&ruleRevision=' + mttrReport.ruleRevision;
 		const mttrDetail = (unit: string) => request(`${mttr}/tickets?${mttrQuery}&unitId=${unit}&metric=minor&result=comply&asOf=${snapshot}`,
 			'GET', undefined, viewerToken);
 		expect(await (await mttrDetail(branch.id)).json()).toMatchObject({ items: [
@@ -163,15 +171,15 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const excluded = await exceptionDetail('all_classified', branch.id, 'excluded', '', token);
 		expect(excluded.status).toBe(200);
 		expect(await excluded.json()).toMatchObject({ items: [
-			{ incident: incident + '-EXCLUDE-RESOLVED', exclusionReasons: ['telkomsel', 'double_ticket', 'power'] },
-			{ incident: incident + '-EXCLUDE-PENDING', exclusionReasons: ['cancel_tiket', 'cra_activity'] }
+			{ incident: incident + '-EXCLUDE-RESOLVED', exclusionReasons: ['TELKOMSEL', 'DOUBLE TICKET', 'POWER'] },
+			{ incident: incident + '-EXCLUDE-PENDING', exclusionReasons: ['CANCEL TIKET', 'CRA ACTIVITY'] }
 		], nextCursor: null });
 		expect(await (await exceptionDetail('all_classified', branch.id, 'excluded', `&regionIds=${secondRegion.id}`, token)).json())
 			.toEqual({ items: [], nextCursor: null });
 		const onlyExcluded = await request(`${mttr}?month=2026-02&level=branch&branchIds=${secondBranch.id}`);
 		expect(await onlyExcluded.json()).toMatchObject({ rows: [], exclusions: [{ unitId: secondBranch.id, total: 1 }] });
 		for (const [key, cnopEligibility] of [
-			['EXCLUDE-RESOLVED', { flag: 'exclude', reasons: ['telkomsel', 'double_ticket', 'power'] }],
+			['EXCLUDE-RESOLVED', { flag: 'exclude', reasons: ['TELKOMSEL', 'DOUBLE TICKET', 'POWER'] }],
 			['MINOR-OK', { flag: 'include', reasons: [] }], ['NOT-TSEL', null]
 		] as const) {
 			const detail = await ticketApp.handle(new Request(origin + '/tickets/' + incident + '-' + key, {
@@ -200,12 +208,55 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect((await exceptionDetail('all_classified', branch.id, 'comply')).status).toBe(400);
 		expect(await (await request(`${mttr}?${mttrQuery}&regionIds=${secondRegion.id}`, 'GET', undefined, viewerToken)).json())
 			.toMatchObject({ rows: [] });
-		await fixture`UPDATE tickets SET actual_solution = 'Perbaikan selesai' WHERE incident = ${incident + '-EXCLUDE-RESOLVED'}`;
+		await domainFor('EXCLUDE-RESOLVED', 'FIBER ACCESS');
 		const refreshed = await request(`${mttr}?${mttrQuery}&branchIds=${branch.id}`);
 		expect(await refreshed.json()).toMatchObject({
 			rows: [{ unitId: branch.id, metrics: { minor: { comply: 2 } } }],
 			exclusions: [{ unitId: branch.id, total: 1 }]
 		});
+		const rulesPath = '/api/admin/pengawalan/cnop-exclusion-rules';
+		await fixture`INSERT INTO role_permissions(role_id,permission_id)
+			SELECT ${viewerRole.id},id FROM permissions WHERE code = 'pengawalan.manage'`;
+		expect((await request(rulesPath, 'GET', undefined, viewerToken)).status).toBe(403);
+		await fixture`UPDATE users SET global_scope = false WHERE id = ${admin.id}`;
+		expect((await request(rulesPath)).status).toBe(403);
+		await fixture`UPDATE users SET global_scope = true WHERE id = ${admin.id}`;
+		const { active: initial } = await (await request(rulesPath)).json();
+		expect(initial).toMatchObject({ revision: 1 });
+		const rules = [{ term: 'PowerLink', enabled: true }, { term: 'CRA ACTIVITY', enabled: false }];
+		const proposal = { expectedRevision: 1, rules, confirmEmpty: false, currentPassword: password };
+		expect((await request(rulesPath, 'POST', proposal, token, false)).status).toBe(403);
+		expect((await request(rulesPath, 'POST', { ...proposal, currentPassword: 'incorrect' })).status).toBe(403);
+		expect((await request(rulesPath, 'POST', { ...proposal, rules: [] })).status).toBe(400);
+		const previewPath = rulesPath + '/preview';
+		expect(await (await request(previewPath, 'POST', { kind: 'sample', domain: 'POWERLINK CRA-ACTIVITY', expectedRevision: 1, rules })).json())
+			.toMatchObject({ reasons: ['POWERLINK'] });
+		expect(await (await request(previewPath, 'POST', { kind: 'impact', month: '2026-01', branchIds: branch.id, expectedRevision: 1, rules })).json())
+			.toMatchObject({ impact: { candidates: 8, blankDomain: 5, excludedBefore: 1, excludedAfter: 1, becameExcluded: 1, becameIncluded: 1 } });
+		expect(await (await request(previewPath, 'POST', { kind: 'impact', month: '2026-01', branchIds: branch.id, expectedRevision: 1,
+			compareLegacy: true, rules })).json())
+			.toMatchObject({ impact: { excludedBefore: 1, excludedAfter: 1, becameExcluded: 0, becameIncluded: 0 } });
+		const publishes = await Promise.all([request(rulesPath, 'POST', proposal), request(rulesPath, 'POST', proposal)]);
+		expect(publishes.map((response) => response.status).sort()).toEqual([200, 409]);
+		const [publishedAudit] = await fixture`SELECT count(*)::int AS count FROM audit_events WHERE actor_id=${admin.id} AND action='cnop.exclusion_rules_published'`;
+		expect(publishedAudit.count).toBe(1);
+		expect((await exceptionDetail('all_classified', branch.id, 'excluded', '', token)).status).toBe(409);
+		expect(await (await request(`${mttr}?${mttrQuery}&branchIds=${branch.id}`)).json())
+			.toMatchObject({ ruleRevision: 2, rows: [{ metrics: { minor: { comply: 1 }, low: { unassessable: 2 } } }], exclusions: [{ total: 1 }] });
+		expect(await (await request(rulesPath)).json()).toMatchObject({ history: [{ revision: 2 }, { revision: 1 }] });
+		expect(await (await request(`${rulesPath}?before=2`)).json()).toMatchObject({ history: [{ revision: 1 }] });
+		expect(await (await request(rulesPath, 'POST', { ...proposal, expectedRevision: 2, rules: initial.rules })).json())
+			.toMatchObject({ active: { revision: 3, rules: initial.rules } });
+		expect(await (await request(`${mttr}?${mttrQuery}&branchIds=${branch.id}`)).json())
+			.toMatchObject({ ruleRevision: 3, rows: [{ metrics: { minor: { comply: 2 }, low: { unassessable: 1 } } }], exclusions: [{ total: 1 }] });
+		await fixture`ALTER TABLE audit_events ADD CONSTRAINT test_cnop_reject_publish_audit
+			CHECK (action <> 'cnop.exclusion_rules_published') NOT VALID`;
+		try {
+			expect((await request(rulesPath, 'POST', { ...proposal, expectedRevision: 3 })).status).toBe(500);
+			expect(await (await request(rulesPath)).json()).toMatchObject({ active: { revision: 3 } });
+		} finally {
+			await fixture`ALTER TABLE audit_events DROP CONSTRAINT test_cnop_reject_publish_audit`;
+		}
 		const summary = await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken);
 		expect(summary.status).toBe(200);
 		expect(await summary.json()).toMatchObject({ rows: [{ hours: 6, classResult: 'comply', manjaResult: 'comply', day: '2026-12-01', total: 1 }] });
@@ -250,5 +301,8 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect((await request(`${pemenangan}?level=branch`, 'GET', undefined, viewerToken)).status).toBe(404);
 		const [audit] = await fixture`SELECT count(*)::int AS count FROM audit_events WHERE target_id=${topicId}`;
 		expect(audit.count).toBe(4);
-	} finally { await fixture.close(); }
+	} finally {
+		if (createdRuleActor) await fixture`DELETE FROM cnop_exclusion_rule_revisions WHERE created_by = ${createdRuleActor}`;
+		await fixture.close();
+	}
 });
