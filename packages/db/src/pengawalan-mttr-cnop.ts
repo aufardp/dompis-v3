@@ -38,7 +38,7 @@ function candidate(db: Pick<Db, 'select'>, auth: AuthorizationContext, query: Qu
 	return db.select({
 		unitId: sql<string>`${unit.id}`.as('unit_id'), name: unit.name, id: tickets.id, incident: tickets.incident, ticketType: tickets.jenisTiket2,
 		branch: sql<string>`${branches.name}`.as('branch_name'), reportedAt: tickets.reportedAt, resolvedAt: tickets.resolvedAt,
-		incidentDomain: cnopIncidentDomainSql.as('incident_domain'), actualSolution: tickets.actualSolution,
+		incidentDomain: cnopIncidentDomainSql.as('incident_domain'),
 		metric: metric.as('metric'), result: result.as('result'), duration: duration.as('duration'), target: target.as('target')
 	}).from(tickets)
 		.innerJoin(workzones, eq(workzones.id, tickets.workzoneId))
@@ -91,11 +91,11 @@ export function readMttrCnopTickets(db: Db, auth: AuthorizationContext, query: Q
 }
 
 export function previewMttrCnopExclusions(db: Db, auth: AuthorizationContext, query: Query,
-	before: readonly TselCnopRule[], after: readonly TselCnopRule[], legacy = false) {
+	before: readonly TselCnopRule[], after: readonly TselCnopRule[]) {
 	return db.transaction(async (tx) => {
 		await tx.execute(sql`SET LOCAL statement_timeout = '3s'`);
 		const c = candidate(tx, auth, query, []);
-		const previous = cnopExcludedSql(legacy ? c.actualSolution : c.incidentDomain, before);
+		const previous = cnopExcludedSql(c.incidentDomain, before);
 		const proposed = cnopExcludedSql(c.incidentDomain, after);
 		const [impact] = await tx.select({
 			candidates: sql<number>`count(*)::int`,

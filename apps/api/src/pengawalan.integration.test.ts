@@ -233,9 +233,6 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			.toMatchObject({ reasons: ['POWERLINK'] });
 		expect(await (await request(previewPath, 'POST', { kind: 'impact', month: '2026-01', branchIds: branch.id, expectedRevision: 1, rules })).json())
 			.toMatchObject({ impact: { candidates: 8, blankDomain: 5, excludedBefore: 1, excludedAfter: 1, becameExcluded: 1, becameIncluded: 1 } });
-		expect(await (await request(previewPath, 'POST', { kind: 'impact', month: '2026-01', branchIds: branch.id, expectedRevision: 1,
-			compareLegacy: true, rules })).json())
-			.toMatchObject({ impact: { excludedBefore: 1, excludedAfter: 1, becameExcluded: 0, becameIncluded: 0 } });
 		const publishes = await Promise.all([request(rulesPath, 'POST', proposal), request(rulesPath, 'POST', proposal)]);
 		expect(publishes.map((response) => response.status).sort()).toEqual([200, 409]);
 		const [publishedAudit] = await fixture`SELECT count(*)::int AS count FROM audit_events WHERE actor_id=${admin.id} AND action='cnop.exclusion_rules_published'`;

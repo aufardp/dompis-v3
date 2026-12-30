@@ -235,11 +235,8 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 			if (previewRunning) return status(429, { error: 'cnop_rules_busy' });
 			previewRunning = true;
 			try {
-				const legacyConfig = body.compareLegacy ? (await listCnopExclusionRevisions(db, 2))[0] : undefined;
-				const previous = body.compareLegacy ? normalizeTselCnopRules(legacyConfig?.rules) : active.rules;
-				if (!previous) return status(503, { error: 'cnop_rules_unavailable' });
 				const impact = await previewMttrCnopExclusions(db, authorization, { ...filters, asOf, level: 'branch' },
-					previous, rules, body.compareLegacy);
+					active.rules, rules);
 				return { impact, ruleRevision: active.revision };
 			} finally {
 				previewRunning = false;
@@ -247,7 +244,7 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 		}, { body: t.Union([
 			t.Object({ kind: t.Literal('sample'), domain: t.String({ maxLength: 512 }), expectedRevision: version, rules: cnopRulesInput }),
 			t.Object({ kind: t.Literal('impact'), month: mttrCnopQuery.month, regionIds: mttrCnopQuery.regionIds,
-				branchIds: mttrCnopQuery.branchIds, compareLegacy: t.Optional(t.Boolean()), expectedRevision: version, rules: cnopRulesInput })
+				branchIds: mttrCnopQuery.branchIds, expectedRevision: version, rules: cnopRulesInput })
 		]), cookie: csrfCookie, requirePermission: 'pengawalan.manage' })
 		.post(cnopRulesRoute, async ({ authorization, request, cookie, body, set }) => {
 			if (!db) return status(503, { error: 'unavailable' });

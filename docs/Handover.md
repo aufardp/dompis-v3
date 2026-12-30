@@ -8077,3 +8077,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 ## 2026-12-30 — Istilah siklus tiket pada Rekap Workorder
 
 - Rekap Workorder memakai label Open dan Close pada ringkasan, keterangan cakupan, serta grafik tiket Close per jam. Perubahan hanya pada teks tampilan. Verifikasi memakai typecheck web dan pemeriksaan diff.
+
+## 2026-12-30 — Pratinjau CNOP hanya memakai Incident Domain
+
+- Opsi pembanding Actual Solution dihapus dari tampilan, kontrak permintaan, dan kueri CNOP. Pratinjau membandingkan revisi terbit dengan draf menggunakan Incident Domain pada kedua sisi.
+- Pemeriksaan baca-saja pada Desember 2026 di database lokal menemukan revisi 1 aktif, 676 kandidat dengan Incident Domain kosong, dan 0 Exclude. Payload sumber tidak tersedia pada 676 kandidat tersebut. Hasil ini berlaku untuk database lokal.
+- Tujuh tes dengan 112 asersi, typecheck, dan pemeriksaan diff lulus.

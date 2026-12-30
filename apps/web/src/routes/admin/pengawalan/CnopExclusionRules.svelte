@@ -21,7 +21,6 @@
 	let branch = $state('');
 	let month = $state(jakartaDate().slice(0, 7));
 	let sample = $state('');
-	let compareLegacy = $state(false);
 	let sampleResult = $state<{ key: string; reasons: string[] } | null>(null);
 	let impactResult = $state<{ key: string; impact: TselCnopImpact } | null>(null);
 	let currentPassword = $state('');
@@ -37,7 +36,7 @@
 	const rulesKey = $derived(JSON.stringify(normalized));
 	const dirty = $derived(active !== null && JSON.stringify(active.rules) !== rulesKey);
 	const noActiveRules = $derived(normalized?.every(({ enabled }) => !enabled) === true);
-	const impactKey = $derived(JSON.stringify([rulesKey, month, region, branch, compareLegacy]));
+	const impactKey = $derived(JSON.stringify([rulesKey, month, region, branch]));
 	const sampleKey = $derived(JSON.stringify([rulesKey, sample]));
 
 	async function transact(work: () => Promise<void>) {
@@ -88,7 +87,7 @@
 		} else {
 			const key = impactKey;
 			await transact(async () => {
-				const { impact } = await post<{ impact: TselCnopImpact }>('/preview', { ...payload, kind, month, compareLegacy,
+				const { impact } = await post<{ impact: TselCnopImpact }>('/preview', { ...payload, kind, month,
 					...(region ? { regionIds: region } : {}), ...(branch ? { branchIds: branch } : {}) });
 				impactResult = { key, impact };
 			});
@@ -197,7 +196,6 @@
 					</select></label>
 				</div>
 				<div class="impact-actions">
-					<label class="check"><input type="checkbox" bind:checked={compareLegacy} disabled={busy} /> Bandingkan dengan aturan lama (Actual Solution)</label>
 					<button class="pg-button" disabled={busy || !normalized || !month}>Hitung dampak</button>
 				</div>
 				{#if geographyError}<p class="pg-muted">{geographyError}</p>{/if}
@@ -207,7 +205,7 @@
 				<dl class="impact" aria-live="polite">
 					<div><dt>Kandidat</dt><dd>{number.format(impact.candidates)}</dd></div>
 					<div><dt>Incident Domain kosong</dt><dd>{number.format(impact.blankDomain)}</dd></div>
-					<div><dt>Exclude sebelum</dt><dd>{number.format(impact.excludedBefore)}</dd></div>
+					<div><dt>Exclude aturan aktif</dt><dd>{number.format(impact.excludedBefore)}</dd></div>
 					<div><dt>Exclude draf</dt><dd>{number.format(impact.excludedAfter)}</dd></div>
 					<div><dt>Menjadi Exclude</dt><dd>{number.format(impact.becameExcluded)}</dd></div>
 					<div><dt>Menjadi Include</dt><dd>{number.format(impact.becameIncluded)}</dd></div>

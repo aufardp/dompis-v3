@@ -59,5 +59,5 @@ Di detail Ticket Management, pindahkan badge ke dekat **Incident Domain**. Tampi
 
 ### 4. Aktivasi dan verifikasi
 
-- [ ] Di staging, bandingkan sistem lama yang membaca Actual Solution dengan kandidat yang membaca Incident Domain, khususnya jumlah per wilayah, jenis penanda, dan domain kosong. Seed revisi pertama hasil persetujuan pemilik. Terapkan migrasi sebelum versi API dan web yang membaca aturan baru.
-- [ ] Setelah publikasi, cek bulan aktif dan salah satu bulan terdahulu. Laporan menggunakan aturan aktif untuk setiap periode yang dibuka, sehingga angka historis dapat berubah. Pemulihan aturan dilakukan dengan menerbitkan revisi sebelumnya sebagai revisi baru. Untuk kembali ke implementasi Actual Solution saat cutover, gunakan build aplikasi sebelumnya dan pertahankan tabel revisi.
+- [ ] Di staging, bandingkan revisi aturan terbit dan draf dengan Incident Domain, khususnya jumlah per wilayah, jenis penanda, dan domain kosong. Seed revisi pertama hasil persetujuan pemilik. Terapkan migrasi sebelum versi API dan web yang membaca aturan baru.
+- [ ] Setelah publikasi, cek bulan aktif dan salah satu bulan terdahulu. Laporan menggunakan aturan aktif untuk setiap periode yang dibuka, sehingga angka historis dapat berubah. Pemulihan aturan dilakukan dengan menerbitkan revisi sebelumnya sebagai revisi baru.
