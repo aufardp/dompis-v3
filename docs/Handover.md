@@ -8027,3 +8027,14 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Uji kontrak dan integrasi Pengawalan pada PostgreSQL disposable dengan role `dompis_api` lulus dengan 5 tes dan 82 asersi. Chrome headless dengan respons simulasi memverifikasi dialog dan beberapa alasan pada desktop dan ukuran ponsel dalam mode gelap. Typecheck dan build lulus dengan satu peringatan CSS lama pada halaman awal.
 - `EXPLAIN` pada database disposable menunjukkan ringkasan memakai indeks `tickets_history_scope_date` dan rincian memakai indeks `tickets_history_date` dengan limit. Rencana ini belum mengukur biaya pada volume produksi.
 - Pratinjau agregat serta pengukuran pada data representatif belum dijalankan. Gunakan hasilnya untuk meninjau dampak ke periode terdahulu dan kecocokan seperti `BUKAN POWER`. Rollback memakai build aplikasi sebelumnya, tanpa perubahan data.
+
+## 2026-12-30 — Batas tampilan Ach di TTR CNOP
+
+- `MttrCnop.svelte` membatasi tampilan Ach hingga 100% di tabel dan memperbarui panduan rumus. Nilai Real, rumus Ach, status Tercapai, dan prognosa memakai perhitungan yang sama. Perubahan hanya memerlukan build web.
+- Verifikasi melalui `bun run typecheck:web`, `bun --no-env-file test packages/contracts/src/mttr-cnop.test.ts`, dan `git diff --check`.
+
+## 2026-12-30 — Tabel pengecualian TTR CNOP khusus Superadmin
+
+- Ringkasan pengecualian memakai tabel Wilayah dan Jumlah tiket. Klik jumlah untuk membuka rincian dengan filter laporan yang sama.
+- API hanya mengirim jumlah kepada Superadmin dan mengembalikan 403 jika role lain meminta rincian Exclude. KPI tetap dihitung dari tiket Include untuk setiap role pemegang akses laporan. Badge pada detail tiket tetap mengikuti izin Ticket Management.
+- Typecheck, build web dan API, serta lima tes dengan 85 asersi lulus. Chrome headless dengan sesi simulasi memverifikasi tabel dan dialog Superadmin serta ketiadaan tabel pada role lain.

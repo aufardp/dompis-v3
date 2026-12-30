@@ -48,4 +48,6 @@ Laporan MTTR CNOP memakai tiket Jenis Tiket 1 `TSEL` dengan Jenis Tiket 2 `TSEL 
 
 Mulai kebijakan `mttr-cnop-v4`, tiket TSEL berstatus Exclude jika Actual Solution memuat kata atau frasa utuh `TELKOMSEL`, `DOUBLE TICKET`, `POWER`, `CANCEL TIKET`, atau `CRA ACTIVITY`. Pencocokan mengabaikan kapitalisasi dan menerima spasi, tab, tanda hubung, atau underscore sebagai pemisah dalam frasa. Actual Solution kosong memperoleh flag Include. Tiket Include dalam lima kelas tetap memerlukan Resolved Date yang valid agar dapat dinilai.
 
-Ringkasan CNOP menghitung setiap tiket Exclude sekali per wilayah dan menyediakan rincian beserta semua alasan yang cocok. Comply, Not Comply, Belum dapat dinilai, Real, Ach, dan prognosa memakai populasi Include. Detail Ticket Management menampilkan flag di bagian Actual Solution untuk semua tiket TSEL. Laporan periode sebelumnya ikut memakai Actual Solution terkini.
+Ringkasan CNOP menghitung setiap tiket Exclude sekali per wilayah. Tabel pengecualian beserta rincian alasan hanya tersedia bagi Superadmin dalam cakupan laporan. Comply, Not Comply, Belum dapat dinilai, Real, Ach, dan prognosa memakai populasi Include untuk setiap role yang memiliki akses laporan. Detail Ticket Management menampilkan flag di bagian Actual Solution untuk semua tiket TSEL. Laporan periode sebelumnya ikut memakai Actual Solution terkini.
+
+Tabel TTR CNOP menampilkan Ach maksimal 100%. Status Tercapai dan prognosa Comply tetap mengikuti perbandingan Real dengan target.

@@ -132,16 +132,17 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const mttrResponse = await request(mttr + '?' + mttrQuery, 'GET', undefined, viewerToken);
 		expect(mttrResponse.status).toBe(200);
 		const mttrReport = await mttrResponse.json();
+		expect(mttrReport).not.toHaveProperty('exclusions');
 		expect(mttrReport).toMatchObject({ showCalculationGuide: false, policyVersion: 'mttr-cnop-v4',
-			exclusions: [{ unitId: branch.id, total: 2 }], rows: [{ unitId: branch.id, unclassified: 0, metrics: {
+			rows: [{ unitId: branch.id, unclassified: 0, metrics: {
 			minor: { comply: 1, not_comply: 1, unassessable: 0 },
 			premium: { comply: 2, not_comply: 1, unassessable: 0 },
 			low: { comply: 0, not_comply: 0, unassessable: 1 },
 			cnq: { comply: 0, not_comply: 0, unassessable: 0 }
 		} }] });
-		const adminReport = await request(mttr + '?' + mttrQuery);
+		const adminReport = await request(`${mttr}?${mttrQuery}&branchIds=${branch.id}`);
 		expect(adminReport.status).toBe(200);
-		expect(await adminReport.json()).toMatchObject({ showCalculationGuide: true });
+		expect(await adminReport.json()).toMatchObject({ showCalculationGuide: true, exclusions: [{ unitId: branch.id, total: 2 }] });
 		const snapshot = encodeURIComponent(mttrReport.generatedAt);
 		const mttrDetail = (unit: string) => request(`${mttr}/tickets?${mttrQuery}&unitId=${unit}&metric=minor&result=comply&asOf=${snapshot}`,
 			'GET', undefined, viewerToken);
@@ -153,17 +154,20 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			'GET', undefined, viewerToken);
 		expect(cnq.status).toBe(200);
 		expect(await cnq.json()).toEqual({ items: [], nextCursor: null });
-		const exceptionDetail = (metric: string, unit = branch.id, result = 'unassessable', extra = '') => request(
+		const exceptionDetail = (metric: string, unit = branch.id, result = 'unassessable', extra = '', session = viewerToken) => request(
 			`${mttr}/tickets?${mttrQuery}&unitId=${unit}&metric=${metric}&result=${result}&asOf=${snapshot}${extra}`,
-			'GET', undefined, viewerToken
+			'GET', undefined, session
 		);
-		const excluded = await exceptionDetail('all_classified', branch.id, 'excluded');
+		expect((await exceptionDetail('all_classified', branch.id, 'excluded')).status).toBe(403);
+		expect((await exceptionDetail('minor', branch.id, 'excluded')).status).toBe(403);
+		const excluded = await exceptionDetail('all_classified', branch.id, 'excluded', '', token);
 		expect(excluded.status).toBe(200);
 		expect(await excluded.json()).toMatchObject({ items: [
 			{ incident: incident + '-EXCLUDE-RESOLVED', exclusionReasons: ['telkomsel', 'double_ticket', 'power'] },
 			{ incident: incident + '-EXCLUDE-PENDING', exclusionReasons: ['cancel_tiket', 'cra_activity'] }
 		], nextCursor: null });
-		expect(await (await exceptionDetail('all_classified', secondBranch.id, 'excluded')).json()).toEqual({ items: [], nextCursor: null });
+		expect(await (await exceptionDetail('all_classified', branch.id, 'excluded', `&regionIds=${secondRegion.id}`, token)).json())
+			.toEqual({ items: [], nextCursor: null });
 		const onlyExcluded = await request(`${mttr}?month=2026-02&level=branch&branchIds=${secondBranch.id}`);
 		expect(await onlyExcluded.json()).toMatchObject({ rows: [], exclusions: [{ unitId: secondBranch.id, total: 1 }] });
 		for (const [key, cnopEligibility] of [
@@ -197,7 +201,7 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect(await (await request(`${mttr}?${mttrQuery}&regionIds=${secondRegion.id}`, 'GET', undefined, viewerToken)).json())
 			.toMatchObject({ rows: [] });
 		await fixture`UPDATE tickets SET actual_solution = 'Perbaikan selesai' WHERE incident = ${incident + '-EXCLUDE-RESOLVED'}`;
-		const refreshed = await request(mttr + '?' + mttrQuery, 'GET', undefined, viewerToken);
+		const refreshed = await request(`${mttr}?${mttrQuery}&branchIds=${branch.id}`);
 		expect(await refreshed.json()).toMatchObject({
 			rows: [{ unitId: branch.id, metrics: { minor: { comply: 2 } } }],
 			exclusions: [{ unitId: branch.id, total: 1 }]

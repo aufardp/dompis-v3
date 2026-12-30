@@ -143,13 +143,16 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 			const filters = mttrCnopFilters(query, asOf);
 			if (!filters) return status(400, { error: 'invalid_cnop_filters' });
 			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
+			const isSuperadmin = authorization.roleCode === 'superadmin';
+			const { rows, exclusions } = await readMttrCnopGroups(db, authorization, { ...filters, asOf, level: query.level });
 			return { month: query.month, generatedAt: asOf.toISOString(), policyVersion: mttrCnopVersion,
-				showCalculationGuide: authorization.roleCode === 'superadmin',
-				...await readMttrCnopGroups(db, authorization, { ...filters, asOf, level: query.level }) };
+				showCalculationGuide: isSuperadmin, rows, ...(isSuperadmin ? { exclusions } : {}) };
 		}, { query: t.Object(mttrCnopQuery), requirePermission: 'pengawalan.read' })
 		.get('/pengawalan/pemenangan-balnus/mttr-cnop/tickets', async ({ authorization, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });
-			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });
+			if (!authorization.permissions.has('tickets.read') || (query.result === 'excluded' && authorization.roleCode !== 'superadmin')) {
+				return status(403, { error: 'forbidden' });
+			}
 			const now = new Date();
 			const asOf = new Date(query.asOf);
 			const filters = mttrCnopFilters(query, now);

@@ -172,7 +172,7 @@
 							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}><span>{number.format(rates.real)}%</span></td>
 							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric} class:below-target={belowTarget}
 								title={belowTarget ? `Perlu ${number.format(additionalComply)} tiket Comply tambahan` : undefined}>
-								<span>{rates.ach === null ? '—' : `${number.format(rates.ach)}%`}</span>
+								<span>{rates.ach === null ? '—' : `${number.format(Math.min(rates.ach, 100))}%`}</span>
 								{#if rates.target !== null}
 									<small class="forecast">{belowTarget ? `+${number.format(additionalComply)} Comply` : 'Tercapai'}</small>
 								{/if}
@@ -231,17 +231,21 @@
 				<label class="mobile-picker">Kelas TTR <select bind:value={mobileMetric}>{#each kpiMetrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
 				{@render metricTable(kpiMetrics, report.rows, applied.level)}
 			{:else}<p>Belum ada tiket Include dari lima kelas TTR CNOP untuk bulan dan wilayah yang dipilih.</p>{/if}
-			{#if report.exclusions?.length}
+			{#if report.showCalculationGuide === true && report.exclusions?.length}
 				<section class="excluded-summary" aria-labelledby="cnop-excluded">
 					<h2 id="cnop-excluded">Tiket dikecualikan</h2>
-					<ul>
-						{#each report.exclusions as row (row.unitId)}
-							<li><span>{row.name}</span>
-								<button class="count" onclick={() => open(row, 'all_classified', 'excluded')}
-									aria-label={`${row.name}, ${number.format(row.total)} tiket dikecualikan`}>{number.format(row.total)} tiket</button>
-							</li>
-						{/each}
-					</ul>
+					<table class="exceptions" aria-labelledby="cnop-excluded">
+						<thead><tr><th scope="col">Wilayah</th><th scope="col" class="numeric">Jumlah tiket</th></tr></thead>
+						<tbody>
+							{#each report.exclusions as row (row.unitId)}
+								<tr>
+									<th scope="row">{row.name}</th>
+									<td class="numeric"><button class="count" onclick={() => open(row, 'all_classified', 'excluded')}
+										aria-label={`${row.name}, ${number.format(row.total)} tiket dikecualikan`}>{number.format(row.total)}</button></td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
 				</section>
 			{/if}
 			{#if report.rows.length}
@@ -257,7 +261,7 @@
 								<div>
 									<dt>Ach (%)</dt>
 									<dd><p class="equation">Real (%) ÷ Target (%) × 100</p>
-										<p class="pg-muted">Ach melebihi 100% jika Real melampaui target.</p>
+									<p class="pg-muted">Ach ditampilkan maksimal 100%.</p>
 										<p class="pg-muted">+N Comply menunjukkan jumlah minimum tiket Comply tambahan agar Real mencapai target, jika jumlah Not Comply tetap.</p></dd>
 								</div>
 							</dl>
@@ -444,14 +448,15 @@
 	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
 	.mobile-picker { display: none; }
 	.excluded-summary { display: grid; gap: 8px; }
-	.excluded-summary ul { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; }
-	.excluded-summary li { display: flex; align-items: center; gap: 6px; font-size: .8rem; }
+	.excluded-summary .exceptions { max-width: 480px; }
 	.excluded-summary .count { color: var(--danger-text); white-space: nowrap; }
 	.exceptions { table-layout: fixed; width: 100%; font-size: 12px; border-collapse: collapse; }
 	.exceptions th, .exceptions td { padding: 6px 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; vertical-align: middle; border: 1px solid var(--line); }
 	.exceptions thead th { background: var(--raised); }
 	.exceptions thead th:first-child { width: 24%; }
+	.excluded-summary .exceptions thead th:first-child { width: auto; }
 	.exceptions .numeric { width: 19%; text-align: center; font-variant-numeric: tabular-nums; }
+	.excluded-summary .numeric { width: 34%; }
 	.exception-classes { display: flex; flex-wrap: wrap; gap: 3px 10px; }
 	.exception-classes .count { text-align: left; max-width: 100%; }
 	dialog { margin: auto; width: min(1040px, calc(100% - 28px)); max-height: 85dvh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); }
