@@ -7,12 +7,17 @@
 	import { cnopRulesChangedMessage, pengawalanRequest } from '#lib/pengawalan/client.js';
 
 	type Geography = { regionId: string; regionName: string; branchId: string; branchName: string };
-	type Reply = { rows: MttrCnopRow[]; exclusions?: MttrCnopExclusionSummary[]; generatedAt: string; month: string; showCalculationGuide: boolean; ruleRevision: number };
+	type Revisions = { ruleRevision: number; ticketRevision: number };
+	type Reply = Revisions & { rows: MttrCnopRow[]; exclusions?: MttrCnopExclusionSummary[]; generatedAt: string;
+		month: string; showCalculationGuide: boolean };
+	type AppliedFilters = { query: string; level: MttrCnopLevel };
 	type Ticket = { id: string; incident: string; ticketType: string | null; branch: string;
 		reportedAt: string; resolvedAt: string | null; duration: number | null; target: number | null;
 		exclusionReasons: readonly string[] | null };
 	type Selection = { name: string; title: string; excluded: boolean; query: URLSearchParams };
 	const endpoint = '/api/pengawalan/pemenangan-balnus';
+	const refreshInterval = 15_000;
+	const requests = new AbortController();
 	const kpiMetrics = mttrCnopReportMetrics;
 	const emptyCounts = { comply: 0, not_comply: 0, unassessable: 0 };
 	const counts = ['comply', 'not_comply'] as const;
@@ -39,8 +44,9 @@
 			.filter(({ count }) => count > 0);
 		return { row, classes, invalidResolution: classes.reduce((sum, { count }) => sum + count, 0) };
 	}).filter(({ invalidResolution }) => invalidResolution > 0));
-	let applied = $state<{ query: string; level: MttrCnopLevel } | null>(null);
+	let applied = $state<AppliedFilters | null>(null);
 	let loading = $state(true);
+	let refreshing = $state(false);
 	let error = $state('');
 	let geographyError = $state('');
 	let geographyLoading = $state(true);
@@ -52,6 +58,7 @@
 	let detailLoading = $state(false);
 	let reportRequest = 0;
 	let detailRequest = 0;
+	let checkingRevisions = false;
 
 	function changeRegions(ids: string[]) {
 		regions = ids;
@@ -71,24 +78,61 @@
 		}
 	}
 
-	async function load() {
-		const id = ++reportRequest;
-		const requestedLevel = level;
-		const query = new URLSearchParams({ month, level: requestedLevel });
+	function load() {
+		const query = new URLSearchParams({ month, level });
 		if (regions.length) query.set('regionIds', regions.join(','));
 		if (branches.length) query.set('branchIds', branches.join(','));
-		loading = true;
+		applied = { query: String(query), level };
+		return loadReport(applied);
+	}
+
+	async function loadReport(filters: AppliedFilters, background = false) {
+		const id = ++reportRequest;
+		loading = !background;
+		refreshing = background;
 		error = '';
-		report = null;
+		if (!background) report = null;
 		try {
-			const reply = await pengawalanRequest<Reply>(`${endpoint}/mttr-cnop?${query}`);
+			const reply = await pengawalanRequest<Reply>(`${endpoint}/mttr-cnop?${filters.query}`, { signal: requests.signal });
 			if (id !== reportRequest) return;
 			report = reply;
-			applied = { query: String(query), level: requestedLevel };
 		} catch (err) {
-			if (id === reportRequest) error = (err as Error).message;
+			if (id === reportRequest && !requests.signal.aborted) {
+				report = null;
+				error = (err as Error).message;
+			}
 		} finally {
-			if (id === reportRequest) loading = false;
+			if (id === reportRequest) {
+				loading = false;
+				refreshing = false;
+			}
+		}
+	}
+
+	async function checkRevisions() {
+		if (document.hidden || checkingRevisions || loading || refreshing || selection || !applied) return;
+		const filters = applied;
+		checkingRevisions = true;
+		try {
+			const response = await fetch(`${endpoint}/mttr-cnop/revisions`, {
+				credentials: 'same-origin', cache: 'no-store', signal: requests.signal
+			});
+			if (applied !== filters || document.hidden || loading || refreshing || selection) return;
+			if (response.status === 401 || response.status === 403) {
+				report = null;
+				error = response.status === 401 ? 'Sesi berakhir. Masuk kembali ke DOMPIS.' : 'Akses TTR CNOP tidak tersedia.';
+				return;
+			}
+			if (!response.ok) return;
+			const revisions = await response.json() as Revisions;
+			if (applied !== filters || document.hidden || loading || refreshing || selection) return;
+			if (!report || revisions.ruleRevision !== report.ruleRevision || revisions.ticketRevision !== report.ticketRevision) {
+				await loadReport(filters, Boolean(report));
+			}
+		} catch {
+			// Pertahankan laporan yang sudah tampil saat cek revisi berikutnya dicoba.
+		} finally {
+			checkingRevisions = false;
 		}
 	}
 
@@ -130,13 +174,27 @@
 		}
 	}
 
-	function closeDetail() {
+	function closeDetail(refresh = true) {
+		if (dialog.open) dialog.close();
 		detailRequest++;
 		selection = null;
 		detailLoading = false;
+		if (refresh) void checkRevisions();
 	}
 
-	onMount(() => { void loadGeography(); void load(); });
+	onMount(() => {
+		void loadGeography();
+		void load();
+		const timer = window.setInterval(checkRevisions, refreshInterval);
+		document.addEventListener('visibilitychange', checkRevisions);
+		window.addEventListener('focus', checkRevisions);
+		return () => {
+			window.clearInterval(timer);
+			document.removeEventListener('visibilitychange', checkRevisions);
+			window.removeEventListener('focus', checkRevisions);
+			requests.abort();
+		};
+	});
 </script>
 
 {#snippet metricTable(columns: readonly MttrCnopMetric[], rows: MttrCnopRow[], reportLevel: MttrCnopLevel)}
@@ -211,7 +269,7 @@
 			{#if regions.length || branches.length}
 				<button type="button" class="pg-button" onclick={() => { regions = []; branches = []; }}>Reset wilayah</button>
 			{/if}
-			<button type="submit" class="pg-button pg-primary" disabled={loading}>Terapkan filter</button>
+			<button type="submit" class="pg-button pg-primary" disabled={loading || refreshing}>Terapkan filter</button>
 		</div>
 	</form>
 	{#if loading}<p role="status">Memuat TTR CNOP…</p>{/if}
@@ -221,7 +279,7 @@
 			<div class="pg-head">
 				<h2>{monthLabel.format(new Date(`${report.month}-15T00:00:00+07:00`))}</h2>
 				<div class="kpi-actions">
-					<p class="pg-muted">Dihitung {date.format(new Date(report.generatedAt))} WIB</p>
+					<p class="pg-muted">{refreshing ? 'Memperbarui laporan…' : `Dihitung ${date.format(new Date(report.generatedAt))} WIB · Revisi aturan ${report.ruleRevision}`}</p>
 					{#if report.rows.length}
 						<TableCapture table={kpiTable} filename={`ttr-cnop-${report.month}-${applied.level}`} />
 					{/if}
@@ -313,18 +371,18 @@
 	{/if}
 </section>
 
-<dialog bind:this={dialog} onclose={closeDetail} aria-labelledby="cnop-detail-heading">
+<dialog bind:this={dialog} oncancel={(event) => { event.preventDefault(); closeDetail(); }} aria-labelledby="cnop-detail-heading">
 	{#if selection}
 		<div class="pg-stack">
 			<div class="pg-head">
 				<div><h2 id="cnop-detail-heading">{selection.title}</h2><p class="pg-muted">{selection.name} · {report?.month}</p></div>
-				<button class="pg-button" onclick={() => dialog.close()}>Tutup</button>
+				<button class="pg-button" onclick={() => closeDetail()}>Tutup</button>
 			</div>
 			{#if detailLoading}<p role="status">Memuat tiket…</p>{/if}
 			{#if detailError}
 				<p role="alert" class="pg-error">{detailError}
 					{#if detailError === cnopRulesChangedMessage}
-						<button class="pg-button" onclick={() => { dialog.close(); void load(); }}>Muat laporan</button>
+						<button class="pg-button" onclick={() => { closeDetail(false); if (applied) void loadReport(applied); }}>Muat laporan</button>
 					{:else}<button class="pg-button" onclick={() => loadTickets(cursor ?? undefined)}>Coba lagi</button>{/if}
 				</p>
 			{/if}

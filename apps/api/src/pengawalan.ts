@@ -1,6 +1,6 @@
 import { mttrCnopMonthBounds, mttrCnopVersion, normalizeTselCnopRules, tselCnopRuleLimit, tselCnopTermLimit } from '@dompis/contracts';
 import { listCnopExclusionRevisions, matchCnopExclusionTerms, previewMttrCnopExclusions, publishCnopExclusionRules,
-	readCnopExclusionRules, readMttrCnopGroups, readMttrCnopTickets } from '@dompis/db';
+	readCnopExclusionRules, readCnopReportRevisions, readMttrCnopGroups, readMttrCnopTickets } from '@dompis/db';
 import { Elysia, status, t } from 'elysia';
 import { allowedPengawalanUrl, cnopIndicators, cnopMonth, jakartaDate, topicPhase, validPengawalanPath, validTopicDate, type TopicInput } from '@dompis/contracts';
 import { canReadPemenangan, readPemenanganGeography, readPemenanganGroups, readPemenanganTickets, database, isPengawalanManager, listPengawalanAreas, listPengawalanTopics, readPengawalanCnop, savePengawalanTopic, type PemenanganGeographyFilter, type PemenanganReason } from '@dompis/db';
@@ -155,17 +155,23 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 		.get('/pengawalan/pemenangan-balnus/mttr-cnop', async ({ authorization, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });
 			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });
-			const asOf = new Date();
-			const filters = mttrCnopFilters(query, asOf);
+			const filters = mttrCnopFilters(query, new Date());
 			if (!filters) return status(400, { error: 'invalid_cnop_filters' });
 			if (!(await canReadPemenangan(db, authorization))) return status(404, { error: 'not_found' });
 			const isSuperadmin = authorization.roleCode === 'superadmin';
-			const config = await readCnopExclusionRules(db);
-			if (!config) return status(503, { error: 'cnop_rules_unavailable' });
+			const [config, revisions] = await Promise.all([readCnopExclusionRules(db), readCnopReportRevisions(db)]);
+			if (!config || !revisions) return status(503, { error: 'cnop_rules_unavailable' });
+			const asOf = new Date();
 			const { rows, exclusions } = await readMttrCnopGroups(db, authorization, { ...filters, asOf, level: query.level }, config.rules);
 			return { month: query.month, generatedAt: asOf.toISOString(), policyVersion: mttrCnopVersion,
-				ruleRevision: config.revision, showCalculationGuide: isSuperadmin, rows, ...(isSuperadmin ? { exclusions } : {}) };
+				ruleRevision: config.revision, ticketRevision: revisions.ticketRevision, showCalculationGuide: isSuperadmin,
+				rows, ...(isSuperadmin ? { exclusions } : {}) };
 		}, { query: t.Object(mttrCnopQuery), requirePermission: 'pengawalan.read' })
+		.get('/pengawalan/pemenangan-balnus/mttr-cnop/revisions', async ({ authorization }) => {
+			if (!db) return status(503, { error: 'unavailable' });
+			if (!authorization.permissions.has('tickets.read')) return status(403, { error: 'forbidden' });
+			return await readCnopReportRevisions(db) ?? status(503, { error: 'cnop_rules_unavailable' });
+		}, { requirePermission: 'pengawalan.read' })
 		.get('/pengawalan/pemenangan-balnus/mttr-cnop/tickets', async ({ authorization, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });
 			if (!authorization.permissions.has('tickets.read') || (query.result === 'excluded' && authorization.roleCode !== 'superadmin')) {

@@ -140,6 +140,10 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		const mttrResponse = await request(mttr + '?' + mttrQuery, 'GET', undefined, viewerToken);
 		expect(mttrResponse.status).toBe(200);
 		const mttrReport = await mttrResponse.json();
+		const revisionsPath = mttr + '/revisions';
+		expect((await request(revisionsPath, 'GET', undefined, '')).status).toBe(401);
+		expect(await (await request(revisionsPath, 'GET', undefined, viewerToken)).json())
+			.toEqual({ ruleRevision: 1, ticketRevision: mttrReport.ticketRevision });
 		expect(mttrReport).not.toHaveProperty('exclusions');
 		expect(mttrReport).toMatchObject({ showCalculationGuide: false, policyVersion: 'mttr-cnop-v5', ruleRevision: 1,
 			rows: [{ unitId: branch.id, unclassified: 0, metrics: {
@@ -240,6 +244,20 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect((await exceptionDetail('all_classified', branch.id, 'excluded', '', token)).status).toBe(409);
 		expect(await (await request(`${mttr}?${mttrQuery}&branchIds=${branch.id}`)).json())
 			.toMatchObject({ ruleRevision: 2, rows: [{ metrics: { minor: { comply: 1 }, low: { unassessable: 2 } } }], exclusions: [{ total: 1 }] });
+		expect(await (await request(revisionsPath, 'GET', undefined, viewerToken)).json())
+			.toEqual({ ruleRevision: 2, ticketRevision: mttrReport.ticketRevision });
+		await fixture.begin(async (tx) => {
+			await tx`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,operational_bucket,
+				kpi_seg,rule_version,jenis_tiket_1,jenis_tiket_2,reported_at,resolved_at)
+				VALUES (${incident + '-NEW'},${workzone.id},'CLOSED','closed','legacy',now(),'unknown','b2b','synthetic',
+					'TSEL','TSEL LOW','2026-01-01 00:00+07','2026-01-01 04:00+07')`;
+			await tx`INSERT INTO sync_revision(singleton,revision) VALUES (true,1)
+				ON CONFLICT(singleton) DO UPDATE SET revision = sync_revision.revision + 1`;
+		});
+		expect(await (await request(revisionsPath, 'GET', undefined, viewerToken)).json())
+			.toEqual({ ruleRevision: 2, ticketRevision: mttrReport.ticketRevision + 1 });
+		expect(await (await request(`${mttr}?${mttrQuery}&branchIds=${branch.id}`)).json())
+			.toMatchObject({ ticketRevision: mttrReport.ticketRevision + 1, rows: [{ metrics: { low: { comply: 1 } } }] });
 		expect(await (await request(rulesPath)).json()).toMatchObject({ history: [{ revision: 2 }, { revision: 1 }] });
 		expect(await (await request(`${rulesPath}?before=2`)).json()).toMatchObject({ history: [{ revision: 1 }] });
 		expect(await (await request(rulesPath, 'POST', { ...proposal, expectedRevision: 2, rules: initial.rules })).json())

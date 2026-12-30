@@ -9,6 +9,15 @@ import * as schema from './schema';
 type Db = BunSQLDatabase<typeof schema>;
 const revisions = schema.cnopExclusionRuleRevisions;
 
+export async function readCnopReportRevisions(db: Db) {
+	const sync = schema.syncRevision;
+	const [current] = await db.select({
+		ruleRevision: revisions.revision,
+		ticketRevision: sql<number>`coalesce((select ${sync.revision} from ${sync} where ${sync.singleton}), 0)`.mapWith(Number)
+	}).from(revisions).orderBy(desc(revisions.revision)).limit(1);
+	return current ?? null;
+}
+
 export async function readCnopExclusionRules(db: Pick<Db, 'select'>) {
 	const [row] = await db.select().from(revisions).orderBy(desc(revisions.revision)).limit(1);
 	const rules = normalizeTselCnopRules(row?.rules);

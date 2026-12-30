@@ -8083,3 +8083,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Opsi pembanding Actual Solution dihapus dari tampilan, kontrak permintaan, dan kueri CNOP. Pratinjau membandingkan revisi terbit dengan draf menggunakan Incident Domain pada kedua sisi.
 - Pemeriksaan baca-saja pada Desember 2026 di database lokal menemukan revisi 1 aktif, 676 kandidat dengan Incident Domain kosong, dan 0 Exclude. Payload sumber tidak tersedia pada 676 kandidat tersebut. Hasil ini berlaku untuk database lokal.
 - Tujuh tes dengan 112 asersi, typecheck, dan pemeriksaan diff lulus.
+
+## 2026-12-30 — Pembaruan otomatis TTR CNOP
+
+- Sebelumnya laporan mengambil data terbaru hanya saat dibuka atau filter diterapkan. Sekarang tab yang terlihat memeriksa revisi aturan dan revisi tiket setiap 15 detik serta saat kembali menjadi aktif. Agregat dimuat ulang ketika salah satu revisi berubah, memakai filter terakhir yang telah diterapkan.
+- Endpoint revisi memakai izin laporan dan membaca metadata dari tabel revisi aturan serta `sync_revision`. Tiket baru atau perubahan tiket tercermin setelah penulis tiket menyelesaikan transaksi. Pemeriksaan jeda saat dialog rincian terbuka dan dilanjutkan setelah ditutup.
+- Lima tes dengan 108 asersi, typecheck, dan build lulus. Chrome dengan API simulasi memverifikasi perubahan jumlah setelah revisi tiket naik, pembaruan aturan, filter draf yang tidak ikut diterapkan, dan penundaan saat dialog terbuka.
