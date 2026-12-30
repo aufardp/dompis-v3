@@ -124,12 +124,15 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 			if (!projected.ok) throw new Error('fixture projection invalid');
 			await fixture`UPDATE public.tickets SET display_details = ${JSON.stringify(projected.displayDetails)}::text::jsonb WHERE incident = ${incidentId}`;
 		};
-		await domainFor('EXCLUDE-RESOLVED', 'BackupPoWeRLink / TELKOMSELNET / double.ticket');
+		await fixture`UPDATE public.tickets SET source_payload = '{"INCIDENT_DOMAIN":"BackupPoWeRLink / TELKOMSELNET / double.ticket"}'::jsonb,
+			display_details = NULL WHERE incident = ${incident + '-EXCLUDE-RESOLVED'}`;
 		await domainFor('EXCLUDE-PENDING', 'CRA\tACTIVITY / CANCELTIKET');
 		await domainFor('MINOR-OK', 'FIBERLINK');
 		await domainFor('EXCLUDE-ONLY', 'POWERLINK');
 		for (const key of ['CNQ-PENDING', 'NOT-TSEL']) await domainFor(key, 'POWER');
-		await fixture`UPDATE public.tickets SET actual_solution = 'POWER' WHERE incident = ${incident + '-MINOR-OK'}`;
+		await fixture`UPDATE public.tickets SET actual_solution = 'POWER' WHERE incident = ${incident + '-NO-DURATION'}`;
+		await fixture`UPDATE public.tickets SET source_payload = '{"INCIDENT_DOMAIN":"TELKOMSEL"}'::jsonb
+			WHERE incident = ${incident + '-MINOR-OK'}`;
 		await fixture`UPDATE public.tickets SET jenis_tiket_1 = 'DATIN' WHERE incident = ${incident + '-NOT-TSEL'}`;
 		const compliance = await database.select({ incident: schema.tickets.incident, result: ticketComplianceLabelSql() })
 			.from(schema.tickets).where(eq(schema.tickets.incident, incident + '-CNQ-OK'));
@@ -146,7 +149,7 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 		expect(await (await request(revisionsPath, 'GET', undefined, viewerToken)).json())
 			.toEqual({ ruleRevision: 1, ticketRevision: mttrReport.ticketRevision });
 		expect(mttrReport).not.toHaveProperty('exclusions');
-		expect(mttrReport).toMatchObject({ showCalculationGuide: false, policyVersion: 'mttr-cnop-v6', ruleRevision: 1,
+		expect(mttrReport).toMatchObject({ showCalculationGuide: false, policyVersion: 'mttr-cnop-v7', ruleRevision: 1,
 			rows: [{ unitId: branch.id, unclassified: 0, metrics: {
 			minor: { comply: 1, not_comply: 1, unassessable: 0 },
 			premium: { comply: 2, not_comply: 1, unassessable: 0 },
@@ -197,7 +200,11 @@ test('admin can publish and archive a CNOP topic through the runtime API role', 
 				headers: { cookie: `__Host-dompis_session=${viewerToken}` }
 			}));
 			expect(detail.status).toBe(200);
-			expect(await detail.json()).toMatchObject({ cnopEligibility });
+			const result = await detail.json();
+			expect(result).toMatchObject({ cnopEligibility });
+			if (key === 'EXCLUDE-RESOLVED') expect(result).toMatchObject({
+				incidentDomain: 'BackupPoWeRLink / TELKOMSELNET / double.ticket', displayDetails: null
+			});
 		}
 		const unclassified = await exceptionDetail('unclassified');
 		expect(unclassified.status).toBe(200);

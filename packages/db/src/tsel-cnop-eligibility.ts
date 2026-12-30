@@ -1,13 +1,9 @@
 import { sql, type SQLWrapper } from 'drizzle-orm';
 import type { TselCnopRule } from '../../contracts/src/tsel-cnop-eligibility';
-import { tickets } from './schema';
 
 const activeTerms = (rules: readonly TselCnopRule[]) => rules.filter(({ enabled }) => enabled)
 	.map(({ term }) => ({ term, phrase: term.replaceAll(' ', '[[:space:][:punct:]]*') }));
 const matches = (domain: SQLWrapper, pattern: string) => sql<boolean>`coalesce(${domain}, '') ~* ${pattern}`;
-
-export const cnopIsTselSql = sql<boolean>`upper(btrim(${tickets.jenisTiket1})) = 'TSEL'`;
-export const cnopIncidentDomainSql = sql<string | null>`${tickets.displayDetails}->>'incidentDomain'`;
 
 export function cnopExcludedSql(domain: SQLWrapper, rules: readonly TselCnopRule[]) {
 	const terms = activeTerms(rules);

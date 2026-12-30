@@ -8096,3 +8096,17 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Uji PostgreSQL disposable mereproduksi kenaikan Comply yang keliru pada kebijakan sebelumnya. Setelah perbaikan, skenario yang cocok masuk daftar Exclude dan tidak menambah Comply, Not Comply, atau Belum dapat dinilai. Tujuh tes dengan 119 asersi dan typecheck lulus. Data produksi belum diperiksa.
 
 - Header laporan TTR CNOP menampilkan waktu perhitungan tanpa nomor revisi. Nomor revisi tetap dipakai untuk pembaruan otomatis dan pemeriksaan konsistensi rincian.
+
+## 2026-12-30 — Pemulihan proyeksi Incident Domain TSEL
+
+- Pemeriksaan produksi yang diberikan pemilik aplikasi menunjukkan tiga tiket menyimpan `source_payload.INCIDENT_DOMAIN` tetapi `display_details.incidentDomain` kosong. `scripts/backfill-tsel-incident-domain.sql` memulihkan proyeksi yang kosong dari field kanonis NOSSA yang sama. Skrip menyediakan preview default, pemilihan berdasarkan incident atau tanggal Reported Date WIB, dan apply maksimal 200 tiket dengan konfirmasi nama database serta jumlah kandidat.
+- Apply memakai advisory lock penulis tiket, menjaga proyeksi yang sudah terisi dan field teknis lain, meningkatkan versi tiket yang berubah, dan mengirim revisi tiket agar laporan CNOP dimuat ulang. Skrip tidak membaca Actual Solution atau menghubungi upstream.
+- `mergeNossaTicketObservation` menjaga Incident Domain saat observasi baru tidak menyertakan field tersebut. Jika proyeksi sebelumnya kosong, nilai yang sah dapat dipulihkan dari payload NOSSA terdahulu. Respons dengan Incident Domain null secara eksplisit tetap mengosongkan nilai tersebut.
+- PostgreSQL disposable memverifikasi preview, penolakan jumlah kandidat yang berbeda, apply, dan preview ulang tanpa kandidat. Empat belas tes dengan 148 asersi dan typecheck lulus. Tidak ada apply produksi.
+
+## 2026-12-30 — Fallback Incident Domain pada perhitungan TTR CNOP
+
+- Publikasi aturan memicu penghitungan ulang, tetapi kueri sebelumnya hanya membaca `display_details.incidentDomain`. Tiket dengan domain tersedia hanya di `source_payload.INCIDENT_DOMAIN` keliru diperlakukan sebagai Include. Fixture mereproduksi satu tiket tambahan di Comply.
+- Kebijakan `mttr-cnop-v7` memakai satu sumber domain efektif melalui view `nossa_cnop_ticket_facts`. Ringkasan, rincian, pratinjau, dan flag pada detail tiket memakai nilai yang sama. View hanya dapat dibaca dan role API tetap tidak dapat membaca kolom `source_payload` secara langsung.
+- Migrasi additive `0059_cnop_incident_domain_view.sql` harus diterapkan sebelum API baru dijalankan. Laporan menghitung ulang dari nilai yang sudah tersimpan saat dimuat. Tidak diperlukan backfill atau penarikan NOSSA ulang untuk tiket yang masih memiliki Incident Domain pada payload.
+- `bun --no-env-file test apps/api/src/pengawalan.integration.test.ts packages/contracts/src/mttr-cnop.test.ts packages/contracts/src/nossa-ticket-merge.test.ts` lulus dengan 10 tes dan 131 asersi pada PostgreSQL disposable. EXPLAIN menunjukkan kueri masih menggunakan indeks `tickets_history_scope_date` atau `tickets_history_date`. `bun run typecheck`, `bun run build`, dan `git diff --check` lulus. Peringatan CSS lama pada halaman beranda masih muncul. Migrasi dan perilaku pada produksi belum diverifikasi.

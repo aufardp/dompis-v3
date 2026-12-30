@@ -644,6 +644,17 @@ export const nossaOpenInventoryStatus = pgView('nossa_open_inventory_status', {
 	retryAfter: bigint('retry_after', { mode: 'number' })
 }).existing();
 
+/** CNOP facts projected by the database without granting API access to the raw NOSSA payload. */
+export const nossaCnopTicketFacts = pgView('nossa_cnop_ticket_facts', {
+	id: uuid('id').notNull(),
+	incident: text('incident').notNull(),
+	workzoneId: uuid('workzone_id'),
+	jenisTiket2: text('jenis_tiket_2'),
+	reportedAt: timestamptz('reported_at'),
+	resolvedAt: timestamptz('resolved_at'),
+	incidentDomain: text('incident_domain')
+}).existing();
+
 /** Singleton operator-controlled polling state. Provider credentials remain in the worker environment. */
 export const syncControl = pgTable('sync_control', {
 	id: id(),

@@ -4,11 +4,10 @@ import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import type { AuthorizationContext } from './authorization';
 import { pemenanganPublishedScope } from './pengawalan-pemenangan';
 import * as schema from './schema';
-import { cnopExcludedSql, cnopExclusionReasonsSql, cnopIsTselSql } from './tsel-cnop-eligibility';
-import { cnopIncidentDomainSql } from './tsel-cnop-eligibility';
+import { cnopExcludedSql, cnopExclusionReasonsSql } from './tsel-cnop-eligibility';
 import type { TselCnopImpact, TselCnopRule } from '../../contracts/src/tsel-cnop-eligibility';
 
-const { tickets, workzones, serviceAreas, branches, regions, areas } = schema;
+const { nossaCnopTicketFacts: tickets, workzones, serviceAreas, branches, regions, areas } = schema;
 type Db = BunSQLDatabase<typeof schema>;
 type Query = {
 	level: MttrCnopLevel; from: Date; until: Date; asOf: Date;
@@ -31,14 +30,14 @@ function candidate(db: Pick<Db, 'select'>, auth: AuthorizationContext, query: Qu
 	const duration = sql<number | null>`CASE WHEN ${validResolution}
 		THEN (extract(epoch from (${tickets.resolvedAt} - ${tickets.reportedAt})) / 3600)::double precision END`;
 	const result = sql<MttrCnopDetailResult>`CASE
-		WHEN ${cnopExcludedSql(cnopIncidentDomainSql, rules)} THEN 'excluded'
+		WHEN ${cnopExcludedSql(tickets.incidentDomain, rules)} THEN 'excluded'
 		WHEN ${target} IS NULL OR ${tickets.resolvedAt} IS NULL OR NOT (${validResolution}) THEN 'unassessable'
 		WHEN ${tickets.resolvedAt} <= ${tickets.reportedAt} + (${target}) * interval '1 hour' THEN 'comply'
 		ELSE 'not_comply' END`;
 	return db.select({
 		unitId: sql<string>`${unit.id}`.as('unit_id'), name: unit.name, id: tickets.id, incident: tickets.incident, ticketType: tickets.jenisTiket2,
 		branch: sql<string>`${branches.name}`.as('branch_name'), reportedAt: tickets.reportedAt, resolvedAt: tickets.resolvedAt,
-		incidentDomain: cnopIncidentDomainSql.as('incident_domain'),
+		incidentDomain: tickets.incidentDomain,
 		metric: metric.as('metric'), result: result.as('result'), duration: duration.as('duration'), target: target.as('target')
 	}).from(tickets)
 		.innerJoin(workzones, eq(workzones.id, tickets.workzoneId))
@@ -46,7 +45,7 @@ function candidate(db: Pick<Db, 'select'>, auth: AuthorizationContext, query: Qu
 		.innerJoin(branches, eq(branches.id, serviceAreas.branchId))
 		.innerJoin(regions, eq(regions.id, branches.regionId))
 		.innerJoin(areas, eq(areas.id, regions.areaId))
-		.where(and(pemenanganPublishedScope(auth), cnopIsTselSql,
+		.where(and(pemenanganPublishedScope(auth),
 			inArray(normalizedType, reportTypes.map(([, type]) => type)),
 			gte(tickets.reportedAt, query.from), lt(tickets.reportedAt, query.until), lte(tickets.reportedAt, query.asOf),
 			query.regionIds?.length ? inArray(regions.id, query.regionIds) : undefined,

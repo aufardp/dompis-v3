@@ -1,8 +1,30 @@
 import { describe, expect, test } from 'bun:test';
 import { classifyTicketLifecycle } from './ticket-lifecycle';
 import { mergeNossaTicketObservation, type NossaTicketObservationForMerge } from './nossa-ticket-merge';
+import { projectNossaTicketSourceFields } from './nossa-ticket-projection';
 
 describe('mergeNossaTicketObservation', () => {
+	test('preserves or recovers Incident Domain when a later NOSSA row omits the field', () => {
+		const incident = 'SYN-DOMAIN';
+		const sparsePayload = { Incident: incident, Status: 'CLOSED', HOSTNAME: 'SYN-NODE' };
+		const retainedPayload = { ...sparsePayload, INCIDENT_DOMAIN: 'POWER / TELKOMSEL' };
+		const projected = projectNossaTicketSourceFields(sparsePayload);
+		if (!projected.ok) throw new Error('invalid fixture');
+		const observation = { ...projected, sourcePayload: sparsePayload };
+		const recovered = mergeNossaTicketObservation({ incident, sourcePayload: retainedPayload }, observation, () => ({}));
+		expect(recovered.displayDetails).toMatchObject({ incidentDomain: 'POWER / TELKOMSEL', deviceName: 'SYN-NODE' });
+		const preserved = mergeNossaTicketObservation(recovered, observation, () => ({}));
+		expect(preserved.displayDetails).toMatchObject({ incidentDomain: 'POWER / TELKOMSEL' });
+		const cleared = mergeNossaTicketObservation(preserved, {
+			...observation, sourcePayload: { ...sparsePayload, INCIDENT_DOMAIN: null }
+		}, () => ({}));
+		expect(cleared.displayDetails).toMatchObject({ incidentDomain: null });
+		const replacedPayload = { ...sparsePayload, INCIDENT_DOMAIN: 'FIBER ACCESS' };
+		const replaced = projectNossaTicketSourceFields(replacedPayload);
+		if (!replaced.ok) throw new Error('invalid fixture');
+		expect(mergeNossaTicketObservation(preserved, { ...replaced, sourcePayload: replacedPayload }, () => ({})).displayDetails)
+			.toMatchObject({ incidentDomain: 'FIBER ACCESS' });
+	});
 	test('preserves omitted facts and local metadata while applying explicit null and re-deriving fields', () => {
 		const result = mergeNossaTicketObservation({
 			id: 'stable-id', incident: 'INC-1', serviceNo: 'SERVICE-1', actualSolution: 'old',

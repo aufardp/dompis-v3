@@ -252,4 +252,7 @@ BEGIN
     IF to_regclass('public.cnop_exclusion_rule_revisions') IS NOT NULL THEN
         GRANT SELECT, INSERT (revision, rules, created_by) ON public.cnop_exclusion_rule_revisions TO dompis_api;
     END IF;
+    IF to_regclass('public.nossa_cnop_ticket_facts') IS NOT NULL THEN
+        GRANT SELECT ON public.nossa_cnop_ticket_facts TO dompis_api;
+    END IF;
 END $$;

@@ -58,6 +58,7 @@
 		realm: string | null;
 		gamasIncident: string | null;
 		actualSolution: string | null;
+		incidentDomain?: string | null;
 		cnopEligibility?: TselCnopEligibility | null;
 		symptom: string | null;
 		classificationId: string | null;
@@ -1272,7 +1273,7 @@
 					</dl></section></div>
 				{:else if activeDetailTab === 'technical'}
 					<div id="ticket-panel-technical"><section class="detail-section"><h3>Perangkat & gejala</h3><dl>
-						<div><dt>Incident Domain</dt><dd>{selectedTicket.displayDetails?.incidentDomain ?? '—'}</dd></div>
+						<div><dt>Incident Domain</dt><dd>{selectedTicket.incidentDomain ?? selectedTicket.displayDetails?.incidentDomain ?? '—'}</dd></div>
 						{#if selectedTicket.cnopEligibility}
 							<div>
 								<dt>Kelayakan TTR CNOP</dt>

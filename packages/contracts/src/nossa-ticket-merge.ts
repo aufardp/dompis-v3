@@ -24,6 +24,13 @@ export function mergeNossaTicketObservation<Derived extends object>(
 	}
 	const previousDetails = previous?.displayDetails as NossaTicketDisplayDetails | null | undefined;
 	const incoming = observation.displayDetails;
+	const retainedPayload = previous?.sourcePayload as Readonly<Record<string, unknown>> | null | undefined;
+	const previousDomain = previousDetails?.incidentDomain;
+	const retainedDomain = retainedPayload?.INCIDENT_DOMAIN;
+	const knownDomain = typeof previousDomain === 'string' && previousDomain.trim() ? previousDomain
+		: typeof retainedDomain === 'string' && retainedDomain.trim() ? retainedDomain : null;
+	const preserveDomain = incoming?.incidentDomain === null && observation.sourcePayload !== undefined
+		&& !Object.hasOwn(observation.sourcePayload, 'INCIDENT_DOMAIN') && knownDomain !== null;
 	const gamas = incoming?.gamas || previousDetails?.gamas ? {
 		...previousDetails?.gamas, ...incoming?.gamas,
 		counts: { ...previousDetails?.gamas?.counts, ...incoming?.gamas?.counts }
@@ -31,7 +38,9 @@ export function mergeNossaTicketObservation<Derived extends object>(
 	const effectiveSourceState: Record<string, unknown> = {
 		...(previous ?? {}),
 		...observation.fields,
-		...(observation.displayDetails === undefined ? {} : { displayDetails: { ...incoming, ...(gamas ? { gamas } : {}) } }),
+		...(incoming === undefined ? {} : { displayDetails: {
+			...incoming, ...(preserveDomain ? { incidentDomain: knownDomain } : {}), ...(gamas ? { gamas } : {})
+		} }),
 		...(observation.sourcePayload === undefined ? {} : { sourcePayload: observation.sourcePayload }),
 		incident: observation.incident,
 		status: observation.status

@@ -193,6 +193,7 @@ export async function findTicketDetail(
 			flaggingManja: schema.tickets.flaggingManja,
 			classificationFlag: schema.tickets.classificationFlag,
 			lastUpdatedWorkLog: schema.tickets.lastUpdatedWorkLog,
+			cnopIncidentDomain: schema.nossaCnopTicketFacts.incidentDomain,
 			displayDetails: sql<Omit<NonNullable<typeof schema.tickets.$inferSelect.displayDetails>, 'gamas' | 'tselTopPriority'> | null>`CASE WHEN jsonb_typeof(${schema.tickets.displayDetails}) = 'object'
 				THEN ${schema.tickets.displayDetails} - 'gamas' - 'tselTopPriority'
 				ELSE NULL END`,
@@ -221,6 +222,7 @@ export async function findTicketDetail(
 			areaName: schema.areas.name
 		})
 		.from(schema.tickets)
+		.leftJoin(schema.nossaCnopTicketFacts, eq(schema.nossaCnopTicketFacts.id, schema.tickets.id))
 		.innerJoin(schema.workzones, eq(schema.tickets.workzoneId, schema.workzones.id))
 		.innerJoin(schema.serviceAreas, eq(schema.workzones.serviceAreaId, schema.serviceAreas.id))
 		.innerJoin(schema.branches, eq(schema.serviceAreas.branchId, schema.branches.id))

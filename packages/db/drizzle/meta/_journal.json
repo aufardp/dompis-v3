@@ -414,6 +414,13 @@
       "when": 1798595774165,
       "tag": "0058_cnop_exclusion_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798603237899,
+      "tag": "0059_cnop_incident_domain_view",
+      "breakpoints": true
     }
   ]
 }

@@ -442,7 +442,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				return { error: 'ticket_not_found' as const };
 			}
 			const cnopRules = ticket.jenisTiket1?.trim().toUpperCase() === 'TSEL' ? await readCnopExclusionRules(database) : null;
-			const cnopReasons = cnopRules ? await matchCnopExclusionTerms(database, ticket.displayDetails?.incidentDomain ?? null, cnopRules.rules) : null;
+			const cnopReasons = cnopRules ? await matchCnopExclusionTerms(database, ticket.cnopIncidentDomain, cnopRules.rules) : null;
 			const ticketTtrView = calculateTicketTtrView({
 				status: ticket.status,
 				lifecycle: ticket.lifecycle,
@@ -480,6 +480,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				realm: ticket.realm,
 				gamasIncident: ticket.gamasIncident,
 				actualSolution: ticket.actualSolution,
+				incidentDomain: ticket.cnopIncidentDomain ?? ticket.displayDetails?.incidentDomain ?? null,
 				cnopEligibility: cnopReasons === null ? null : {
 					flag: cnopReasons.length ? 'exclude' as const : 'include' as const,
 					reasons: cnopReasons
@@ -540,6 +541,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					realm: t.Nullable(t.String()),
 					gamasIncident: t.Nullable(t.String()),
 					actualSolution: t.Nullable(t.String()),
+					incidentDomain: t.Nullable(t.String()),
 					cnopEligibility: t.Nullable(t.Object({
 						flag: t.Union([t.Literal('include'), t.Literal('exclude')]), reasons: t.Array(t.String())
 					})),
