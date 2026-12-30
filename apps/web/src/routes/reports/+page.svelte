@@ -691,7 +691,7 @@
 				<p class="filters">Ekspor lengkap 54 kolom tersedia untuk superadmin dengan akses global.</p>
 			{/if}
 		{:else}
-			<div class="filters"><span>Data mencakup tiket yang masih aktif dan tiket yang ditutup hari ini.</span></div>
+			<div class="filters"><span>Data mencakup tiket Open dan tiket yang menjadi Close hari ini.</span></div>
 		{/if}
 		{#if loading}<div class="state">Memuat laporan…</div>{/if}
 		{#if errorMessage}<div class="state error" role="alert">{errorMessage}</div>{/if}
@@ -740,8 +740,8 @@
 		{#if rekap && view === 'rekap'}
 			<section class="summary-grid my-4 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Ringkasan Rekap Workorder">
 				<article class="summary-card prominent"><span>Total tiket</span><strong>{rekap.summary.total.toLocaleString('id-ID')}</strong><small>As of {formatDate(rekap.asOf)}</small></article>
-				<article class="summary-card"><span>Aktif</span><strong>{rekap.summary.lifecycle.open.toLocaleString('id-ID')}</strong></article>
-				<article class="summary-card"><span>Ditutup</span><strong>{rekap.summary.lifecycle.closed.toLocaleString('id-ID')}</strong></article>
+				<article class="summary-card"><span>Open</span><strong>{rekap.summary.lifecycle.open.toLocaleString('id-ID')}</strong></article>
+				<article class="summary-card"><span>Close</span><strong>{rekap.summary.lifecycle.closed.toLocaleString('id-ID')}</strong></article>
 			</section>
 			<section class="panel"><h2>Rekap per Bucket</h2><p class="panel-note">Pilih bucket untuk melihat rincian per Region, Branch, Service Area, dan Workzone. Pilih angka untuk membuka daftar tiket.</p>
 				<RekapWorkorderTable rows={rekap.rows} details={rekap.details} onCellClick={openCell} />

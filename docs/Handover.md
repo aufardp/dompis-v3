@@ -8073,3 +8073,7 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Halaman `/admin/page-access` menyandingkan daftar halaman yang bisa dicari dengan tabel semua role. Layar sempit memakai pemilih halaman. Tabel menampilkan status, perlindungan Superadmin, dan kebutuhan izin dasar.
 - Dialog perubahan menyebutkan role, halaman, dampak, dan tindakan, lalu meminta kata sandi. Permintaan tetap memakai endpoint, CSRF, serta pemeriksaan status sebelumnya yang berlaku. Konflik memuat ulang data dan mengembalikan fokus ke tombol tindakan.
 - Typecheck dan build web lulus. Chrome pada lebar 1366 dan 500 piksel dengan API simulasi memverifikasi pencarian atau pemilihan halaman, pembatalan, fokus, kata sandi salah, penyimpanan, dan pemulihan konflik.
+
+## 2026-12-30 — Istilah siklus tiket pada Rekap Workorder
+
+- Rekap Workorder memakai label Open dan Close pada ringkasan, keterangan cakupan, serta grafik tiket Close per jam. Perubahan hanya pada teks tampilan. Verifikasi memakai typecheck web dan pemeriksaan diff.

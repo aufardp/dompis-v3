@@ -34,7 +34,7 @@
 			grid: { left: 44, right: 18, top: 14, bottom: 32, outerBoundsMode: 'same', outerBoundsContain: 'axisLabel' },
 			xAxis: { type: 'category', data: hours.map((hour) => `${String(hour).padStart(2, '0')}:00`), axisLabel: { color: 'var(--muted)', interval: 2 } },
 			yAxis: { type: 'value', minInterval: 1, axisLabel: { color: 'var(--muted)' }, splitLine: { lineStyle: { color: 'var(--line)' } } },
-			series: [{ name: 'Tiket ditutup', type: 'bar', data: hours.map((hour) => counts.get(hour) ?? 0), barMaxWidth: 24,
+			series: [{ name: 'Tiket Close', type: 'bar', data: hours.map((hour) => counts.get(hour) ?? 0), barMaxWidth: 24,
 				itemStyle: { color: '#4776d0', borderRadius: [4, 4, 0, 0] },
 				label: { show: true, position: 'top', color: 'var(--muted)', fontSize: 10, formatter: (params: { value: unknown }) => Number(params.value) > 0 ? Number(params.value).toLocaleString('id-ID') : '' }
 			}]
@@ -54,7 +54,7 @@
 </script>
 
 <section class="panel" bind:this={host} aria-labelledby="hourly-close-title">
-	<h2 id="hourly-close-title">Closing tiket per jam (WIB)</h2>
+	<h2 id="hourly-close-title">Tiket Close per jam (WIB)</h2>
 	{#if loading && !rows}<p class="state">Memuat grafik saat bagian ini dibuka…</p>
 	{:else if error}<div class="error-state" role="alert"><span>Grafik belum dapat dimuat.</span><button class="retry" onclick={() => void load()}>Coba lagi</button></div>
 	{:else if rows}<SemestaChart option={option} height={300} label="Jumlah tiket yang selesai per jam berdasarkan waktu penyelesaian WIB" />
