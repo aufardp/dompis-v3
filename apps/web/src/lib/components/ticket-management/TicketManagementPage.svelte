@@ -2,10 +2,11 @@
 	import { jakartaDayNumber } from '#lib/jakarta-day.js';
 	import { goto } from '$app/navigation';
 	import { gamasTicketTypes, isGamasTicketType, ticketComplianceLabels, type TicketComplianceLabel, SQM_UPDATE_NOTE_MAX_LENGTH, SQM_UPDATE_NOTE_MIN_LENGTH, SQM_UPDATE_REASON_OPTIONS, type SqmUpdateReasonCode } from '@dompis/contracts';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import type { TselCnopEligibility } from '@dompis/contracts';
 	import { ticketManagementBuckets, type TicketBucket } from '#lib/ticket-management-buckets.js';
 	import { ticketComplianceLabel } from './ticket-compliance-label';
+	import TicketPriorityQueue from './TicketPriorityQueue.svelte';
 	import { formatTicketAge } from './ticket-age';
 	import { ticketWorkzoneServiceAreaLabel } from './ticket-workzone-label';
 	import {
@@ -15,7 +16,7 @@
 		type TicketManagementView
 	} from './ticket-management-view';
 
-	let { routeBucket = '' }: { routeBucket?: TicketBucket | '' } = $props();
+	let { routeBucket = '', priorityView = false }: { routeBucket?: TicketBucket | ''; priorityView?: boolean } = $props();
 
 	type TicketPopulation = 'open' | 'closed_today';
 	type TicketKpiSegmentFilter = 'b2c' | 'b2b' | '';
@@ -93,11 +94,13 @@
 	};
 	type SyncResourceHealth = {
 		status: 'running' | 'succeeded' | 'partial' | 'failed' | 'unknown' | 'never';
+		freshness?: 'fresh' | 'stale' | 'unknown';
 		finishedAt: string | null;
 		lastSuccessfulAt: string | null;
 	};
 	type TicketSyncHealth = {
 		resources: { nossa: SyncResourceHealth; nossa_closed: SyncResourceHealth };
+		priorityQueueEnabled?: boolean;
 	};
 	type SessionResponse = { displayName?: unknown; globalScope?: unknown; permissions?: unknown };
 	type SqmUpdateDialog = { incident: string; action: 'mark' | 'clear' };
@@ -111,7 +114,7 @@
 		{ value: 'b2b', label: 'B2B' }
 	];
 	const pagePath = $derived(routeBucket ? `/ticket-management/${routeBucket}` : '/ticket-management');
-	const pageTitle = $derived(routeBucket ? bucketLabel(routeBucket) : 'Ticket Management');
+	const pageTitle = $derived(priorityView ? 'Perlu Ditangani' : routeBucket ? bucketLabel(routeBucket) : 'Ticket Management');
 	const pageSize = 50;
 
 	let search = $state('');
@@ -192,6 +195,9 @@
 	let revisionRefreshPending = false;
 	let ticketDetailRequest = 0;
 	let ticketListRequest = 0;
+	let priorityRevision = $state(-1);
+	let priorityOpener: HTMLButtonElement | null = null;
+	let drawerCloseButton = $state<HTMLButtonElement>();
 
 	onMount(() => {
 		pageMounted = true;
@@ -234,8 +240,10 @@
 			readFiltersFromUrl();
 			const detailIncident = new URLSearchParams(window.location.search).get('detail');
 			if (detailIncident && /^[A-Z0-9_-]{1,100}$/.test(detailIncident)) void openTicket(detailIncident);
-			await loadSelectedScopeOptions();
-			await loadTickets(undefined);
+			if (!priorityView) {
+				await loadSelectedScopeOptions();
+				await loadTickets(undefined);
+			}
 			await loadTicketSyncHealth();
 			syncHealthRefreshInterval = window.setInterval(() => void loadTicketSyncHealth(), 30_000);
 			connectTicketRevisionFeed();
@@ -310,7 +318,12 @@
 				typeof payload.revision !== 'number' || !Number.isSafeInteger(payload.revision) ||
 				payload.revision <= highestRevision) return;
 			highestRevision = payload.revision;
-			void refreshForTicketRevision();
+			if (priorityView) {
+				priorityRevision = highestRevision;
+				if (selectedTicket) void openTicket(selectedTicket.incident, true);
+			} else {
+				void refreshForTicketRevision();
+			}
 		});
 	}
 
@@ -882,6 +895,9 @@
 		loadingDetail = false;
 		selectedTicket = null;
 		detailError = '';
+		const opener = priorityOpener;
+		priorityOpener = null;
+		if (opener) void tick().then(() => { if (opener.isConnected) opener.focus(); });
 	}
 
 	function formatDate(value: string | null): string {
@@ -989,7 +1005,7 @@
 
 	<main id="ticket-content" class="main-content">
 		<header class="topbar">
-			<div class="breadcrumb"><a href="/ticket-management">Ticket Management</a>{#if routeBucket}<span aria-hidden="true">/</span><strong>{pageTitle}</strong>{/if}</div>
+			<div class="breadcrumb"><a href="/ticket-management">Ticket Management</a>{#if routeBucket || priorityView}<span aria-hidden="true">/</span><strong>{pageTitle}</strong>{/if}</div>
 			<div class="topbar-actions">
 				<span class="local-status"><span></span> Data lokal</span>
 			</div>
@@ -999,14 +1015,34 @@
 			<div>
 				<p class="eyebrow">{routeBucket ? 'BUCKET TICKET' : 'PEMANTAUAN TICKET'}</p>
 				<h1>{pageTitle}</h1>
-				<p class="page-description">{routeBucket ? `Daftar ${pageTitle} dalam cakupan Anda.` : 'Pantau ticket aktif dan perubahan terbaru dalam cakupan Anda.'}</p>
+				<p class="page-description">{priorityView ? 'Prioritas tiket Open lintas tanggal dalam Workzone yang dipilih.'
+					: routeBucket ? `Daftar ${pageTitle} dalam cakupan Anda.` : 'Pantau ticket aktif dan perubahan terbaru dalam cakupan Anda.'}</p>
 			</div>
-			<div class="page-summary">
+			{#if !priorityView}<div class="page-summary">
 				<strong>{tickets.length.toString().padStart(2, '0')}</strong>
 				<span>baris pada halaman ini</span>
-			</div>
+			</div>{/if}
 		</section>
 
+		{#if !routeBucket && (priorityView || syncHealth?.priorityQueueEnabled)}
+			<nav class="priority-tabs" aria-label="Tampilan Ticket Management">
+				<a href="/ticket-management" aria-current={priorityView ? undefined : 'page'}>Daftar tiket</a>
+				<a href="/ticket-management/perlu-ditangani" aria-current={priorityView ? 'page' : undefined}>Perlu Ditangani</a>
+			</nav>
+		{/if}
+		{#if priorityView}
+			{#if loading}<p role="status">Memuat akses antrean…</p>
+			{:else if errorMessage}<p role="alert">{errorMessage}</p>
+			{:else if syncHealth?.priorityQueueEnabled}
+				<TicketPriorityQueue now={currentTimeMilliseconds} revision={priorityRevision}
+					freshness={syncHealthError ? 'unknown' : syncHealth.resources.nossa.freshness ?? 'unknown'} onOpen={(incident, trigger) => {
+						priorityOpener = trigger;
+						void openTicket(incident);
+						void tick().then(() => drawerCloseButton?.focus());
+					}} />
+			{:else if syncHealthError}<p role="alert">Status antrean belum tersedia. Muat ulang halaman untuk mencoba lagi.</p>
+			{:else}<p role="status">Antrean Perlu Ditangani belum aktif.</p>{/if}
+		{:else}
 		<section class="filter-panel" aria-label="Filter ticket">
 			<form class="filter-form" class:bucket-filter-form={Boolean(routeBucket)} onsubmit={applyFilters}>
 				<label class="search-field">
@@ -1188,6 +1224,7 @@
 			</section>
 		{/if}
 		<p class="data-note"><span aria-hidden="true">ⓘ</span> Data berasal dari penyimpanan lokal. Halaman ini tidak memanggil NOSSA.</p>
+		{/if}
 	</main>
 </div>
 
@@ -1220,8 +1257,10 @@
 
 {#if loadingDetail || selectedTicket || detailError}
 	<div class="drawer-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) closeTicket(); }}>
-		<dialog open class="ticket-drawer" aria-modal="true" aria-labelledby="drawer-title">
-			<header class="drawer-header"><div><p class="eyebrow">RINCIAN TICKET</p><h2 id="drawer-title">{selectedTicket?.incident ?? 'Ticket'}</h2>{#if selectedTicket}<p class="drawer-identity">{selectedTicket.customerType ?? 'Tipe pelanggan belum tersedia'} · {selectedTicket.workzone.name}</p><p class="drawer-identity-secondary">{selectedTicket.serviceNo ?? selectedTicket.serviceId ?? 'Nomor layanan belum tersedia'} <span>•</span> {selectedTicket.workzone.code}</p>{/if}</div><button class="icon-button" type="button" onclick={closeTicket} aria-label="Tutup rincian">×</button></header>
+		<dialog open class="ticket-drawer" aria-modal="true" aria-labelledby="drawer-title" onkeydown={(event) => {
+			if (priorityOpener && event.key === 'Escape') { event.preventDefault(); closeTicket(); }
+		}}>
+			<header class="drawer-header"><div><p class="eyebrow">RINCIAN TICKET</p><h2 id="drawer-title">{selectedTicket?.incident ?? 'Ticket'}</h2>{#if selectedTicket}<p class="drawer-identity">{selectedTicket.customerType ?? 'Tipe pelanggan belum tersedia'} · {selectedTicket.workzone.name}</p><p class="drawer-identity-secondary">{selectedTicket.serviceNo ?? selectedTicket.serviceId ?? 'Nomor layanan belum tersedia'} <span>•</span> {selectedTicket.workzone.code}</p>{/if}</div><button bind:this={drawerCloseButton} class="icon-button" type="button" onclick={closeTicket} aria-label="Tutup rincian">×</button></header>
 			{#if loadingDetail}<div class="drawer-loading" aria-live="polite">Memuat rincian ticket…</div>
 			{:else if detailError}<p class="drawer-error" role="alert">{detailError}</p>
 			{:else if selectedTicket}
@@ -1339,6 +1378,9 @@
 {/if}
 
 <style>
+	.priority-tabs { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: .9rem; border-bottom: 1px solid var(--line); }
+	.priority-tabs a { padding: .55rem .15rem; color: inherit; text-decoration: none; border-bottom: 2px solid transparent; }
+	.priority-tabs a[aria-current="page"] { border-bottom-color: var(--primary); font-weight: 700; }
 	:global(*) { box-sizing: border-box; }
 	:global(html) { min-width: 320px; background: var(--canvas); }
 	:global(body) { margin: 0; background: var(--canvas); color: var(--text); font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }

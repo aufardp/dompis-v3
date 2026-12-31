@@ -78,6 +78,7 @@ export type { ManjaTtrComplianceFacts, ManjaTtrComplianceResult } from './ticket
 export { projectTicketTtrCompliance } from './ticket-ttr-compliance-projection';
 export type { TicketTtrComplianceProjection, TicketTtrComplianceProjectionFacts } from './ticket-ttr-compliance-projection';
 export { resolveTicketPriorityCountdown } from './ticket-priority-countdown';
+export * from './ticket-priority-queue';
 export type {
 	TicketPriorityCountdownBucket,
 	TicketPriorityCountdownDeadlineSource,

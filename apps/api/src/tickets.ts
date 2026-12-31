@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
 import { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, setTicketSqmUpdateReason, type TicketListFilters } from '@dompis/db';
 import { formatSqmUpdateReason, hasGamasParentReference, normalizeIncident } from '@dompis/contracts';
-import { database, matchCnopExclusionTerms, readCnopExclusionRules } from '@dompis/db';
+import { database, listTicketPriorityWorkzones, matchCnopExclusionTerms, readCnopExclusionRules, readTicketPriorityQueue, ticketPriorityQueueCandidateCap } from '@dompis/db';
 import { hashSessionToken, validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
 import { createTicketCursorCodec } from './ticket-cursor';
@@ -10,6 +11,7 @@ import { getJakartaDayBounds } from './ticket-time';
 import { resolveSemestaDateRange } from './report-time';
 import { calculateTicketTtrView } from './ticket-ttr-view';
 import { getTicketSyncFreshness, type TicketSyncResource } from './ticket-sync-freshness';
+import { rankTicketPriorityQueue } from './ticket-priority-queue';
 
 export const TICKET_READ_PERMISSION = 'tickets.read';
 const invalidRequestResponse = t.Object({ error: t.Literal('invalid_request'), requestId: t.String() });
@@ -44,6 +46,8 @@ const bucketQuery = t.Union([
 	t.Literal('kpi_customer'), t.Literal('kpi_proactive'), t.Literal('non_kpi_unspec'), t.Literal('gamas'),
 	t.Literal('non_technical'), t.Literal('sqm_update'), t.Literal('obsolete'), t.Literal('unknown')
 ]);
+const queueRiskQuery = t.Union([t.Literal('overdue'), t.Literal('near'), t.Literal('inactive')]);
+const queueSnapshotMs = 5 * 60_000;
 const populationQuery = t.Union([
 	t.Literal('current'), t.Literal('open'), t.Literal('closed_today'), t.Literal('unknown'), t.Literal('anomaly'), t.Literal('all')
 ]);
@@ -133,8 +137,9 @@ function resolveTicketDateFilters(query: {
 	};
 }
 
-export function createTicketRoutes(database: TicketDatabase | undefined, cursorSecret: Uint8Array = randomBytes(32)) {
+export function createTicketRoutes(database: TicketDatabase | undefined, cursorSecret: Uint8Array = randomBytes(32), env = Bun.env) {
 	const cursorCodec = createTicketCursorCodec(cursorSecret);
+	const priorityQueueEnabled = env.TICKET_PRIORITY_QUEUE_ENABLED === 'true';
 	return new Elysia({ name: 'dompis-ticket-routes' })
 		.use(createPermissionGuard(database))
 		.get('/tickets/sync-health', async ({ authorization, set }) => {
@@ -150,6 +155,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			});
 			return {
 				...health,
+				...(priorityQueueEnabled ? { priorityQueueEnabled: true } : {}),
 				resources: { nossa: addFreshness('nossa'), nossa_closed: addFreshness('nossa_closed') },
 				asOf: asOf.toISOString()
 			};
@@ -162,6 +168,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 							nossa_closed: syncResourceResponse
 					}),
 					quarantinePending: t.Nullable(t.Number()),
+					priorityQueueEnabled: t.Optional(t.Boolean()),
 					asOf: t.String()
 				}),
 				401: t.Object({ error: t.Literal('unauthenticated') }),
@@ -425,6 +432,70 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				422: invalidRequestResponse,
 				500: internalErrorResponse
 			}
+		})
+		.get('/tickets/priority-queue/options', async ({ authorization, query, set }) => {
+			if (!priorityQueueEnabled) { set.status = 404; return { error: 'priority_queue_disabled' }; }
+			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' }; }
+			const rows = await listTicketPriorityWorkzones(database, authorization, query.search?.trim() ?? '', query.selected);
+			return { options: rows.slice(0, 50), hasMore: rows.length > 50 };
+		}, {
+			requirePermission: TICKET_READ_PERMISSION, query: t.Object({
+				search: t.Optional(t.String({ maxLength: 64, pattern: '^[^\\x00-\\x1f\\x7f]*$' })),
+				selected: t.Optional(t.String({ format: 'uuid' }))
+			})
+		})
+		.get('/tickets/priority-queue', async ({ authorization, query, set }) => {
+			if (!priorityQueueEnabled) { set.status = 404; return { error: 'priority_queue_disabled' }; }
+			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' }; }
+			if (Boolean(query.cursor) !== Boolean(query.asOf) || Boolean(query.cursor) !== (query.revision !== undefined)) {
+				set.status = 400; return { error: 'invalid_cursor' };
+			}
+			const now = Date.now();
+			const asOf = new Date(query.asOf ?? now);
+			if (!Number.isFinite(asOf.getTime()) || asOf.getTime() > now) {
+				set.status = 400; return { error: 'invalid_cursor' };
+			}
+			if (now - asOf.getTime() > queueSnapshotMs) {
+				set.status = 409; return { error: 'priority_queue_changed' };
+			}
+			const ownerGroup = query.ownerGroup?.trim();
+			const filters = { workzoneId: query.workzoneId, ...(ownerGroup ? { ownerGroup } : {}),
+				...(query.bucket ? { bucket: query.bucket } : {}) };
+			const filterKey = (revision: number) => JSON.stringify(['priority-queue', filters, query.risk ?? null, asOf.toISOString(), revision]);
+			const position = query.cursor && query.revision !== undefined
+				? cursorCodec.decode(query.cursor, authorization, filterKey(query.revision)) : undefined;
+			if (query.cursor && !position) { set.status = 400; return { error: 'invalid_cursor' }; }
+			const snapshot = await database.transaction(async tx => {
+				await tx.execute(sql`SET LOCAL statement_timeout = '1500ms'`);
+				return readTicketPriorityQueue(tx, authorization, filters);
+			}, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+			if (!snapshot) { set.status = 404; return { error: 'workzone_not_found' }; }
+			if (query.revision !== undefined && query.revision !== snapshot.revision) {
+				set.status = 409; return { error: 'priority_queue_changed' };
+			}
+			if (snapshot.rows.length > ticketPriorityQueueCandidateCap) {
+				set.status = 422; return { error: 'priority_queue_scope_too_large' };
+			}
+			const { counts, ranked } = rankTicketPriorityQueue(snapshot, asOf);
+			const filtered = query.risk ? ranked.filter(({ item }) => item.risk === query.risk) : ranked;
+			const anchor = position ? filtered.findIndex(({ id }) => id === position.id) : -1;
+			if (position && anchor < 0) { set.status = 409; return { error: 'priority_queue_changed' }; }
+			const start = anchor + 1;
+			const page = filtered.slice(start, start + 50);
+			const last = page.at(-1);
+			return {
+				asOf: asOf.toISOString(), revision: snapshot.revision, counts, items: page.map(({ item }) => item),
+				nextCursor: last && start + page.length < filtered.length
+					? cursorCodec.encode(authorization, filterKey(snapshot.revision), { id: last.id, priority: 0, reportedAt: null }) : null
+			};
+		}, {
+			requirePermission: TICKET_READ_PERMISSION, query: t.Object({
+				workzoneId: t.String({ format: 'uuid' }), bucket: t.Optional(bucketQuery), risk: t.Optional(queueRiskQuery),
+				ownerGroup: t.Optional(t.String({ minLength: 1, maxLength: 100, pattern: '^[^\\x00-\\x1f\\x7f]+$' })),
+				cursor: t.Optional(t.String({ minLength: 1, maxLength: 2048 })),
+				asOf: t.Optional(t.String({ format: 'date-time', maxLength: 32 })),
+				revision: t.Optional(t.Numeric({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 }))
+			})
 		})
 		.get('/tickets/:incident', async ({ authorization, params, set }) => {
 			if (!database) {
