@@ -151,6 +151,9 @@ GRANT SELECT, INSERT, UPDATE ON public.nossa_recovery_windows TO dompis_worker;
 GRANT SELECT, UPDATE (enabled) ON public.nossa_reconciliation TO dompis_api;
 GRANT SELECT (due_at, verified_at, reason, lease_until) ON public.nossa_ticket_watch TO dompis_api;
 GRANT SELECT ON public.nossa_recovery_windows TO dompis_api;
+GRANT SELECT, INSERT, UPDATE ON public.nossa_recovery_retries TO dompis_worker;
+GRANT SELECT ON public.nossa_recovery_retries TO dompis_api;
+GRANT UPDATE (state, attempts, retry_at, updated_at) ON public.nossa_recovery_retries TO dompis_api;
 GRANT SELECT (lease_until) ON public.sync_request_gate TO dompis_api;
 
 -- Monthly NOSSA historical review. The API reads progress without candidate identifiers.

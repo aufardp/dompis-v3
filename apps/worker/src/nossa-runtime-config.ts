@@ -13,6 +13,7 @@ export type NossaRuntimeConfigResult =
 			readonly requestsPerMinute: number;
 			readonly fullOpenRecovery?: true;
 			readonly coverageGapRecovery?: true;
+			readonly recoveryRetry?: true;
 			readonly incidentPermanentDelete?: true;
 			readonly incidentCsv?: true;
 			readonly fullOpenRecoveryRate?: 1 | 2 | 4;
@@ -85,6 +86,7 @@ export function readNossaRuntimeConfig(environment: RuntimeEnvironment): NossaRu
 		...(environment[nossaIncidentCsvFlag] === 'true' ? { incidentCsv: true as const } : {}),
 		...(environment.NOSSA_INCIDENT_PERMANENT_DELETE_ENABLED === 'true' ? { incidentPermanentDelete: true as const } : {}),
 		...(environment.NOSSA_COVERAGE_GAP_RECOVERY_ENABLED === 'true' ? { coverageGapRecovery: true as const } : {}),
+		...(environment.NOSSA_RECOVERY_RETRY_ENABLED === 'true' ? { recoveryRetry: true as const } : {}),
 		...(environment[fullOpenRecoveryFlag] === 'true' ? { fullOpenRecovery: true as const, fullOpenRecoveryRate: fullOpenRecoveryProfileCap(environment[fullOpenRecoveryRateFlag]) } : {}),
 		requestsPerMinute
 	};

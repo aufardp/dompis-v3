@@ -219,6 +219,54 @@ test('stops Open after a discovery 429 and lets the next polling stream resume t
 	}
 }, 10_000);
 
+test('schedules the retry of an incomplete Recovery Window after both regular polls', async () => {
+	const db = new SQL(databaseUrl, { max: 1 });
+	const stop = new AbortController();
+	const start = new Date('2026-12-26T00:00:00Z');
+	const end = new Date('2026-12-26T00:00:02Z');
+	const startedAt = new Date();
+	const requests: string[] = [];
+	const [window] = await db`INSERT INTO nossa_recovery_windows (stream,start_at,end_at,cursor_at,state)
+		VALUES ('open',${start},${end},${end},'incomplete') RETURNING id`;
+	try {
+		await db`INSERT INTO nossa_recovery_retries(window_id,start_at,end_at,reason)
+			VALUES(${window!.id},${start},${end},'rejected_observations')`;
+		await db`INSERT INTO source_vlookup(value_id,jenis_tiket) SELECT 2000000049,'REGULER' WHERE NOT EXISTS (SELECT 1 FROM source_vlookup)`;
+		await db`UPDATE nossa_reconciliation SET enabled=true,seed_complete=true WHERE singleton`;
+		await db`UPDATE sync_control SET polling_enabled=true,requests_per_minute=40 WHERE singleton`;
+		await db`UPDATE sync_request_gate SET next_allowed_at='-infinity',auth_paused=false,consecutive_failures=0,
+			circuit_until=NULL,lease_until=NULL,lease_token=NULL WHERE gate_key='nossa'`;
+		await runNossaPollScheduler({
+			database: db, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(25_000)]),
+			config: { ok: true, enabled: true, databaseUrl, baseUrl: 'https://bridge.example', apiKey: 'synthetic',
+				apiKeyHeader: 'Authorization', apiKeyPrefix: 'Bearer ', requestsPerMinute: 40, recoveryRetry: true },
+			wait: async milliseconds => {
+				if (requests.includes('gap-retry')) stop.abort();
+				else await Bun.sleep(milliseconds);
+			},
+			fetchImpl: async input => {
+				const url = new URL(String(input));
+				const resource = url.pathname.endsWith('/nossa-closed') ? 'nossa_closed' : 'nossa';
+				const dateFrom = url.searchParams.get('date_from');
+				const dateTo = url.searchParams.get('date_to');
+				requests.push(dateFrom === '2026-12-26 07:00:00' ? 'gap-retry' : resource);
+				return Response.json({ ok: true, resource, meta: { limit: 1000, offset: 0, count: 0 },
+					generated_at: 'synthetic', filters: { date_from: dateFrom, date_to: dateTo }, data: [] });
+			}
+		});
+		expect(requests).toEqual(['nossa', 'nossa_closed', 'gap-retry']);
+		const [stored] = await db`SELECT state FROM nossa_recovery_windows WHERE id=${window!.id}`;
+		expect(stored?.state).toBe('observed');
+	} finally {
+		await db`DELETE FROM nossa_recovery_windows WHERE id=${window!.id}`;
+		await db`DELETE FROM source_vlookup WHERE value_id=2000000049`;
+		await db`DELETE FROM sync_runs WHERE started_at>=${startedAt} AND origin IN ('scheduled_poll','weekly_review')`;
+		await db`UPDATE sync_control SET polling_enabled=false,requests_per_minute=20 WHERE singleton`;
+		await db`UPDATE nossa_reconciliation SET enabled=false,seed_complete=false,gap_checked_at=NULL WHERE singleton`;
+		await db.close();
+	}
+}, 30_000);
+
 test('schedules one recovery page after polling Open and Closed through the shared gate', async () => {
 	const db = new SQL(databaseUrl, { max: 1 });
 	const actor = crypto.randomUUID();

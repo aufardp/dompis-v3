@@ -48,7 +48,7 @@
 		asOf: string;
 		latestRuns: { open: LatestRun | null; closed: LatestRun | null };
 		recentRuns: (LatestRun & { stream: string })[];
-		summary24h: { pollingAttempts?: number; backgroundAttempts?: number; runs: number; partialRuns: number; failedRuns: number; inserted: string; updated: string; rejected: string; upstreamAttempts: number; http429: number; httpNetworkErrors: number; httpServerErrors: number; gateWaitMs: string; gateDatabaseMs: string; httpResponseMs: string };
+		summary24h: { pollingAttempts?: number; backgroundAttempts?: number; runs: number; partialRuns: number; failedRuns: number; longRunning?: number; inserted: string; updated: string; rejected: string; upstreamAttempts: number; http429: number; httpNetworkErrors: number; httpServerErrors: number; gateWaitMs: string; gateDatabaseMs: string; httpResponseMs: string };
 		inventory: { startSeconds: number | null; endSeconds: number | null; widthSeconds: number | null; cycleStartedAt: number | null; windowsCompleted: number | null; unresolvedWindows: number | null; lastCycleUnresolvedWindows: number | null; lastCycleWindowsCompleted: number | null; nextCycleAt: number | null; retryAfter: number | null } | null;
 	};
 	type ApiError = { error?: string };
@@ -60,13 +60,65 @@
 	type Reconciliation = {
 		enabled: boolean; seedComplete: boolean; due: number; unverified: number; completed: number;
 		oldestVerifiedAt: string | null; verifiedLastHour: number; reconciledLastHour: number; completedLastHour: number; completedLastDay: number; oldestDueAt: string | null;
-		deferred: { reason: string; count: number }[];
+		deferred: { reason: string; count: number; oldestDueAt?: string | null }[];
 		gaps: { stream: string; startAt: string; endAt: string; cursorAt: string; unresolved: number; state: string; lastRunId: string | null }[];
+		recoveryRetries?: { active: number; needsReview: number; legacyUnresolved: number; overdue: number; oldestAt: string | null; retryEnabled: boolean };
 	};
+	type RecoveryRetry = { id: string; stream: string; startAt: string; endAt: string; reason: string; attempts: number; revision: string };
+	type RecoveryRetryPage = { items: RecoveryRetry[]; nextAfter: string | null };
 	let reconciliation = $state<Reconciliation | null>(null);
 	let reconciliationMessage = $state('');
 	let reconciliationPassword = $state('');
 	let reconciliationBusy = $state(false);
+	let recoveryRetryPage = $state<RecoveryRetryPage | null>(null);
+	let recoveryRetryLoading = $state(false);
+	let recoveryRetrySelection = $state<RecoveryRetry | null>(null);
+	let recoveryRetryPassword = $state('');
+	let recoveryRetryMessage = $state('');
+
+	async function loadRecoveryRetries(after?: string) {
+		if (recoveryRetryLoading) return;
+		recoveryRetryLoading = true;
+		try {
+			const path = '/api/admin/nossa-reconciliation/retries';
+			recoveryRetryPage = await requestJson<RecoveryRetryPage>(after ? path + '?' + new URLSearchParams({ after }) : path);
+		} catch {
+			recoveryRetryMessage = 'Daftar subrentang perlu tindakan belum dapat dimuat.';
+		} finally {
+			recoveryRetryLoading = false;
+		}
+	}
+
+	async function queueRecoveryRetry(event: SubmitEvent) {
+		event.preventDefault();
+		const task = recoveryRetrySelection;
+		if (!task || !recoveryRetryPassword || recoveryRetryLoading) return;
+		recoveryRetryLoading = true;
+		recoveryRetryMessage = '';
+		try {
+			const token = await csrfToken();
+			await requestJson('/api/admin/nossa-reconciliation/retries/' + task.id, {
+				method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': token },
+				body: JSON.stringify({ revision: task.revision, currentPassword: recoveryRetryPassword })
+			});
+			recoveryRetrySelection = null;
+			recoveryRetryMessage = 'Subrentang kembali masuk antrean pemulihan.';
+			await loadReconciliation();
+		} catch (error) {
+			recoveryRetryMessage = error instanceof Error && error.message === 'reauthentication_required'
+				? 'Password superadmin tidak cocok.' : 'Retry belum dapat diantrekan. Muat ulang daftar untuk melihat status terbaru.';
+		} finally {
+			recoveryRetryPassword = '';
+			recoveryRetryLoading = false;
+		}
+		if (!recoveryRetrySelection) await loadRecoveryRetries();
+	}
+
+	function recoveryRetryReason(reason: string) {
+		if (reason === 'rejected_observations') return 'Observasi ditolak';
+		if (reason === 'window_split_required') return 'Rentang tidak dapat dipindai utuh';
+		return 'Pemeriksaan rentang gagal';
+	}
 
 	async function loadReconciliation(): Promise<void> {
 		try {
@@ -557,7 +609,9 @@
 			<section class="panel runtime-panel" aria-labelledby="runtime-heading">
 				<div class="panel-heading"><div><h2 id="runtime-heading">Kondisi runtime · 24 jam</h2><p>Agregat aktivitas worker dan waktu yang digunakan. Data diperbarui otomatis tiap 15 detik.</p></div><span class="runtime-updated">Snapshot {formatTimestamp(status.asOf)}</span></div>
 				<div class="runtime-grid">
-					<div class="runtime-stat"><span>Run</span><strong>{status.summary24h.runs}</strong><small>{status.summary24h.partialRuns} parsial · {status.summary24h.failedRuns} gagal</small></div>
+					<div class="runtime-stat"><span>Run</span><strong>{status.summary24h.runs}</strong><small>{status.summary24h.partialRuns} parsial · {status.summary24h.failedRuns} gagal</small>
+						{#if status.summary24h.longRunning}<small>{status.summary24h.longRunning} berjalan lebih dari 30 menit</small>{/if}
+					</div>
 					<div class="runtime-stat"><span>Ticket berubah</span><strong>+{formatCount(status.summary24h.inserted)} / ~{formatCount(status.summary24h.updated)}</strong><small>baru / diperbarui</small></div>
 					<div class="runtime-stat"><span>Request upstream</span><strong>{status.summary24h.upstreamAttempts}</strong><small>{status.summary24h.http429} rate limit · {status.summary24h.httpNetworkErrors + status.summary24h.httpServerErrors} gangguan</small></div>
 					<div class="runtime-stat"><span>Waktu kumulatif</span><strong>{formatMsTotal(status.summary24h.httpResponseMs)}</strong><small>respons provider · gate DB {formatMsTotal(status.summary24h.gateDatabaseMs)}</small></div>
@@ -675,9 +729,51 @@
 								<summary>Alasan penundaan</summary>
 								<ul>
 									{#each reconciliation.deferred as item (item.reason)}
-										<li><strong>{reconciliationReason(item.reason)}</strong><span>{formatCount(String(item.count))} tiket menunggu pemeriksaan ulang</span></li>
+										<li><strong>{reconciliationReason(item.reason)}</strong><span>{formatCount(String(item.count))} tiket menunggu pemeriksaan ulang{item.oldestDueAt ? ' · jatuh tempo tertua ' + formatTimestamp(item.oldestDueAt) : ''}</span></li>
 									{/each}
 								</ul>
+							</details>
+						{/if}
+						{#if reconciliation.recoveryRetries}
+							{@const recovery = reconciliation.recoveryRetries}
+							<details class="check-details" ontoggle={(event) => { if (event.currentTarget.open && !recoveryRetryPage) void loadRecoveryRetries(); }}>
+								<summary>Antrean tindak lanjut recovery</summary>
+								<p>{recovery.active} otomatis · {recovery.overdue} terlambat · {recovery.needsReview} perlu tindakan · {recovery.legacyUnresolved} catatan lama</p>
+								{#if recovery.oldestAt}<p>Rentang tertua {formatTimestamp(recovery.oldestAt)}</p>{/if}
+								{#if !recovery.retryEnabled}<p>Retry subrentang belum aktif.</p>{/if}
+								{#if recoveryRetryPage}
+									<ul>
+										{#each recoveryRetryPage.items as task (task.id)}
+											<li>
+												<strong>{task.stream === 'open' ? 'Open' : 'Closed'} · {formatTimestamp(task.startAt)} – {formatTimestamp(task.endAt)}</strong>
+												<span>{recoveryRetryReason(task.reason)} · {task.attempts} percobaan</span>
+												{#if recovery.retryEnabled}
+													<button type="button" class="refresh-button" disabled={recoveryRetryLoading} onclick={() => {
+														recoveryRetrySelection = task;
+														recoveryRetryPassword = '';
+													}}>Pilih untuk retry</button>
+												{/if}
+											</li>
+											{:else}
+												<li>Tidak ada subrentang siap ditindaklanjuti secara manual.</li>
+											{/each}
+									</ul>
+									<button type="button" class="refresh-button" disabled={recoveryRetryLoading} onclick={() => void loadRecoveryRetries()}>Muat ulang daftar</button>
+									{#if recoveryRetryPage.nextAfter}
+										<button type="button" class="refresh-button" disabled={recoveryRetryLoading} onclick={() => {
+											const next = recoveryRetryPage?.nextAfter;
+											if (next) void loadRecoveryRetries(next);
+										}}>Subrentang berikutnya</button>
+									{/if}
+								{/if}
+								{#if recoveryRetrySelection}
+									<form class="alert-settings-form reconciliation-form" onsubmit={queueRecoveryRetry}>
+										<p>Retry {formatTimestamp(recoveryRetrySelection.startAt)} – {formatTimestamp(recoveryRetrySelection.endAt)}</p>
+										<label>Konfirmasi password superadmin<input type="password" autocomplete="current-password" bind:value={recoveryRetryPassword} required maxlength="1024" /></label>
+										<button class="primary-button" type="submit" disabled={recoveryRetryLoading || !recoveryRetryPassword}>Antrekan retry</button>
+									</form>
+								{/if}
+								{#if recoveryRetryMessage}<p role="status">{recoveryRetryMessage}</p>{/if}
 							</details>
 						{/if}
 						{#if reconciliation.gaps.length}

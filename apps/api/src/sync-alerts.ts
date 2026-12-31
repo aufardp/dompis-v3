@@ -4,15 +4,21 @@ import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import { appendAuditEvent, schema } from '@dompis/db';
 import { validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
+import { isCurrentSyncManager } from './sync-control';
 
 type Db = BunSQLDatabase<typeof schema>;
 type WatchdogDb = Pick<Db, 'select' | 'insert' | 'update'>;
 const errorSchema = t.Object({ error: t.String() });
+const recoveryRetrySummarySchema = t.Object({
+	active: t.Number(), needsReview: t.Number(), legacyUnresolved: t.Number(), overdue: t.Number(),
+	oldestAt: t.Nullable(t.Date()), retryEnabled: t.Boolean()
+});
 const reconciliationSchema = t.Object({
 	enabled: t.Boolean(), seedComplete: t.Boolean(), due: t.Number(), unverified: t.Number(),
 	completed: t.Number(), oldestVerifiedAt: t.Nullable(t.Date()), verifiedLastHour: t.Number(),
 	reconciledLastHour: t.Number(), completedLastHour: t.Number(), completedLastDay: t.Number(), oldestDueAt: t.Nullable(t.Date()),
-	deferred: t.Array(t.Object({ reason: t.String(), count: t.Number() })),
+	deferred: t.Array(t.Object({ reason: t.String(), count: t.Number(), oldestDueAt: t.Nullable(t.Date()) })),
+	recoveryRetries: recoveryRetrySummarySchema,
 	gaps: t.Array(t.Object({ stream: t.String(), startAt: t.Date(), endAt: t.Date(), cursorAt: t.Date(), unresolved: t.Number(), state: t.String(), lastRunId: t.Nullable(t.String()) }))
 });
 const telegramEndpoint = 'https://api.telegram.org/bot';
@@ -49,11 +55,13 @@ async function readSettings(db: Pick<Db, 'select'>) {
 	return row;
 }
 
-async function readReconciliation(db: Pick<Db, 'select'>) {
+async function readReconciliation(db: Pick<Db, 'select' | 'execute'>, retryEnabled: boolean) {
 	const [control] = await db.select().from(schema.nossaReconciliation).where(eq(schema.nossaReconciliation.singleton, true));
 	if (!control) throw new Error('nossa_reconciliation_missing');
 	const watch = schema.nossaTicketWatch;
-	const [counts, deferred, gaps] = await Promise.all([
+	const retries = schema.nossaRecoveryRetries;
+	const windows = schema.nossaRecoveryWindows;
+	const [counts, deferred, gaps, retryCounts] = await Promise.all([
 		db.select({
 			due: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} IS NULL AND ${watch.dueAt} <= now())::int`,
 			unverified: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} IS NULL AND ${watch.verifiedAt} IS NULL)::int`,
@@ -65,17 +73,38 @@ async function readReconciliation(db: Pick<Db, 'select'>) {
 			completedLastDay: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} >= now()-interval '1 day')::int`,
 			completedLastHour: sql<number>`count(*) FILTER (WHERE ${watch.completedAt} >= now()-interval '1 hour')::int`
 		}).from(watch),
-		db.select({ reason: sql<string>`${watch.reason}`, count: sql<number>`count(*)::int` }).from(watch)
+		db.select({ reason: sql<string>`${watch.reason}`, count: sql<number>`count(*)::int`,
+			oldestDueAt: sql<Date | null>`min(${watch.dueAt}) FILTER (WHERE ${watch.dueAt} <= now())`.mapWith(watch.dueAt) }).from(watch)
 			.where(sql`${watch.reason} IS NOT NULL AND ${watch.completedAt} IS NULL`).groupBy(watch.reason).orderBy(sql`count(*) desc`, watch.reason),
 		db.select({
 			stream: schema.nossaRecoveryWindows.stream, startAt: schema.nossaRecoveryWindows.startAt,
 			endAt: schema.nossaRecoveryWindows.endAt, cursorAt: schema.nossaRecoveryWindows.cursorAt,
-			unresolved: sql<number>`jsonb_array_length(${schema.nossaRecoveryWindows.unresolved})`,
+			unresolved: sql<number>`jsonb_array_length(${windows.unresolved}) + (
+				SELECT count(*)::int FROM public.nossa_recovery_retries r WHERE r.window_id=${windows.id}
+				AND r.state IN ('queued','running','needs_review'))`,
 			state: schema.nossaRecoveryWindows.state,
 			lastRunId: schema.nossaRecoveryWindows.lastRunId
-		}).from(schema.nossaRecoveryWindows).orderBy(desc(schema.nossaRecoveryWindows.endAt)).limit(20)
+		}).from(windows).orderBy(sql`(${windows.state}='incomplete') DESC`, desc(windows.endAt)).limit(20),
+		db.execute<{ active: number; needsReview: number; legacyUnresolved: number; overdue: number; oldestAt: string | Date | null }>(sql`
+			WITH backlog AS (
+				SELECT count(*) FILTER (WHERE state IN ('queued','running'))::int AS active,
+					count(*) FILTER (WHERE state='needs_review')::int AS needs_review,
+					count(*) FILTER (WHERE state='queued' AND retry_at<now() OR state='running' AND lease_until<now())::int AS overdue,
+					min(start_at) AS oldest FROM ${retries} WHERE state IN ('queued','running','needs_review')
+			), legacy AS (
+				SELECT COALESCE(sum(jsonb_array_length(unresolved)),0)::int AS unresolved, min(start_at) AS oldest
+				FROM ${windows} WHERE jsonb_array_length(unresolved)>0
+			)
+			SELECT backlog.active, backlog.needs_review AS "needsReview", legacy.unresolved AS "legacyUnresolved",
+				backlog.overdue, LEAST(backlog.oldest,legacy.oldest) AS "oldestAt" FROM backlog CROSS JOIN legacy`)
 	]);
-	return { enabled: control.enabled, seedComplete: control.seedComplete, ...counts[0]!, deferred, gaps };
+	const backlog = retryCounts[0];
+	return { enabled: control.enabled, seedComplete: control.seedComplete, ...counts[0]!, deferred, gaps,
+		recoveryRetries: {
+			active: Number(backlog?.active ?? 0), needsReview: Number(backlog?.needsReview ?? 0),
+			legacyUnresolved: Number(backlog?.legacyUnresolved ?? 0), overdue: Number(backlog?.overdue ?? 0),
+			oldestAt: backlog?.oldestAt ? new Date(backlog.oldestAt) : null, retryEnabled
+		} };
 }
 
 async function readAuthRecovery(db: Pick<Db, 'select'>) {
@@ -209,14 +238,74 @@ export function startSyncWatchdog(db: Db | undefined): () => void {
 	return () => clearInterval(timer);
 }
 
-export function createSyncAlertRoutes(db: Db | undefined, appOrigin: string | undefined) {
+export function createSyncAlertRoutes(db: Db | undefined, appOrigin: string | undefined, env = Bun.env) {
+	const retryEnabled = env.NOSSA_RECOVERY_RETRY_ENABLED === 'true';
+	const recentRetry = new Map<string, number>();
 	return new Elysia({ name: 'dompis-sync-alerts' }).use(createPermissionGuard(db))
 		.get('/api/admin/nossa-reconciliation', async ({ authorization, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			if (!authorization.globalScope) { set.status = 403; return { error: 'global_scope_required' }; }
 			if (!db) { set.status = 503; return { error: 'reconciliation_unavailable' }; }
-			return readReconciliation(db);
+			return readReconciliation(db, retryEnabled);
 		}, { requirePermission: 'sync.manage', response: { 200: reconciliationSchema, 403: errorSchema, 503: errorSchema } })
+		.get('/api/admin/nossa-reconciliation/retries', async ({ authorization, query, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (!authorization.globalScope || authorization.pageDenials.has('sync')) {
+				set.status = 403; return { error: 'forbidden' };
+			}
+			if (!db) { set.status = 503; return { error: 'reconciliation_unavailable' }; }
+			const r = schema.nossaRecoveryRetries;
+			const w = schema.nossaRecoveryWindows;
+			const rows = await db.select({ id: r.id, stream: w.stream, startAt: r.startAt, endAt: r.endAt,
+				reason: r.reason, attempts: r.attempts, revision: sql<string>`extract(epoch FROM ${r.updatedAt})::text` })
+				.from(r).innerJoin(w, eq(r.windowId, w.id))
+				.where(and(eq(r.state, 'needs_review'), query.after ? gt(r.id, query.after) : undefined))
+				.orderBy(r.id).limit(21);
+			const items = rows.slice(0, 20);
+			return { items, nextAfter: rows.length > 20 ? items.at(-1)!.id : null };
+		}, { requirePermission: 'sync.manage', query: t.Object({ after: t.Optional(t.String({ format: 'uuid' })) }) })
+		.post('/api/admin/nossa-reconciliation/retries/:id', async ({ authorization, body, cookie, params, request, set }) => {
+			set.headers['cache-control'] = 'private, no-store';
+			if (!authorization.globalScope || authorization.roleCode !== 'superadmin' || authorization.pageDenials.has('sync') ||
+				validateMutationSecurity(request, cookie['__Host-dompis_csrf']?.value, appOrigin) !== 'allowed') {
+				set.status = 403; return { error: 'forbidden' };
+			}
+			if (!db || !retryEnabled) { set.status = 503; return { error: 'recovery_retry_unavailable' }; }
+			const now = Date.now();
+			for (const [actorId, at] of recentRetry) if (now - at >= 1000) recentRetry.delete(actorId);
+			if (recentRetry.has(authorization.userId) || recentRetry.size >= 500) {
+				set.status = 429; return { error: 'rate_limited' };
+			}
+			recentRetry.set(authorization.userId, now);
+			try {
+				const result = await db.transaction(async tx => {
+					await tx.execute(sql`SET LOCAL lock_timeout='250ms'`);
+					await tx.execute(sql`LOCK TABLE ${schema.users} IN SHARE ROW EXCLUSIVE MODE`);
+					if (!await isCurrentSyncManager(tx, authorization.userId)) return 'forbidden';
+					const [actor] = await tx.select({ hash: schema.users.passwordHash }).from(schema.users)
+						.where(eq(schema.users.id, authorization.userId));
+					if (!actor || !await Bun.password.verify(body.currentPassword, actor.hash)) return 'reauthentication_required';
+					const r = schema.nossaRecoveryRetries;
+					const [queued] = await tx.update(r).set({ state: 'queued', attempts: 0,
+						retryAt: sql`clock_timestamp()`, updatedAt: sql`clock_timestamp()` })
+						.where(and(eq(r.id, params.id), eq(r.state, 'needs_review'),
+							sql`extract(epoch FROM ${r.updatedAt})::text=${body.revision}`))
+						.returning({ id: r.id });
+					if (!queued) return 'recovery_retry_state_changed';
+					await appendAuditEvent(tx, { actorId: authorization.userId, action: 'sync.recovery_retry_queued',
+						targetId: queued.id, requestId: String(set.headers['x-request-id'] ?? 'unknown'), metadata: {} });
+					return 'queued';
+				});
+				if (result === 'queued') return { queued: true };
+				set.status = result === 'recovery_retry_state_changed' ? 409 : 403;
+				return { error: result };
+			} catch {
+				set.status = 503; return { error: 'recovery_retry_unavailable' };
+			}
+		}, { requirePermission: 'sync.manage', params: t.Object({ id: t.String({ format: 'uuid' }) }),
+			cookie: t.Cookie({ '__Host-dompis_csrf': t.Optional(t.String()) }), body: t.Object({
+				revision: t.String({ minLength: 1, maxLength: 64 }), currentPassword: t.String({ minLength: 1, maxLength: 1024 })
+			}) })
 		.patch('/api/admin/nossa-reconciliation', async ({ authorization, body, cookie, request, set }) => {
 			set.headers['cache-control'] = 'private, no-store';
 			if (validateMutationSecurity(request, cookie['__Host-dompis_csrf']?.value, appOrigin) !== 'allowed' || !authorization.globalScope) {

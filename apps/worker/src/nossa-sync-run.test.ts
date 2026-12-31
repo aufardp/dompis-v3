@@ -1,6 +1,18 @@
 import { expect, test } from 'bun:test';
 import type { NossaWindowDriverResult } from './nossa-window-driver';
-import { getNossaSyncRunCompletion, resolveNossaSyncRunWindowBounds } from './nossa-sync-run';
+import { classifyNossaSyncFailure, getNossaSyncRunCompletion, resolveNossaSyncRunWindowBounds } from './nossa-sync-run';
+
+test('classifies known database exceptions without returning driver details', () => {
+	expect([
+		{ cause: { errno: '57P01' } }, { errno: '57014' }, { code: '55P03' },
+		{ errno: '40P01' }, { errno: '23514' }, new Error('ticket_writer_busy'),
+		new Error('detail rahasia')
+	].map(error => classifyNossaSyncFailure(error, 'cycle'))).toEqual([
+		'database_connection', 'database_timeout', 'database_lock_timeout',
+		'database_deadlock', 'database_constraint', 'ticket_writer_busy', 'sync_cycle_failed'
+	]);
+	expect(classifyNossaSyncFailure(new Error('detail rahasia'), 'finalize')).toBe('sync_run_finalize_failed');
+});
 
 function scan(scanState: NossaWindowDriverResult['scanState'], failureReason?: string): NossaWindowDriverResult {
 	return {

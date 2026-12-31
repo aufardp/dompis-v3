@@ -792,6 +792,30 @@ export const nossaRecoveryWindows = pgTable('nossa_recovery_windows', {
 	check('nossa_recovery_window_state_check', sql`${table.state} IN ('pending','running','retryable','observed','incomplete')`)
 ]);
 
+export const nossaRecoveryRetries = pgTable('nossa_recovery_retries', {
+	id: id(),
+	windowId: uuid('window_id').notNull().references(() => nossaRecoveryWindows.id, { onDelete: 'cascade' }),
+	startAt: timestamptz('start_at').notNull(),
+	endAt: timestamptz('end_at').notNull(),
+	state: text('state').notNull().default('queued'),
+	reason: text('reason').notNull(),
+	attempts: integer('attempts').notNull().default(0),
+	retryAt: timestamptz('retry_at').notNull().defaultNow(),
+	leaseToken: uuid('lease_token'),
+	leaseUntil: timestamptz('lease_until'),
+	lastRunId: uuid('last_run_id').references(() => syncRuns.id),
+	updatedAt: timestamptz('updated_at').notNull().defaultNow()
+}, (table) => [
+	uniqueIndex('nossa_recovery_retry_range_idx').on(table.windowId, table.startAt, table.endAt),
+	index('nossa_recovery_retry_due_idx').on(table.retryAt, table.id).where(sql`${table.state} IN ('queued','running')`),
+	check('nossa_recovery_retry_bounds_check', sql`${table.startAt} < ${table.endAt}`),
+	check('nossa_recovery_retry_attempts_check', sql`${table.attempts} BETWEEN 0 AND 3`),
+	check('nossa_recovery_retry_state_check', sql`${table.state} IN ('queued','running','split','resolved','needs_review')`),
+	check('nossa_recovery_retry_lease_check', sql`CASE WHEN ${table.state} = 'running' THEN
+		${table.leaseToken} IS NOT NULL AND ${table.leaseUntil} IS NOT NULL
+		ELSE ${table.leaseToken} IS NULL AND ${table.leaseUntil} IS NULL END`)
+]);
+
 export const nossaHistoricalScans = pgTable('nossa_historical_scans', {
 	id: id(),
 	createdBy: uuid('created_by').notNull().references(() => users.id),

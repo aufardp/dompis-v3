@@ -17,6 +17,7 @@ export interface IncidentBatchItemView {
 	readonly sourceEndpoint: string | null;
 	readonly outcome: string | null;
 	readonly errorCode: string | null;
+	readonly retryAt: Date | null;
 	readonly startedAt: Date | null;
 	readonly finishedAt: Date | null;
 }
@@ -60,7 +61,8 @@ function projectBatch(batch: typeof schema.syncIngestionBatches.$inferSelect, it
 		items: items.map((item) => ({ incident: item.incident, status: item.status as ItemStatus,
 			attempts: item.attempts, lookupEndpoint: item.status === 'processing' ? item.lookupEndpoint : null,
 			sourceEndpoint: item.sourceEndpoint, outcome: item.outcome,
-			errorCode: item.errorCode, startedAt: item.startedAt, finishedAt: item.finishedAt }))
+			errorCode: item.errorCode, retryAt: item.status === 'processing' && item.errorCode ? item.leaseUntil : null,
+			startedAt: item.startedAt, finishedAt: item.finishedAt }))
 	};
 }
 

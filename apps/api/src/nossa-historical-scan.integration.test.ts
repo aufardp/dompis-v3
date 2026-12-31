@@ -13,6 +13,37 @@ import { validateNossaWindowPageResponse, type HistoricalScanSnapshot } from '@d
 import { hashSessionToken } from './auth';
 import { createNossaHistoricalScanRoutes } from './nossa-historical-scan';
 
+test('historical scan skips a cooling window and keeps the job active while it waits', async () => {
+	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
+	const [actor] = await db`INSERT INTO users(username, display_name, role_id, password_hash)
+		SELECT 'historical-cooldown', 'Synthetic', id, 'Synthetic' FROM roles WHERE code='superadmin' RETURNING id`;
+	const [scan] = await db`INSERT INTO nossa_historical_scans(created_by,from_month,to_month,report_from,report_until,cutoff_at,seed_complete,status)
+		VALUES(${actor!.id},'2026-08','2026-08','2026-08-01','2026-09-01','2026-12-31',true,'running') RETURNING id`;
+	try {
+		await db`INSERT INTO nossa_historical_windows(scan_id,resource,month,start_at,end_at,retry_at)
+			VALUES(${scan!.id},'nossa','2026-08','2026-08-01','2026-08-02',now()+interval '10 minutes'),
+			      (${scan!.id},'nossa_closed','2026-08','2026-08-02','2026-08-03',NULL)`;
+		const slot = {
+			canStart: () => true,
+			telemetry: createNossaRunTelemetry().snapshot,
+			fetch: async (request: { resource: string }) => {
+				expect(request.resource).toBe('nossa_closed');
+				return { ok: false as const, reason: 'waiting_for_poll_slot' as const };
+			}
+		};
+		expect(await processNossaHistoricalSlot(db, slot)).toBe(true);
+		await db`UPDATE nossa_historical_windows SET state='observed' WHERE scan_id=${scan!.id} AND resource='nossa_closed'`;
+		expect(await processNossaHistoricalSlot(db, slot)).toBe(false);
+		expect(await db<{ status: string; next_request_at: Date }[]>`SELECT status,next_request_at FROM nossa_historical_scans WHERE id=${scan!.id}`)
+			.toEqual([{ status: 'running', next_request_at: expect.any(Date) }]);
+	} finally {
+		await db`DELETE FROM nossa_historical_windows WHERE scan_id=${scan!.id}`;
+		await db`DELETE FROM nossa_historical_scans WHERE id=${scan!.id}`;
+		await db`DELETE FROM users WHERE id=${actor!.id}`;
+		await db.close();
+	}
+});
+
 test('admin controls a persistent historical scan and a December update closes an August candidate', async () => {
 	const dbUrl = getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME);
 	if (!database) throw new Error('test_database_missing');
@@ -141,7 +172,8 @@ test('admin controls a persistent historical scan and a December update closes a
 			FROM public.nossa_historical_windows WHERE scan_id=${scanId}::uuid AND month='2026-08' AND resource='nossa_closed'`;
 		expect(retry).toEqual({ state: 'pending', page_offset: 0, backing_off: true });
 		await sql`UPDATE public.nossa_historical_scans SET next_request_at='-infinity' WHERE id=${scanId}::uuid`;
-		expect(await processNossaHistoricalSlot(sql, slot)).toBe(false);
+		expect(await processNossaHistoricalSlot(sql, slot)).toBe(true);
+		expect(calls[1]).toBe('2026-09-01 00:00:00');
 		await sql`UPDATE public.nossa_historical_windows SET retry_at='-infinity' WHERE scan_id=${scanId}::uuid AND retry_at IS NOT NULL`;
 
 		// A contended canonical writer must leave both the page and ticket changes uncommitted.
@@ -224,7 +256,8 @@ test('admin controls a persistent historical scan and a December update closes a
 			await sql`UPDATE public.nossa_historical_scans SET next_request_at='-infinity' WHERE id=${scanId}::uuid`;
 			if (!await processNossaHistoricalSlot(sql, { ...slot, telemetry: () => ({ ...telemetry.snapshot(), upstreamAttempts: 1 }) })) break;
 		}
-		expect(calls).toEqual([...calls].sort());
+		const callsWithoutCooldownBypass = calls.filter((_, index) => index !== 1);
+		expect(callsWithoutCooldownBypass).toEqual([...callsWithoutCooldownBypass].sort());
 		const status = await get();
 		expect(status.status).toBe(200);
 		const body = await status.json() as HistoricalScanSnapshot;

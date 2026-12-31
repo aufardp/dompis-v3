@@ -118,6 +118,105 @@ test('enrolls a newly observed non-CLOSED ticket even when lifecycle is closed a
 	}
 });
 
+test('retries a legacy unresolved interval after the parent cursor reaches the end', async () => {
+	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
+	const start = new Date('2026-12-26T00:00:00Z');
+	const end = new Date('2026-12-26T00:30:00Z');
+	const [window] = await db`INSERT INTO nossa_recovery_windows(stream,start_at,end_at,cursor_at,state,unresolved)
+		VALUES('open',${start},${end},${end},'incomplete',${JSON.stringify([{
+			from: start.getTime() / 1000, toExclusive: start.getTime() / 1000 + 1, reason: 'rejected_observations'
+		}])}::text::jsonb) RETURNING id`;
+	try {
+		const found = await reviewNossaRecoveryWindow(db, Date.now(), async request => {
+			expect(request).toMatchObject({ resource: 'nossa', dateFrom: '2026-12-26 07:00:00', dateTo: '2026-12-26 07:00:00' });
+			return empty;
+		}, { retryEnabled: true });
+		expect(found).toBe(true);
+		expect(await db<{ state: string; cursor_at: Date }[]>`SELECT state,cursor_at FROM nossa_recovery_windows WHERE id=${window!.id}`)
+			.toEqual([{ state: 'observed', cursor_at: end }]);
+	} finally {
+		await db`DELETE FROM nossa_recovery_windows WHERE id=${window!.id}`;
+		await db.close();
+	}
+});
+
+test('keeps the missing prefix when discovery overlaps an incomplete window with the same end', async () => {
+	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
+	const [run] = await db`INSERT INTO sync_runs(stream,origin,status,started_at,finished_at,error_code,window_from,window_to)
+		VALUES('closed','scheduled_poll','failed',now()-interval '2 minutes',now()-interval '1 minute','transport_timeout',
+			date_trunc('second',now())-interval '30 minutes',date_trunc('second',now())-interval '2 minutes')
+		RETURNING id,window_from,window_to`;
+	const end = new Date(run!.window_to.getTime() + 1000);
+	const middle = new Date(run!.window_from.getTime() + 60_000);
+	try {
+		await db`INSERT INTO nossa_recovery_windows(stream,start_at,end_at,cursor_at,state)
+			VALUES('closed',${middle},${end},${end},'incomplete')`;
+		for (let round = 0; round < 2; round++) {
+			await db`UPDATE nossa_reconciliation SET enabled=true,gap_checked_at=now()-interval '3 minutes'`;
+			await discoverNossaRecoveryWindows(db, true);
+		}
+		expect(await db<{ start_at: Date; end_at: Date }[]>`SELECT start_at,end_at FROM nossa_recovery_windows WHERE stream='closed' ORDER BY start_at`)
+			.toEqual([{ start_at: run!.window_from, end_at: middle }, { start_at: middle, end_at: end }]);
+	} finally {
+		await db`DELETE FROM nossa_recovery_windows WHERE stream='closed' AND end_at IN (${middle},${end})`;
+		await db`DELETE FROM sync_runs WHERE id=${run!.id}`;
+		await db`UPDATE nossa_reconciliation SET enabled=false,gap_checked_at=NULL`;
+		await db.close();
+	}
+});
+
+test('excludes a concurrent claimant and fences a stale completion after retry lease expiry', async () => {
+	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
+	const [window] = await db`INSERT INTO nossa_recovery_windows(stream,start_at,end_at,cursor_at,state)
+		VALUES('open','2026-12-26T00:00:00Z','2026-12-26T00:00:03Z','2026-12-26T00:00:03Z','incomplete') RETURNING id,start_at,end_at`;
+	const [work] = await db`INSERT INTO nossa_recovery_retries(window_id,start_at,end_at,reason)
+		VALUES(${window!.id},${window!.start_at},${window!.end_at},'rejected_observations') RETURNING id`;
+	const started = Promise.withResolvers<void>();
+	const stale = Promise.withResolvers<NossaSyncRunResult>();
+	const options = { retryEnabled: true };
+	const first = reviewNossaRecoveryWindow(db, Date.now(), async () => {
+		started.resolve();
+		return stale.promise;
+	}, options);
+	try {
+		await Promise.race([started.promise, first]);
+		expect(await reviewNossaRecoveryWindow(db, Date.now(), async () => { throw new Error('live_lease_reclaimed'); }, options)).toBe(false);
+		await db`UPDATE nossa_recovery_retries SET lease_until=now()-interval '1 second' WHERE id=${work!.id}`;
+		expect(await reviewNossaRecoveryWindow(db, Date.now(), async () => empty, options)).toBe(true);
+		stale.resolve({ ...empty, scanState: 'split_required' });
+		await first;
+		expect(await db<{ state: string; attempts: number }[]>`SELECT state,attempts FROM nossa_recovery_retries WHERE window_id=${window!.id}`)
+			.toEqual([{ state: 'resolved', attempts: 1 }]);
+	} finally {
+		stale.resolve(empty);
+		await first.catch(() => {});
+		await db`DELETE FROM nossa_recovery_windows WHERE id=${window!.id}`;
+		await db.close();
+	}
+});
+
+test('defers a retry without spending attempts and sends the third failed attempt to review', async () => {
+	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
+	const [window] = await db`INSERT INTO nossa_recovery_windows(stream,start_at,end_at,cursor_at,state)
+		VALUES('open','2026-12-26T01:00:00Z','2026-12-26T01:00:03Z','2026-12-26T01:00:03Z','incomplete') RETURNING id,start_at,end_at`;
+	const [work] = await db`INSERT INTO nossa_recovery_retries(window_id,start_at,end_at,reason,attempts)
+		VALUES(${window!.id},${window!.start_at},${window!.end_at},'rejected_observations',2) RETURNING id`;
+	const read = async () => (await db<{ state: string; attempts: number; delayed: boolean }[]>`
+		SELECT state,attempts,retry_at>now() AS delayed FROM nossa_recovery_retries WHERE id=${work!.id}`)[0];
+	try {
+		expect(await reviewNossaRecoveryWindow(db, Date.now(), async () => undefined, { retryEnabled: true })).toBe(true);
+		expect(await read()).toEqual({ state: 'queued', attempts: 2, delayed: true });
+		await db`UPDATE nossa_recovery_retries SET retry_at=now() WHERE id=${work!.id}`;
+		const rejected = async () => ({ ...empty, rejected: 1, failureReason: 'row_rejected' });
+		expect(await reviewNossaRecoveryWindow(db, Date.now(), rejected, { retryEnabled: true })).toBe(true);
+		expect(await read()).toEqual({ state: 'needs_review', attempts: 3, delayed: true });
+		expect(await reviewNossaRecoveryWindow(db, Date.now(), rejected, { retryEnabled: true })).toBe(false);
+	} finally {
+		await db`DELETE FROM nossa_recovery_windows WHERE id=${window!.id}`;
+		await db.close();
+	}
+});
+
 test('persists and deduplicates outages, splits dense ranges and retains unresolved seconds', async () => {
 	const db = new SQL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, Bun.env.DOMPIS_TEST_DATABASE_NAME));
 	const runs: string[] = [];

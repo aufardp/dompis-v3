@@ -48,6 +48,7 @@ async function claimHistoricalWindow(database: SQL, token: string, canStart: () 
 			seed_after_at::text AS seed_after_at, seed_after_id
 			FROM public.nossa_historical_scans
 			WHERE status IN ('queued','running') AND COALESCE(lease_until,'-infinity') <= clock_timestamp()
+				AND (NOT seed_complete OR COALESCE(next_request_at,'-infinity') <= clock_timestamp())
 			FOR UPDATE SKIP LOCKED`;
 		if (!job || !canStart()) return null;
 		if (!job.seed_complete) {
@@ -81,9 +82,16 @@ async function claimHistoricalWindow(database: SQL, token: string, canStart: () 
 		}
 		const [window] = await tx<ClaimedWindow[]>`SELECT id,scan_id,resource,month,start_at,end_at,page_offset,
 			page_history,failures,depth FROM public.nossa_historical_windows
-			WHERE scan_id=${job.id}::uuid AND state='pending'
+			WHERE scan_id=${job.id}::uuid AND state='pending' AND COALESCE(retry_at,'-infinity') <= clock_timestamp()
 			ORDER BY month,start_at,depth,resource,id LIMIT 1`;
 		if (!window) {
+			const [waiting] = await tx`SELECT min(retry_at) AS next_at FROM public.nossa_historical_windows
+				WHERE scan_id=${job.id}::uuid AND state='pending'`;
+			if (waiting?.next_at) {
+				await tx`UPDATE public.nossa_historical_scans SET next_request_at=${waiting.next_at}
+					WHERE id=${job.id}::uuid`;
+				return null;
+			}
 			await tx`UPDATE public.nossa_historical_scans SET status=CASE WHEN EXISTS (
 				SELECT 1 FROM public.nossa_historical_windows WHERE scan_id=${job.id}::uuid AND state='unresolved'
 			) THEN 'partial' ELSE 'finished' END WHERE id=${job.id}::uuid`;

@@ -22,6 +22,31 @@ export interface NossaSyncRunResult extends NossaSyncCycleResult {
 
 export type NossaSyncRunOrigin = 'scheduled_poll' | 'weekly_review' | 'incident_review' | 'open_inventory' | 'reconciliation';
 
+class NossaRecordedRunError extends Error {
+	constructor(readonly code: string) { super(code); }
+}
+
+export function classifyNossaSyncFailure(error: unknown, phase: 'cycle' | 'finalize'): string {
+	if (error instanceof NossaIncidentCsvDatabaseBusy) return 'csv_database_busy';
+	if (error instanceof NossaRecordedRunError) return error.code;
+	let cause = error;
+	for (let depth = 0; depth < 5 && cause && typeof cause === 'object'; depth++) {
+		const failure = cause as Record<string, unknown>;
+		if (failure.message === 'ticket_writer_busy') return 'ticket_writer_busy';
+		for (const code of [failure.errno, failure.code]) {
+			if (typeof code !== 'string') continue;
+			if (/^08[A-Z0-9]{3}$/.test(code) || code === '57P01' ||
+				['ERR_POSTGRES_CONNECTION_CLOSED', 'ERR_POSTGRES_CONNECTION_REFUSED', 'ERR_POSTGRES_CONNECTION_TIMEOUT'].includes(code)) return 'database_connection';
+			if (code === '57014' || code === '25P04') return 'database_timeout';
+			if (code === '55P03') return 'database_lock_timeout';
+			if (code === '40P01') return 'database_deadlock';
+			if (/^23[A-Z0-9]{3}$/.test(code)) return 'database_constraint';
+		}
+		cause = failure.cause;
+	}
+	return phase === 'finalize' ? 'sync_run_finalize_failed' : 'sync_cycle_failed';
+}
+
 /** A short scan is only an observed end. No current driver result proves full upstream coverage. */
 export function getNossaSyncRunCompletion(scan: NossaWindowDriverResult): NossaSyncRunCompletion {
 	if (scan.coverageProven && scan.checkpointEligible) return { status: 'succeeded', errorCode: null };
@@ -72,6 +97,7 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 		gateWaitMaxMs: 0, gateDatabaseMs: 0, gateDatabaseMaxMs: 0, httpResponseMs: 0,
 		httpResponseMaxMs: 0, retryAfterCount: 0, circuitOpenCount: 0, authPauseCount: 0 };
 
+	let phase: 'cycle' | 'finalize' = 'cycle';
 	try {
 		const result = await runNossaSyncCycleWithDatabase({
 			database: input.database,
@@ -88,6 +114,7 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 		});
 		const completion = getNossaSyncRunCompletion(result);
 		const telemetry = telemetrySnapshot();
+		phase = 'finalize';
 		const finalized = await input.database`UPDATE public.sync_runs SET pages=pages+${result.pagesFetched},status=${completion.status},finished_at=transaction_timestamp(),error_code=${completion.errorCode},discovery_summary=${result.discovery ? JSON.stringify(result.discovery) : null}::jsonb,
 			upstream_attempts=${telemetry.upstreamAttempts},http_successes=${telemetry.httpSuccesses},http_redirects=${telemetry.httpRedirects},
 			http_client_errors=${telemetry.httpClientErrors},http_server_errors=${telemetry.httpServerErrors},http_network_errors=${telemetry.httpNetworkErrors},http_429=${telemetry.http429},
@@ -106,15 +133,20 @@ export async function runNossaSyncStream(input: RunNossaSyncStreamInput): Promis
 		};
 	} catch (error) {
 		const telemetry = telemetrySnapshot();
-		const code = error instanceof NossaIncidentCsvDatabaseBusy ? 'csv_database_busy' : 'sync_cycle_failed';
-		await input.database`UPDATE public.sync_runs SET status='failed',finished_at=transaction_timestamp(),error_code=${code},
+		const code = classifyNossaSyncFailure(error, phase);
+		try {
+			await input.database`UPDATE public.sync_runs SET status='failed',finished_at=transaction_timestamp(),error_code=${code},
 			upstream_attempts=${telemetry.upstreamAttempts},http_successes=${telemetry.httpSuccesses},http_redirects=${telemetry.httpRedirects},
 			http_client_errors=${telemetry.httpClientErrors},http_server_errors=${telemetry.httpServerErrors},http_network_errors=${telemetry.httpNetworkErrors},http_429=${telemetry.http429},
 			gate_wait_ms=${telemetry.gateWaitMs},gate_wait_max_ms=${telemetry.gateWaitMaxMs},gate_database_ms=${telemetry.gateDatabaseMs},gate_database_max_ms=${telemetry.gateDatabaseMaxMs},
 			http_response_ms=${telemetry.httpResponseMs},http_response_max_ms=${telemetry.httpResponseMaxMs},retry_after_count=${telemetry.retryAfterCount},
 			circuit_open_count=${telemetry.circuitOpenCount},auth_pause_count=${telemetry.authPauseCount}
-			WHERE id=${run.id}::uuid AND status='running'`;
+				WHERE id=${run.id}::uuid AND status='running'`;
+		} catch (recordingError) {
+			console.error({ event: 'nossa_sync_failure_recording_failed', run_id: run.id, phase,
+				error_code: code, recording_error_code: classifyNossaSyncFailure(recordingError, 'finalize') });
+		}
 		if (error instanceof NossaIncidentCsvDatabaseBusy) throw error;
-		throw new Error('nossa_sync_cycle_failed');
+		throw new NossaRecordedRunError(code);
 	}
 }

@@ -1,5 +1,15 @@
 # DASE — Bukti recovery writer
 
+## Retry subrentang Recovery Window
+
+Recovery Window memakai cursor untuk pencapaian pemindaian. Jika subrentang masih bermasalah, worker menyimpan tugas retry dengan batas waktu sendiri. Tugas itu tetap tersedia meski cursor induknya sudah mencapai akhir. Setelah sebuah retry selesai, status induk mencerminkan sisa pekerjaan. Status `observed` menunjukkan hasil pemindaian lokal dengan cakupan upstream yang masih belum terverifikasi.
+
+Sebelum rollout, verifikasi baseline backlog, polling Open/Closed, error database dan gate, serta commit proses aktif. Terapkan migrasi additive `0060_nossa_recovery_retries.sql` sebelum menjalankan API dan worker baru. Flag `NOSSA_RECOVERY_RETRY_ENABLED` default nonaktif. Setelah canary disetujui, set flag yang sama di API dan worker melalui prosedur deployment. Retry memakai slot Recovery Window, shared request gate, dan batas satu giliran retry baru per menit per proses worker. Rekonsiliasi dan polling harus aktif agar tersedia slot. Pemindahan catatan lama berlangsung bertahap, maksimal 50 entri dalam satu window per pemeriksaan.
+
+Di **Admin → Sinkronisasi → Pemeriksaan Tiket**, buka **Antrean tindak lanjut recovery**. Pantau jumlah tugas otomatis, overdue, perlu tindakan, dan catatan lama. Superadmin global dapat mengantrekan kembali satu subrentang dengan verifikasi kata sandi. Audit mencatat permintaan dan perubahan state. Jika daftar berubah sejak dimuat, muat ulang untuk mendapatkan revisi terbaru. Catatan lama dengan batas yang tidak valid tetap tercatat untuk pemeriksaan operator.
+
+Gunakan log `nossa_poll_timing`, `nossa_background_overrun`, dan `nossa_recovery_retry_lease_*` untuk memantau jadwal serta claim. Bandingkan kondisi sebelum dan sesudah canary pada beban sebanding. Jika polling tertunda atau kegagalan meningkat, matikan flag di API dan worker melalui prosedur rollout. Schema, tugas retry, checkpoint, histori, dan tiket yang telah ditulis tetap tersedia untuk dilanjutkan saat flag diaktifkan kembali. Periksa status antrean melalui API baru bila versi aplikasi terpaksa dikembalikan.
+
 ## Dua batas kegagalan yang diuji
 
 Satu database disposable PostgreSQL 18.7 bernama `dompis_v3_test_dase_recovery` berjalan dalam klaster privat dengan TCP dinonaktifkan dan Unix socket pada port 55473. Migrasi 0000–0010 dari worktree terpasang. Fixture satu tiket open memiliki Workzone sintetis, sehingga writer mengubah row kanonik, status event, rollup, revision, dan counter run.

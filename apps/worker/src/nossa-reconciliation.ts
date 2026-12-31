@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { SQL } from 'bun';
+import type { SQL, TransactionSQL } from 'bun';
 import { formatNossaWibSecond } from './nossa-adaptive-window';
 import type { ReviewRequest } from './nossa-review';
 import type { NossaSyncRunResult } from './nossa-sync-run';
+import { enqueueNossaRecoveryRetry, hasUnresolvedRecoveryRetries, needsRecoveryWindowSplit, reviewNossaRecoveryRetry } from './nossa-recovery-retries';
 
 type Run = (request: ReviewRequest, origin: 'incident_review' | 'weekly_review' | 'reconciliation') => Promise<NossaSyncRunResult | undefined>;
 
@@ -94,7 +95,26 @@ export async function reviewNossaWatchedTicket(
 	return true;
 }
 
-export async function discoverLegacyNossaRecoveryWindows(database: SQL): Promise<void> {
+// The reconciliation control row serializes discovery. Each existing window owns its interval,
+// including incomplete windows whose outstanding portions are handled by the retry queue.
+function insertUnownedRecoveryRanges(tx: TransactionSQL) {
+	return tx`, merged AS (
+		SELECT stream, range_agg(tstzrange(start_at,end_at,'[)')) AS ranges
+		FROM candidates WHERE end_at>start_at GROUP BY stream
+	), uncovered AS (
+		SELECT m.stream, segment
+		FROM merged m CROSS JOIN LATERAL unnest(m.ranges) AS source_range
+		CROSS JOIN LATERAL unnest(tstzmultirange(source_range) - COALESCE((
+			SELECT range_agg(tstzrange(w.start_at,w.end_at,'[)')) FROM public.nossa_recovery_windows w
+			WHERE w.stream=m.stream AND w.start_at<upper(source_range) AND w.end_at>lower(source_range)
+		),'{}'::tstzmultirange)) AS segment
+	)
+	INSERT INTO public.nossa_recovery_windows(stream,start_at,end_at,cursor_at)
+	SELECT stream,lower(segment),upper(segment),lower(segment) FROM uncovered
+	ON CONFLICT (stream,end_at) DO NOTHING`;
+}
+
+export async function discoverLegacyNossaRecoveryWindows(database: SQL, retryEnabled = false): Promise<void> {
 	await database.begin(async tx => {
 		const [control] = await tx`SELECT gap_checked_at FROM public.nossa_reconciliation WHERE singleton AND enabled FOR UPDATE`;
 		if (!control) return;
@@ -113,19 +133,21 @@ export async function discoverLegacyNossaRecoveryWindows(database: SQL): Promise
 		), recent AS (
 			SELECT stream, started_at, lag(finished_at) OVER (PARTITION BY stream ORDER BY started_at,id) AS preceding
 			FROM source_runs
+		), candidates AS (
+			SELECT stream,date_trunc('second',preceding)-interval '15 minutes' AS start_at,
+				date_trunc('second',started_at)+interval '1 second' AS end_at
+			FROM recent WHERE started_at-preceding >= interval '1 hour'
+				AND started_at >= COALESCE(${control.gap_checked_at ?? null}::timestamptz,'-infinity')
 		)
-		INSERT INTO public.nossa_recovery_windows(stream,start_at,end_at,cursor_at)
-		SELECT stream,date_trunc('second',preceding)-interval '15 minutes',date_trunc('second',started_at)+interval '1 second',
-			date_trunc('second',preceding)-interval '15 minutes'
-		FROM recent WHERE started_at-preceding >= interval '1 hour'
-			AND started_at >= COALESCE(${control.gap_checked_at ?? null}::timestamptz,'-infinity')
-		ON CONFLICT DO NOTHING`;
+		${retryEnabled ? insertUnownedRecoveryRanges(tx) : tx`
+			INSERT INTO public.nossa_recovery_windows(stream,start_at,end_at,cursor_at)
+			SELECT stream,start_at,end_at,start_at FROM candidates ON CONFLICT DO NOTHING`}`;
 		// Finished runs may be written later than their start. Leave overlap and deduplicate.
 		await tx`UPDATE public.nossa_reconciliation SET gap_checked_at=clock_timestamp()-interval '1 hour' WHERE singleton`;
 	});
 }
 
-export async function discoverNossaRecoveryWindows(database: SQL): Promise<void> {
+export async function discoverNossaRecoveryWindows(database: SQL, retryEnabled = false): Promise<void> {
 	await database.begin(async tx => {
 		const [control] = await tx`SELECT gap_checked_at FROM public.nossa_reconciliation WHERE singleton AND enabled FOR UPDATE`;
 		if (!control) return;
@@ -164,19 +186,24 @@ export async function discoverNossaRecoveryWindows(database: SQL): Promise<void>
 			)
 			GROUP BY g.stream,g.end_at
 		)
-		INSERT INTO public.nossa_recovery_windows(stream,start_at,end_at,cursor_at)
+		${retryEnabled ? insertUnownedRecoveryRanges(tx) : tx`INSERT INTO public.nossa_recovery_windows(stream,start_at,end_at,cursor_at)
 		SELECT c.stream,c.start_at,c.end_at,c.start_at FROM candidates c
 		WHERE c.end_at>c.start_at AND NOT EXISTS (
 			SELECT 1 FROM public.nossa_recovery_windows w WHERE w.stream=c.stream
 				AND w.start_at<=c.start_at AND w.end_at>=c.end_at
 		)
-		ON CONFLICT (stream,end_at) DO NOTHING`;
+		ON CONFLICT (stream,end_at) DO NOTHING`}`;
 		await tx`UPDATE public.nossa_reconciliation SET gap_checked_at=${range.upper_at} WHERE singleton`;
 
 	});
 }
 
-export async function reviewNossaRecoveryWindow(database: SQL, now: number, run: Run): Promise<boolean> {
+export async function reviewNossaRecoveryWindow(database: SQL, now: number, run: Run,
+	options?: { readonly retryEnabled: boolean; readonly onRetry?: () => void }): Promise<boolean> {
+	if (options?.retryEnabled && await reviewNossaRecoveryRetry(database, (request, origin) => {
+		options.onRetry?.();
+		return run(request, origin);
+	})) return true;
 	const [gap] = await database<{ id: string; stream: string; cursor_at: Date; end_at: Date; width_seconds: number; claim_marker: string }[]>`
 		WITH candidate AS (
 			SELECT id FROM public.nossa_recovery_windows
@@ -193,8 +220,7 @@ export async function reviewNossaRecoveryWindow(database: SQL, now: number, run:
 	const resource = gap.stream === 'open' ? 'nossa' : 'nossa_closed';
 	const result = await run({ resource, dateFrom: formatNossaWibSecond(from), dateTo: formatNossaWibSecond(stop - 1),
 		limit: 1000, onePage: true }, 'weekly_review');
-	const needsSplit = result?.failureReason === 'review_page_budget' || result?.scanState === 'invalid_sequence' ||
-		result?.scanState === 'split_required';
+	const needsSplit = needsRecoveryWindowSplit(result);
 	if (needsSplit && stop - from > 1) {
 		await database`UPDATE public.nossa_recovery_windows SET width_seconds=${Math.floor((stop-from)/2)},state='pending',
 			last_run_id=${result?.runId || null}::uuid,updated_at=clock_timestamp()
@@ -203,6 +229,25 @@ export async function reviewNossaRecoveryWindow(database: SQL, now: number, run:
 		const unresolved = result.rejected > 0 || needsSplit;
 		const unresolvedItem = unresolved ? [{ from, toExclusive: stop, runId: result.runId,
 			reason: needsSplit ? result.failureReason ?? result.scanState : 'rejected_observations' }] : [];
+		if (options) {
+			await database.begin(async tx => {
+				const [locked] = await tx`SELECT id FROM public.nossa_recovery_windows
+					WHERE id=${gap.id}::uuid AND state='running' AND updated_at=${gap.claim_marker}::timestamptz FOR UPDATE`;
+				if (!locked) return;
+				if (unresolved) await enqueueNossaRecoveryRetry(tx, gap.id, from, stop,
+					needsSplit ? 'window_split_required' : 'rejected_observations', result.runId || null,
+					needsSplit ? 'needs_review' : 'queued', 60);
+				const pending = await hasUnresolvedRecoveryRetries(tx, gap.id);
+				await tx`UPDATE public.nossa_recovery_windows SET cursor_at=${new Date(stop*1000)},retry_at=NULL,
+					width_seconds=${Math.min(3600, gap.width_seconds * (unresolved ? 1 : 2))},
+					state=CASE WHEN ${stop >= gap.end_at.getTime()/1000}
+						THEN CASE WHEN jsonb_array_length(unresolved)>0 OR ${pending} THEN 'incomplete' ELSE 'observed' END
+						ELSE 'pending' END,
+					last_run_id=${result.runId || null}::uuid,updated_at=clock_timestamp()
+					WHERE id=${gap.id}::uuid`;
+			});
+			return true;
+		}
 		await database`UPDATE public.nossa_recovery_windows SET cursor_at=${new Date(stop*1000)},retry_at=NULL,
 			width_seconds=${Math.min(3600, gap.width_seconds * (unresolved ? 1 : 2))},
 			unresolved=unresolved || ${JSON.stringify(unresolvedItem)}::text::jsonb,

@@ -53,7 +53,7 @@ const recentRunSchema = t.Array(t.Object({
 	retryAfterCount: t.Number(), circuitOpenCount: t.Number(), authPauseCount: t.Number()
 }));
 const runtimeSummarySchema = t.Object({
-	runs: t.Number(), partialRuns: t.Number(), failedRuns: t.Number(), inserted: t.String(), updated: t.String(), rejected: t.String(),
+	runs: t.Number(), partialRuns: t.Number(), failedRuns: t.Number(), longRunning: t.Number(), inserted: t.String(), updated: t.String(), rejected: t.String(),
 	upstreamAttempts: t.Number(), pollingAttempts: t.Number(), backgroundAttempts: t.Number(), http429: t.Number(), httpNetworkErrors: t.Number(), httpServerErrors: t.Number(),
 	gateWaitMs: t.String(), gateDatabaseMs: t.String(), httpResponseMs: t.String()
 });
@@ -154,6 +154,8 @@ async function loadRuntimeSummary(databaseConnection: SyncControlDatabase, asOf:
 		runs: sql<number>`count(*)::int`,
 		partialRuns: sql<number>`count(*) FILTER (WHERE ${schema.syncRuns.status}='partial')::int`,
 		failedRuns: sql<number>`count(*) FILTER (WHERE ${schema.syncRuns.status}='failed')::int`,
+		longRunning: sql<number>`count(*) FILTER (WHERE ${schema.syncRuns.status}='running'
+			AND ${schema.syncRuns.startedAt} < ${new Date(asOf.getTime() - 30 * 60_000)}::timestamptz)::int`,
 		inserted: sql<string>`COALESCE(sum(${schema.syncRuns.inserted}),0)::text`,
 		updated: sql<string>`COALESCE(sum(${schema.syncRuns.updated}),0)::text`,
 		rejected: sql<string>`COALESCE(sum(${schema.syncRuns.rejected}),0)::text`,
@@ -168,7 +170,7 @@ async function loadRuntimeSummary(databaseConnection: SyncControlDatabase, asOf:
 		gateDatabaseMs: sql<string>`COALESCE(sum(${schema.syncRuns.gateDatabaseMs}),0)::text`,
 		httpResponseMs: sql<string>`COALESCE(sum(${schema.syncRuns.httpResponseMs}),0)::text`
 	}).from(schema.syncRuns).where(gte(schema.syncRuns.startedAt, new Date(asOf.getTime() - 24 * 60 * 60 * 1000)));
-	return summary ?? { runs: 0, partialRuns: 0, failedRuns: 0, inserted: '0', updated: '0', rejected: '0',
+	return summary ?? { runs: 0, partialRuns: 0, failedRuns: 0, longRunning: 0, inserted: '0', updated: '0', rejected: '0',
 		upstreamAttempts: 0, pollingAttempts: 0, backgroundAttempts: 0, http429: 0, httpNetworkErrors: 0, httpServerErrors: 0, gateWaitMs: '0', gateDatabaseMs: '0', httpResponseMs: '0' };
 }
 

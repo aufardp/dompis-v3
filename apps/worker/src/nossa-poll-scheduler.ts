@@ -8,7 +8,7 @@ import { effectiveNossaRequestLimit, nossaManagedRequestLimit, nossaRateLimitFal
 import type { NossaPageFetchInput, NossaPageFetchOptions, NossaPageFetchResult } from './nossa-client';
 import { createNossaCircuitOpenResponse, fetchNossaWindowPage } from './nossa-client';
 import { formatNossaWibSecond } from './nossa-adaptive-window';
-import { runNossaSyncStream, type NossaSyncRunOrigin, type NossaSyncRunResult } from './nossa-sync-run';
+import { classifyNossaSyncFailure, runNossaSyncStream, type NossaSyncRunOrigin, type NossaSyncRunResult } from './nossa-sync-run';
 import { NossaIncidentCsvDatabaseBusy, type PersistNossaIncidentDecision } from './nossa-sync-cycle';
 import type { NossaRuntimeConfigResult } from './nossa-runtime-config';
 import { createNossaRequestGate } from './nossa-request-gate';
@@ -253,6 +253,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	let controlFailureLogged = false;
 	let nextManualQueueAt = 0;
 	let nextRecoveryDiscoveryAt = 0;
+	let nextRecoveryRetryAt = 0;
 	let nextLegacyReviewAt = 0;
 	let backgroundTurn = 0;
 	let consecutiveFocusTurns = 0;
@@ -328,6 +329,7 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		} catch (error) {
 			if (error instanceof NossaIncidentCsvDatabaseBusy) throw error;
 			console.error({ event: 'nossa_sync_run_failed', resource: request.resource, error: 'sync_run_failed',
+				database_error_code: classifyNossaSyncFailure(error, 'cycle'),
 			run_duration_ms: Math.max(0, Math.round(performance.now() - runStartedAt)), ...buildWorkerMemoryLogFields() });
 		} finally {
 			activeTelemetry = null;
@@ -338,11 +340,16 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 	const runPoll = async (stream: 'open' | 'closed', dueAt: number, request: ReviewRequest, maxAttempts?: number) => {
 		const startedAt = now();
 		const result = await run(request, 'scheduled_poll', maxAttempts);
+		const finishedAt = now();
+		console.info({ event: 'nossa_poll_timing', stream, scheduled_at_ms: dueAt > 0 ? dueAt : null,
+			started_at_ms: startedAt, finished_at_ms: finishedAt,
+			lateness_ms: dueAt > 0 ? Math.max(0, startedAt - dueAt) : null,
+			gate_wait_ms: result?.telemetry.gateWaitMs ?? null, database_write_ms: result?.databaseWriteMs ?? null });
 		pollHealthy[stream] = isNossaPollHealthy(result);
 		if (pollHealthy[stream] && fullRecoveryHealthRequired > 0) fullRecoveryHealthRequired--;
 		const cadence = stream === 'open' ? openPollIntervalMs : closedPollIntervalMs;
 		const delayed = (dueAt > 0 && startedAt - dueAt > pollLatenessToleranceMs) ||
-			now() - startedAt > cadence + pollLatenessToleranceMs;
+			finishedAt - startedAt > cadence + pollLatenessToleranceMs;
 		if (!pollHealthy[stream] || delayed) {
 			backgroundHeldUntil = Math.max(backgroundHeldUntil, now() + nossaRateLimitFallbackMs);
 			console.info({ event: 'nossa_background_held', reason: delayed ? 'poll_late' : 'poll_unhealthy', stream });
@@ -529,16 +536,23 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 		if (timeUntilPoll() > 5_000) await maintainQueueWhenDue();
 		currentTime = now();
 		if (currentTime >= nextReviewAt && backgroundTimeout(control.requestsPerMinute) !== null) {
+			const foregroundDueAt = Math.min(nextOpenAt, nextClosedAt);
 			try {
 				const background = await readNossaBackgroundState(options.database);
 				if (background.enabled && currentTime >= nextRecoveryDiscoveryAt) {
-					await (options.config.coverageGapRecovery ? discoverNossaRecoveryWindows : discoverLegacyNossaRecoveryWindows)(options.database);
+					await (options.config.coverageGapRecovery ? discoverNossaRecoveryWindows : discoverLegacyNossaRecoveryWindows)(
+						options.database, options.config.recoveryRetry);
 					nextRecoveryDiscoveryAt = now() + 60_000;
 				}
 				if (background.enabled && !background.seedComplete) await seedNossaTicketWatch(options.database);
 				if (background.admitted && backgroundReady()) {
 					const runReview = async (request: ReviewRequest, origin: NossaSyncRunOrigin) =>
 						(await runBackground(request, origin, control.requestsPerMinute)) ?? undefined;
+					const reviewRecovery = (preferRetry: boolean) => reviewNossaRecoveryWindow(options.database, now(), runReview,
+						options.config.recoveryRetry ? {
+							retryEnabled: preferRetry && now() >= nextRecoveryRetryAt,
+							onRetry: () => { nextRecoveryRetryAt = now() + 60_000; }
+						} : undefined);
 					const runManualIncident = ({ resource, incident, persistDecision }: Pick<ReviewRequest, 'resource'> & {
 						incident: string; persistDecision?: PersistNossaIncidentDecision
 					}) => {
@@ -611,13 +625,13 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 					if (!processed && turn === 1 && !yieldFocus) processed = await runCsvSlot();
 					if (!processed && background.enabled && backgroundReady() &&
 						backgroundTimeout(control.requestsPerMinute) !== null) {
-						if (turn === 0) processed = await reviewNossaRecoveryWindow(options.database, currentTime, runReview);
+						if (turn === 0) processed = await reviewRecovery(true);
 						if (!processed) {
 							processed = await reviewNossaWatchedTicket(options.database, currentTime, runReview, {
 								allowClosed: now() >= closedLookup.retryAt, preferUnverified: exactTurn++ % 4 !== 3
 							});
 						}
-						if (!processed && turn !== 0) processed = await reviewNossaRecoveryWindow(options.database, currentTime, runReview);
+						if (!processed && turn !== 0) processed = await reviewRecovery(false);
 					}
 					if (!processed && (turn !== 1 || yieldFocus)) await runCsvSlot();
 				}
@@ -625,6 +639,11 @@ export async function runNossaPollScheduler(options: NossaPollSchedulerOptions):
 			} catch {
 				console.error({ event: 'nossa_background_reconciliation_failed' });
 				nextReviewAt = now() + nossaReviewIntervalMs;
+			} finally {
+				const overrunMs = now() - foregroundDueAt;
+				if (overrunMs > 0 && !options.signal.aborted) {
+					console.info({ event: 'nossa_background_overrun', overrun_ms: overrunMs });
+				}
 			}
 		} else if (currentTime >= nextReviewAt) {
 			nextReviewAt = currentTime + 1000;

@@ -4,7 +4,7 @@
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { parseNossaIncidentBatchInput, type NossaIncidentBatchInputResult } from '@dompis/contracts';
 
-	type BatchItem = { incident: string; status: 'queued' | 'processing' | 'succeeded' | 'not_found' | 'failed' | 'expired' | 'cancelled'; attempts: number; lookupEndpoint: 'nossa' | 'nossa_closed' | null; sourceEndpoint: string | null; outcome: string | null; errorCode: string | null; startedAt: string | null; finishedAt: string | null };
+	type BatchItem = { incident: string; status: 'queued' | 'processing' | 'succeeded' | 'not_found' | 'failed' | 'expired' | 'cancelled'; attempts: number; lookupEndpoint: 'nossa' | 'nossa_closed' | null; sourceEndpoint: string | null; outcome: string | null; errorCode: string | null; startedAt: string | null; finishedAt: string | null; retryAt?: string | null };
 	type Batch = { id: string; requestId: string; status: string; totalItems: number; completedItems: number; succeededItems: number; notFoundItems: number; failedItems: number; expiredItems: number; cancelledItems: number; createdAt: string; startedAt: string | null; finishedAt: string | null; expiresAt: string; cancelRequestedAt: string | null; duplicateCount: number; items: BatchItem[] };
 	type BatchSummary = { id: string; requestId: string; status: string; totalItems: number; completedItems: number; createdAt: string };
 	type QueueSummary = { activeBatches: number; totalItems: number; completedItems: number; queuedItems: number; processingItems: number };
@@ -245,8 +245,14 @@
 	function lookupStage(item: BatchItem): string {
 		if (item.status !== 'processing') return '—';
 		const endpoint = item.lookupEndpoint === 'nossa_closed' ? 'NOSSA Closed' : 'NOSSA Open';
-		if (item.errorCode === 'waiting_for_poll_slot') return `Menunggu jeda polling · ${endpoint}`;
-		return item.errorCode ? `Menunggu retry · ${endpoint}` : `Memeriksa ${endpoint}`;
+		const scheduled = item.retryAt ? ` · mulai ${formatTime(item.retryAt)}` : '';
+		if (item.errorCode === 'waiting_for_poll_slot') return `Menunggu jeda polling · ${endpoint}${scheduled}`;
+		return item.errorCode ? `Menunggu retry · ${endpoint}${scheduled}` : `Memeriksa ${endpoint}`;
+	}
+
+	function itemStatusLabel(item: BatchItem): string {
+		if (item.status !== 'processing' || !item.errorCode) return statusLabel(item.status);
+		return item.errorCode === 'waiting_for_poll_slot' ? 'Menunggu polling' : 'Menunggu retry';
 	}
 
 	function formatTime(value: string | null): string {
@@ -332,7 +338,7 @@
 					{#if batch.failedItems > 0}<button type="button" class="secondary" onclick={() => void retryFailed()} disabled={submitting}>Coba ulang yang gagal ({batch.failedItems})</button>{/if}
 				</div>
 				<div class="table-wrap"><table><thead><tr><th>Incident</th><th>Status</th><th>Tahap pemeriksaan</th><th>Sumber</th><th>Hasil</th><th>Percobaan</th></tr></thead>
-					<tbody>{#each visibleItems as item (item.incident)}<tr><td>{item.incident}</td><td>{statusLabel(item.status)}</td><td>{lookupStage(item)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{resultLabel(item)}</td><td>{item.attempts}</td></tr>
+					<tbody>{#each visibleItems as item (item.incident)}<tr><td>{item.incident}</td><td>{itemStatusLabel(item)}</td><td>{lookupStage(item)}</td><td>{item.sourceEndpoint ?? '—'}</td><td>{resultLabel(item)}</td><td>{item.attempts}</td></tr>
 					{:else}<tr><td colspan="6">Tidak ada incident untuk hasil yang dipilih.</td></tr>{/each}</tbody>
 				</table></div>
 				{#if purgeEnabled && batch.notFoundItems > 0 && batch.finishedAt && !batch.cancelRequestedAt}
