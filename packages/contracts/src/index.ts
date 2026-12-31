@@ -2,7 +2,7 @@ export type ReadinessState =
 	| { status: 'ready' }
 	| {
 			status: 'not_ready';
-			reason: 'database_not_configured' | 'database_unavailable' | 'auth_origin_not_configured' | 'auth_origin_invalid' |
+			reason: 'database_not_configured' | 'database_unavailable' | 'database_schema_unavailable' | 'auth_origin_not_configured' | 'auth_origin_invalid' |
 				'ticket_cursor_secret_not_configured' | 'ticket_cursor_secret_invalid';
 		};
 
@@ -79,6 +79,7 @@ export { projectTicketTtrCompliance } from './ticket-ttr-compliance-projection';
 export type { TicketTtrComplianceProjection, TicketTtrComplianceProjectionFacts } from './ticket-ttr-compliance-projection';
 export { resolveTicketPriorityCountdown } from './ticket-priority-countdown';
 export * from './ticket-priority-queue';
+export * from './ticket-service-history';
 export type {
 	TicketPriorityCountdownBucket,
 	TicketPriorityCountdownDeadlineSource,

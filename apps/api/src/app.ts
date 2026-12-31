@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { closeDatabase, database, pingDatabase } from '@dompis/db';
+import { closeDatabase, database, hasRequiredApiSchema } from '@dompis/db';
 import type { ReadinessState } from '@dompis/contracts';
 import { createAuthRoutes } from './auth';
 import { createTicketRoutes } from './tickets';
@@ -103,7 +103,10 @@ export function createApp() {
 			}
 
 			try {
-				await pingDatabase(database);
+				if (!await hasRequiredApiSchema(database)) {
+					set.status = 503;
+					return { status: 'not_ready', reason: 'database_schema_unavailable' };
+				}
 				return { status: 'ready' };
 			} catch (error: unknown) {
 				const requestId = set.headers['x-request-id'];

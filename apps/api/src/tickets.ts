@@ -3,7 +3,9 @@ import { sql } from 'drizzle-orm';
 import { Elysia, t } from 'elysia';
 import { findTicketDetail, getTicketOverview, getTicketSyncHealth, listTickets, setTicketSqmUpdateReason, type TicketListFilters } from '@dompis/db';
 import { formatSqmUpdateReason, hasGamasParentReference, normalizeIncident } from '@dompis/contracts';
+import type { TicketServiceHistory } from '@dompis/contracts';
 import { database, listTicketPriorityWorkzones, matchCnopExclusionTerms, readCnopExclusionRules, readTicketPriorityQueue, ticketPriorityQueueCandidateCap } from '@dompis/db';
+import { findTicketServiceHistoryAnchor, readTicketServiceHistory, ticketServiceHistoryLimit, ticketServiceHistoryPageSize } from '@dompis/db';
 import { hashSessionToken, validateMutationSecurity } from './auth';
 import { createPermissionGuard } from './permission-guard';
 import { createTicketCursorCodec } from './ticket-cursor';
@@ -48,6 +50,7 @@ const bucketQuery = t.Union([
 ]);
 const queueRiskQuery = t.Union([t.Literal('overdue'), t.Literal('near'), t.Literal('inactive')]);
 const queueSnapshotMs = 5 * 60_000;
+const unsupportedServiceTypes = new Set(['UNKNOWN', 'UNDEFINED', 'NULL', 'NONE', 'N/A', 'NA', '-', '--']);
 const populationQuery = t.Union([
 	t.Literal('current'), t.Literal('open'), t.Literal('closed_today'), t.Literal('unknown'), t.Literal('anomaly'), t.Literal('all')
 ]);
@@ -140,6 +143,7 @@ function resolveTicketDateFilters(query: {
 export function createTicketRoutes(database: TicketDatabase | undefined, cursorSecret: Uint8Array = randomBytes(32), env = Bun.env) {
 	const cursorCodec = createTicketCursorCodec(cursorSecret);
 	const priorityQueueEnabled = env.TICKET_PRIORITY_QUEUE_ENABLED === 'true';
+	const serviceHistoryEnabled = env.TICKET_SERVICE_HISTORY_ENABLED === 'true';
 	return new Elysia({ name: 'dompis-ticket-routes' })
 		.use(createPermissionGuard(database))
 		.get('/tickets/sync-health', async ({ authorization, set }) => {
@@ -497,6 +501,47 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 				revision: t.Optional(t.Numeric({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 }))
 			})
 		})
+		.get('/tickets/:incident/related-incidents', async ({ authorization, params, query, set }): Promise<
+			TicketServiceHistory | { error: 'ticket_not_found' | 'ticket_data_unavailable' | 'service_history_disabled' | 'invalid_cursor' }
+		> => {
+			if (!serviceHistoryEnabled) { set.status = 404; return { error: 'service_history_disabled' }; }
+			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' }; }
+			const normalized = normalizeIncident(params.incident);
+			if (!normalized.ok) { set.status = 404; return { error: 'ticket_not_found' }; }
+			const days = query.days === '7' ? 7 : 30;
+			return database.transaction(async tx => {
+				await tx.execute(sql`SET LOCAL statement_timeout = '1500ms'`);
+				const anchor = await findTicketServiceHistoryAnchor(tx, authorization, normalized.incident, days);
+				if (!anchor) { set.status = 404; return { error: 'ticket_not_found' }; }
+				const { before, from, serviceNo, serviceType } = anchor;
+				if (!before || !from || !Number.isFinite(Date.parse(from)) || !Number.isFinite(Date.parse(before))) {
+					return { status: 'unavailable', reason: 'reported_at' };
+				}
+				if (!serviceNo || !/^[0-9]{5,64}$/.test(serviceNo) || /^0+$/.test(serviceNo) ||
+					!serviceType || serviceType.length > 64 || unsupportedServiceTypes.has(serviceType)) {
+					return { status: 'unavailable', reason: 'service_identity' };
+				}
+				const filterKey = JSON.stringify(['ticket-service-history-v1', anchor.id, anchor.version, days, before]);
+				const cursor = query.after ? cursorCodec.decode(query.after, authorization, filterKey) : null;
+				if (query.after && !cursor?.reportedAt) { set.status = 400; return { error: 'invalid_cursor' }; }
+				const result = await readTicketServiceHistory(tx, authorization, { serviceNo, serviceType, from, before },
+					cursor?.reportedAt ? { id: cursor.id, reportedAt: cursor.reportedAt } : undefined);
+				if (result.incidents > ticketServiceHistoryLimit) return { status: 'too_many', from, before };
+				const items = result.items.slice(0, ticketServiceHistoryPageSize);
+				const last = items.at(-1);
+				return {
+					status: 'available', from, before, incidentCount: result.incidents, episodeCount: result.episodes,
+					items: items.map(({ incident, reportedAt, lifecycle, workzone, ticketType, hasGamasRelation }) =>
+						({ incident, reportedAt, lifecycle, workzone, ticketType, hasGamasRelation })),
+					nextCursor: last && result.items.length > ticketServiceHistoryPageSize
+						? cursorCodec.encode(authorization, filterKey, { id: last.id, reportedAt: last.reportedAt, priority: 0 }) : null
+				};
+			}, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+		}, {
+			requirePermission: TICKET_READ_PERMISSION,
+			params: t.Object({ incident: t.String({ minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9_-]+$' }) }),
+			query: t.Object({ days: t.Union([t.Literal('7'), t.Literal('30')]), after: t.Optional(t.String({ minLength: 1, maxLength: 2048 })) })
+		})
 		.get('/tickets/:incident', async ({ authorization, params, set }) => {
 			if (!database) {
 				set.status = 503;
@@ -532,6 +577,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			}, new Date());
 			return {
 				incident: ticket.incident,
+				...(serviceHistoryEnabled ? { serviceHistoryEnabled: true } : {}),
 				status: ticket.status,
 				lifecycle: ticket.lifecycle,
 				statusAt: ticket.statusAt,
@@ -593,6 +639,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			response: {
 				200: t.Object({
 					incident: t.String(),
+					serviceHistoryEnabled: t.Optional(t.Boolean()),
 					status: t.String(),
 					lifecycle: t.String(),
 					statusAt: t.Nullable(t.Date()),

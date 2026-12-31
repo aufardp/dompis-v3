@@ -210,6 +210,8 @@ curl -fsS https://dops.telkomakses-area3.id/health/ready
 
 `/health/ready` harus mengembalikan `{"status":"ready"}` setelah database, `APP_ORIGIN`, dan `TICKET_CURSOR_SECRET` valid. Lalu buka domain HTTPS, login melalui akun bootstrap resmi, dan periksa browser Network bahwa request `/auth`, `/tickets`, dan `/api/tickets/events` memakai origin HTTPS domain yang sama. `health/live` saja tidak membuktikan database siap.
 
+HTTP 503 dengan `database_schema_unavailable` berarti role API belum dapat membaca view `nossa_cnop_ticket_facts` atau tabel `nossa_recovery_retries`. Periksa jurnal `0059` dan `0060` serta grant SELECT untuk role API sebelum melanjutkan deploy.
+
 Pantau `journalctl -u dompis-api` dan log Nginx aaPanel. Log aplikasi menyimpan request ID dan metadata error yang disanitasi; jangan aktifkan logging body request atau payload ticket.
 
 ## Checklist sebelum diumumkan live

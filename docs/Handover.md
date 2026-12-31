@@ -8151,3 +8151,18 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - PostgreSQL disposable dengan grant standar memverifikasi role `dompis_api` dapat membaca proyeksi antrean tanpa memperoleh SELECT atas `source_payload`. `EXPLAIN` menunjukkan pemakaian indeks `tickets_open_scope_matrix` pada kueri kandidat dengan kecocokan Workzone.
 - Benchmark p95 pada populasi Workzone representatif dan validasi produksi belum dijalankan. [Konfigurasi pilot dan langkah rollback](superpowers/plans/2026-12-31-antrean-prioritas-ttr.md).
 - Pilot lokal diaktifkan melalui `TICKET_PRIORITY_QUEUE_ENABLED=true` pada `.env` yang diabaikan Git. API pengembangan dimuat ulang di port 3000. Cek HTTP mengembalikan 200 untuk readiness dan halaman antrean, serta 401 untuk opsi Workzone tanpa sesi. Fitur ini tidak memerlukan migrasi.
+
+## 2026-12-31 — Pilot Gangguan Berulang per Layanan
+
+- Detail Ticket Management menyediakan tab **Riwayat gangguan** untuk 7 atau 30 hari sebelum Reported Date tiket. Pengguna dapat membuka tiket terkait dan kembali ke periode sebelumnya. Riwayat membedakan hitungan insiden, episode GAMAS, hasil kosong, identitas tidak cukup, dan gagal muat.
+- API memerlukan akses terhadap tiket acuan dan setiap kandidat. Pencocokan memakai nomor numerik persis beserta jenis layanan. Nol di depan dipertahankan. Satu query terbatas menghasilkan ringkasan dan halaman melalui indeks `tickets_service_reported`. Identitas layanan dan induk GAMAS tidak ditambahkan ke respons riwayat.
+- `TICKET_SERVICE_HISTORY_ENABLED` disediakan di API dengan default nonaktif. Tidak ada migrasi, backfill, atau perubahan worker. Agregat Semesta, penanda reopen berbasis event, benchmark p95 API, dan validasi produksi masih tertunda. [Definisi pilot dan rollback](superpowers/plans/2026-12-31-gangguan-berulang-per-layanan.md).
+- Pengujian riwayat, regresi antrean TTR, dan cursor lulus pada Bun 1.4.5 dan 1.5.0 dengan 5 tes dan 63 asersi per versi. Typecheck dan build lulus dengan satu peringatan CSS lama di beranda. Chrome headless dengan API fixture memverifikasi pemuatan saat tab dibuka, periode 7/30 hari, pagination, navigasi tiket terkait, dan Escape pada 390 dan 1.440 piksel.
+- EXPLAIN ANALYZE atas 10.000 tiket sintetis dengan role `dompis_api` memakai `tickets_service_reported` dan mencatat 3,304 ms untuk query kandidat beserta ringkasan dan halaman. Tidak ada benchmark pada produksi.
+- Flag riwayat diaktifkan pada `.env` lokal dan API pengembangan dimuat ulang. Readiness serta halaman Ticket Management mengembalikan HTTP 200. Endpoint riwayat melalui proxy web mengembalikan HTTP 401 tanpa sesi.
+
+## 2026-12-31 — Pemulihan skema untuk detail tiket lokal
+
+- PostgreSQL lokal masih mencatat `0058` sebagai migrasi terakhir. Kueri detail tiket gagal dengan SQLSTATE `42P01` karena `nossa_cnop_ticket_facts` dari `0059` belum tersedia. Tabel `nossa_recovery_retries` dari `0060` juga belum tersedia. Kedua migrasi tambahan diterapkan ke database lokal `dompis_v3` melalui socket. Jurnal dan izin baca role API telah diverifikasi.
+- `/health/ready` mengembalikan 503 `database_schema_unavailable` bila role API belum dapat membaca salah satu dari dua objek yang dibutuhkan. Pemeriksaan memakai katalog PostgreSQL dan tidak memindai tabel tiket. Ping autentikasi tetap menguji koneksi.
+- Kueri detail dan riwayat berhasil pada sampel tiket lokal dengan role API, dan readiness kembali HTTP 200. Uji readiness, regresi Antrean TTR, dan riwayat lulus dengan 3 tes serta 53 asersi pada database disposable. Typecheck dan build API lulus. Produksi tidak diubah.

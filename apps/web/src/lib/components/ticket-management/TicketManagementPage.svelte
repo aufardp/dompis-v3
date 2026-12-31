@@ -3,10 +3,11 @@
 	import { goto } from '$app/navigation';
 	import { gamasTicketTypes, isGamasTicketType, ticketComplianceLabels, type TicketComplianceLabel, SQM_UPDATE_NOTE_MAX_LENGTH, SQM_UPDATE_NOTE_MIN_LENGTH, SQM_UPDATE_REASON_OPTIONS, type SqmUpdateReasonCode } from '@dompis/contracts';
 	import { onMount, tick } from 'svelte';
-	import type { TselCnopEligibility } from '@dompis/contracts';
+	import type { TicketServiceHistoryDays, TselCnopEligibility } from '@dompis/contracts';
 	import { ticketManagementBuckets, type TicketBucket } from '#lib/ticket-management-buckets.js';
 	import { ticketComplianceLabel } from './ticket-compliance-label';
 	import TicketPriorityQueue from './TicketPriorityQueue.svelte';
+	import TicketServiceHistory from './TicketServiceHistory.svelte';
 	import { formatTicketAge } from './ticket-age';
 	import { ticketWorkzoneServiceAreaLabel } from './ticket-workzone-label';
 	import {
@@ -50,6 +51,7 @@
 		workzone: { code: string; name: string; serviceArea: string; branch: string; region: string; area: string };
 	};
 	type TicketDetail = TicketListItem & {
+		serviceHistoryEnabled?: boolean;
 		summary: string | null;
 		sourceTicket: string | null;
 		serviceId: string | null;
@@ -169,7 +171,10 @@
 	let syncHealthLoading = $state(false);
 	let syncHealthRequest = 0;
 	let selectedTicket = $state<TicketDetail | null>(null);
-	let activeDetailTab = $state<'overview' | 'customer' | 'technical' | 'sla' | 'tracking'>('overview');
+	let activeDetailTab = $state<'overview' | 'customer' | 'technical' | 'sla' | 'tracking' | 'service-history'>('overview');
+	let serviceHistoryDays = $state<TicketServiceHistoryDays>(30);
+	let serviceHistoryReturn = $state<{ incident: string; days: TicketServiceHistoryDays } | null>(null);
+	let serviceHistoryTab = $state<HTMLButtonElement>();
 	let nextCursor = $state<string | null>(null);
 	let currentCursor = $state<string | undefined>(undefined);
 	let previousCursors = $state<Array<string | undefined>>([]);
@@ -895,9 +900,33 @@
 		loadingDetail = false;
 		selectedTicket = null;
 		detailError = '';
+		serviceHistoryReturn = null;
+		serviceHistoryDays = 30;
 		const opener = priorityOpener;
 		priorityOpener = null;
 		if (opener) void tick().then(() => { if (opener.isConnected) opener.focus(); });
+	}
+
+	function openServiceHistoryTicket(incident: string): void {
+		if (!selectedTicket) return;
+		serviceHistoryReturn = { incident: selectedTicket.incident, days: serviceHistoryDays };
+		serviceHistoryDays = 30;
+		void openTicket(incident);
+		void tick().then(() => drawerCloseButton?.focus());
+	}
+
+	async function returnToServiceHistory(): Promise<void> {
+		const origin = serviceHistoryReturn;
+		if (!origin) return;
+		await openTicket(origin.incident);
+		if (selectedTicket?.incident !== origin.incident || serviceHistoryReturn !== origin) return;
+		serviceHistoryReturn = null;
+		if (selectedTicket.serviceHistoryEnabled) {
+			serviceHistoryDays = origin.days;
+			activeDetailTab = 'service-history';
+			await tick();
+			serviceHistoryTab?.focus();
+		}
 	}
 
 	function formatDate(value: string | null): string {
@@ -1258,20 +1287,22 @@
 {#if loadingDetail || selectedTicket || detailError}
 	<div class="drawer-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) closeTicket(); }}>
 		<dialog open class="ticket-drawer" aria-modal="true" aria-labelledby="drawer-title" onkeydown={(event) => {
-			if (priorityOpener && event.key === 'Escape') { event.preventDefault(); closeTicket(); }
+			if ((priorityOpener || serviceHistoryReturn || activeDetailTab === 'service-history') && event.key === 'Escape') { event.preventDefault(); closeTicket(); }
 		}}>
 			<header class="drawer-header"><div><p class="eyebrow">RINCIAN TICKET</p><h2 id="drawer-title">{selectedTicket?.incident ?? 'Ticket'}</h2>{#if selectedTicket}<p class="drawer-identity">{selectedTicket.customerType ?? 'Tipe pelanggan belum tersedia'} · {selectedTicket.workzone.name}</p><p class="drawer-identity-secondary">{selectedTicket.serviceNo ?? selectedTicket.serviceId ?? 'Nomor layanan belum tersedia'} <span>•</span> {selectedTicket.workzone.code}</p>{/if}</div><button bind:this={drawerCloseButton} class="icon-button" type="button" onclick={closeTicket} aria-label="Tutup rincian">×</button></header>
+			{#if serviceHistoryReturn}<button class="service-history-back" type="button" disabled={loadingDetail} onclick={() => void returnToServiceHistory()}>← Riwayat {serviceHistoryReturn.incident}</button>{/if}
 			{#if loadingDetail}<div class="drawer-loading" aria-live="polite">Memuat rincian ticket…</div>
 			{:else if detailError}<p class="drawer-error" role="alert">{detailError}</p>
 			{:else if selectedTicket}
 				<div class="drawer-status"><span class="drawer-status-label">Status NOSSA</span><span class="status-pill status-source"><i></i>{selectedTicket.status}</span></div>
 				{#if selectedTicket.qualityFlags.length}<div class="quality-notice"><strong>Catatan data tiket</strong><p>Beberapa informasi pada tiket belum lengkap atau tidak cocok.</p><ul>{#each selectedTicket.qualityFlags as qualityFlag (qualityFlag)}<li>{qualityFlagDescription(qualityFlag)}</li>{/each}</ul></div>{/if}
-				<div class="detail-tabs" role="group" aria-label="Bagian rincian ticket">
+				<div class="detail-tabs" class:detail-tabs-with-history={selectedTicket.serviceHistoryEnabled} role="group" aria-label="Bagian rincian ticket">
 					<button aria-pressed={activeDetailTab === 'overview'} aria-controls="ticket-panel-overview" class:active={activeDetailTab === 'overview'} onclick={() => activeDetailTab = 'overview'}>Umum</button>
 					<button aria-pressed={activeDetailTab === 'customer'} aria-controls="ticket-panel-customer" class:active={activeDetailTab === 'customer'} onclick={() => activeDetailTab = 'customer'}>Customer</button>
 					<button aria-pressed={activeDetailTab === 'technical'} aria-controls="ticket-panel-technical" class:active={activeDetailTab === 'technical'} onclick={() => activeDetailTab = 'technical'}>Teknis</button>
 					<button aria-pressed={activeDetailTab === 'sla'} aria-controls="ticket-panel-sla" class:active={activeDetailTab === 'sla'} onclick={() => activeDetailTab = 'sla'}>SLA</button>
 					<button aria-pressed={activeDetailTab === 'tracking'} aria-controls="ticket-panel-tracking" class:active={activeDetailTab === 'tracking'} onclick={() => activeDetailTab = 'tracking'}>Tracking</button>
+					{#if selectedTicket.serviceHistoryEnabled}<button bind:this={serviceHistoryTab} type="button" aria-pressed={activeDetailTab === 'service-history'} aria-controls="ticket-panel-service-history" class:active={activeDetailTab === 'service-history'} onclick={() => activeDetailTab = 'service-history'}>Riwayat gangguan</button>{/if}
 				</div>
 				{#if activeDetailTab === 'overview'}
 					<div id="ticket-panel-overview">
@@ -1361,6 +1392,10 @@
 							<div><dt>Compliance MANJA</dt><dd><span class:warning-text={selectedTicket.manjaTtrComplianceStatus === 'not_comply'}>{ticketComplianceLabel(selectedTicket.manjaTtrComplianceStatus)}</span></dd></div>
 						</dl></section>
 					</div>
+				{:else if activeDetailTab === 'service-history' && selectedTicket.serviceHistoryEnabled}
+					{#key selectedTicket.incident}
+						<TicketServiceHistory incident={selectedTicket.incident} days={serviceHistoryDays} onDaysChange={(days) => serviceHistoryDays = days} onOpen={openServiceHistoryTicket} {formatDate} />
+					{/key}
 				{:else}
 					<div id="ticket-panel-tracking"><section class="detail-section"><h3>Worklog Summary</h3>{#if selectedTicket.lastUpdatedWorkLog}<p class="worklog-content">{selectedTicket.lastUpdatedWorkLog}</p>{:else}<p class="worklog-empty">Belum ada worklog dari NOSSA.</p>{/if}</section><dl class="tracking-dates"><div><dt>Worklog terakhir</dt><dd>{formatDate(selectedTicket.lastWorkLogAt)}</dd></div><div><dt>Sinkronisasi sumber</dt><dd>{formatDate(selectedTicket.sourceUpdatedAt)}</dd></div><div><dt>Data masuk ke NOSSA</dt><dd>{formatDate(selectedTicket.sourceInsertedAt)}</dd></div></dl><div class="ticket-timeline">
 						{#each ticketTimeline(selectedTicket) as event (event.label)}
@@ -1539,6 +1574,9 @@
 	.detail-tabs button { min-height: 40px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; color: var(--muted); background: transparent; font-size: 12px; font-weight: 650; cursor: pointer; }
 	.detail-tabs button.active { border-bottom-color: var(--accent); color: var(--text); }
 	.detail-tabs button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+	.detail-tabs-with-history { flex-wrap: wrap; }
+	.service-history-back { margin-top: 10px; padding: 5px 0; color: var(--primary); background: transparent; border: 0; text-align: left; cursor: pointer; }
+	.service-history-back:disabled { opacity: .5; cursor: default; }
 	.sla-summary { display: grid; gap: 4px; margin: 16px 0 4px; padding: 16px; border-left: 3px solid var(--accent); background: var(--surface-soft); }
 	.sla-summary span, .sla-summary small { color: var(--muted); font-size: 11px; }
 	.sla-summary strong { font-size: 21px; font-variant-numeric: tabular-nums; }

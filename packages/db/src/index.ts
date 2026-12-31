@@ -17,6 +17,14 @@ export async function pingDatabase(db: BunSQLDatabase<typeof schema>): Promise<v
 	await db.execute(sql`SELECT 1`);
 }
 
+export async function hasRequiredApiSchema(db: Pick<BunSQLDatabase<typeof schema>, 'execute'>): Promise<boolean> {
+	// Ticket detail and reconciliation query these objects even with the pilot flags disabled.
+	const [row] = await db.execute(sql`SELECT
+		coalesce(has_table_privilege(to_regclass('public.nossa_cnop_ticket_facts'), 'SELECT'), false)
+		AND coalesce(has_table_privilege(to_regclass('public.nossa_recovery_retries'), 'SELECT'), false) AS ready`);
+	return row?.ready === true;
+}
+
 export async function closeDatabase(): Promise<void> {
 	if (client) await client.close();
 }
@@ -48,6 +56,7 @@ export { cancelIncidentBatchForCreator, createOrResumeIncidentBatch, getIncident
 export type { IncidentActiveBatchSummary, IncidentBatchItemView, IncidentBatchView, IncidentQueueSummary } from './sync-ingestion-batches';
 export { findTicketDetail, getTicketOverview, countTicketsForFilters, getTicketSyncHealth, listTickets, buildTicketPredicates, type TicketListFilters, type TicketListPosition } from './tickets';
 export { listTicketPriorityWorkzones, readTicketPriorityQueue, ticketPriorityQueueCandidateCap } from './ticket-priority-queue';
+export { findTicketServiceHistoryAnchor, readTicketServiceHistory, ticketServiceHistoryLimit, ticketServiceHistoryPageSize } from './ticket-service-history';
 export { getSemestaTrends, getWorkorderMatrix, getWorkorderHourlyClose, getSemestaFilterValues, listScopedSemestaOrganizationOptions, listSemestaExportRows, listSemestaSourceExportRows, type SemestaOrganizationLevel } from './reports';
 export { createSemestaExportJob, getSemestaExportJobForCreator, listSemestaExportJobsForCreator, listUnexpiredSemestaExportArtifactKeys, claimSemestaExportJob, reportSemestaExportProgress, completeSemestaExportJob, failSemestaExportJob, expireSemestaExportJobs, SemestaExportLimitError, type SemestaExportFormat, type SemestaExportJobView, type SemestaExportStatus } from './semesta-export-jobs';
 export {
