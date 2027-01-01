@@ -21,7 +21,8 @@ export const whfSegments = {
 export type WhfSegment = keyof typeof whfSegments;
 export type WhfSegmentCounts = { segment: WhfSegment; comply: number; notComply: number; waiting: number; invalidDates: number };
 export type WhfRepeatCounts = {
-	gaulServices: number; lapulServices: number; closedTickets: number; missingServiceNo: number; missingClosure: number;
+	eligibleTickets: number; gaulServices: number; lapulServices: number; closedTickets: number;
+	missingServiceNo: number; missingClosure: number;
 };
 export type WhfSegmentMeasure = WhfSegmentCounts & Pick<IofnMeasure, 'real' | 'status'>;
 export type WhfCounts = {
@@ -30,6 +31,10 @@ export type WhfCounts = {
 	repeatLimited: boolean;
 	limited: boolean;
 };
+
+export function emptyWhfSegment(measure: IofnMeasure | undefined, segment: WhfSegment) {
+	return measure?.segments?.some((row) => row.segment === segment) === false;
+}
 
 function achievement(numerator: number, denominator: number, target: IofnTarget) {
 	return {
@@ -42,6 +47,7 @@ export function assessIofnWhf(target: IofnTarget, counts: WhfCounts): IofnMeasur
 	const { pi } = target;
 	if (counts.limited || (pi === 1 && counts.repeatLimited)) return { pi, real: null, status: 'calculation_limited' };
 	if (pi === 1) {
+		if (counts.repeat.eligibleTickets === 0) return { pi, real: 100, status: 'achieved', repeat: counts.repeat };
 		const { closedTickets, gaulServices } = counts.repeat;
 		const result = closedTickets === 0 || gaulServices > closedTickets
 			? { real: null, status: 'waiting_data' } as const

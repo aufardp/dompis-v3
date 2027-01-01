@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { defaultIofnTargets } from './iofn';
-import { assessIofnWhf, type WhfCounts } from './iofn-whf';
+import { assessIofnWhf, emptyWhfSegment, type WhfCounts } from './iofn-whf';
 
 const counts: WhfCounts = {
-	repeat: { gaulServices: 2, lapulServices: 1, closedTickets: 1, missingServiceNo: 0, missingClosure: 0 },
+	repeat: { eligibleTickets: 5, gaulServices: 2, lapulServices: 1, closedTickets: 1, missingServiceNo: 0, missingClosure: 0 },
 	segments: [], repeatLimited: false, limited: false
 };
 
@@ -19,6 +19,14 @@ test('Assurance Guarantee menunggu penyebut dan menampilkan rasio setelah tersed
 	expect(assessIofnWhf(target, { ...counts, repeatLimited: true })).toEqual({ pi: 1, real: null, status: 'calculation_limited' });
 });
 
+test('Assurance Guarantee mencapai 100% hanya ketika populasi kosong', () => {
+	const target = defaultIofnTargets[0]!;
+	const repeat = { eligibleTickets: 0, closedTickets: 0, gaulServices: 0, lapulServices: 0, missingServiceNo: 0, missingClosure: 0 };
+	expect(assessIofnWhf(target, { ...counts, repeat })).toMatchObject({ real: 100, status: 'achieved' });
+	expect(assessIofnWhf(target, { ...counts, repeat: { ...repeat, eligibleTickets: 1 } }))
+		.toMatchObject({ real: null, status: 'waiting_data' });
+});
+
 test('TTR WHF menghitung per tipe, menunda tiket Open, dan memakai batas bawah target', () => {
 	const target = defaultIofnTargets[2]!;
 	const regular = { segment: 'regular', comply: 197, notComply: 3, waiting: 50, invalidDates: 2 } as const;
@@ -31,4 +39,7 @@ test('TTR WHF menghitung per tipe, menunda tiket Open, dan memakai batas bawah t
 	expect(assessIofnWhf(target, { ...counts, segments: [{ ...regular, comply: 200, notComply: 0 }] }))
 		.toMatchObject({ real: 100, status: 'achieved' });
 	expect(assessIofnWhf(target, counts)).toMatchObject({ real: 100, status: 'achieved', segments: [] });
+	expect(emptyWhfSegment(result, 'gold')).toBe(false);
+	expect(emptyWhfSegment(result, 'silver')).toBe(true);
+	expect(emptyWhfSegment(assessIofnWhf(target, { ...counts, limited: true }), 'silver')).toBe(false);
 });

@@ -31,6 +31,11 @@ export function mttrCnopRates(comply: number, notComply: number, level: MttrCnop
 	return ttrRatesAtTarget(comply, notComply, metricTarget === null ? null : (level === 'area' ? 70 : metricTarget) * 100);
 }
 
+export function achievementAtTarget(real: number | null, target: number | null): number | null {
+	if (real === null || target === null) return null;
+	return target === 0 ? 100 : real * 100 / target;
+}
+
 export function ttrRatesAtTarget(comply: number, notComply: number, targetBasisPoints: number | null) {
 	const total = comply + notComply;
 	const real = total ? comply * 100 / total : 100;
@@ -38,7 +43,7 @@ export function ttrRatesAtTarget(comply: number, notComply: number, targetBasisP
 	const additionalComply = total > 0 && targetBasisPoints !== null && targetBasisPoints < 10000
 		? Math.max(0, Math.ceil((targetBasisPoints * total - 10000 * comply) / (10000 - targetBasisPoints)))
 		: null;
-	return { real, ach: target === null ? null : target === 0 ? 100 : real * 100 / target,
+	return { real, ach: achievementAtTarget(real, target),
 		target, hasSamples: total > 0, additionalComply };
 }
 

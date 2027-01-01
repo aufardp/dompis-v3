@@ -125,6 +125,9 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 				) v(label, day_offset, hours, kind, bucket, customer_type, service_no, child)
 				CROSS JOIN LATERAL (SELECT ${reported}::timestamptz + CASE WHEN label = 'LATE'
 					THEN interval '1 month' - interval '1 hour' ELSE day_offset * interval '24 hours' END AS reported) dates`;
+			await tx`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,reported_at,
+				operational_bucket,kpi_seg,rule_version,classification_flag)
+				VALUES (${prefix + '-OPENONLY'},${outside!.id},'OPEN','open','legacy',now(),${reported},'kpi_customer','b2c','fixture','TECHNICAL')`;
 			return { area: area!.id, region: region!.id, branch: branch!.id, service: service!.id, visible: visible!.id,
 				hidden: hidden!.id, empty: empty!.id, outside: outside!.id, root: root!.id, operator: operator!.id, role: role!.id };
 		});
@@ -167,8 +170,14 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		const whfGroups = await fetchRoute(`${base}/groups/WHF?${rootFilter}&groupBy=workzone&pi=1`, operatorToken);
 		expect(whfGroups.status).toBe(200);
 		const whfRows = (await whfGroups.json() as { items: { id: string; indicators: IofnReport['indicators'] }[] }).items;
-		expect(whfRows.find(({ id }) => id === ids.visible)?.indicators[0]).toEqual(scoped.indicators[0]);
-		expect(whfRows.find(({ id }) => id === ids.empty)?.indicators[0]).toMatchObject({ pi: 1, real: null, status: 'waiting_data' });
+		const visibleAssurance = await readSummary(`&group=WHF&whfView=assurance&level=workzone&unitId=${ids.visible}`);
+		expect(whfRows.find(({ id }) => id === ids.visible)?.indicators[0]).toEqual(visibleAssurance.indicators[0]);
+		expect(whfRows.find(({ id }) => id === ids.empty)?.indicators[0]).toMatchObject({
+			pi: 1, real: 100, status: 'achieved', repeat: { eligibleTickets: 0 }
+		});
+		expect(whfRows.find(({ id }) => id === ids.outside)?.indicators[0]).toMatchObject({
+			pi: 1, real: null, status: 'waiting_data', repeat: { eligibleTickets: 1, closedTickets: 0 }
+		});
 		expect(JSON.stringify(whfRows)).not.toContain(`${prefix}-SERVICE`);
 		const ttrUrl = `${base}/groups/WHF?${rootFilter}&groupBy=workzone&whfView=ttr`;
 		const ttrGroups = await fetchRoute(ttrUrl, operatorToken);

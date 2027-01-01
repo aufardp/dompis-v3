@@ -24,7 +24,7 @@ const monthLimit = 250_000;
 const historyLimit = 500_000;
 const perServiceLimit = 256;
 const period = sql`interval '720 hours'`;
-const emptyRepeat = { gaulServices: 0, lapulServices: 0, closedTickets: 0, missingServiceNo: 0, missingClosure: 0 };
+const emptyRepeat = { eligibleTickets: 0, gaulServices: 0, lapulServices: 0, closedTickets: 0, missingServiceNo: 0, missingClosure: 0 };
 
 export const limitedWhfCounts: WhfCounts = { limited: true, repeatLimited: true, repeat: emptyRepeat, segments: [] };
 
@@ -120,7 +120,8 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters)
 				WHERE c.starts[position] >= ${from}::timestamptz AND c.starts[position] > c.starts[anchor]
 			) e
 		), repeats AS (
-			SELECT m.unit_id AS "unitId", count(DISTINCT m.service_no) FILTER (WHERE e.gaul)::int AS "gaulServices",
+			SELECT m.unit_id AS "unitId", count(*)::int AS "eligibleTickets",
+				count(DISTINCT m.service_no) FILTER (WHERE e.gaul)::int AS "gaulServices",
 				count(DISTINCT m.service_no) FILTER (WHERE e.lapul)::int AS "lapulServices",
 				count(*) FILTER (WHERE m.closed_at IS NOT NULL)::int AS "closedTickets",
 				count(*) FILTER (WHERE m.service_no IS NULL AND m.closed_at IS NOT NULL)::int AS "missingServiceNo",

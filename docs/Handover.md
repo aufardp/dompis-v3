@@ -8301,3 +8301,19 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - TTR Comply menjadi tampilan awal tab WHF dan memuat PI 3–5 dalam satu matriks. Assurance Guarantee dan Service Availability memiliki tampilan sendiri. Bulan, wilayah, dan tingkat rincian dipertahankan saat berpindah tampilan. Tautan lama dengan `pi=1`, `pi=2`, dan `pi=3`–`pi=5` membuka tampilan yang sesuai.
 - API ringkasan dan kelompok wilayah menerima parameter opsional `whfView`. Tampilan TTR hanya membaca PI 3–5 dan melewati histori GAUL. Tampilan Assurance hanya menghitung PI 1. Panggilan lama dengan `pi` atau tanpa parameter tampilan tetap didukung. Tidak ada migrasi.
 - `bun run typecheck`, `bun run build`, `git diff --check`, dan integrasi IOFN PostgreSQL disposable lulus. Chrome headless dengan respons API sintetis memeriksa tabel gabungan, Assurance terpisah, navigasi Workzone, tautan lama, pemilih indikator di ponsel, unduhan PNG, dan rincian WHM. Peringatan CSS `.caption-rule` berasal dari halaman awal.
+
+## 2027-01-02 — Persentase Ach pada WHF
+
+- Assurance Guarantee dan TTR Comply menampilkan Ach dari Real dibagi target efektif dikali 100. Target rentang memakai batas bawah. Tampilan dibatasi 100% seperti WHM. Label status dan jumlah tiket menunggu tetap tampil di bawah Ach. Service Availability dan indikator yang belum mempunyai Real menampilkan Ach —.
+- Sepuluh unit test kontrak, typecheck web, build web, dan `git diff --check` lulus. Chrome headless dengan data sintetis memeriksa nilai 94,44% dengan sel merah, nilai yang dibatasi 100%, hasil menunggu, Service Availability, tampilan mobile, PNG, dan regresi WHM. Perubahan tidak memerlukan migrasi atau konfigurasi baru.
+- Menyamakan Service Availability dengan tabel WHF lainnya. Label Belum tersedia kini berada di bawah nilai Ach dalam sel yang sama.
+
+## 2027-01-02 — Capaian WHF saat cakupan kosong
+
+- Assurance Guarantee dan TTR Comply menampilkan Real 100%, Ach 100%, dan Tercapai ketika kueri berhasil dan cakupan yang dinilai benar-benar tidak memiliki tiket. Hitungan `eligibleTickets` di Assurance membedakan wilayah kosong dari wilayah yang masih memiliki tiket tanpa bukti penutupan. TTR yang menunggu penilaian, indikator Service Availability yang belum tersedia, dan hasil perhitungan yang dibatasi tetap menampilkan —.
+- Sebelas unit test kontrak, integrasi IOFN pada PostgreSQL disposable, typecheck, build, dan `git diff --check` lulus. Chrome headless dengan data sintetis memeriksa hasil kosong dan tertunda pada Assurance dan TTR, tampilan mobile, hasil PNG, serta regresi WHM. Pembaruan mencakup API dan web dengan skema database yang sama.
+
+## 2027-01-02 — Tabel TTR Comply saat cakupan kosong
+
+- Saat tidak ada tiket TTR, tabel tetap menampilkan tiap wilayah dalam cakupan dengan kolom PI 3–5. Comply dan Not Comply bernilai nol, sementara Real dan Ach bernilai 100% dengan status Tercapai. Kolom Customer Type ditampilkan jika tipe tersebut memiliki tiket dalam cakupan.
+- Typecheck web, build web, dan `git diff --check` lulus. Verifikasi Chrome headless dengan data sintetis mencakup tabel Branch dan Workzone kosong, tabel dengan tiket, dan navigasi wilayah. Perubahan terbatas pada frontend dan dokumentasi.

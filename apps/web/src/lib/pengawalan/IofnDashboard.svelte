@@ -3,10 +3,10 @@
 	import { goto } from '$app/navigation';
 	import { iofnCatalog, iofnGroups, iofnLevelLabels, iofnLevels, iofnWhfViews, jakartaDate, mttrCnopMonthBounds, mttrCnopMetrics,
 		mttrCnopReportMetrics, ttrRatesAtTarget, type IofnGroup, type IofnLocation, type IofnReport, type IofnUnit,
-		type IofnWhfView, type MttrCnopDetailResult, type MttrCnopMetric, type WhfSegment } from '@dompis/contracts';
+		type IofnWhfView, type MttrCnopDetailResult, type MttrCnopMetric } from '@dompis/contracts';
 	import TableCapture from '#lib/components/TableCapture.svelte';
 	import { pengawalanRequest } from './client.js';
-	import { iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp, type IofnGroupRows,
+	import { iofnAchPercent, iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp, type IofnGroupRows,
 		type IofnGroupUnit, type IofnTicketSnapshot } from './iofn-client';
 	import IofnDetails from './IofnDetails.svelte';
 	import IofnWhfDetail from './IofnWhfDetail.svelte';
@@ -57,7 +57,7 @@
 	let whmTable = $state<HTMLTableElement>();
 	let whmMobileMetric = $state<MttrCnopMetric>();
 	let whfTable = $state<HTMLTableElement>();
-	let whfMobileMetric = $state<'assurance' | WhfSegment>();
+	let whfMobileMetric = $state<string>();
 	let refreshed = $state(0);
 	let pending: AbortController | undefined;
 	const shown = $derived(iofnCatalog.filter(({ group, pi }) => (!tab || group === tab) && (!filterPi || pi === filterPi)));
@@ -257,7 +257,17 @@
 				</div>
 			{/if}
 			{#if whfView === 'availability'}
-				<p class="pg-muted">Service Availability · Belum tersedia</p>
+				{@const measure = report.indicators.find(({ pi }) => pi === 2)}
+				<div class="pg-panel pg-scroll">
+					<table class="iofn-table" aria-label="Service Availability WHF">
+						<thead><tr><th scope="col">Indikator</th><th scope="col" class="iofn-number">Target</th>
+							<th scope="col" class="iofn-number">Real</th><th scope="col" class="iofn-number">Ach (%)</th></tr></thead>
+						<tbody><tr><th scope="row">Service Availability</th><td class="iofn-number">{iofnTargetLabel(report.targets[1])}</td>
+							<td class="iofn-number">{iofnPercent(measure?.real ?? null)}</td>
+							<td class="iofn-number availability-ach"><span>{iofnAchPercent(measure?.real ?? null, report.targets[1])}</span>
+								<small class="iofn-status" data-state={measure?.status ?? 'unavailable'}>{iofnStatusLabels[measure?.status ?? 'unavailable']}</small></td></tr></tbody>
+					</table>
+				</div>
 			{:else if breakdownLevel && (showBreakdownFirst || useKpiMatrix)}
 				{@render wilayah(breakdownLevel)}
 			{:else if useKpiMatrix && report.location}
@@ -380,6 +390,7 @@
 	.metric-limit { display: block; font-weight: normal; }
 	.detail-button { min-height: 32px; padding: 4px 10px; }
 	.kpi-panel { min-width: 0; padding-inline: clamp(8px, 1vw, 12px); }
+	.availability-ach .iofn-status { display: block; margin-top: 2px; }
 	.region-table td { min-width: 122px; }
 	.region-table :is(td, th) { vertical-align: top; }
 	.region-table :is(span, small) { display: block; }

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mttrCnopMetrics, mttrCnopMonthBounds, mttrCnopRates, ttrRatesAtTarget } from './mttr-cnop';
+import { achievementAtTarget, mttrCnopMetrics, mttrCnopMonthBounds, mttrCnopRates, ttrRatesAtTarget } from './mttr-cnop';
 
 test('CNOP uses its own durations and published targets', () => {
 	expect(Object.values(mttrCnopMetrics).map((metric) => metric.hours)).toEqual([24, 12, 8, 6, 4, 2]);
@@ -36,4 +36,12 @@ test('the shared TTR table uses a configurable target in basis points, including
 	expect(ttrRatesAtTarget(0, 1, 0)).toMatchObject({ real: 0, ach: 100, additionalComply: 0 });
 	expect(ttrRatesAtTarget(9, 1, 10000)).toMatchObject({ real: 90, ach: 90, additionalComply: null });
 	expect(ttrRatesAtTarget(0, 0, 10000)).toMatchObject({ real: 100, ach: 100, additionalComply: null });
+});
+
+test('achievement distinguishes pending results, zero percent, and above-target values', () => {
+	expect(achievementAtTarget(null, 90)).toBeNull();
+	expect(achievementAtTarget(0, 90)).toBe(0);
+	expect(achievementAtTarget(100, 90)).toBeCloseTo(111.1111, 4);
+	expect(achievementAtTarget(100, null)).toBeNull();
+	expect(achievementAtTarget(null, 0)).toBeNull();
 });

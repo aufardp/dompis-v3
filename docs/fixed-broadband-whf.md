@@ -118,7 +118,7 @@ Mengukur penyelesaian seluruh tiket gangguan teknis pelanggan bertipe **Platinum
 - Laporan kedua dalam 30 hari yang memakai **incident yang sama** atau muncul saat **tiket awal masih Open** adalah **LAPUL (laporan berulang)**. LAPUL dicatat terpisah dari pembilang GAUL pada Assurance Guarantee. Untuk membuktikan LAPUL pada incident yang sama, gunakan kejadian laporan pelanggan. Versi data hasil sinkronisasi ulang dari incident tersebut dideduplikasi.
 - Jika **tiket awal sudah ditutup** lalu gangguan baru untuk **Service No yang sama** menghasilkan **incident berbeda** dalam 30 hari, hitung **GAUL sejak Reported Date incident baru**. Incident baru boleh masih Open. Jika tiket A dilaporkan 25 Januari dan sudah ditutup sebelum tiket B dilaporkan 2 Februari, GAUL terhitung mulai 2 Februari dan masuk **laporan Februari**.
 - Jika terjadi GAMAS, gunakan tiket anak per pelanggan terdampak. Tiket induk GAMAS berada di luar pembilang dan penyebut.
-- Tampilkan jumlah Service No dengan GAUL segera. Jika jumlah tiket closed masih nol atau lebih kecil daripada jumlah Service No dengan GAUL, tampilkan **Real —** dengan status **Menunggu data**. Setelah jumlah tiket closed positif dan minimal sama dengan jumlah Service No dengan GAUL, tampilkan Real sesuai rumus. Jika jumlahnya sama dan positif, Real adalah **0%**.
+- Tampilkan jumlah Service No dengan GAUL segera. Bila cakupan benar-benar tanpa tiket, tampilkan **Real 100%, Ach 100%, dan Tercapai**. Bila ada tiket, tampilkan **Real —** dengan status **Menunggu data** jika jumlah tiket closed masih nol atau lebih kecil daripada jumlah Service No dengan GAUL. Setelah jumlah tiket closed positif dan minimal sama dengan jumlah Service No dengan GAUL, tampilkan Real sesuai rumus. Jika jumlahnya sama dan positif, Real adalah **0%**.
 
 Pada implementasi IOFN, penutupan tiket impor memakai `closed_at` yang sah. Tiket sinkronisasi NOSSA memakai `Status_Date` sebagai waktu efektif observasi berstatus eksplisit `CLOSED` jika tanggalnya sah. Kolom `closed_at` dan aturan sinkronisasi tidak diubah. Tiket tanpa bukti waktu penutupan dicatat sebagai masalah kualitas data pada PI 1. LAPUL yang dapat dikenali dari dua incident berbeda ditampilkan tersendiri. Bukti laporan pelanggan berulang yang menggunakan nomor incident sama memerlukan histori laporan di sumber.
 
@@ -137,7 +137,7 @@ Nilai berikut disampaikan oleh pemilik aplikasi setelah membaca metodologi sumbe
 
 Durasi dihitung dari **Reported Date** sampai **Resolved Date**. Tentukan bulan laporan dari Reported Date dalam WIB. Tiket yang dilaporkan 31 Januari dan selesai 1 Februari masuk laporan Januari. Penyelesaian lintas bulan memakai ambang jam yang sama. Untuk tiket yang selesai, tepat pada ambang Stage 1 dianggap **Comply**. Lewat ambang Stage 1 dianggap **Not Comply**, termasuk ketika akhirnya selesai dalam 48 jam. Selama tiket masih Open, tampilkan **Menunggu Dinilai**, termasuk jika batas Stage 1 sudah lewat. Setelah tiket selesai dan memiliki Resolved Date yang sah, tentukan hasil untuk bulan Reported Date-nya.
 
-Tampilkan hasil PI 3 secara terpisah per Customer Type. Sajikan satu bagian atau tabel hanya untuk tipe yang memiliki tiket eligible pada periode serta cakupan pengguna. Silver baru tampil jika ada tiket dengan tipe yang valid dan masuk cakupan.
+Tampilkan hasil PI 3 secara terpisah per Customer Type. Sajikan kolom per tipe yang memiliki tiket eligible pada periode serta cakupan pengguna. Silver tampil jika ada tiket dengan tipe yang valid dan masuk cakupan. Jika seluruh cakupan TTR Comply kosong, tabel wilayah tetap menampilkan PI 3–5 dengan Comply dan Not Comply nol, Real 100%, serta Ach 100%.
 
 ```text
 Durasi TTR = Resolved Date − Reported Date
@@ -149,7 +149,7 @@ Real Stage 1 (%) = 100 × Comply ÷ (Comply + Not Comply)
 
 Real Stage 1 memakai tiket yang sudah memperoleh hasil Comply atau Not Comply. Tampilkan jumlah tiket Menunggu Dinilai secara terpisah. Contoh, 8 Comply, 2 Not Comply, dan 5 Menunggu Dinilai menghasilkan Real 80%. Jika semua tiket masih menunggu, tampilkan **Real —** dan status **Menunggu Dinilai**. Begitu ada tiket yang dapat dinilai, tampilkan persentase dari tiket yang sudah memiliki hasil. Rumus awal dari metodologi sumber memakai total tiket teknis dalam kohort.
 
-Gunakan target efektif IOFN yang sudah tersedia. Stage 2 dicatat sebagai referensi aturan 48 jam. Pembobotan Two Stage Achievement dan penerapan target Capital/Non-Capital ditunda untuk tahap awal. Pemilik menyebut Capital untuk pencapaian Stage 1 dan Non-Capital untuk pencapaian Stage 2 ketika Stage 1 terlewati. Definisi itu dicatat untuk evaluasi lanjutan.
+Gunakan target efektif IOFN yang sudah tersedia. Kolom **Ach (%)** pada tabel WHF menampilkan `Real (%) ÷ Target (%) × 100` dengan batas tampilan 100%, seperti WHM. Untuk target rentang, gunakan batas bawah. Jika kueri berhasil dan cakupan atau tipe pelanggan benar-benar tanpa tiket, tampilkan **Real 100%, Ach 100%, dan Tercapai**. Jika Real atau target belum tersedia, Ach tampil **—**. Stage 2 dicatat sebagai referensi aturan 48 jam. Pembobotan Two Stage Achievement dan penerapan target Capital/Non-Capital ditunda untuk tahap awal. Pemilik menyebut Capital untuk pencapaian Stage 1 dan Non-Capital untuk pencapaian Stage 2 ketika Stage 1 terlewati. Definisi itu dicatat untuk evaluasi lanjutan.
 
 DOMPIS sudah memproyeksikan `service_no`, `reported_at`, dan `resolved_at`. Ambang Stage 1 untuk Reguler 24 jam, Gold 12 jam, Platinum 6 jam, dan Diamond 3 jam cocok dengan nilai compliance B2C yang ada. Konfigurasi WHF juga mencatat VVIP 3 jam, Silver 24 jam jika tersedia, dan referensi Stage 2 48 jam. [Proyeksi NOSSA](../packages/contracts/src/nossa-ticket-projection.ts#L58) · [Ambang compliance B2C](../packages/contracts/src/ticket-b2c-ttr-compliance.ts#L26)
 
@@ -181,20 +181,21 @@ Parameter `$1` dan `$2` adalah awal periode inklusif dan akhir periode eksklusif
 Contoh berikut mengagregasi kejadian yang sudah dinilai terhadap jendela 30 hari. Relasi konseptual `whf_repeat_events` mewakili hasil klasifikasi tiap kejadian dengan jenis `LAPUL` atau `GAUL`, `observed_at` sebagai waktu kejadian, dan `geo_key` mengikuti wilayah tiket yang dilaporkan kembali. Untuk GAUL, `observed_at` memakai Reported Date incident kedua dan menentukan bulan laporan. Gunakan jendela dari tiket awal dan pastikan tiket awal sudah ditutup saat itu. Riwayat dapat melintasi bulan dan wilayah selama kedua incident berada dalam scope akun. Pembentukan jendela mengikuti urutan laporan yang tersedia bagi akun. Tiket pada batas tepat 30 × 24 jam memulai jendela baru. Field GAUL mentah pada `display_details` tersedia untuk rincian tiket menurut kontrak DOMPIS. Label GAUL pada KPI mengikuti definisi WHF di atas. [Kontrak pemetaan GAUL](Field-Mapping.md)
 
 ```sql
-WITH closed_cohort AS (
-    SELECT geo_key, incident, NULLIF(BTRIM(customer_key), '') AS customer_key
+WITH cohort AS (
+    SELECT geo_key, NULLIF(BTRIM(customer_key), '') AS customer_key,
+           closed_eligible AND closed_at <= $3::timestamptz AS is_closed
     FROM whf_ticket_facts
     WHERE is_technical
-      AND closed_eligible
-      AND closed_at <= $3::timestamptz
       AND cohort_at >= $1::timestamptz
       AND cohort_at <  $2::timestamptz
+      AND cohort_at <= $3::timestamptz
 ),
-closed_totals AS (
+cohort_totals AS (
     SELECT geo_key,
-           COUNT(*) AS closed_tickets,
-           COUNT(*) FILTER (WHERE customer_key IS NULL) AS missing_customer_key
-    FROM closed_cohort
+           COUNT(*) AS eligible_tickets,
+           COUNT(*) FILTER (WHERE is_closed) AS closed_tickets,
+           COUNT(*) FILTER (WHERE is_closed AND customer_key IS NULL) AS missing_customer_key
+    FROM cohort
     GROUP BY geo_key
 ),
 repeated_customers AS (
@@ -208,10 +209,11 @@ repeated_customers AS (
     GROUP BY geo_key
 ), totals AS (
     SELECT geo_key,
+           COALESCE(t.eligible_tickets, 0) AS eligible_tickets,
            COALESCE(t.closed_tickets, 0) AS closed_tickets,
            COALESCE(t.missing_customer_key, 0) AS missing_customer_key,
            COALESCE(r.repeat_customers, 0) AS repeat_customers
-    FROM closed_totals t
+    FROM cohort_totals t
     FULL JOIN repeated_customers r USING (geo_key)
 ), rates AS (
     SELECT totals.*,
@@ -220,12 +222,14 @@ repeated_customers AS (
            END AS repeat_fault_rate_pct
     FROM totals
 )
-SELECT rates.*, 100 - repeat_fault_rate_pct AS non_repeat_fault_pct,
-       repeat_fault_rate_pct IS NULL AS awaiting_data
+SELECT rates.*,
+       CASE WHEN eligible_tickets = 0 AND repeat_customers = 0 THEN 100
+            ELSE 100 - repeat_fault_rate_pct END AS non_repeat_fault_pct,
+       (eligible_tickets > 0 OR repeat_customers > 0) AND repeat_fault_rate_pct IS NULL AS awaiting_data
 FROM rates;
 ```
 
-Pada tahap normalisasi, keluarkan tiket induk GAMAS dan sertakan tiket anak per Service No. `missing_customer_key` wajib ditinjau sebelum publikasi karena pembilang berulang hanya dapat dibentuk dari identitas pelanggan yang dapat dikenali. Jika data tanpa identitas banyak, angka contoh dapat melebihkan capaian. Gunakan `awaiting_data` untuk menampilkan **Menunggu data** tanpa menyembunyikan jumlah GAUL. Wilayah dalam cakupan laporan tanpa baris pada kedua kelompok memiliki jumlah GAUL dan closed nol serta status yang sama.
+Pada tahap normalisasi, keluarkan tiket induk GAMAS dan sertakan tiket anak per Service No. `missing_customer_key` wajib ditinjau sebelum publikasi karena pembilang berulang hanya dapat dibentuk dari identitas pelanggan yang dapat dikenali. Jika data tanpa identitas banyak, angka contoh dapat melebihkan capaian. Gunakan `awaiting_data` untuk menampilkan **Menunggu data** tanpa menyembunyikan jumlah GAUL. Jika perhitungan berhasil dan wilayah dalam cakupan tidak memiliki baris pada kedua kelompok, tampilkan Real 100% dan Ach 100%.
 
 #### Two Stage Achievement
 
