@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mttrCnopMetrics, mttrCnopMonthBounds, mttrCnopRates } from './mttr-cnop';
+import { mttrCnopMetrics, mttrCnopMonthBounds, mttrCnopRates, ttrRatesAtTarget } from './mttr-cnop';
 
 test('CNOP uses its own durations and published targets', () => {
 	expect(Object.values(mttrCnopMetrics).map((metric) => metric.hours)).toEqual([24, 12, 8, 6, 4, 2]);
@@ -29,4 +29,11 @@ test('forecasts the minimum number of new compliant tickets at the applied targe
 	expect(mttrCnopRates(8, 1, 'area', 'minor').additionalComply).toBe(0);
 	expect(mttrCnopRates(1, 1, 'area', 'low').additionalComply).toBe(2);
 	expect(mttrCnopRates(89_999, 10_001, 'branch', 'low').additionalComply).toBe(10);
+});
+
+test('the shared TTR table uses a configurable target in basis points, including zero and 100 percent', () => {
+	expect(ttrRatesAtTarget(88, 12, 9171)).toMatchObject({ real: 88, target: 91.71, additionalComply: 45 });
+	expect(ttrRatesAtTarget(0, 1, 0)).toMatchObject({ real: 0, ach: 100, additionalComply: 0 });
+	expect(ttrRatesAtTarget(9, 1, 10000)).toMatchObject({ real: 90, ach: 90, additionalComply: null });
+	expect(ttrRatesAtTarget(0, 0, 10000)).toMatchObject({ real: 100, ach: 100, additionalComply: null });
 });

@@ -2,10 +2,14 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { iofnCatalog, iofnGroups, iofnLevelLabels, iofnLevels, jakartaDate, mttrCnopMonthBounds, mttrCnopMetrics,
-		type IofnGroup, type IofnLocation, type IofnReport, type IofnUnit } from '@dompis/contracts';
+		mttrCnopReportMetrics, ttrRatesAtTarget, type IofnGroup, type IofnLocation, type IofnReport, type IofnUnit,
+		type MttrCnopDetailResult, type MttrCnopMetric } from '@dompis/contracts';
+	import TableCapture from '#lib/components/TableCapture.svelte';
 	import { pengawalanRequest } from './client.js';
-	import { iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp, type IofnGroupRows } from './iofn-client';
+	import { iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp, type IofnGroupRows,
+		type IofnGroupUnit, type IofnTicketSnapshot } from './iofn-client';
 	import IofnDetails from './IofnDetails.svelte';
+	import TtrKpiTable from './TtrKpiTable.svelte';
 
 	const groups = Object.keys(iofnGroups) as IofnGroup[];
 	const currentMonth = jakartaDate().slice(0, 7);
@@ -25,18 +29,26 @@
 		return selectedBreakdown ?? (tab ? breakdownLevels[0] : undefined);
 	});
 	const showBreakdownFirst = $derived(!level || selectedBreakdown !== undefined);
+	const whmCatalog = new Map<MttrCnopMetric, typeof iofnCatalog[number]>();
+	for (const indicator of iofnCatalog) if (indicator.metric) whmCatalog.set(indicator.metric, indicator);
+	const whmColumns = $derived(mttrCnopReportMetrics.filter((metric) => !filterPi ||
+		whmCatalog.get(metric)?.pi === filterPi));
+	const useWhmKpi = $derived(tab === 'WHM' && whmColumns.length > 0);
 	let draftMonth = $state(currentMonth);
 	$effect(() => { draftMonth = month; });
 
 	let report = $state<IofnReport | null>(null);
-	let groupRows = $state<IofnGroupRows['items']>([]);
+	type BreakdownUnit = IofnGroupUnit & { snapshot?: IofnTicketSnapshot };
+	let groupRows = $state<BreakdownUnit[]>([]);
 	let next = $state<string | null>(null);
 	let summaryFilter = $state('all');
 	let loading = $state(true);
 	let unitsLoading = $state(false);
 	let error = $state('');
 	let groupError = $state('');
-	let detailPi = $state<number | null>(null);
+	let detail = $state<{ report: IofnReport; pi: number; result?: MttrCnopDetailResult } | null>(null);
+	let whmTable = $state<HTMLTableElement>();
+	let whmMobileMetric = $state<MttrCnopMetric>();
 	let refreshed = $state(0);
 	let pending: AbortController | undefined;
 	const shown = $derived(iofnCatalog.filter(({ group, pi }) => (!tab || group === tab) && (!filterPi || pi === filterPi)));
@@ -70,6 +82,26 @@
 
 	function errorMessage(cause: unknown) { return cause instanceof Error ? cause.message : 'Data IOFN belum dapat dimuat.'; }
 
+	function whmRows(units: readonly BreakdownUnit[], drill: boolean) {
+		return units.map((unit) => ({ unitId: unit.id, name: unit.name,
+			...(drill ? { href: locationHref(unit, true) } : {}), ...(unit.scopeLabel ? { scopeLabel: unit.scopeLabel } : {}),
+			metrics: Object.fromEntries(whmColumns.map((metric) => {
+				const result = unit.indicators.find((indicator) => indicator.pi === whmCatalog.get(metric)?.pi);
+				return [metric, { comply: result?.comply ?? 0, not_comply: result?.notComply ?? 0 }];
+			})) }));
+	}
+
+	function whmRates(comply: number, notComply: number, metric: MttrCnopMetric) {
+		const indicator = whmCatalog.get(metric);
+		return ttrRatesAtTarget(comply, notComply, report?.targets.find(({ pi }) => pi === indicator?.pi)?.lower ?? null);
+	}
+
+	function openWhmCount(unit: BreakdownUnit | undefined, metric: MttrCnopMetric, result: MttrCnopDetailResult) {
+		const indicator = whmCatalog.get(metric);
+		if (!unit || !report || !indicator) return;
+		detail = { pi: indicator.pi, result, report: { ...report, ...unit.snapshot, location: unit, indicators: unit.indicators } };
+	}
+
 	async function loadBreakdown(config: IofnReport, group: IofnGroup, groupBy: typeof iofnLevels[number],
 		pi: number | undefined, signal: AbortSignal, after?: string) {
 		unitsLoading = true;
@@ -84,7 +116,9 @@
 			if (config.targetRevision !== result.targetRevision) {
 				throw new Error('Target IOFN telah berubah. Muat ulang laporan untuk melanjutkan.');
 			}
-			groupRows = after ? [...groupRows, ...result.items] : result.items;
+			const snapshot = result.snapshot;
+			const units = snapshot ? result.items.map((unit) => ({ ...unit, snapshot })) : result.items;
+			groupRows = after ? [...groupRows, ...units] : units;
 			next = result.nextCursor;
 		} catch (cause) { if (!signal.aborted) groupError = errorMessage(cause); }
 		finally { if (!signal.aborted) unitsLoading = false; }
@@ -126,7 +160,7 @@
 		groupError = '';
 		unitsLoading = false;
 		next = null;
-		detailPi = null;
+		detail = null;
 		if (data && groupBy) void loadBreakdown(data, group, groupBy, pi, abort.signal);
 		return () => abort.abort();
 	});
@@ -190,19 +224,23 @@
 		<p role="status">Memuat hasil IOFN…</p>
 	{:else if report}
 		<section class="pg-stack" aria-label="Hasil wilayah">
-			<div class="pg-head">
-				<div>
-					<h2>{report.location?.name ?? 'Seluruh wilayah dalam akses Anda'}</h2>
-					{#if report.location}<p class="pg-muted">{iofnLevelLabels[report.location.level]}</p>{/if}
-				</div>
-				{#if report.location}
+			{#if report.location}
+				<div class="pg-head">
+					<div>
+						<h2>{report.location.name}</h2>
+						<p class="pg-muted">{iofnLevelLabels[report.location.level]}</p>
+					</div>
 					<div class="scope-links">
 						<a class="pg-button" href={locationHref(parentLocation, true)} data-sveltekit-noscroll>Naik satu tingkat</a>
 						{#if parentLocation}<a class="pg-button" href={locationHref(null)} data-sveltekit-noscroll>Semua wilayah</a>{/if}
 					</div>
-				{/if}
-			</div>
-			{#if breakdownLevel && showBreakdownFirst}{@render wilayah(breakdownLevel)}{/if}
+				</div>
+			{/if}
+			{#if breakdownLevel && (showBreakdownFirst || useWhmKpi)}{@render wilayah(breakdownLevel)}{/if}
+			{#if useWhmKpi && !breakdownLevel && report.location}
+				{@render whmKpi([{ ...report.location, indicators: report.indicators }], false)}
+			{/if}
+			{#if !useWhmKpi}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
 			<div class="pg-panel pg-scroll" tabindex="0" role="region" aria-label="Tabel hasil indikator IOFN">
 				<table class="iofn-table">
@@ -220,7 +258,7 @@
 										<td class="iofn-number">{iofnPercent(measure?.real ?? null)}</td>
 										<td class="iofn-number">{iofnTargetLabel(report.targets[indicator.pi - 1])}</td>
 										<td><span class="iofn-status" data-state={measure?.status ?? 'unavailable'}>{iofnStatusLabels[measure?.status ?? 'unavailable']}</span></td>
-										<td>{#if indicator.metric && measure}<button class="pg-button detail-button" aria-label={`Rincian ${indicator.label}`} onclick={() => detailPi = indicator.pi}>Lihat</button>{:else}—{/if}</td>
+										<td>{#if indicator.metric && measure}<button class="pg-button detail-button" aria-label={`Rincian ${indicator.label}`} onclick={() => { if (report) detail = { report, pi: indicator.pi }; }}>Lihat</button>{:else}—{/if}</td>
 									</tr>
 								{/each}
 							</tbody>
@@ -231,24 +269,39 @@
 					{/if}
 				</table>
 			</div>
+			{:else if !filterPi}
+				<p class="pg-muted">Transport Service Availability Access* · Belum tersedia</p>
+			{/if}
 		</section>
 
-		{#if breakdownLevel && !showBreakdownFirst}{@render wilayah(breakdownLevel)}{/if}
+		{#if breakdownLevel && !showBreakdownFirst && !useWhmKpi}{@render wilayah(breakdownLevel)}{/if}
 
-		{#if detailPi !== null}
-			{#key detailPi}
-				<IofnDetails {report} pi={detailPi} close={() => { detailPi = null; }}
-					reload={() => { detailPi = null; refreshed++; }} />
+		{#if detail}
+			{#key detail}
+				<IofnDetails report={detail.report} pi={detail.pi} initialResult={detail.result} close={() => { detail = null; }}
+					reload={() => { detail = null; refreshed++; }} />
 			{/key}
 		{/if}
 	{/if}
 </section>
 
+{#snippet whmKpi(units: readonly BreakdownUnit[], grouped: boolean)}
+	<div class="pg-panel pg-stack whm-kpi-panel">
+		<div class="pg-head">
+			<h2>{grouped && breakdownLevel ? `Rincian per ${iofnLevelLabels[breakdownLevel]}` : 'KPI TTR'}</h2>
+			<TableCapture table={whmTable} filename={`iofn-whm-${month}-${breakdownLevel ?? level ?? 'wilayah'}`} />
+		</div>
+		<TtrKpiTable columns={whmColumns} rows={whmRows(units, grouped)} bind:table={whmTable} bind:mobileMetric={whmMobileMetric}
+			ratesFor={whmRates} onCount={(unitId, metric, result) => openWhmCount(units.find(({ id }) => id === unitId), metric, result)} />
+	</div>
+{/snippet}
+
 {#snippet wilayah(groupBy: typeof iofnLevels[number])}
 	<section class="pg-stack iofn-separation" aria-label="Rincian per wilayah">
-		<h2>Rincian per {iofnLevelLabels[groupBy]}</h2>
+		{#if !useWhmKpi || !groupRows.length}<h2>Rincian per {iofnLevelLabels[groupBy]}</h2>{/if}
 		{#if groupError}<p role="alert" class="pg-error">{groupError}</p>{/if}
 		{#if unitsLoading && !groupRows.length}<p role="status">Memuat wilayah…</p>
+		{:else if useWhmKpi && groupRows.length}{@render whmKpi(groupRows, true)}
 		{:else if groupRows.length}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
 			<div class="pg-panel pg-scroll" tabindex="0" role="region" aria-label="Tabel indikator per wilayah">
@@ -288,6 +341,7 @@
 	.scope-links { display: flex; flex-wrap: wrap; gap: 8px; }
 	.metric-limit { display: block; font-weight: normal; }
 	.detail-button { min-height: 32px; padding: 4px 10px; }
+	.whm-kpi-panel { min-width: 0; padding-inline: clamp(8px, 1vw, 12px); }
 	.region-table td { min-width: 122px; }
 	.region-table :is(td, th) { vertical-align: top; }
 	.region-table :is(span, small) { display: block; }

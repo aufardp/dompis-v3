@@ -123,7 +123,8 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 			expect(items.some(({ id }) => id === ids.hidden)).toBe(false);
 		}
 
-		type UnitPage = { items: { id: string; level: string; scopeLabel?: string; indicators: IofnReport['indicators'] }[]; nextCursor: string | null };
+		type UnitPage = { items: { id: string; level: string; scopeLabel?: string; indicators: IofnReport['indicators'] }[]; nextCursor: string | null;
+			targetRevision: number; snapshot?: Pick<IofnReport, 'asOf' | 'ruleRevision' | 'ticketRevision'> };
 		const byLevel = `${base}/groups/WHM?${rootFilter}&pi=12`;
 		for (const [level, expected] of [['region', ids.region], ['branch', ids.branch], ['service_area', ids.service], ['workzone', ids.visible]]) {
 			const direct = await fetchRoute(`${byLevel}&groupBy=${level}`, operatorToken);
@@ -140,6 +141,16 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		const serviceWorkzones = `${byLevel}&groupBy=workzone&level=service_area&unitId=${ids.service}`;
 		const withinService = await (await fetchRoute(serviceWorkzones, operatorToken)).json() as UnitPage;
 		expect(withinService.items.map(({ id }) => id).sort()).toEqual([ids.empty, ids.visible].sort());
+		const snapshot = withinService.snapshot;
+		expect(snapshot).toMatchObject({ ruleRevision: scoped.ruleRevision, ticketRevision: scoped.ticketRevision });
+		if (!snapshot) throw new Error('missing_iofn_group_snapshot');
+		const cellQuery = new URLSearchParams({
+			month: reportMonth, asOf: snapshot.asOf, ruleRevision: String(snapshot.ruleRevision), ticketRevision: String(snapshot.ticketRevision),
+			targetRevision: String(withinService.targetRevision), level: 'workzone', unitId: ids.visible, result: 'not_comply'
+		});
+		const cellTickets = await fetchRoute(`${base}/metrics/12/details?${cellQuery}`, operatorToken);
+		expect(cellTickets.status).toBe(200);
+		expect(await cellTickets.json()).toMatchObject({ items: [{ incident: prefix + '-53' }], nextCursor: null });
 		expect(await (await fetchRoute(`${serviceWorkzones}&after=${ids.outside}`, operatorToken)).json()).toEqual({
 			targetRevision: 1, items: [], nextCursor: null
 		});

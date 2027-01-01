@@ -3,6 +3,7 @@
 	import { jakartaDate, mttrCnopMetrics, mttrCnopRates, mttrCnopReportMetrics, type MttrCnopLevel,
 		type MttrCnopMetric, type MttrCnopDetailResult, type MttrCnopExclusionSummary, type MttrCnopRow } from '@dompis/contracts';
 	import GeographyMultiSelect from '#lib/pengawalan/GeographyMultiSelect.svelte';
+	import TtrKpiTable from '#lib/pengawalan/TtrKpiTable.svelte';
 	import TableCapture from '#lib/components/TableCapture.svelte';
 	import { cnopRulesChangedMessage, pengawalanRequest } from '#lib/pengawalan/client.js';
 
@@ -19,8 +20,6 @@
 	const refreshInterval = 15_000;
 	const requests = new AbortController();
 	const kpiMetrics = mttrCnopReportMetrics;
-	const emptyCounts = { comply: 0, not_comply: 0, unassessable: 0 };
-	const counts = ['comply', 'not_comply'] as const;
 	const resultNames = { comply: 'Comply', not_comply: 'Not Comply', unassessable: 'Belum dapat dinilai', excluded: 'Tiket dikecualikan' };
 	const invalidResolutionLabel = 'Resolved Date belum valid';
 	const number = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
@@ -30,7 +29,7 @@
 
 	let month = $state(currentMonth);
 	let level = $state<MttrCnopLevel>('branch');
-	let mobileMetric = $state<MttrCnopMetric>('low');
+	let mobileMetric = $state<MttrCnopMetric | undefined>('low');
 	let geography = $state<Geography[]>([]);
 	let regions = $state<string[]>([]);
 	let branches = $state<string[]>([]);
@@ -197,52 +196,6 @@
 	});
 </script>
 
-{#snippet metricTable(columns: readonly MttrCnopMetric[], rows: MttrCnopRow[], reportLevel: MttrCnopLevel)}
-	<div class="summary" style:--metric-columns={columns.length * 4} role="region" aria-label="Tabel KPI TTR">
-		<table bind:this={kpiTable}>
-			<colgroup><col class="unit-column" /></colgroup>
-			{#each columns as metric (metric)}
-				<colgroup class:hidden-mobile={metric !== mobileMetric}><col span="4" class="metric-column" /></colgroup>
-			{/each}
-			<thead><tr><th rowspan="2" class="unit" scope="col">Wilayah</th>
-				{#each columns as metric}<th class="metric-heading metric-start" data-metric={metric} class:hidden-mobile={metric !== mobileMetric} colspan="4" scope="colgroup">{mttrCnopMetrics[metric].label}</th>{/each}
-			</tr><tr>
-				{#each columns as metric}
-					{#each ['Comply', 'Not Comply', 'Real', 'Ach (%)'] as label, index}
-						<th class="metric-label" data-metric={metric} class:metric-start={index === 0} class:hidden-mobile={metric !== mobileMetric} scope="col">{label}</th>
-					{/each}
-				{/each}
-			</tr></thead>
-			<tbody>
-				{#each rows as row (row.unitId)}
-					<tr><th class="unit" scope="row">{row.name}</th>
-						{#each columns as metric}
-							{@const group = row.metrics[metric] ?? emptyCounts}
-							{@const rates = mttrCnopRates(group.comply, group.not_comply, reportLevel, metric)}
-							{@const additionalComply = rates.additionalComply}
-							{@const belowTarget = additionalComply !== null && additionalComply > 0}
-							{#each counts as result}
-								<td data-metric={metric} class:metric-start={result === 'comply'} class:hidden-mobile={metric !== mobileMetric}>
-									{#if group[result]}<button class="count" onclick={() => open(row, metric, result)} aria-label={`${row.name}, ${mttrCnopMetrics[metric].label}, ${resultNames[result]}, ${group[result]} tiket`}>{number.format(group[result])}</button>
-									{:else}0{/if}
-								</td>
-							{/each}
-							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric}><span>{number.format(rates.real)}%</span></td>
-							<td class="rate" data-metric={metric} class:hidden-mobile={metric !== mobileMetric} class:below-target={belowTarget}
-								title={belowTarget ? `Perlu ${number.format(additionalComply)} tiket Comply tambahan` : undefined}>
-								<span>{rates.ach === null ? '—' : `${number.format(Math.min(rates.ach, 100))}%`}</span>
-								{#if rates.target !== null}
-									<small class="forecast">{belowTarget ? `+${number.format(additionalComply)} Comply` : 'Tercapai'}</small>
-								{/if}
-							</td>
-						{/each}
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	</div>
-{/snippet}
-
 <section class="pg-stack cnop-report" aria-labelledby="mttr-heading">
 	<div class="pg-head">
 		<div><h1 id="mttr-heading">TTR CNOP</h1><p class="pg-muted">Kepatuhan waktu pemulihan tiket TSEL berdasarkan bulan laporan (WIB).</p></div>
@@ -286,8 +239,13 @@
 				</div>
 			</div>
 			{#if report.rows.length}
-				<label class="mobile-picker">Kelas TTR <select bind:value={mobileMetric}>{#each kpiMetrics as metric}<option value={metric}>{mttrCnopMetrics[metric].label}</option>{/each}</select></label>
-				{@render metricTable(kpiMetrics, report.rows, applied.level)}
+				{@const reportLevel = applied.level}
+				<TtrKpiTable columns={kpiMetrics} rows={report.rows} bind:table={kpiTable} bind:mobileMetric
+					ratesFor={(comply, notComply, metric) => mttrCnopRates(comply, notComply, reportLevel, metric)}
+					onCount={(unitId, metric, result) => {
+						const row = report?.rows.find((item) => item.unitId === unitId);
+						if (row) void open(row, metric, result);
+					}} />
 			{:else}<p>Belum ada tiket Include dari lima kelas TTR CNOP untuk bulan dan wilayah yang dipilih.</p>{/if}
 			{#if report.showCalculationGuide === true && report.exclusions?.length}
 				<section class="excluded-summary" aria-labelledby="cnop-excluded">
@@ -449,68 +407,7 @@
 		.calculation-guide { grid-template-columns: minmax(0, 1fr); }
 		.target-section { border-inline-start: 0; border-block-start: 1px solid var(--line); }
 	}
-	.summary {
-		--unit-width: 128px;
-		min-width: 0;
-		overflow-x: auto;
-		border: 1px solid var(--line);
-		border-radius: var(--radius-surface);
-	}
-	.summary table {
-		width: 100%;
-		min-width: 1040px;
-		table-layout: fixed;
-		font-size: 12px;
-		line-height: 1.3;
-		border-collapse: separate;
-		border-spacing: 0;
-	}
-	.summary .unit-column { width: var(--unit-width); }
-	.summary .metric-column { width: calc((100% - var(--unit-width)) / var(--metric-columns)); }
-	.summary th, .summary td { overflow-wrap: anywhere; padding: 5px 4px; text-align: center; vertical-align: middle; }
-	.summary .unit {
-		text-align: left;
-		padding-inline: 8px;
-		white-space: normal;
-		overflow-wrap: anywhere;
-		position: sticky;
-		inset-inline-start: 0;
-		background: var(--surface);
-		border-inline-end: 1px solid var(--line);
-		z-index: 1;
-	}
-	.summary thead .unit { background: var(--raised); }
-	.summary [data-metric="low"] { --metric-color: #23836b; }
-	.summary [data-metric="minor"] { --metric-color: #b28128; }
-	.summary [data-metric="major"] { --metric-color: #bb6537; }
-	.summary [data-metric="critical"] { --metric-color: #b54862; }
-	.summary [data-metric="premium"] { --metric-color: #5a6aba; }
-	.summary [data-metric] {
-		--metric-tint: 8%;
-		background: color-mix(in srgb, var(--metric-color) var(--metric-tint), var(--surface));
-		border-inline-start: 1px solid var(--line);
-		font-variant-numeric: tabular-nums;
-	}
-	.summary thead [data-metric] {
-		--metric-tint: 15%;
-		text-align: center;
-		white-space: normal;
-		font-size: 11px;
-	}
-	.summary thead .metric-heading { --metric-tint: 27%; }
-	.summary thead .metric-label { overflow-wrap: normal; padding-inline: 2px; }
-	.summary .metric-start { border-inline-start: 2px solid color-mix(in srgb, var(--metric-color) 65%, var(--line)); }
-	.summary tbody tr:hover [data-metric] { --metric-tint: 15%; }
-	.summary tbody tr:hover .unit { background: var(--raised); }
-	.summary tbody tr:last-child > * { border-block-end: 0; }
-	.summary td.rate { padding-inline: 3px; font-size: 11px; }
-	.summary td.below-target { background: color-mix(in srgb, var(--danger-text) 15%, var(--surface)); color: var(--danger-text); }
-	.summary .forecast { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); }
-	.summary .below-target .forecast { color: inherit; }
-	.summary .rate span { white-space: nowrap; }
-	.summary .count { max-width: 100%; padding: 2px 0; overflow-wrap: anywhere; }
 	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
-	.mobile-picker { display: none; }
 	.excluded-summary { display: grid; gap: 8px; }
 	.excluded-summary .exceptions { max-width: 480px; }
 	.excluded-summary .count { color: var(--danger-text); white-space: nowrap; }
@@ -525,21 +422,6 @@
 	.exception-classes .count { text-align: left; max-width: 100%; }
 	dialog { margin: auto; width: min(1040px, calc(100% - 28px)); max-height: 85dvh; overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius-dialog); background: var(--surface); color: var(--text); }
 	dialog::backdrop { background: rgb(0 0 0 / .48); }
-	@container cnop-kpi (width < 1320px) {
-		.summary [data-metric] { padding-inline: 3px; }
-		.summary thead .metric-label { font-size: 10px; }
-		.summary td.rate { padding-inline: 2px; font-size: 9.5px; }
-	}
-	@container cnop-kpi (1320px <= width < 1440px) {
-		.summary td.rate { font-size: 10px; }
-	}
-	@media (max-width: 760px) {
-		.mobile-picker { display: grid; max-width: 18rem; }
-		.summary { --unit-width: min(128px, 32%); }
-		.summary table { min-width: 0; }
-		.summary .metric-column { width: calc((100% - var(--unit-width)) / 4); }
-		.hidden-mobile { display: none; }
-	}
 	@container cnop-layout (width < 760px) {
 		.filters { grid-template-columns: minmax(0, 1fr); }
 	}

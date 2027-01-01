@@ -26,6 +26,8 @@ Sidebar: Ticket Management (Overview dengan tujuh tautan halaman bucket: Custome
 
 Pengawalan memuat submenu IOFN dan Event pada sidebar desktop serta drawer mobile. IOFN tampil saat fitur aktif dan akun memiliki akses Pengawalan serta izin baca tiket. Event memuat topik terbit, termasuk Pemenangan Balnus. Tautan Pengawalan membuka IOFN saat tersedia, dengan Event sebagai halaman bawaan saat IOFN tidak tersedia.
 
+Kelompok WHM di IOFN dan TTR CNOP di Pemenangan Balnus memakai tabel KPI yang sama. Layar desktop menampilkan lima kelas TTR dengan kolom Comply, Not Comply, Real, dan Ach (%). Pemilih kelas tampil di ponsel. Klik jumlah tiket untuk membuka rincian dalam wilayah dan waktu laporan yang sama. WHM menilai capaian dengan target IOFN bulan efektif.
+
 Monitoring Durasi memakai tiga tab bucket, yaitu Customer, Proactive, dan Unspec. Matriks tiket aktif dapat dibuka dari Region ke Branch, Service Area, dan Workzone. Header menampilkan waktu snapshot WIB. Setiap rentang memakai warna tersendiri, dengan pemisah lebih tebal antar rentang dan garis tipis antara subkolom R dan G. Semua kolom angka memiliki lebar yang sama dan nama wilayah panjang dapat membungkus pada kolom Wilayah. Nilai R, G, dan total yang lebih dari nol membuka daftar tiket dengan cakupan dan batas usia yang sama. Reported Date yang tidak tersedia atau berada setelah waktu snapshot tampil di kolom Durasi tidak tersedia.
 
 ```text

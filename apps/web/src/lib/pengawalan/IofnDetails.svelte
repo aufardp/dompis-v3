@@ -6,7 +6,9 @@
 
 	type Ticket = { id: string; incident: string; branch: string; ticketType: string; reportedAt: string; resolvedAt: string | null;
 		duration: number | null; exclusionReasons: string[] | null };
-	let { report, pi, close, reload }: { report: IofnReport; pi: number; close: () => void; reload: () => void } = $props();
+	let { report, pi, initialResult, close, reload }: {
+		report: IofnReport; pi: number; initialResult?: MttrCnopDetailResult | undefined; close: () => void; reload: () => void;
+	} = $props();
 	const indicator = $derived(iofnCatalog.find((item) => item.pi === pi));
 	const measure = $derived(report.indicators.find((item) => item.pi === pi));
 	const tabs = $derived([
@@ -55,7 +57,7 @@
 
 	onMount(() => {
 		dialog.showModal();
-		void load(tabs.find(({ count }) => count > 0)?.id ?? 'comply');
+		void load(initialResult ?? tabs.find(({ count }) => count > 0)?.id ?? 'comply');
 		return () => { request?.abort(); };
 	});
 </script>
@@ -65,7 +67,7 @@
 		<header class="pg-head">
 			<div>
 				<h2 id="iofn-detail-title">{indicator?.label ?? 'Rincian IOFN'}</h2>
-				<p class="pg-muted">{report.location?.name ?? 'Seluruh wilayah dalam akses Anda'} · {report.month}</p>
+				<p class="pg-muted">{#if report.location}{report.location.name} · {/if}{report.month}</p>
 			</div>
 			<button class="pg-button" onclick={() => dialog.close()}>Tutup</button>
 		</header>

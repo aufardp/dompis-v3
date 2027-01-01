@@ -8222,3 +8222,13 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - IOFN membuka rincian Branch pada cakupan awal dan saat memilih **Semua wilayah**. Tingkat pilihan di URL tetap dipakai. Pilihan **Ringkasan saja** masih dapat dipilih di tab Ringkasan.
 - Typecheck dan build web lulus. Chromium desktop dan 390 piksel memverifikasi pilihan awal Branch, pergantian tingkat, Ringkasan saja, dan pengembalian cakupan.
+
+## 2027-01-02 — Tabel KPI WHM mengikuti TTR CNOP
+
+- WHM dan TTR CNOP memakai `TtrKpiTable.svelte` untuk susunan kelas TTR, kolom Comply/Not Comply/Real/Ach, warna, pemilih kelas ponsel, klik jumlah tiket, dan Capture tabel. Rumus capaian WHM memakai target efektif IOFN. PI 17 masih tersedia sebagai indikator berstatus Belum tersedia.
+- Rincian dari sel WHM membawa wilayah, jenis hasil, dan versi data dari halaman kelompok yang merender sel. Target 0% menghasilkan Ach 100%. Target 100% dengan tiket Not Comply tetap ditandai belum tercapai karena tiket tambahan tidak dapat menaikkan rasio ke tepat 100%.
+- Tujuh tes kontrak, satu tes integrasi PostgreSQL disposable, typecheck, dan build lulus. Chromium membandingkan susunan kolom, warna dan ukuran tabel pada 1.440 dan 390 piksel, target IOFN, tombol Capture, pilihan kelas ponsel, serta rincian dari sel Not Comply.
+
+## 2027-01-02 — Ringkasan dan rincian IOFN
+
+- Menghapus deskripsi cakupan bawaan dari dashboard dan dialog IOFN. Nama wilayah tampil ketika wilayah tertentu dipilih. Dialog tetap menampilkan bulan laporan.

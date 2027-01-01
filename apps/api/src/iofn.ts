@@ -125,7 +125,8 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 				const unitLevel = units.items[0]?.level;
 				const needsCounts = unitLevel && params.group === 'WHM' && (!metric || metric.metric);
 				const rules = needsCounts ? await readCnopExclusionRules(tx) : null;
-				if (needsCounts && !rules) return unavailable();
+				const versions = rules ? await readCnopReportRevisions(tx) : null;
+				if (needsCounts && (!rules || !versions)) return unavailable();
 				const counts = unitLevel && rules ? await readIofnCnopCounts(tx, authorization, {
 					...filters, level: unitLevel, unitIds: units.items.map(({ id }) => id), reportMetric: metric?.metric
 				}, rules.rules) : [];
@@ -137,7 +138,8 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 					else byUnit.set(row.unitId, [row]);
 				}
 				const ids = new Set(iofnCatalog.filter(({ group, pi }) => group === params.group && (!metric || pi === metric.pi)).map(({ pi }) => pi));
-				return { nextCursor: units.nextCursor, targetRevision: config.revision, items: units.items.map((unit) => ({
+				return { nextCursor: units.nextCursor, targetRevision: config.revision,
+					...(versions ? { snapshot: { ...versions, asOf: filters.asOf.toISOString() } } : {}), items: units.items.map((unit) => ({
 					...unit, indicators: iofnMeasures(config.targets, byUnit.get(unit.id) ?? [], authorization.roleCode === 'superadmin', metric?.metric)
 						.filter(({ pi }) => ids.has(pi))
 				})) };

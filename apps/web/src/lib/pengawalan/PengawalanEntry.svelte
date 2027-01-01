@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
+	import { page } from '$app/state';
 	import PengawalanEvents from './PengawalanEvents.svelte';
 	import IofnDashboard from './IofnDashboard.svelte';
 	import './pengawalan.css';
@@ -12,7 +13,7 @@
 
 <svelte:head><title>{showIofn ? 'IOFN' : section === 'event' ? 'Event' : 'Pengawalan'} | DOMPIS</title></svelte:head>
 
-<main class="pengawalan pg-stack iofn-shell">
+<main class="pengawalan pg-stack iofn-shell" class:whm-shell={showIofn && page.url.searchParams.get('group') === 'WHM'}>
 	<header class="pg-head"><h1>Pengawalan</h1></header>
 	{#if showIofn}
 		<IofnDashboard />

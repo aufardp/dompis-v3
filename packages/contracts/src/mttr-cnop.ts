@@ -27,14 +27,19 @@ export type MttrCnopRow = {
 };
 
 export function mttrCnopRates(comply: number, notComply: number, level: MttrCnopLevel, metric: MttrCnopMetric) {
+	const metricTarget = mttrCnopMetrics[metric].target;
+	return ttrRatesAtTarget(comply, notComply, metricTarget === null ? null : (level === 'area' ? 70 : metricTarget) * 100);
+}
+
+export function ttrRatesAtTarget(comply: number, notComply: number, targetBasisPoints: number | null) {
 	const total = comply + notComply;
 	const real = total ? comply * 100 / total : 100;
-	const metricTarget = mttrCnopMetrics[metric].target;
-	const target = metricTarget === null ? null : level === 'area' ? 70 : metricTarget;
-	const additionalComply = total > 0 && target !== null
-		? Math.max(0, Math.ceil((target * total - 100 * comply) / (100 - target)))
+	const target = targetBasisPoints === null ? null : targetBasisPoints / 100;
+	const additionalComply = total > 0 && targetBasisPoints !== null && targetBasisPoints < 10000
+		? Math.max(0, Math.ceil((targetBasisPoints * total - 10000 * comply) / (10000 - targetBasisPoints)))
 		: null;
-	return { real, ach: target === null ? null : real * 100 / target, target, hasSamples: total > 0, additionalComply };
+	return { real, ach: target === null ? null : target === 0 ? 100 : real * 100 / target,
+		target, hasSamples: total > 0, additionalComply };
 }
 
 export function mttrCnopMonthBounds(month: string) {
