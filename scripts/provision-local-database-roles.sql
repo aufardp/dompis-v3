@@ -260,4 +260,8 @@ BEGIN
     IF to_regclass('public.nossa_cnop_ticket_facts') IS NOT NULL THEN
         GRANT SELECT ON public.nossa_cnop_ticket_facts TO dompis_api;
     END IF;
+    IF to_regclass('public.iofn_target_revisions') IS NOT NULL AND to_regclass('public.iofn_targets') IS NOT NULL THEN
+        GRANT SELECT, INSERT (revision, effective_month, created_by) ON public.iofn_target_revisions TO dompis_api;
+        GRANT SELECT, INSERT (revision_id, pi, lower_bp, upper_bp) ON public.iofn_targets TO dompis_api;
+    END IF;
 END $$;

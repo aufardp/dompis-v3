@@ -17,11 +17,14 @@ export async function pingDatabase(db: BunSQLDatabase<typeof schema>): Promise<v
 	await db.execute(sql`SELECT 1`);
 }
 
-export async function hasRequiredApiSchema(db: Pick<BunSQLDatabase<typeof schema>, 'execute'>, statusDurationEnabled = false): Promise<boolean> {
+export async function hasRequiredApiSchema(db: Pick<BunSQLDatabase<typeof schema>, 'execute'>, statusDurationEnabled = false,
+	iofnEnabled = false): Promise<boolean> {
 	// Ticket detail and reconciliation query these objects even with the pilot flags disabled.
 	const [row] = await db.execute(sql`SELECT
 		coalesce(has_table_privilege(to_regclass('public.nossa_cnop_ticket_facts'), 'SELECT'), false)
 		AND coalesce(has_table_privilege(to_regclass('public.nossa_recovery_retries'), 'SELECT'), false)
+		${iofnEnabled ? sql`AND coalesce(has_table_privilege(to_regclass('public.iofn_target_revisions'), 'SELECT'), false)
+			AND coalesce(has_table_privilege(to_regclass('public.iofn_targets'), 'SELECT'), false)` : sql.empty()}
 		${statusDurationEnabled ? sql`AND (SELECT bool_and(coalesce(has_column_privilege(to_regclass('public.ticket_status_events'), column_name, 'SELECT'), false))
 			FROM unnest(ARRAY['id','ticket_id','ticket_version','from_status','to_status','from_lifecycle','to_lifecycle','effective_at','observed_at']) columns(column_name))` : sql.empty()} AS ready`);
 	return row?.ready === true;
@@ -168,3 +171,5 @@ export * from './cnop-exclusion-rules';
 
 export * from './nossa-incident-csv';
 export { readDurationMatrix, readDurationTickets } from './monitoring-duration';
+export * from './iofn-targets';
+export * from './iofn-report';

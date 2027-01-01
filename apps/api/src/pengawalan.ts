@@ -271,7 +271,8 @@ export function createPengawalanRoutes(db: typeof database, origin: string | und
 		.get('/admin/pengawalan/topics', async ({ authorization, query }) => {
 			if (!db) return status(503, { error: 'unavailable' });
 			if (!(await isPengawalanManager(db, authorization.userId))) return status(403, { error: 'forbidden' });
-			return { ...await list(db, authorization, true, query.after), areas: await listPengawalanAreas(db) };
+			return { ...await list(db, authorization, true, query.after), areas: await listPengawalanAreas(db),
+				...(Bun.env.PENGAWALAN_IOFN_ENABLED === 'true' ? { iofnEnabled: true } : {}) };
 		}, { query: cursor, requirePermission: 'pengawalan.manage' })
 		.post('/admin/pengawalan/topics', async ({ authorization, request, cookie, body, set }) => {
 			if (!db) return status(503, { error: 'unavailable' });

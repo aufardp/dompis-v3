@@ -12,6 +12,7 @@ export const mttrCnopMetrics = {
 
 export type MttrCnopMetric = keyof typeof mttrCnopMetrics;
 export const mttrCnopReportMetrics = ['low', 'minor', 'major', 'critical', 'premium'] as const satisfies readonly MttrCnopMetric[];
+export type MttrCnopReportMetric = typeof mttrCnopReportMetrics[number];
 export type MttrCnopDetailMetric = MttrCnopMetric | 'unclassified' | 'all_classified';
 export type MttrCnopLevel = 'area' | 'region' | 'branch';
 export type MttrCnopResult = 'comply' | 'not_comply' | 'unassessable';

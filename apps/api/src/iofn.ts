@@ -1,0 +1,224 @@
+import { iofnCatalog, iofnGroups, iofnLevels, jakartaDate, mttrCnopMonthBounds, mttrCnopVersion, normalizeIofnTargets,
+	type IofnGroup, type IofnLevel, type IofnLocation, type IofnReport } from '@dompis/contracts';
+import { database, iofnMeasures, isPengawalanManager, listIofnTargetRevisions, publishIofnTargets, readCnopExclusionRules,
+	readCnopReportRevisions, readIofnCnopCounts, readIofnCnopTickets, readIofnLocation, readIofnTargets, readIofnUnits,
+	type AuthorizationContext } from '@dompis/db';
+import { sql } from 'drizzle-orm';
+import { Elysia, status, t } from 'elysia';
+import { validateMutationSecurity } from './auth';
+import { createPermissionGuard } from './permission-guard';
+
+type Db = NonNullable<typeof database>;
+const base = '/pengawalan/iofn';
+const admin = '/admin/pengawalan/iofn-targets';
+const uuid = t.String({ format: 'uuid' });
+const level = t.Union(iofnLevels.map((value) => t.Literal(value)));
+const group = t.Union((Object.keys(iofnGroups) as IofnGroup[]).map((value) => t.Literal(value)));
+const locationQuery = { level: t.Optional(level), unitId: t.Optional(uuid) };
+const monthInput = t.String({ pattern: '^[1-9][0-9]{3}-(0[1-9]|1[0-2])$' });
+const reportQuery = { ...locationQuery, month: monthInput };
+const revision = t.Numeric({ minimum: 1, maximum: 2147483647, multipleOf: 1 });
+const targets = t.Array(t.Object({ pi: t.Integer({ minimum: 1, maximum: 24 }),
+	lower: t.Integer({ minimum: 0, maximum: 10000 }), upper: t.Nullable(t.Integer({ minimum: 0, maximum: 10000 })) }),
+	{ minItems: 24, maxItems: 24 });
+const csrfName = '__Host-dompis_csrf';
+const cookies = t.Cookie({ [csrfName]: t.Optional(t.String()) });
+const readPermission = { requirePermission: 'pengawalan.read' } as const;
+const managePermission = { requirePermission: 'pengawalan.manage' } as const;
+const noCache = { 'cache-control': 'no-store' };
+const unavailable = () => status(503, { error: 'iofn_unavailable' });
+const invalid = () => status(400, { error: 'invalid_iofn_filters' });
+const missing = () => status(404, { error: 'not_found' });
+const forbidden = () => status(403, { error: 'forbidden' });
+
+function locationOf(query: { level?: IofnLevel; unitId?: string }): IofnLocation | undefined | null {
+	if (!query.level && !query.unitId) return undefined;
+	return query.level && query.unitId ? { level: query.level, id: query.unitId } : null;
+}
+
+function reportFilters(query: { month: string; level?: IofnLevel; unitId?: string }, asOf: Date) {
+	const bounds = mttrCnopMonthBounds(query.month);
+	const location = locationOf(query);
+	return !bounds || bounds.from > asOf || location === null ? null : { ...bounds, location, asOf };
+}
+
+function readSnapshot<T>(db: Db, run: (tx: Parameters<Parameters<Db['transaction']>[0]>[0]) => Promise<T>) {
+	return db.transaction(async (tx) => {
+		await tx.execute(sql`SET LOCAL statement_timeout = '6s'`);
+		return run(tx);
+	}, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+}
+
+async function readInputs(db: Pick<Db, 'select'>, month: string) {
+	const rules = await readCnopExclusionRules(db);
+	const stats = await readCnopReportRevisions(db);
+	const target = await readIofnTargets(db, { month });
+	return rules && stats && target ? { rules, stats, target } : null;
+}
+
+export function createIofnRoutes(db: typeof database, origin: string | undefined, enabled = Bun.env.PENGAWALAN_IOFN_ENABLED === 'true') {
+	let previewBusy = false;
+	let windowEnds = 0;
+	let adminRequests = 0;
+	function takeAdminSlot() {
+		const now = Date.now();
+		if (now >= windowEnds) { windowEnds = now + 60_000; adminRequests = 0; }
+		if (adminRequests >= 20) return false;
+		adminRequests++;
+		return true;
+	}
+	const busy = () => status(429, { error: 'iofn_busy' });
+	const conflict = () => status(409, { error: 'iofn_revision_changed' });
+
+	async function readReport(db: Db, auth: AuthorizationContext & { roleCode: string }, month: string, filters: NonNullable<ReturnType<typeof reportFilters>>) {
+		return readSnapshot(db, async (tx) => {
+			const location = filters.location ? await readIofnLocation(tx, auth, filters.location) : null;
+			if (filters.location && !location) return missing();
+			const input = await readInputs(tx, month);
+			if (!input) return unavailable();
+			const rows = await readIofnCnopCounts(tx, auth, filters, input.rules.rules);
+			return {
+				month, asOf: filters.asOf.toISOString(), ticketRevision: input.stats.ticketRevision, policyVersion: mttrCnopVersion,
+				ruleRevision: input.rules.revision, targetRevision: input.target.revision, targets: input.target.targets, location,
+				indicators: iofnMeasures(input.target.targets, rows, auth.roleCode === 'superadmin')
+			} satisfies IofnReport;
+		});
+	}
+
+	return new Elysia({ name: 'dompis-iofn', prefix: '/api' })
+		.use(createPermissionGuard(db))
+		.onBeforeHandle(({ set }) => { Object.assign(set.headers, noCache); })
+		.get(`${base}/availability`, ({ authorization }) => ({
+			enabled: enabled && authorization.permissions.has('tickets.read')
+		}), readPermission)
+		.get(`${base}/summary`, ({ authorization, query }) => {
+			if (!enabled) return missing();
+			if (!authorization.permissions.has('tickets.read')) return forbidden();
+			if (!db) return unavailable();
+			const filters = reportFilters(query, new Date());
+			return filters ? readReport(db, authorization, query.month, filters) : invalid();
+		}, { ...readPermission, query: t.Object(reportQuery) })
+		.get(`${base}/organization`, async ({ authorization, query }) => {
+			if (!enabled) return missing();
+			if (!authorization.permissions.has('tickets.read')) return forbidden();
+			if (!db) return unavailable();
+			const location = locationOf(query);
+			if (location === null) return invalid();
+			return readSnapshot(db, async (tx) => {
+				if (location && !await readIofnLocation(tx, authorization, location)) return missing();
+				return readIofnUnits(tx, authorization, location, query.after);
+			});
+		}, { ...readPermission, query: t.Object({ ...locationQuery, after: t.Optional(uuid) }) })
+		.get(`${base}/groups/:group`, ({ authorization, query, params }) => {
+			if (!enabled) return missing();
+			if (!authorization.permissions.has('tickets.read')) return forbidden();
+			if (!db) return unavailable();
+			const filters = reportFilters(query, new Date());
+			const metric = query.pi === undefined ? undefined : iofnCatalog.find(({ pi, group }) => pi === query.pi && group === params.group);
+			if (!filters || (query.pi !== undefined && !metric)) return invalid();
+			return readSnapshot(db, async (tx) => {
+				if (filters.location && !await readIofnLocation(tx, authorization, filters.location)) return missing();
+				const config = await readIofnTargets(tx, { month: query.month });
+				if (!config) return unavailable();
+				const units = await readIofnUnits(tx, authorization, filters.location, query.after);
+				const unitLevel = units.items[0]?.level;
+				const needsCounts = unitLevel && params.group === 'WHM' && (!metric || metric.metric);
+				const rules = needsCounts ? await readCnopExclusionRules(tx) : null;
+				if (needsCounts && !rules) return unavailable();
+				const counts = unitLevel && rules ? await readIofnCnopCounts(tx, authorization, {
+					...filters, level: unitLevel, unitIds: units.items.map(({ id }) => id), reportMetric: metric?.metric
+				}, rules.rules) : [];
+				const byUnit = new Map<string, (typeof counts)[number][]>();
+				for (const row of counts) {
+					if (!row.unitId) continue;
+					const unitCounts = byUnit.get(row.unitId);
+					if (unitCounts) unitCounts.push(row);
+					else byUnit.set(row.unitId, [row]);
+				}
+				const ids = new Set(iofnCatalog.filter(({ group, pi }) => group === params.group && (!metric || pi === metric.pi)).map(({ pi }) => pi));
+				return { nextCursor: units.nextCursor, targetRevision: config.revision, items: units.items.map((unit) => ({
+					...unit, indicators: iofnMeasures(config.targets, byUnit.get(unit.id) ?? [], authorization.roleCode === 'superadmin', metric?.metric)
+						.filter(({ pi }) => ids.has(pi))
+				})) };
+			});
+		}, { ...readPermission, params: t.Object({ group }), query: t.Object({ ...reportQuery, after: t.Optional(uuid),
+			pi: t.Optional(t.Numeric({ minimum: 1, maximum: 24, multipleOf: 1 })) }) })
+		.get(`${base}/metrics/:pi/details`, ({ authorization, params, query }) => {
+			if (!enabled) return missing();
+			if (!authorization.permissions.has('tickets.read') || (query.result === 'excluded' && authorization.roleCode !== 'superadmin')) return forbidden();
+			if (!db) return unavailable();
+			const metric = iofnCatalog.find(({ pi }) => pi === params.pi)?.metric;
+			if (!metric) return missing();
+			const asOf = new Date(query.asOf);
+			const filters = reportFilters(query, asOf);
+			if (!filters || !Number.isFinite(asOf.getTime()) || asOf > new Date()) return invalid();
+			return readSnapshot(db, async (tx) => {
+				if (filters.location && !await readIofnLocation(tx, authorization, filters.location)) return missing();
+				const input = await readInputs(tx, query.month);
+				if (!input) return unavailable();
+				if (query.ruleRevision !== input.rules.revision || query.ticketRevision !== input.stats.ticketRevision ||
+					query.targetRevision !== input.target.revision) return conflict();
+				const rows = await readIofnCnopTickets(tx, authorization, {
+					...filters, metric, result: query.result, ...(query.after ? { after: query.after } : {})
+				}, input.rules.rules);
+				return { items: rows.slice(0, 50), nextCursor: rows.length > 50 ? rows[49]?.id ?? null : null };
+			});
+		}, { ...readPermission, params: t.Object({ pi: t.Numeric({ minimum: 1, maximum: 24, multipleOf: 1 }) }),
+			query: t.Object({ ...reportQuery, asOf: t.String({ maxLength: 40 }), after: t.Optional(uuid), ruleRevision: revision,
+				targetRevision: revision, ticketRevision: t.Numeric({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 }),
+				result: t.Union([t.Literal('comply'), t.Literal('not_comply'), t.Literal('unassessable'), t.Literal('excluded')]) }) })
+		.get(admin, async ({ authorization, query }) => {
+			if (!enabled) return missing();
+			if (!db) return unavailable();
+			if (!(await isPengawalanManager(db, authorization.userId))) return forbidden();
+			const config = await readIofnTargets(db, query);
+			return config ? { config } : query.revision ? missing() : unavailable();
+		}, { ...managePermission, query: t.Object({ month: t.Optional(monthInput), revision: t.Optional(revision) }) })
+		.get(`${admin}/history`, async ({ authorization, query }) => {
+			if (!enabled) return missing();
+			if (!db) return unavailable();
+			if (!(await isPengawalanManager(db, authorization.userId))) return forbidden();
+			return listIofnTargetRevisions(db, query.before);
+		}, { ...managePermission, query: t.Object({ before: t.Optional(revision) }) })
+		.post(`${admin}/preview`, async ({ authorization, request, cookie, body }) => {
+			if (!enabled) return missing();
+			if (!db) return unavailable();
+			if (validateMutationSecurity(request, cookie[csrfName]?.value, origin) !== 'allowed' ||
+				!authorization.permissions.has('tickets.read') || !(await isPengawalanManager(db, authorization.userId))) return forbidden();
+			const draft = normalizeIofnTargets(body.targets);
+			const currentMonth = jakartaDate().slice(0, 7);
+			const filters = reportFilters(body, new Date());
+			if (!draft || !filters || body.effectiveMonth < currentMonth || !mttrCnopMonthBounds(body.effectiveMonth)) return invalid();
+			if (previewBusy || !takeAdminSlot()) return busy();
+			previewBusy = true;
+			try {
+				return await readSnapshot(db, async (tx) => {
+					const latest = await readIofnTargets(tx);
+					const previous = await readIofnTargets(tx, { month: body.effectiveMonth });
+					const rules = await readCnopExclusionRules(tx);
+					if (!latest || !previous || !rules) return unavailable();
+					if (latest.revision !== body.expectedRevision) return conflict();
+					if (filters.location && !await readIofnLocation(tx, authorization, filters.location)) return missing();
+					const counts = await readIofnCnopCounts(tx, authorization, filters, rules.rules);
+					return { previous: previous.targets, before: iofnMeasures(previous.targets, counts, true),
+						after: iofnMeasures(draft, counts, true), month: body.month };
+				});
+			} finally { previewBusy = false; }
+		}, { ...managePermission, cookie: cookies, body: t.Object({ ...reportQuery, effectiveMonth: monthInput, expectedRevision: revision, targets }) })
+		.post(admin, async ({ authorization, request, cookie, body, set }) => {
+			if (!enabled) return missing();
+			if (!db) return unavailable();
+			if (validateMutationSecurity(request, cookie[csrfName]?.value, origin) !== 'allowed' ||
+				!(await isPengawalanManager(db, authorization.userId))) return forbidden();
+			if (!takeAdminSlot()) return busy();
+			const requestId = set.headers['x-request-id'];
+			const saved = await publishIofnTargets(db, { ...body, actorId: authorization.userId,
+				requestId: typeof requestId === 'string' ? requestId : 'unknown' });
+			if (typeof saved !== 'string') return { config: saved };
+			if (saved === 'invalid') return status(400, { error: 'invalid_iofn_targets' });
+			if (saved === 'conflict') return conflict();
+			if (saved === 'unavailable') return unavailable();
+			return status(403, { error: saved });
+		}, { ...managePermission, cookie: cookies, body: t.Object({ effectiveMonth: monthInput,
+			expectedRevision: revision, targets, currentPassword: t.String({ minLength: 1, maxLength: 1024 }) }) });
+}

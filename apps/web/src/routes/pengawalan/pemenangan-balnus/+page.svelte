@@ -21,7 +21,7 @@
 
 <main class="pengawalan report-page">
 	<header class="report-navigation">
-		{#if canOpen?.('pengawalan') ?? true}<a class="back-link" href="/pengawalan"><span aria-hidden="true">←</span> Pengawalan</a>{/if}
+		{#if canOpen?.('pengawalan') ?? true}<a class="back-link" href="/pengawalan/event"><span aria-hidden="true">←</span> Event</a>{/if}
 		<nav class="report-tabs" aria-label="Pilih laporan TTR">
 			{#each visibleReports as report (report.id)}
 				<a href={report.href} aria-current={report.id === activeReport.id ? 'page' : undefined}>

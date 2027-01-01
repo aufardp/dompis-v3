@@ -9,7 +9,7 @@ import * as schema from './schema';
 type Db = BunSQLDatabase<typeof schema>;
 const revisions = schema.cnopExclusionRuleRevisions;
 
-export async function readCnopReportRevisions(db: Db) {
+export async function readCnopReportRevisions(db: Pick<Db, 'select'>) {
 	const sync = schema.syncRevision;
 	const [current] = await db.select({
 		ruleRevision: revisions.revision,

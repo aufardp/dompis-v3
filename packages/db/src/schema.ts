@@ -883,6 +883,31 @@ export const cnopExclusionRuleRevisions = pgTable('cnop_exclusion_rule_revisions
 		THEN jsonb_array_length(${table.rules}) <= 32 ELSE false END`)
 ]);
 
+export const iofnTargetRevisions = pgTable('iofn_target_revisions', {
+	id: id(),
+	revision: integer('revision').notNull().unique(),
+	effectiveMonth: date('effective_month', { mode: 'string' }),
+	createdBy: uuid('created_by').references(() => users.id),
+	createdAt: timestamptz('created_at').notNull().defaultNow()
+}, (table) => [
+	check('iofn_revision_month_valid', sql`(${table.revision} = 1 AND ${table.effectiveMonth} IS NULL) OR
+		(${table.revision} > 1 AND ${table.effectiveMonth} IS NOT NULL AND isfinite(${table.effectiveMonth})
+		AND extract(day FROM ${table.effectiveMonth}) = 1)`)
+]);
+
+export const iofnTargets = pgTable('iofn_targets', {
+	id: id(),
+	revisionId: uuid('revision_id').notNull().references(() => iofnTargetRevisions.id),
+	pi: smallint('pi').notNull(),
+	lower: smallint('lower_bp').notNull(),
+	upper: smallint('upper_bp')
+}, (table) => [
+	unique('iofn_target_revision_pi_unique').on(table.revisionId, table.pi),
+	check('iofn_target_values_valid', sql`${table.pi} BETWEEN 1 AND 24 AND ${table.lower} BETWEEN 0 AND 10000
+		AND ((${table.pi} IN (3, 17, 22, 23, 24) AND ${table.upper} IS NOT NULL AND ${table.upper} BETWEEN ${table.lower} AND 10000)
+		OR (${table.pi} NOT IN (3, 17, 22, 23, 24) AND ${table.upper} IS NULL))`)
+]);
+
 export const pengawalanTopics = pgTable('pengawalan_topics', {
 	id: id(),
 	slug: varchar('slug', { length: 100 }).notNull().unique(),

@@ -21,7 +21,7 @@ export function pagesForRequest(request: Request): readonly RolePageId[] {
 	if (within('/api/pengawalan/pemenangan-balnus/mttr-cnop') ||
 		/^\/api\/pengawalan\/topics\/[^/]+\/cnop$/.test(path)) return ['mttr-cnop'];
 	if (within('/api/pengawalan/pemenangan-balnus')) return ['mttr-b2c'];
-	if (within('/api/pengawalan/topics')) return ['pengawalan'];
+	if (within('/api/pengawalan/topics') || within('/api/pengawalan/iofn')) return ['pengawalan'];
 	if (within('/api/admin/pengawalan')) return ['pengawalan-admin'];
 
 	if (path === '/api/admin/scope-options') return ['ticket-management', 'users', 'organization'];

@@ -17,6 +17,7 @@ import { createSyncControlRoutes } from './sync-control';
 import { createSyncAlertRoutes } from './sync-alerts';
 import { createGamasRoutes } from './gamas';
 import { createPengawalanRoutes } from './pengawalan';
+import { createIofnRoutes } from './iofn';
 import { createReportRoutes } from './reports';
 import { createNossaIncidentBatchRoutes } from './nossa-incident-batches';
 import { createNossaIncidentCsvRoutes } from './nossa-incident-csv';
@@ -104,7 +105,7 @@ export function createApp() {
 			}
 
 			try {
-				if (!await hasRequiredApiSchema(database, Bun.env.TICKET_STATUS_DURATION_ENABLED === 'true')) {
+				if (!await hasRequiredApiSchema(database, Bun.env.TICKET_STATUS_DURATION_ENABLED === 'true', Bun.env.PENGAWALAN_IOFN_ENABLED === 'true')) {
 					set.status = 503;
 					return { status: 'not_ready', reason: 'database_schema_unavailable' };
 				}
@@ -126,6 +127,7 @@ export function createApp() {
 		.use(createReportRoutes(database, ticketCursorSecret))
 		.use(createGamasRoutes(database))
 		.use(createPengawalanRoutes(database, appOrigin, (Bun.env.PENGAWALAN_EXTERNAL_URLS ?? '').split(',').map((url) => url.trim()).filter(Boolean)))
+		.use(createIofnRoutes(database, appOrigin))
 		.use(createTicketRevisionEventRoutes(database))
 		.use(createUserRoutes(database, appOrigin))
 		.use(createOrganizationImpactRoutes(database, appOrigin))

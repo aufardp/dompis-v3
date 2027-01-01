@@ -1,0 +1,109 @@
+# Desain dashboard IOFN di Pengawalan
+
+Keputusan produk untuk pilot tercatat di bawah. Tahap pertama mencakup PI 12–16. PI lain tetap ada di katalog dan siap diberi target sambil menunggu definisi serta sumber perhitungannya.
+
+## Keputusan produk
+
+- **Pengawalan** membuka **IOFN** sebagai halaman utama dan menyediakan **Event** untuk Pemenangan Balnus serta topik yang diterbitkan oleh Superadmin. IOFN merupakan halaman bawaan dengan katalog 24 PI, Ringkasan, dan empat tab kelompok. Editor topik mengelola Event. Untuk IOFN, Superadmin hanya mengelola target.
+- Target per PI berlaku sama pada Area, Region, Branch, Service Area, dan Workzone. IOFN memakai cakupan wilayah yang diizinkan untuk akun. Keberadaan event di wilayah tersebut tidak menjadi syarat akses IOFN.
+- Untuk target tunggal, Real yang sama dengan atau melebihi target dianggap **Tercapai**. Untuk target rentang, Real yang mencapai batas bawah, berada dalam rentang, atau melampaui batas atas juga dianggap **Tercapai**. Rentang tetap tampil lengkap sebagai acuan.
+- PI dengan sumber terverifikasi dan hasil evaluasi yang sah tetapi tanpa tiket yang dapat dinilai menampilkan **Real 100%** dan **Tercapai**, dengan jumlah tiket yang dinilai tetap nol. PI yang datanya belum tersedia atau gagal dimuat tidak memiliki nilai Real.
+- PI 12–16 memakai definisi populasi dan penilaian TTR CNOP yang sudah ada. IOFN memakai hitungan dasarnya dan menerapkan target IOFN. Pemenangan Balnus muncul di Event dan laporan TTR CNOP tetap dapat dibuka dari sana.
+
+## Pilihan arsitektur
+
+| Pilihan | Konsekuensi |
+| --- | --- |
+| Menambah tampilan IOFN yang memakai mesin hitung bersama | Aturan kelas tiket, pengecualian, dan pengecekan Resolve Date tetap berada di satu tempat. Target serta tampilan tiap laporan dapat dikelola sesuai kebutuhannya. Ini pendekatan yang diusulkan. |
+| Memindahkan halaman CNOP ke IOFN | Navigasi lebih ringkas setelah IOFN stabil. Perlu pengalihan tautan lama, penyesuaian akses halaman, dan verifikasi bahwa pengguna laporan lama masih memperoleh hasil yang sama. |
+| Menjalankan salinan laporan CNOP khusus IOFN | Bisa menyesuaikan tampilan secara cepat. Setiap perubahan aturan penilaian membutuhkan pembaruan dan pengujian pada dua tempat. |
+
+## Dashboard dan frontend
+
+```text
+Pengawalan  [IOFN]  [Event]                             [Bulan laporan]
+Ringkasan   WHF   ENT   WHM   ONM
+Wilayah  Area / Region / Branch / Service Area / Workzone
+
+PI   Indikator                 Real     Target     Status      Rincian
+     Mobile Broadband (WHM)
+12   MTTRi Critical              71%        73%     Belum       Lihat
+13   MTTRi Low                   94%        91%     Tercapai    Lihat
+17   Transport Availability        —   99,70–99,96% Belum tersedia
+```
+
+Angka di sketsa adalah ilustrasi tampilan. Ringkasan mengurutkan PI sesuai nomor dan mengelompokkan baris sesuai kelompok. Filter, bulan, dan wilayah tetap ketika berpindah tab. Klik status atau tombol **Lihat** membuka rincian yang menunjukkan sumber, batas penilaian, pembilang, penyebut, dan data yang dikecualikan jika akun boleh melihatnya. Pengguna dapat memfilter **Belum tercapai** untuk memprioritaskan tindak lanjut.
+
+Di tab kelompok, operator memilih satu PI atau semua PI dalam kelompok tersebut untuk melihat tabel per wilayah. Baris dapat dibuka satu tingkat pada hierarki **Area → Region → Branch → Service Area → Workzone**. Tab WHM menampilkan `Comply`, `Not Comply`, `Real`, dan status pada setiap wilayah. Target bersama tersedia di tabel indikator di atasnya. Pada layar sempit, tampilan satu PI tetap tersedia dan status dapat dibaca dari teks. Daftar rincian mempertahankan filter dan fokus saat pengguna kembali.
+
+Status yang ditampilkan terdiri dari **Tercapai**, **Belum tercapai**, **Belum tersedia**, dan **Data gagal dimuat**. Untuk target rentang, **Belum tercapai** berarti Real lebih kecil dari batas bawah. Baris dengan nol tiket yang dapat dinilai tetap dapat dibedakan dari hasil yang berbasis sampel melalui jumlah tiket pada rincian. Skor gabungan memerlukan bobot resmi.
+
+Frontend mengikuti AppShell, filter wilayah, tabel padat, dan drawer yang sudah digunakan DOMPIS. Rancangan route adalah `/pengawalan/iofn`, `/pengawalan/event`, dan `/admin/pengawalan/target-iofn`. Daftar Event memakai katalog topik, publikasi, dan akses yang sudah ada. Tautan langsung Pemenangan Balnus dan topik lain tetap dapat dibuka. Pilihan tab, bulan, dan wilayah IOFN disimpan di URL sesuai scope. Rincian dimuat saat dibuka. Tampilan menyajikan waktu perhitungan WIB, dan panel konfigurasi menjadi tempat meninjau revisi serta histori target.
+
+## Katalog PI dan kesiapan data
+
+| PI | Kelompok | Indikator | Target | Dasar yang ditemukan dan hal yang perlu dipastikan |
+| --- | --- | --- | --- | --- |
+| 1 | WHF | Assurance Guarantee | 91,71% | Ada `guarantee_status`, Booking Date, dan flag MANJA pada tiket. Definisi KPI, tiket eligible, pembilang, penyebut, serta jam awal belum terkonfirmasi. |
+| 2 | WHF | Service Availability | 98,52% | Belum ada sumber availability WHF yang terverifikasi. Perlu unit yang dipantau, total waktu monitoring, downtime, dan pengecualian maintenance. |
+| 3 | WHF | TTR Comply 36 jam (non-HVC) | 98,50%–99,60% | Reported Date, Resolve Date, dan tipe pelanggan tersedia. Batas Reguler pada compliance B2C saat ini 24 jam. PI ini memakai 36 jam sesuai definisi yang diberikan, dengan himpunan non-HVC dan jam hitung yang masih perlu disetujui. |
+| 4 | WHF | TTR Comply 3 jam (D,V) | 95,25% | Diamond 3 jam ada di aturan B2C. Perlu definisi `V`, kode kedua tipe pelanggan, serta populasi dan pengecualian IOFN. |
+| 5 | WHF | TTR Comply 6 jam (P) | 95% | Platinum 6 jam ada di aturan B2C. Perlu memastikan `P` dan syarat tiket yang masuk IOFN. |
+| 6 | ENT | Assurance Guarantee DATIN | 91% | Field keluarga DATIN dan Guarantee tersedia. Definisi persentase, kondisi eligible, dan jam awal belum terkonfirmasi. |
+| 7 | ENT | TTR Indibiz Reguler 24 jam | 95% | Batas INDIBIZ 24 jam ada. Perlu memastikan kondisi untuk Reguler dan kode yang membedakan tipe lain. |
+| 8 | ENT | TTR K1 DATIN 43 menit | 90% | Aplikasi memakai fallback DATIN 90 menit. PI ini membutuhkan batas 43 menit dan pemetaan kode K1 yang resmi. |
+| 9 | ENT | TTR K2/K1 Repair DATIN 3,6 jam | 96% | DATIN K2 memiliki batas 3,6 jam. Perlu field atau kode yang membedakan K1 Repair dari K1 biasa. |
+| 10 | ENT | TTR K3 DATIN 7,2 jam | 92% | DATIN K3 memiliki batas 7,2 jam. Perlu memastikan populasi, tanggal laporan, serta pengecualian sama dengan IOFN. |
+| 11 | ENT | TTR Compliance WiFi | 95% | Aplikasi punya aturan WiFi-ID 24 jam. Perlu memastikan cakupan layanan WiFi dan ambang waktu pada PI ini. |
+| 12 | WHM | MTTRi Critical | 73% | Pakai penilaian CNOP Critical, 4 jam. |
+| 13 | WHM | MTTRi Low | 91% | Pakai penilaian CNOP Low, 24 jam. |
+| 14 | WHM | MTTRi Major | 82% | Pakai penilaian CNOP Major, 8 jam. |
+| 15 | WHM | MTTRi Minor | 91% | Pakai penilaian CNOP Minor, 12 jam. |
+| 16 | WHM | MTTRi Premium Site | 91% | Pakai penilaian CNOP Premium, 2 jam. Alias Premium dan Premium Site mengikuti CNOP. |
+| 17 | WHM | Transport Service Availability Access* | 99,70%–99,96% | Katalog CNOP menyebut Transport Availability, tetapi angka itu masih ditandai tidak tersedia oleh endpoint katalog. Perlu sumber uptime dan downtime Access, unit ukur, dan arti `*`. |
+| 18 | ONM | % Closed SQM EBIS DATIN | 92% | Klasifikasi SQM, keluarga DATIN, dan lifecycle tersedia. Perlu pemetaan EBIS DATIN, penyebut resmi, periode, dan perlakuan backlog. |
+| 19 | ONM | % Closed SQM HSI | 79% | Klasifikasi SQM dan lifecycle tersedia. Perlu pemetaan SQM HSI dan definisi penyebut, tanggal, serta backlog. |
+| 20 | ONM | Underspec DATIN | 90% | Perlu definisi indikator, data pengukuran atau jenis tiket, hasil yang memenuhi syarat, penyebut, dan arah pencapaian. |
+| 21 | ONM | Underspec HSI EBIS | 90% | Perlu definisi indikator dan pemetaan layanan HSI EBIS. Kategori `UNSPEC` di DOMPIS belum dapat diasumsikan mewakili PI ini. |
+| 22 | ONM | MTTRq RAN to Core Critical* | 88,30%–91,30% | Perlu sumber event dari RAN ke Core, sumber severity Critical, jam awal/akhir, definisi persen, dan arti `*`. |
+| 23 | ONM | MTTRq RAN to Core Major* | 88,30%–91,30% | Perlu definisi MTTRq dan pemetaan severity Major dari sumber resminya. |
+| 24 | ONM | MTTRq RAN to Core Minor* | 93,50%–94,90% | Perlu definisi MTTRq dan pemetaan severity Minor dari sumber resminya. |
+
+Untuk PI 12–16, gunakan `Real = Comply ÷ (Comply + Not Comply) × 100`, setelah pengecualian Incident Domain aktif dan validasi Resolve Date terhadap Reported Date serta waktu laporan. Periode memakai Reported Date dalam bulan laporan WIB. Pada tingkat induk, gabungkan hitungan tiket dalam scope lalu hitung ulang rasionya. Terapkan aturan Real 100% jika kueri berhasil dan penyebut nol. Rumus availability dan indikator eksternal mengikuti definisi sumber yang disetujui, termasuk bobot agregasinya.
+
+## Editor target dan kendali perubahan
+
+**Kelola Pengawalan → Target PI IOFN** menampilkan revisi yang berlaku pada bulan berjalan, editor draf, dan riwayat. Form dikelompokkan per WHF, ENT, WHM, dan ONM. Indikator bertarget tunggal memiliki satu input persen. Indikator rentang memiliki input batas bawah dan batas atas. Pratinjau menampilkan nilai lama dan baru serta perubahan status jika sumber PI sudah siap, dengan filter bulan sampel dan wilayah. Draf sementara berada di halaman editor sampai dipublikasikan.
+
+Publikasi memerlukan Superadmin aktif dengan scope global, izin Kelola Pengawalan, pemeriksaan Origin dan CSRF, konfirmasi kata sandi, dan revisi draf yang cocok. Transaksi singkat menyimpan revisi dan audit secara atomik. Revisinya lengkap untuk 24 PI dan versi terbit hanya dibaca. Pemulihan dilakukan dengan menyalin versi lama ke draf dan menerbitkan revisi baru. Pembaruan bersamaan menghasilkan konflik yang dapat dimuat ulang.
+
+Skema usulan terdiri dari `iofn_target_revisions` dan `iofn_targets`. Setiap PI mempunyai satu baris dalam satu revisi. Persen disimpan sebagai basis point bilangan bulat, sehingga 91,71% disimpan sebagai `9171`. Validasi memeriksa tipe target, nilai 0%–100%, urutan batas, kunci 1–24, dan kelengkapan revisi. Definisi sumber, formula, serta populasi terpisah dari editor target. Superadmin menentukan bulan efektif dalam WIB. Usulan perilaku editor adalah bulan berjalan sebagai pilihan awal dan bulan mendatang dapat dipilih. Periode sebelum bulan efektif memakai target sebelumnya. Setelah publikasi, laporan bulan efektif dan setelahnya memakai revisi yang berlaku untuk bulan masing-masing. Publikasi baru dengan bulan efektif yang sama memakai revisi terbit terakhir untuk bulan tersebut. Katalog awal menyediakan target dasar sebelum ada revisi.
+
+## API dan backend
+
+| Endpoint usulan | Kegunaan |
+| --- | --- |
+| `GET /api/pengawalan/iofn/summary` | Mengembalikan 24 PI untuk bulan dan wilayah yang dipilih, termasuk status data dan target efektif. |
+| `GET /api/pengawalan/iofn/groups/:group` | Membaca PI di kelompok tertentu dan anak wilayah pada tingkat berikutnya. |
+| `GET /api/pengawalan/iofn/organization` | Menampilkan pilihan hierarki wilayah dalam scope pengguna. |
+| `GET /api/pengawalan/iofn/metrics/:pi/details` | Rincian berhalaman untuk PI, hasil, bulan, dan wilayah yang sama dengan ringkasan. |
+| `GET /api/admin/pengawalan/iofn-targets` dan `/history` | Membaca target terbaru, target menurut bulan atau revisi, serta riwayat berhalaman. |
+| `POST /api/admin/pengawalan/iofn-targets/preview` | Membandingkan draf dengan target yang berlaku pada bulan efektif memakai sampel tiket. |
+| `POST /api/admin/pengawalan/iofn-targets` | Menerbitkan perubahan dengan audit setelah verifikasi ulang kata sandi. |
+
+Elysia memeriksa akses halaman IOFN, `pengawalan.read`, `tickets.read` untuk data tiket, dan scope wilayah sebelum agregasi atau rincian. Predikat publikasi CNOP saat ini mengunci path Pemenangan Balnus. Ekstraksi logika hitung bersama perlu mempertahankan batas tersebut pada endpoint CNOP di Event. Endpoint IOFN menerapkan scope tiket dan hierarki yang diizinkan untuk akun secara langsung.
+
+Backend membaca konfigurasi efektif sekali per permintaan. PI 12–16 berbagi predikat TSEL, pengecualian, waktu resolve, dan kelompok hitung CNOP dalam satu agregasi berbasis himpunan. Server mengembalikan `asOf`, revisi data, versi definisi, versi target, nilai aktual, target, hitungan pendukung, dan status. Filter yang sama mengikat ringkasan dan cursor rincian. Penyegaran diminta bila revisi atau cakupan berubah. Perbandingan target memakai nilai sebelum pembulatan tampilan.
+
+Ringkasan memuat 24 baris tanpa satu kueri per PI. Turun tingkat memuat wilayah yang dibuka saja. Daftar tiket berhalaman dan mengikuti scope yang sama. Performa diuji pada satu bulan dan cakupan yang representatif sebelum mempertimbangkan indeks atau proyeksi baru. KPI tanpa sumber terverifikasi tetap terlihat dengan status datanya dan tidak membuka query ke upstream.
+
+## Tahapan dan kriteria penerimaan
+
+1. Bangun katalog, navigasi IOFN dan Event, ringkasan, tab kelompok, kontrol akses, dan target berversi. Uji akses Event dan tautan lama, bulan efektif WIB, konflik publikasi, dan akses di luar wilayah.
+2. Hubungkan PI 12–16 pada lima tingkat wilayah. Bandingkan Comply, Not Comply, Exclude, data belum valid, dan Real dengan CNOP menggunakan bulan serta scope identik. Uji penyebut kosong, data belum tersedia, kegagalan kueri, nilai di bawah dan tepat pada batas bawah, serta nilai di atas batas atas. Capaian IOFN mengikuti target IOFN.
+3. Hubungkan PI tiket WHF, ENT, dan ONM setelah pemilik mengesahkan pemetaan serta file contoh perhitungan. Hubungkan availability dan MTTRq setelah sumber, jenis unit, dan aturan agregasi diperoleh. Gunakan fixture tanpa data pelanggan.
+4. Uji responsif, keyboard, kualitas data, rincian sesuai ringkasan, dan biaya kueri. Rilis pilot secara terpisah melalui flag IOFN setelah kesiapan akses, migrasi konfigurasi, dan performa diverifikasi.
+
+## Definisi untuk PI lanjutan
+
+Tahap pertama dapat memakai sumber dan aturan TTR CNOP yang sudah terverifikasi dari kode. Untuk PI selanjutnya, Excel atau SOP IOFN perlu menjelaskan pembilang, penyebut, filter jenis tiket, tanggal awal dan akhir, periode, perlakuan pending dan GAMAS, serta contoh angka per wilayah. Prioritas klarifikasi mencakup `D,V`, `P`, K1 Repair, Assurance Guarantee, SQM EBIS/HSI, Underspec, dan tanda `*`. Availability dan MTTRq memerlukan sumber yang dapat dipetakan ke master wilayah beserta contoh hasil.

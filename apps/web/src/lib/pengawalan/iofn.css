@@ -1,0 +1,18 @@
+.pengawalan.iofn-shell { width: min(100%, 1560px); }
+.iofn-nav { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.iofn-nav a { padding: 9px 12px; color: var(--muted); font-size: .9rem; text-decoration: none; border-bottom: 2px solid transparent; }
+.iofn-nav a[aria-current="page"] { color: var(--text); border-color: var(--primary); font-weight: 650; }
+.iofn-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 16px; }
+.iofn-form label { min-width: min(100%, 135px); }
+.iofn-table :is(th, td) { padding: 9px 12px; }
+.iofn-table th { font-weight: 650; }
+.iofn-table .iofn-number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.iofn-table tfoot td, .iofn-table .iofn-group th { background: var(--surface-subtle, var(--surface)); }
+.iofn-table .iofn-group th { padding-top: 13px; font-size: .85rem; color: var(--muted); }
+.iofn-status { white-space: nowrap; font-size: .85rem; }
+.iofn-status[data-state="achieved"] { color: var(--success-text); }
+.iofn-status[data-state="below_target"] { color: var(--danger-text); font-weight: 650; }
+.iofn-status[data-state="unavailable"] { color: var(--muted); }
+.iofn-link { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.iofn-empty { color: var(--muted); }
+.iofn-separation { border-top: 1px solid var(--line); padding-top: 14px; }

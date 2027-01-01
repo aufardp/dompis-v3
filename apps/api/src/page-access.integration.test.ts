@@ -89,8 +89,12 @@ test('global superadmin can grant and revoke page access independently for a rol
 
 		const durationPage = `${path}/monitoring-durasi/${viewerRole.id}`;
 		const durationPath = '/reports/monitoring-durasi?bucket=kpi_customer';
-		const durationTicketsPath = '/reports/monitoring-durasi/tickets?bucket=kpi_customer&asOf=2026-12-20T00%3A00%3A00Z&scopeLevel=workzone&scopeId=' + key;
-		expect((await request(durationPath, viewerToken)).status).toBe(200);
+		const duration = await request(durationPath, viewerToken);
+		expect(duration.status).toBe(200);
+		const { asOf } = await duration.json() as { asOf: string };
+		const durationTicketsPath = '/reports/monitoring-durasi/tickets?' + new URLSearchParams({
+			bucket: 'kpi_customer', asOf, scopeLevel: 'workzone', scopeId: key
+		});
 		expect((await request(durationTicketsPath, viewerToken)).status).toBe(200);
 		expect((await request(durationPage, adminToken, { ...grant, enabled: false, expectedEnabled: true })).status).toBe(200);
 		expect((await request(durationPath, viewerToken)).status).toBe(403);

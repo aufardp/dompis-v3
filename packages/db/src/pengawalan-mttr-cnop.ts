@@ -1,7 +1,8 @@
-import { mttrCnopMetrics, mttrCnopReportMetrics, type MttrCnopDetailMetric, type MttrCnopDetailResult, type MttrCnopExclusionSummary, type MttrCnopLevel, type MttrCnopMetric, type MttrCnopRow } from '../../contracts/src/mttr-cnop';
+import { mttrCnopMetrics, mttrCnopReportMetrics, type MttrCnopDetailMetric, type MttrCnopDetailResult, type MttrCnopExclusionSummary, type MttrCnopLevel, type MttrCnopMetric, type MttrCnopReportMetric, type MttrCnopRow } from '../../contracts/src/mttr-cnop';
+import type { IofnLevel, IofnLocation } from '../../contracts/src/iofn';
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
-import type { AuthorizationContext } from './authorization';
+import { joinedTicketAccessPredicate, type AuthorizationContext } from './authorization';
 import { pemenanganPublishedScope } from './pengawalan-pemenangan';
 import * as schema from './schema';
 import { cnopExcludedSql, cnopExclusionReasonsSql } from './tsel-cnop-eligibility';
@@ -13,7 +14,8 @@ type Query = {
 	level: MttrCnopLevel; from: Date; until: Date; asOf: Date;
 	regionIds?: readonly string[]; branchIds?: readonly string[];
 };
-const units = { area: areas, region: regions, branch: branches };
+export const cnopGeography = { area: areas, region: regions, branch: branches, service_area: serviceAreas, workzone: workzones };
+type IofnQuery = Omit<Query, 'level'> & { level?: IofnLevel; location?: IofnLocation | undefined; unitIds?: readonly string[]; reportMetric?: MttrCnopReportMetric | undefined };
 const normalizedType = sql<string>`upper(btrim(${tickets.jenisTiket2}))`;
 const reportTypes = [
 	...mttrCnopReportMetrics.map((key) => [key, mttrCnopMetrics[key].type] as const),
@@ -24,8 +26,9 @@ const metric = sql<MttrCnopMetric | null>`CASE ${normalizedType} ${sql.join(repo
 const target = sql<number | null>`CASE ${normalizedType} ${sql.join(reportTypes.map(([key, type]) =>
 	sql`WHEN ${type} THEN ${mttrCnopMetrics[key].hours}::int`), sql` `)} END`;
 
-function candidate(db: Pick<Db, 'select'>, auth: AuthorizationContext, query: Query, rules: readonly TselCnopRule[]) {
-	const unit = units[query.level];
+function candidate(db: Pick<Db, 'select'>, auth: AuthorizationContext, query: IofnQuery, rules: readonly TselCnopRule[], iofn = false) {
+	const unit = cnopGeography[query.level ?? 'area'];
+	const location = query.location;
 	const validResolution = sql`${tickets.resolvedAt} >= ${tickets.reportedAt} AND ${tickets.resolvedAt} <= ${query.asOf}`;
 	const duration = sql<number | null>`CASE WHEN ${validResolution}
 		THEN (extract(epoch from (${tickets.resolvedAt} - ${tickets.reportedAt})) / 3600)::double precision END`;
@@ -45,9 +48,11 @@ function candidate(db: Pick<Db, 'select'>, auth: AuthorizationContext, query: Qu
 		.innerJoin(branches, eq(branches.id, serviceAreas.branchId))
 		.innerJoin(regions, eq(regions.id, branches.regionId))
 		.innerJoin(areas, eq(areas.id, regions.areaId))
-		.where(and(pemenanganPublishedScope(auth),
-			inArray(normalizedType, reportTypes.map(([, type]) => type)),
+		.where(and(iofn ? joinedTicketAccessPredicate(auth, 'tickets.read') : pemenanganPublishedScope(auth),
+			inArray(normalizedType, reportTypes.filter(([key]) => !query.reportMetric || query.reportMetric === key).map(([, type]) => type)),
 			gte(tickets.reportedAt, query.from), lt(tickets.reportedAt, query.until), lte(tickets.reportedAt, query.asOf),
+			location ? eq(cnopGeography[location.level].id, location.id) : undefined,
+			query.unitIds ? inArray(unit.id, query.unitIds) : undefined,
 			query.regionIds?.length ? inArray(regions.id, query.regionIds) : undefined,
 			query.branchIds?.length ? inArray(branches.id, query.branchIds) : undefined)).as('cnop_candidate');
 }
@@ -80,13 +85,33 @@ export function readMttrCnopTickets(db: Db, auth: AuthorizationContext, query: Q
 	unitId: string; metric: MttrCnopDetailMetric; result: MttrCnopDetailResult; after?: string;
 }, rules: readonly TselCnopRule[]) {
 	const c = candidate(db, auth, query, rules);
+	return readCnopDetail(db, c, query, rules);
+}
+
+function readCnopDetail(db: Pick<Db, 'select'>, c: ReturnType<typeof candidate>, query: {
+	unitId?: string; metric: MttrCnopDetailMetric; result: MttrCnopDetailResult; after?: string;
+}, rules: readonly TselCnopRule[]) {
 	const metricFilter = query.metric === 'unclassified' ? isNull(c.metric)
 		: query.metric === 'all_classified' ? isNotNull(c.metric) : eq(c.metric, query.metric);
 	return db.select({ id: c.id, incident: c.incident, ticketType: c.ticketType, branch: c.branch,
 		reportedAt: c.reportedAt, resolvedAt: c.resolvedAt, duration: c.duration, target: c.target, result: c.result,
 		exclusionReasons: query.result === 'excluded' ? cnopExclusionReasonsSql(c.incidentDomain, rules) : sql<null>`NULL` })
-		.from(c).where(and(eq(c.unitId, query.unitId), metricFilter, eq(c.result, query.result),
+		.from(c).where(and(query.unitId ? eq(c.unitId, query.unitId) : undefined, metricFilter, eq(c.result, query.result),
 			query.after ? gt(c.id, query.after) : undefined)).orderBy(asc(c.id)).limit(51);
+}
+
+export function readIofnCnopCounts(db: Pick<Db, 'select'>, auth: AuthorizationContext, query: IofnQuery, rules: readonly TselCnopRule[]) {
+	const c = candidate(db, auth, query, rules, true);
+	if (query.level) return db.select({ unitId: c.unitId, metric: c.metric, result: c.result, count: sql<number>`count(*)::int` })
+		.from(c).groupBy(c.unitId, c.metric, c.result);
+	return db.select({ unitId: sql<null>`NULL`, metric: c.metric, result: c.result, count: sql<number>`count(*)::int` })
+		.from(c).groupBy(c.metric, c.result);
+}
+
+export function readIofnCnopTickets(db: Pick<Db, 'select'>, auth: AuthorizationContext, query: IofnQuery & {
+	metric: MttrCnopReportMetric; result: MttrCnopDetailResult; after?: string;
+}, rules: readonly TselCnopRule[]) {
+	return readCnopDetail(db, candidate(db, auth, { ...query, reportMetric: query.metric }, rules, true), query, rules);
 }
 
 export function previewMttrCnopExclusions(db: Db, auth: AuthorizationContext, query: Query,

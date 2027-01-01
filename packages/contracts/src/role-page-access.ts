@@ -30,6 +30,9 @@ export function rolePageForUrl(url: { pathname: string; searchParams: Pick<URLSe
 		const cnop = pathname !== '/pengawalan/pemenangan-balnus' || searchParams.get('tab') === 'mttr-cnop';
 		return rolePages.find((page) => page.id === (cnop ? 'mttr-cnop' : 'mttr-b2c'));
 	}
+	if (pathname === '/pengawalan/iofn' || pathname === '/pengawalan/event') {
+		return rolePages.find((page) => page.id === 'pengawalan');
+	}
 	return rolePages.find((page) => page.href === pathname ||
 		(page.id === 'ticket-management' && pathname.startsWith('/ticket-management/')));
 }

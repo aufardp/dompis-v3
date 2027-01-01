@@ -1,0 +1,189 @@
+import { expect, test } from 'bun:test';
+import { SQL } from 'bun';
+import { randomBytes } from 'node:crypto';
+import { defaultIofnTargets, jakartaDate, type IofnReport } from '@dompis/contracts';
+import { closeDatabase, database } from '@dompis/db';
+import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
+import { hashSessionToken } from './auth';
+import { createIofnRoutes } from './iofn';
+import { createPengawalanRoutes } from './pengawalan';
+
+const testName = Bun.env.DOMPIS_TEST_DATABASE_NAME;
+const runtime = new URL(getVerifiedTestDatabaseUrl(Bun.env.DATABASE_URL, testName));
+const owner = new URL(getVerifiedTestDatabaseUrl(Bun.env.MIGRATION_DATABASE_URL, testName));
+if (runtime.host !== owner.host || runtime.searchParams.get('host') !== owner.searchParams.get('host')) {
+	throw new Error('test_database_hosts_differ');
+}
+
+test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efektif dengan audit', async () => {
+	const client = new SQL(owner.href, { max: 2 });
+	const origin = 'https://dompis.example';
+	const csrf = randomBytes(32).toString('base64url');
+	const adminToken = randomBytes(32).toString('base64url');
+	const operatorToken = randomBytes(32).toString('base64url');
+	const password = 'Synthetic IOFN buffer';
+	const hash = await Bun.password.hash(password, { algorithm: 'bcrypt', cost: 4 });
+	const key = crypto.randomUUID().slice(0, 8);
+	const prefix = `IOFN-${key.toUpperCase()}`;
+	const api = createIofnRoutes(database, origin, true);
+	const disabled = createIofnRoutes(database, origin, false);
+	const event = createPengawalanRoutes(database, origin, []);
+	const month = jakartaDate().slice(0, 7);
+	const previousMonth = new Date(`${month}-01T12:00:00Z`);
+	previousMonth.setUTCMonth(previousMonth.getUTCMonth() - 1);
+	const reportMonth = previousMonth.toISOString().slice(0, 7);
+	const reported = `${reportMonth}-01T00:00:00+07:00`;
+	const nextMonth = new Date(`${month}-01T12:00:00Z`);
+	nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+	const scheduledMonth = nextMonth.toISOString().slice(0, 7);
+
+	async function fetchRoute(url: string, token = adminToken, body?: object, withCsrf = true) {
+		return api.handle(request(url, token, body, withCsrf));
+	}
+	function request(url: string, token: string, body?: object, withCsrf = true) {
+		return new Request(origin + url, { method: body ? 'POST' : 'GET', headers: {
+			cookie: `__Host-dompis_session=${token}; __Host-dompis_csrf=${csrf}`, origin,
+			'content-type': 'application/json', 'x-csrf-token': withCsrf ? csrf : ''
+		}, ...(body ? { body: JSON.stringify(body) } : {}) });
+	}
+
+	let fixtureIds: { area: string; region: string; branch: string; service: string; visible: string; hidden: string;
+		empty: string; root: string; operator: string; role: string } | undefined;
+	try {
+		fixtureIds = await client.begin(async (tx) => {
+			const [role] = await tx`INSERT INTO roles (code, name) VALUES (${'iofn-view-' + key}, 'Viewer sintetis') RETURNING id`;
+			await tx`INSERT INTO role_permissions(role_id,permission_id)
+				SELECT ${role!.id}, id FROM permissions WHERE code IN ('pengawalan.read','tickets.read')`;
+			const [root] = await tx`INSERT INTO users(username,display_name,password_hash,role_id,global_scope)
+				SELECT ${'iofn-root-' + key}, 'Root sintetis', ${hash}, id, true FROM roles WHERE code='superadmin' RETURNING id`;
+			const [operator] = await tx`INSERT INTO users(username,display_name,password_hash,role_id,global_scope)
+				VALUES (${'iofn-view-' + key}, 'Viewer sintetis', ${hash}, ${role!.id}, false) RETURNING id`;
+			await tx`INSERT INTO sessions(user_id,token_hash,expires_at) VALUES
+				(${root!.id},${Buffer.from(hashSessionToken(adminToken))},now()+interval '10 minutes'),
+				(${operator!.id},${Buffer.from(hashSessionToken(operatorToken))},now()+interval '10 minutes')`;
+			const [area] = await tx`INSERT INTO areas(code,name) VALUES(${prefix},'Area sintetis') RETURNING id`;
+			const [region] = await tx`INSERT INTO regions(area_id,code,name) VALUES(${area!.id},'REG','Region sintetis') RETURNING id`;
+			const [branch] = await tx`INSERT INTO branches(region_id,code,name) VALUES(${region!.id},'BR','Branch sintetis') RETURNING id`;
+			const [service] = await tx`INSERT INTO service_areas(branch_id,code,name) VALUES(${branch!.id},'SA','Service Area sintetis') RETURNING id`;
+			const [visible, hidden, empty] = await tx`INSERT INTO workzones(service_area_id,code,name)
+				VALUES(${service!.id},'V','Terlihat'),(${service!.id},'H','Tersembunyi'),(${service!.id},'E','Kosong') RETURNING id`;
+			await tx`INSERT INTO user_scopes(user_id,workzone_id) VALUES (${operator!.id},${visible!.id}),(${operator!.id},${empty!.id})`;
+			await tx`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,reported_at,resolved_at,
+				jenis_tiket_1,jenis_tiket_2,operational_bucket,kpi_seg,rule_version,source_payload)
+				SELECT ${prefix} || '-' || n, CASE WHEN n=56 THEN ${hidden!.id}::uuid ELSE ${visible!.id}::uuid END,
+					CASE WHEN n=54 THEN 'ANALYSIS' ELSE 'CLOSED' END, CASE WHEN n=54 THEN 'open' ELSE 'closed' END,
+					'legacy',now(), ${reported}::timestamptz - CASE WHEN n=58 THEN interval '1 second' ELSE interval '0 seconds' END,
+					CASE WHEN n=54 THEN null WHEN n IN(53,56) THEN ${reported}::timestamptz + interval '4 hours 1 second'
+						ELSE ${reported}::timestamptz + interval '4 hours' END,
+					'TSEL', CASE WHEN n=57 THEN 'TSEL PREMIUM' ELSE 'TSEL CRITICAL' END,'kpi_proactive','b2b','fixture',
+					CASE WHEN n=55 THEN '{"INCIDENT_DOMAIN":"POWER"}'::jsonb ELSE null END
+				FROM generate_series(1,58) n`;
+			return { area: area!.id, region: region!.id, branch: branch!.id, service: service!.id, visible: visible!.id,
+				hidden: hidden!.id, empty: empty!.id, root: root!.id, operator: operator!.id, role: role!.id };
+		});
+		const ids = fixtureIds;
+		const base = '/api/pengawalan/iofn';
+		const admin = '/api/admin/pengawalan/iofn-targets';
+		const rootFilter = `month=${reportMonth}`;
+		const readSummary = async (suffix = '') => {
+			const response = await fetchRoute(`${base}/summary?${rootFilter}${suffix}`, operatorToken);
+			expect(response.status).toBe(200);
+			return response.json() as Promise<IofnReport>;
+		};
+		const scoped = await readSummary();
+		expect(await (await disabled.handle(request(base + '/availability', operatorToken))).json()).toEqual({ enabled: false });
+		expect((await disabled.handle(request(base + '/summary?' + rootFilter, operatorToken))).status).toBe(404);
+		expect(scoped.targets).toEqual(defaultIofnTargets);
+		expect(scoped.indicators[0]).toEqual({ pi: 1, status: 'unavailable', real: null });
+		expect(scoped.indicators[11]).toMatchObject({ comply: 52, notComply: 1, unassessable: 1, status: 'achieved' });
+		expect(scoped.indicators[11]).not.toHaveProperty('excluded');
+		expect(scoped.indicators[15]).toMatchObject({ comply: 0, notComply: 1, real: 0 });
+		const empty = await readSummary(`&level=workzone&unitId=${ids.empty}`);
+		expect(empty.indicators[11]).toMatchObject({ comply: 0, notComply: 0, real: 100, status: 'achieved' });
+		expect((await fetchRoute(`${base}/summary?${rootFilter}&level=workzone&unitId=${ids.hidden}`, operatorToken)).status).toBe(404);
+
+		for (const [level, unitId, child] of [['area', ids.area, ids.region], ['region', ids.region, ids.branch],
+			['branch', ids.branch, ids.service], ['service_area', ids.service, ids.empty]]) {
+			const response = await fetchRoute(`${base}/groups/WHM?${rootFilter}&pi=12&level=${level}&unitId=${unitId}`, operatorToken);
+			expect(response.status).toBe(200);
+			const { items } = await response.json() as { items: { id: string; indicators: IofnReport['indicators'] }[] };
+			expect(items.find(({ id }) => id === child)?.indicators[0]?.pi).toBe(12);
+			expect(items.some(({ id }) => id === ids.hidden)).toBe(false);
+		}
+
+		const detailQuery = new URLSearchParams({
+			month: reportMonth, asOf: scoped.asOf, ruleRevision: String(scoped.ruleRevision), targetRevision: String(scoped.targetRevision),
+			ticketRevision: String(scoped.ticketRevision), result: 'comply'
+		});
+		const detail = `${base}/metrics/12/details`;
+		const first = await fetchRoute(`${detail}?${detailQuery}`, operatorToken);
+		expect(first.status).toBe(200);
+		const one = await first.json() as { items: { id: string }[]; nextCursor: string };
+		expect(one.items).toHaveLength(50);
+		detailQuery.set('after', one.nextCursor);
+		const two = await (await fetchRoute(`${detail}?${detailQuery}`, operatorToken)).json() as typeof one;
+		expect(two.items).toHaveLength(2);
+		expect(two.items.some(({ id }) => one.items.some((item) => item.id === id))).toBe(false);
+		detailQuery.delete('after');
+		detailQuery.set('result', 'excluded');
+		expect((await fetchRoute(`${detail}?${detailQuery}`, operatorToken)).status).toBe(403);
+		const excluded = await fetchRoute(`${detail}?${detailQuery}`);
+		expect(excluded.status).toBe(200);
+		expect(await excluded.json()).toMatchObject({ items: [{ incident: prefix + '-55', exclusionReasons: ['POWER'] }] });
+
+		const old = `/api/pengawalan/pemenangan-balnus/mttr-cnop?${rootFilter}&level=branch`;
+		expect((await event.handle(request(old, operatorToken))).status).toBe(404);
+		await client`INSERT INTO pengawalan_topics(slug,title,summary,area_id,start_date,end_date,destination,internal_path,publication,created_by,updated_by)
+			VALUES(${'iofn-test-' + key}, 'Event sintetis','',${ids.area},${reportMonth + '-01'}::date,${month + '-01'}::date,'cnop',
+				'/pengawalan/pemenangan-balnus','published',${ids.root},${ids.root})`;
+		expect(await (await event.handle(request(old, operatorToken))).json()).toMatchObject({ rows: [{
+			unitId: ids.branch, metrics: { critical: { comply: 52, not_comply: 1, unassessable: 1 } }
+		}] });
+
+		const targets = defaultIofnTargets.map((target) => target.pi === 12 ? { ...target, lower: 10000 } : target);
+		const payload = { currentPassword: password, effectiveMonth: scheduledMonth, expectedRevision: 1, targets };
+		expect((await fetchRoute(admin, operatorToken, payload)).status).toBe(403);
+		expect((await fetchRoute(admin, adminToken, payload, false)).status).toBe(403);
+		expect((await fetchRoute(admin, adminToken, { ...payload, currentPassword: 'incorrect' })).status).toBe(403);
+		expect((await fetchRoute(admin, adminToken, { ...payload, effectiveMonth: reportMonth })).status).toBe(400);
+		const preview = await fetchRoute(admin + '/preview', adminToken, {
+			month: reportMonth, effectiveMonth: scheduledMonth, expectedRevision: 1, targets
+		});
+		expect(preview.status).toBe(200);
+		expect(await preview.json()).toMatchObject({ after: expect.arrayContaining([{ pi: 12, real: expect.any(Number),
+			status: 'below_target', comply: 52, notComply: 2, excluded: 1, unassessable: 1 }]) });
+		const submissions = await Promise.all([fetchRoute(admin, adminToken, payload), fetchRoute(admin, adminToken, payload)]);
+		expect(submissions.map(({ status }) => status).sort()).toEqual([200, 409]);
+		expect(await (await fetchRoute(`${admin}?month=${scheduledMonth}`)).json()).toMatchObject({ config: { revision: 2, targets } });
+		expect(await (await fetchRoute(`${admin}?month=${month}`)).json()).toMatchObject({ config: { revision: 1 } });
+		expect((await readSummary()).targetRevision).toBe(1);
+		expect(await client<{ action: string }[]>`SELECT action FROM audit_events WHERE actor_id=${ids.root}`)
+			.toEqual([{ action: 'iofn.targets_published' }]);
+		detailQuery.set('result', 'comply');
+		detailQuery.set('ticketRevision', String(scoped.ticketRevision + 1));
+		expect((await fetchRoute(`${detail}?${detailQuery}`, operatorToken)).status).toBe(409);
+		await client`DELETE FROM role_permissions WHERE role_id=${ids.role} AND permission_id IN (SELECT id FROM permissions WHERE code='pengawalan.read')`;
+		expect((await fetchRoute(`${base}/summary?${rootFilter}`, operatorToken)).status).toBe(403);
+	} finally {
+		const ids = fixtureIds;
+		if (ids) await client.begin(async (tx) => {
+			await tx`DELETE FROM audit_events WHERE actor_id=${ids.root}`;
+			await tx`DELETE FROM iofn_targets WHERE revision_id IN (SELECT id FROM iofn_target_revisions WHERE created_by=${ids.root})`;
+			await tx`DELETE FROM iofn_target_revisions WHERE created_by=${ids.root}`;
+			await tx`DELETE FROM pengawalan_topics WHERE area_id=${ids.area}`;
+			await tx`DELETE FROM tickets WHERE incident LIKE ${prefix + '-%'}`;
+			await tx`DELETE FROM user_scopes WHERE user_id=${ids.operator}`;
+			await tx`DELETE FROM sessions WHERE user_id IN (${ids.root},${ids.operator})`;
+			await tx`DELETE FROM users WHERE id IN (${ids.root},${ids.operator})`;
+			await tx`DELETE FROM role_permissions WHERE role_id=${ids.role}`;
+			await tx`DELETE FROM roles WHERE id=${ids.role}`;
+			await tx`DELETE FROM workzones WHERE service_area_id=${ids.service}`;
+			await tx`DELETE FROM service_areas WHERE id=${ids.service}`;
+			await tx`DELETE FROM branches WHERE id=${ids.branch}`;
+			await tx`DELETE FROM regions WHERE id=${ids.region}`;
+			await tx`DELETE FROM areas WHERE id=${ids.area}`;
+		});
+		await client.close();
+		await closeDatabase();
+	}
+}, 20000);

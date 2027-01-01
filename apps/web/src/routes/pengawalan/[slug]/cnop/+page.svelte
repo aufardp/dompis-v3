@@ -54,7 +54,7 @@
 <svelte:head><title>KPI CNOP 3.0 | DOMPIS</title></svelte:head>
 
 <main class="pengawalan pg-stack">
-	<div><a href="/pengawalan">Kembali ke Pengawalan</a></div>
+	<div><a href="/pengawalan/event">Kembali ke Event</a></div>
 	<header><h1>KPI CNOP 3.0</h1>{#if data}<p class="pg-muted">{data.topic.title} · {data.topic.areaName}</p>{/if}</header>
 	{#if error}<p role="alert" class="pg-error">{error}</p><div><button class="pg-button" onclick={() => void load(page.params.slug ?? '', month || undefined)}>Coba lagi</button></div>{/if}
 	{#if loading}<p role="status">Memuat dashboard…</p>{/if}

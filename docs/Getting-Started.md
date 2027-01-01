@@ -95,3 +95,11 @@ Setelah migrasi `0056_nossa_incident_csv_focus.sql` diterapkan dan API, worker, 
 Hasil job CSV disimpan terpisah dari antrean manual. File mentah tidak disimpan. Retensi metadata CSV belum diotomatisasi. Saat canary, pantau pertumbuhan metadata dan tetapkan retensi sebelum menaikkan batas. Muat status untuk memantau alasan tunggu. Untuk menghentikan CSV, pilih **Jeda** atau **Batalkan**. Jika diperlukan, nonaktifkan flag dan restart API serta worker versi ini sesuai prosedur deployment. Sebelum rollback ke versi sebelum migrasi 0054, batalkan job dan tunggu batch anak aktif selesai diarsipkan oleh worker versi ini. Simpan tabel metadata dan tiket yang sudah diperbarui.
 
 [Rencana, simulasi, dan pemeriksaan rollout](superpowers/plans/2026-12-27-impor-csv-incident-nossa.md)
+
+## Pilot Pengawalan IOFN
+
+IOFN tersedia setelah migrasi `0062_iofn_targets` diterapkan dengan akun migrasi dan API memuat `PENGAWALAN_IOFN_ENABLED=true`. Build web lalu jalankan API dan web sesuai cara kerja lingkungan tersebut. Worker tidak memerlukan konfigurasi IOFN. Jika role API dibuat sesudah migrasi, terapkan grant IOFN dari skrip provisioning role yang sesuai dengan lingkungan.
+
+Buka **Pengawalan** untuk memeriksa Ringkasan, WHM, dan rincian Area hingga Workzone. Topik yang diterbitkan tetap tersedia di **Pengawalan → Event**. Akun Superadmin dengan scope global dapat membuka **Kelola Pengawalan → Target PI IOFN** untuk mengatur bulan efektif dan menerbitkan revisi. Panel riwayat menyediakan sumber untuk menyalin target lama ke draf.
+
+Untuk menarik kembali pilot, ubah `PENGAWALAN_IOFN_ENABLED=false` dan muat ulang API. Konfigurasi dan histori yang tersimpan dapat digunakan saat pilot diaktifkan kembali. Migrasi menambahkan tabel konfigurasi IOFN.

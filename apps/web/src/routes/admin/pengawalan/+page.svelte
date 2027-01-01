@@ -4,16 +4,22 @@
 	import { jakartaDate, pengawalanDashboardHref, topicPhase, validPengawalanPath, validTopicDate, type PengawalanTopic, type TopicInput } from '@dompis/contracts';
 	import TopicCard from '#lib/pengawalan/TopicCard.svelte';
 	import CnopExclusionRules from './CnopExclusionRules.svelte';
+	import IofnTargets from './IofnTargets.svelte';
 	import { pengawalanRequest } from '#lib/pengawalan/client.js';
 	import '#lib/pengawalan/pengawalan.css';
 
 	type Area = { id: string; name: string };
-	type Listing = { items: PengawalanTopic[]; areas: Area[]; nextCursor: string | null };
+	type Listing = { items: PengawalanTopic[]; areas: Area[]; nextCursor: string | null; iofnEnabled?: boolean };
 	const endpoint = '/api/admin/pengawalan/topics';
 	const publicationLabels = { draft: 'Draf', published: 'Terbit', archived: 'Arsip' };
 	let topics = $state<PengawalanTopic[]>([]);
 	let canManage = $state(false);
-	const section = $derived(canManage && page.url.searchParams.get('tab') === 'cnop-rules' ? 'cnop-rules' : 'topics');
+	let canManageIofn = $state(false);
+	const section = $derived.by(() => {
+		const tab = page.url.searchParams.get('tab');
+		if (tab === 'iofn-targets' && canManageIofn) return tab;
+		return tab === 'cnop-rules' && canManage ? tab : 'topics';
+	});
 	let areas = $state<Area[]>([]);
 	let next = $state<string | null>(null);
 	let form = $state<TopicInput | null>(null);
@@ -37,6 +43,7 @@
 		try {
 			const data = await pengawalanRequest<Listing>(endpoint + (after ? `?after=${encodeURIComponent(after)}` : ''));
 			canManage = true;
+			canManageIofn = data.iofnEnabled === true;
 			topics = after ? [...topics, ...data.items] : data.items;
 			areas = data.areas;
 			next = data.nextCursor;
@@ -103,7 +110,7 @@
 	onMount(() => { void refresh(); });
 </script>
 
-<svelte:head><title>{section === 'cnop-rules' ? 'Aturan CNOP' : 'Kelola Pengawalan'} | DOMPIS</title></svelte:head>
+<svelte:head><title>{section === 'cnop-rules' ? 'Aturan CNOP' : section === 'iofn-targets' ? 'Target PI IOFN' : 'Kelola Pengawalan'} | DOMPIS</title></svelte:head>
 
 <main class="pengawalan pg-stack">
 	<header class="management-navigation">
@@ -112,11 +119,14 @@
 			<nav class="management-tabs" aria-label="Kelola Pengawalan">
 				<a href="/admin/pengawalan" aria-current={section === 'topics' ? 'page' : undefined} data-sveltekit-noscroll>Topik</a>
 				<a href="/admin/pengawalan?tab=cnop-rules" aria-current={section === 'cnop-rules' ? 'page' : undefined} data-sveltekit-noscroll>Aturan CNOP</a>
+				{#if canManageIofn}<a href="/admin/pengawalan?tab=iofn-targets" aria-current={section === 'iofn-targets' ? 'page' : undefined} data-sveltekit-noscroll>Target PI IOFN</a>{/if}
 			</nav>
 		{/if}
 	</header>
 	{#if section === 'cnop-rules'}
 		<CnopExclusionRules />
+	{:else if section === 'iofn-targets'}
+		<IofnTargets />
 	{:else}
 	<header class="pg-head">
 		<h1>Kelola topik</h1>

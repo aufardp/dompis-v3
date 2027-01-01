@@ -15,6 +15,11 @@ export async function pengawalanRequest<T>(url: string, init?: RequestInit): Pro
 	if (!response.ok) {
 		const body = await response.json().catch(() => ({})) as { error?: string };
 		const message = body.error === 'cnop_rules_changed' ? cnopRulesChangedMessage
+			: body.error === 'iofn_revision_changed' ? 'Data atau target IOFN telah berubah. Muat versi terbaru untuk melanjutkan.'
+			: body.error === 'iofn_busy' ? 'Permintaan IOFN sedang dibatasi. Coba lagi sebentar.'
+			: body.error === 'iofn_unavailable' ? 'Data IOFN belum dapat dimuat. Coba lagi.'
+			: body.error === 'invalid_iofn_targets' ? 'Periksa nilai target dan bulan efektif.'
+			: body.error === 'invalid_iofn_filters' ? 'Periksa bulan laporan dan wilayah.'
 			: body.error === 'invalid_cnop_rules' ? 'Periksa penanda dan konfirmasi daftar tanpa penanda aktif.'
 			: body.error === 'reauthentication_required' ? 'Konfirmasi kata sandi tidak berhasil.'
 			: body.error === 'cnop_rules_busy' ? 'Terlalu banyak permintaan. Coba lagi sebentar.'

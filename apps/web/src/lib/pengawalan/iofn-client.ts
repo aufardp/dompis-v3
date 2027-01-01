@@ -1,0 +1,12 @@
+import type { IofnMeasure, IofnTarget, IofnUnit } from '@dompis/contracts';
+
+const percentFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+export const iofnTimestamp = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
+export const iofnStatusLabels = { achieved: 'Tercapai', below_target: 'Belum tercapai', unavailable: 'Belum tersedia' } as const;
+export const iofnPercent = (real: number | null) => real === null ? '—' : `${percentFormat.format(real)}%`;
+export function iofnTargetLabel(target: IofnTarget | undefined) {
+	if (!target) return '—';
+	const lower = iofnPercent(target.lower / 100);
+	return target.upper === null ? lower : `${lower}–${iofnPercent(target.upper / 100)}`;
+}
+export type IofnGroupRows = { items: (IofnUnit & { indicators: IofnMeasure[] })[]; nextCursor: string | null; targetRevision: number };
