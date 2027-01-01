@@ -8199,3 +8199,15 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Migrasi `0062_iofn_targets` menyiapkan dua tabel konfigurasi dengan hak tulis INSERT terbatas untuk API. Publikasi bersaing diverifikasi atas role `dompis_api`. Aktifkan `PENGAWALAN_IOFN_ENABLED` pada API setelah migrasi dan grant API siap. [Panduan pilot](Getting-Started.md#pilot-pengawalan-iofn).
 - Sembilan tes kontrak dan dua tes integrasi lulus. Fixture tes akses Monitoring Durasi kini memakai waktu laporan dari API agar pengujian tetap valid pada hari berikutnya. Tes mencakup kesetaraan hitungan CNOP, lima tingkat wilayah, data tanpa sampel, pengecualian, pagination, larangan akses, publikasi bersaing, dan histori efektif. Typecheck, build, dan pemeriksaan Drizzle lulus. Peringatan CSS beranda sudah ada. Browser Chromium dengan API sintetis memverifikasi IOFN desktop dan 390 piksel, Event, dan editor target.
 - Pada 120.000 tiket sintetis di PostgreSQL 18, median kueri CNOP 8,989 ms dan IOFN 8,171 ms, menggunakan indeks existing. Beban gabungan dan latensi produksi belum diukur. Migrasi diterapkan hanya pada database disposable dan fitur belum dideploy. [Rincian kueri dan pengukuran](Database.md#penyimpanan-target-pengawalan-iofn).
+
+## 2027-01-01 — Migrasi 0062 pada PostgreSQL lokal
+
+- Menerapkan `0062_iofn_targets` pada `dompis_v3` melalui socket PostgreSQL lokal dengan akun migrasi. Jurnal sebelumnya berhenti pada 0061. Setelah migrasi, entri 0062 tercatat satu kali.
+- Revisi dasar berisi 24 target, termasuk 5 target rentang. Target PI 12–16 sesuai katalog. Hak SELECT pada kedua tabel dan INSERT kolom publikasi untuk role `dompis_api` terverifikasi.
+- Perubahan runtime diminta terpisah dari migrasi. Flag IOFN masih nonaktif di konfigurasi lokal.
+
+## 2027-01-01 — Submenu Pengawalan
+
+- Sidebar desktop dan drawer mobile menempatkan IOFN dan Event di bawah Pengawalan. Pengawalan membuka IOFN saat tersedia untuk akun, dengan Event sebagai halaman bawaan saat fitur nonaktif atau akun belum punya izin baca tiket. Pemenangan Balnus dan topik lama menandai Event sebagai bagian aktif.
+- Pemeriksaan flag IOFN mengikuti respons sesi `/auth/me` agar sidebar dan halaman memakai keputusan yang sama. Tab navigasi antarhalaman di konten dihapus. Pengecekan izin API tetap melalui pengaman izin dan scope masing-masing route.
+- Typecheck API dan web, build, serta tes integrasi dengan flag aktif dan nonaktif lulus. Chromium menguji navigasi desktop dan drawer lebar 390 piksel, serta memverifikasi Event sebagai submenu bawaan untuk flag nonaktif dan akun tanpa izin baca tiket.

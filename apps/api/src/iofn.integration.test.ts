@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { defaultIofnTargets, jakartaDate, type IofnReport } from '@dompis/contracts';
 import { closeDatabase, database } from '@dompis/db';
 import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
-import { hashSessionToken } from './auth';
+import { createAuthRoutes, hashSessionToken } from './auth';
 import { createIofnRoutes } from './iofn';
 import { createPengawalanRoutes } from './pengawalan';
 
@@ -28,6 +28,7 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 	const api = createIofnRoutes(database, origin, true);
 	const disabled = createIofnRoutes(database, origin, false);
 	const event = createPengawalanRoutes(database, origin, []);
+	const auth = createAuthRoutes(database, origin);
 	const month = jakartaDate().slice(0, 7);
 	const previousMonth = new Date(`${month}-01T12:00:00Z`);
 	previousMonth.setUTCMonth(previousMonth.getUTCMonth() - 1);
@@ -84,6 +85,10 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		const ids = fixtureIds;
 		const base = '/api/pengawalan/iofn';
 		const admin = '/api/admin/pengawalan/iofn-targets';
+		const session = await auth.handle(request('/auth/me', operatorToken));
+		expect(session.status).toBe(200);
+		const { iofnEnabled } = await session.json() as { iofnEnabled?: boolean };
+		expect(iofnEnabled).toBe(Bun.env.PENGAWALAN_IOFN_ENABLED === 'true' ? true : undefined);
 		const rootFilter = `month=${reportMonth}`;
 		const readSummary = async (suffix = '') => {
 			const response = await fetchRoute(`${base}/summary?${rootFilter}${suffix}`, operatorToken);

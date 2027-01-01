@@ -29,7 +29,7 @@ import download from '@iconify-icons/lucide/download';
 	import { ticketManagementBuckets } from '#lib/ticket-management-buckets.js';
 	import type { Snippet } from 'svelte';
 
-	type Session = { username: string; displayName: string; globalScope: boolean; permissions: string[]; pageDenials: string[] };
+	type Session = { username: string; displayName: string; globalScope: boolean; permissions: string[]; pageDenials: string[]; iofnEnabled?: boolean };
 	let { children }: { children: Snippet } = $props();
 	let session = $state<Session | null>(null);
 	let sessionLoading = $state(true);
@@ -40,6 +40,11 @@ import download from '@iconify-icons/lucide/download';
 	let drawerOpen = $state(false);
 	let logoutError = $state('');
 	let currentPath = $derived(page.url.pathname);
+	const inPengawalan = $derived(currentPath === '/pengawalan' || currentPath.startsWith('/pengawalan/'));
+	const showIofn = $derived(session?.iofnEnabled === true && canOpen('pengawalan') && session.permissions.includes('tickets.read'));
+	const iofnActive = $derived(showIofn && (currentPath === '/pengawalan' || currentPath === '/pengawalan/iofn'));
+	const eventActive = $derived(inPengawalan && currentPath !== '/pengawalan/iofn' && !iofnActive);
+	setContext('show-pengawalan-iofn', () => showIofn);
 
 	const primaryLinks = [
 		{ href: '/ticket-management', label: 'Ticket Management', icon: layoutDashboard },
@@ -234,9 +239,21 @@ import download from '@iconify-icons/lucide/download';
 						</div>
 					{/if}
 					{#if canOpen('pengawalan')}
-						<a href="/pengawalan" class:active={currentPath === '/pengawalan' || currentPath.startsWith('/pengawalan/')} aria-current={currentPath === '/pengawalan' ? 'page' : undefined} onclick={() => drawerOpen = false}>
+						<a href="/pengawalan" class:active={inPengawalan} onclick={() => drawerOpen = false}>
 							<Icon icon={bookOpen} width="19" height="19" aria-hidden="true" /><span>Pengawalan</span>
 						</a>
+						<div class="bucket-links" role="group" aria-label="Submenu Pengawalan">
+							{#if showIofn}
+								<a href="/pengawalan/iofn" class:active={iofnActive} aria-current={iofnActive ? 'page' : undefined} onclick={() => drawerOpen = false}>
+									<Icon icon={chartNoAxesCombined} width="16" height="16" aria-hidden="true" /><span>IOFN</span>
+								</a>
+							{/if}
+							<a href="/pengawalan/event" class:active={eventActive}
+								aria-current={eventActive ? currentPath === '/pengawalan/event' || currentPath === '/pengawalan' ? 'page' : 'location' : undefined}
+								onclick={() => drawerOpen = false}>
+								<Icon icon={bookText} width="16" height="16" aria-hidden="true" /><span>Event</span>
+							</a>
+						</div>
 					{/if}
 				</nav>
 			</div>

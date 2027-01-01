@@ -402,7 +402,8 @@ export function createAuthRoutes(database: AuthDatabase | undefined, appOrigin: 
 				mustChangePassword: context.mustChangePassword,
 				scopeVersion: context.scopeVersion,
 				permissions: [...context.permissions].sort(),
-				pageDenials: [...context.pageDenials].sort()
+				pageDenials: [...context.pageDenials].sort(),
+				...(Bun.env.PENGAWALAN_IOFN_ENABLED === 'true' ? { iofnEnabled: true } : {})
 			};
 		}, {
 			cookie: t.Cookie({ [SESSION_COOKIE]: t.Optional(t.String()) }),
@@ -415,7 +416,8 @@ export function createAuthRoutes(database: AuthDatabase | undefined, appOrigin: 
 					mustChangePassword: t.Boolean(),
 					scopeVersion: t.Number(),
 					permissions: t.Array(t.String()),
-					pageDenials: t.Array(t.String())
+					pageDenials: t.Array(t.String()),
+					iofnEnabled: t.Optional(t.Literal(true))
 				}),
 				401: t.Object({ error: t.Literal('unauthenticated') }),
 				503: t.Object({ error: t.Literal('authentication_unavailable') }),

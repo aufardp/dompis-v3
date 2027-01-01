@@ -24,6 +24,8 @@ Implementasi aktif saat ini: semua halaman aplikasi selain login memakai `AppShe
 ## Information architecture
 Sidebar: Ticket Management (Overview dengan tujuh tautan halaman bucket: Customer, Proactive, Unspec, Non Technical, SQM Update, Obsolete, dan Belum terklasifikasi), Semesta dan grup Workorder dengan submenu Rekap Workorder, Detail WO HI, dan Monitoring Durasi. Akses berlaku per submenu. Tautan bucket tetap tersedia pada sidebar desktop dan drawer mobile. Header: breadcrumb, last successful sync open/closed WIB, freshness badge (Segar/Tertunda/Gagal/Belum sinkron), profile. Tidak ada menu teknisi. Ticket Management default route setelah login.
 
+Pengawalan memuat submenu IOFN dan Event pada sidebar desktop serta drawer mobile. IOFN tampil saat fitur aktif dan akun memiliki akses Pengawalan serta izin baca tiket. Event memuat topik terbit, termasuk Pemenangan Balnus. Tautan Pengawalan membuka IOFN saat tersedia, dengan Event sebagai halaman bawaan saat IOFN tidak tersedia.
+
 Monitoring Durasi memakai tiga tab bucket, yaitu Customer, Proactive, dan Unspec. Matriks tiket aktif dapat dibuka dari Region ke Branch, Service Area, dan Workzone. Header menampilkan waktu snapshot WIB. Setiap rentang memakai warna tersendiri, dengan pemisah lebih tebal antar rentang dan garis tipis antara subkolom R dan G. Semua kolom angka memiliki lebar yang sama dan nama wilayah panjang dapat membungkus pada kolom Wilayah. Nilai R, G, dan total yang lebih dari nol membuka daftar tiket dengan cakupan dan batas usia yang sama. Reported Date yang tidak tersedia atau berada setelah waktu snapshot tampil di kolom Durasi tidak tersedia.
 
 ```text
