@@ -1,0 +1,67 @@
+import type { TicketComplianceLabel, TselCnopEligibility } from '@dompis/contracts';
+
+export type TicketListItem = {
+	incident: string;
+	serviceNo: string | null;
+	status: string;
+	lifecycle: string;
+	reportedAt: string | null;
+	resolvedAt: string | null;
+	statusAt: string | null;
+	bookingAt: string | null;
+	operationalBucket: string;
+	jenisTiket1: string | null;
+	jenisTiket2: string | null;
+	hasGamasRelation?: boolean;
+	customerType: string | null;
+	classificationFlag: string | null;
+	assignTo: string | null;
+	technicianName: string | null;
+	lastUpdatedWorkLog?: string | null;
+	displayedMaxTtrAt: string | null;
+	displayedMaxTtrSource: string | null;
+	priorityCountdownAt: string | null;
+	priorityCountdownState?: CountdownState;
+	priorityCountdownNearThresholdMilliseconds: number | null;
+	compliance: TicketComplianceLabel;
+	ttrComplianceStatus: 'comply' | 'not_comply' | null;
+	manjaTtrComplianceStatus: 'comply' | 'not_comply' | null;
+	qualityFlags: string[];
+	workzone: { code: string; name: string; serviceArea: string; branch: string; region: string; area: string };
+};
+export type TicketDetail = TicketListItem & {
+	serviceHistoryEnabled?: boolean;
+	summary: string | null;
+	sourceTicket: string | null;
+	serviceId: string | null;
+	serviceType: string | null;
+	customerSegment: string | null;
+	ownerGroup: string | null;
+	realm: string | null;
+	gamasIncident: string | null;
+	actualSolution: string | null;
+	incidentDomain?: string | null;
+	cnopEligibility?: TselCnopEligibility | null;
+	symptom: string | null;
+	classificationId: string | null;
+	assignTo: string | null;
+	technicianName: string | null;
+	lastWorkLogAt: string | null;
+	sourceInsertedAt: string | null;
+	displayDetails: {
+		incidentDomain: string | null; deviceName: string | null; rkInformation: string | null; tknode: string | null;
+		impactedSite: string | null; tscResult: string | null; tscResultCategory: string | null; sccResult: string | null;
+		rca: string | null; rootCause: string | null; ctsCause: string | null; ctsResolution: string | null;
+		solutionDescription: string | null; mycxResult: string | null; serviceCategory: string | null;
+		serviceImpactGamas: string | null; workingHour: string | null; slgNcx: string | null; datek: string | null;
+		dcType: string | null; oltHostname: string | null; gaul: string | null;
+	} | null;
+	sourceUpdatedAt: string | null;
+	resolvedAt: string | null;
+	closedAt: string | null;
+	lastUpdatedWorkLog: string | null;
+	hasGamasRelation: boolean;
+};
+export type CountdownState = 'safe' | 'near' | 'over' | null;
+
+export type TicketDetailTab = 'overview' | 'sla' | 'activity' | 'service-history' | 'customer' | 'technical';

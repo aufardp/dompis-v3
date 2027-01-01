@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { TicketServiceHistory, TicketServiceHistoryDays } from '@dompis/contracts';
-	let { incident, days, onDaysChange, onOpen, formatDate }: {
+	let { incident, days, initialCursors, onDaysChange, onCursorsChange, onOpen, formatDate }: {
 		incident: string;
 		days: TicketServiceHistoryDays;
+		initialCursors: (string | null)[];
 		onDaysChange: (value: TicketServiceHistoryDays) => void;
+		onCursorsChange: (value: (string | null)[]) => void;
 		onOpen: (value: string) => void;
 		formatDate: (value: string) => string;
 	} = $props();
@@ -17,7 +19,7 @@
 	let controller: AbortController | undefined;
 
 	onMount(() => {
-		void load(days);
+		void load(days, initialCursors);
 		return () => controller?.abort();
 	});
 
@@ -47,6 +49,7 @@
 			if (request.signal.aborted) return;
 			data = result;
 			cursorStack = cursors;
+			onCursorsChange(cursors);
 		} catch {
 			if (!request.signal.aborted) error = 'Riwayat belum dapat dimuat.';
 		} finally {
@@ -55,7 +58,7 @@
 	}
 </script>
 
-<section id="ticket-panel-service-history" aria-label="Riwayat gangguan" aria-busy={loading}>
+<section aria-label="Gangguan sebelumnya pada layanan ini" aria-busy={loading}>
 	<div class="history-toolbar">
 		<div>
 			<h3>Riwayat gangguan</h3>
@@ -116,13 +119,14 @@
 	.history-toolbar, .period, .history-message, .history-list li > div, .summary, .pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 	.history-toolbar, .history-list li > div:first-child { justify-content: space-between; }
 	h3, p { margin: 0; }
-	h3 { font-size: 16px; }
+	h3 { font-size: 15px; font-weight: 680; }
 	.history-toolbar p, .range, .item-facts, .episode-note { color: var(--muted); font-size: 12px; }
 	.range { margin: 12px 0; }
 	.summary strong { font-size: 17px; }
 	.episode-note { margin-top: 4px; }
 	.history-message { justify-content: space-between; padding: 12px; margin: 12px 0; border: 1px solid var(--line); border-radius: 6px; }
 	button { color: var(--text); background: var(--surface); padding: 6px 9px; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
+	.period button, .pagination button, .history-message button { min-height: 44px; }
 	button[aria-pressed="true"] { border-color: var(--accent); font-weight: 700; }
 	button:disabled { opacity: .5; cursor: default; }
 	.history-list { list-style: none; padding: 0; margin: 10px 0 0; border-top: 1px solid var(--line); }

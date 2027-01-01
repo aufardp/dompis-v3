@@ -35,7 +35,7 @@ The ordinary ticket DTO excludes `summary`, service number, customer name/contac
 
 The overview aggregate still returns its separately scoped `kpiSeg` counts. This approval concerns ticket-row and detail DTOs only. Synthetic regression assertions require exact keys for both DTOs and nested workzone.
 
-The detail drawer groups these approved fields into Umum, SLA & usia, and Kronologi views, following v2's information architecture while retaining v3's field allowlist and lifecycle rules. A closed ticket's age ends at `resolvedAt`; the legacy `closedAt` timestamp is not presented as its closure milestone. Customer PII, summary/diagnostic text, assignment, and technician details remain excluded.
+Drawer detail mengelompokkan field operasional yang diizinkan ke Ringkasan, SLA & TTR, Aktivitas, Pelanggan & layanan, dan Teknis. Ringkasan gangguan, keterangan diagnosis, serta petugas yang tercatat mengikuti allowlist detail ADR-111. Riwayat gangguan tersedia melalui endpoint terpisah yang memeriksa scope setiap tiket. Usia tiket Close berakhir pada `resolvedAt`. `closedAt` ditampilkan sebagai field sumber di Ringkasan.
 
 | Source key | Target | Handling | Non-null sample rows* |
 |---|---|---|---:|
