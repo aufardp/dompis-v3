@@ -12,7 +12,7 @@ import { technicalTicketSql } from './technical-ticket-sql';
 type Reader = Pick<BunSQLDatabase<typeof schema>, 'execute'>;
 type Filters = {
 	from: Date; until: Date; asOf: Date; location?: IofnLocation | undefined;
-	level?: IofnLevel; unitIds?: readonly string[]; pi?: number | undefined;
+	level?: IofnLevel; unitIds?: readonly string[]; pis?: readonly number[] | undefined;
 };
 type Report = {
 	limited: boolean; repeatLimited: boolean;
@@ -33,7 +33,7 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters)
 	const location = filters.location ? sql`AND ${cnopGeography[filters.location.level].id} = ${filters.location.id}::uuid` : sql.empty();
 	const units = filters.level && filters.unitIds ? sql`AND ${unit} IN (${sql.join(filters.unitIds.map((id) => sql`${id}::uuid`), sql`, `)})` : sql.empty();
 	const customerType = sql`regexp_replace(upper(btrim(${tickets.customerType})), '[[:space:]-]+', '_', 'g')`;
-	const segmentCases = Object.entries(whfSegments).filter(([, rule]) => filters.pi === undefined || filters.pi === rule.pi)
+	const segmentCases = Object.entries(whfSegments).filter(([, rule]) => !filters.pis || filters.pis.includes(rule.pi))
 		.map(([segment, rule]) => sql`WHEN upper(btrim(${tickets.jenisTiket2})) = ${rule.ticketType}
 			AND ${customerType} IN (${sql.join(rule.aliases.map((alias) => sql`${alias}`), sql`, `)}) THEN ${segment}::text`);
 	const segment = segmentCases.length ? sql`CASE WHEN ${tickets.operationalBucket} = 'kpi_customer' THEN
@@ -44,18 +44,19 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters)
 	const gamasType = sql`(${tickets.operationalBucket} = 'gamas' OR upper(btrim(${tickets.jenisTiket1})) = 'GAMAS'
 		OR upper(btrim(${tickets.jenisTiket2})) IN (${sql.join(gamasTicketTypes.map((kind) => sql`${kind}`), sql`, `)})) IS TRUE`;
 	const customerFault = sql`(${parent} OR (${tickets.operationalBucket} = 'kpi_customer' AND NOT (${gamasType})))`;
-	const repeatEligible = filters.pi === undefined || filters.pi === 1 ? customerFault : sql`FALSE`;
+	const includesRepeat = !filters.pis || filters.pis.includes(1);
+	const repeatEligible = includesRepeat ? customerFault : sql`FALSE`;
 	const technical = technicalTicketSql(tickets.classificationFlag, tickets.operationalBucket);
 	const from = filters.from.toISOString();
 	const before = filters.until.toISOString();
 	const asOf = filters.asOf.toISOString();
 	// The live writer leaves closed_at unset. An explicit CLOSED observation carries its own effective status time.
-	const closed = sql`CASE WHEN ${tickets.lifecycle} = 'closed' THEN CASE
+	const closed = includesRepeat ? sql`CASE WHEN ${tickets.lifecycle} = 'closed' THEN CASE
 		WHEN ${tickets.dataOrigin} = 'legacy' AND ${tickets.closedAt} BETWEEN ${tickets.reportedAt} AND ${asOf}::timestamptz
 			THEN ${tickets.closedAt}
 		WHEN ${tickets.dataOrigin} IN ('nossa', 'nossa_closed') AND ${tickets.status} = 'CLOSED'
 			AND ${tickets.statusAt} BETWEEN ${tickets.reportedAt} AND ${asOf}::timestamptz THEN ${tickets.statusAt}
-	END END`;
+	END END` : sql`NULL::timestamptz`;
 
 	return sql`
 		WITH scoped_zones AS MATERIALIZED (
@@ -86,7 +87,8 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters)
 				${closed} AS closed_at, ${tickets.lifecycle} = 'open' AS is_open
 			FROM keys JOIN ${tickets} ON ${tickets.serviceNo} = keys.service_no
 			JOIN scoped_zones z ON z.id = ${tickets.workzoneId}
-			WHERE ${tickets.reportedAt} > '-infinity'::timestamptz AND ${tickets.reportedAt} < ${before}::timestamptz
+			WHERE ${includesRepeat ? sql`TRUE` : sql`FALSE`}
+				AND ${tickets.reportedAt} > '-infinity'::timestamptz AND ${tickets.reportedAt} < ${before}::timestamptz
 				AND ${tickets.reportedAt} <= ${asOf}::timestamptz AND ${technical} AND ${customerFault}
 				AND ${tickets.lifecycle} IN ('open', 'closed')
 			LIMIT ${historyLimit + 1}

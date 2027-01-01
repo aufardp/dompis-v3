@@ -8295,3 +8295,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Tab WHF memakai matriks per wilayah dengan header bertingkat, warna dan pembatas tiap kelompok, kolom Wilayah tetap, kontrol indikator di layar kecil, serta Capture tabel. Assurance Guarantee menampilkan GAUL, Closed, Real, dan Status. TTR menampilkan Comply, Not Comply, Real, dan Status per Customer Type yang memiliki tiket. Target efektif ditampilkan di header. Rincian data menunggu dan tanggal tidak valid tetap terlihat di sel terkait.
 - Gaya dasar tabel dipakai bersama oleh `WhfKpiTable.svelte` dan `TtrKpiTable.svelte`. Perubahan ada pada frontend dan tidak memerlukan migrasi. `bun run typecheck:web` dan `bun run build:web` lulus dengan peringatan `.caption-rule` yang sudah ada. Chrome headless dengan data sintetis memverifikasi header desktop, kolom tetap, unduhan PNG, pemilih indikator di layar kecil, tampilan Workzone, status PI 2, serta dialog rincian WHM.
+
+## 2027-01-02 — Tampilan gabungan TTR Comply WHF
+
+- TTR Comply menjadi tampilan awal tab WHF dan memuat PI 3–5 dalam satu matriks. Assurance Guarantee dan Service Availability memiliki tampilan sendiri. Bulan, wilayah, dan tingkat rincian dipertahankan saat berpindah tampilan. Tautan lama dengan `pi=1`, `pi=2`, dan `pi=3`–`pi=5` membuka tampilan yang sesuai.
+- API ringkasan dan kelompok wilayah menerima parameter opsional `whfView`. Tampilan TTR hanya membaca PI 3–5 dan melewati histori GAUL. Tampilan Assurance hanya menghitung PI 1. Panggilan lama dengan `pi` atau tanpa parameter tampilan tetap didukung. Tidak ada migrasi.
+- `bun run typecheck`, `bun run build`, `git diff --check`, dan integrasi IOFN PostgreSQL disposable lulus. Chrome headless dengan respons API sintetis memeriksa tabel gabungan, Assurance terpisah, navigasi Workzone, tautan lama, pemilih indikator di ponsel, unduhan PNG, dan rincian WHM. Peringatan CSS `.caption-rule` berasal dari halaman awal.

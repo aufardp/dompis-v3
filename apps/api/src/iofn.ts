@@ -1,5 +1,5 @@
-import { iofnCatalog, iofnGroups, iofnLevels, iofnWhfVersion, jakartaDate, mttrCnopMonthBounds, mttrCnopVersion, normalizeIofnTargets,
-	type IofnGroup, type IofnLevel, type IofnLocation, type IofnReport } from '@dompis/contracts';
+import { iofnCatalog, iofnGroups, iofnLevels, iofnWhfVersion, iofnWhfViews, jakartaDate, mttrCnopMonthBounds, mttrCnopVersion, normalizeIofnTargets,
+	type IofnGroup, type IofnLevel, type IofnLocation, type IofnReport, type IofnWhfView } from '@dompis/contracts';
 import { database, iofnMeasures, isPengawalanManager, limitedWhfCounts, listIofnTargetRevisions, publishIofnTargets, readCnopExclusionRules,
 	readCnopReportRevisions, readIofnCnopCounts, readIofnCnopTickets, readIofnLocation, readIofnTargets, readIofnUnits, readIofnWhfCounts,
 	type AuthorizationContext } from '@dompis/db';
@@ -16,6 +16,7 @@ const admin = '/admin/pengawalan/iofn-targets';
 const uuid = t.String({ format: 'uuid' });
 const level = t.Union(iofnLevels.map((value) => t.Literal(value)));
 const group = t.Union((Object.keys(iofnGroups) as IofnGroup[]).map((value) => t.Literal(value)));
+const whfView = t.Optional(t.Union([t.Literal('ttr'), t.Literal('assurance'), t.Literal('availability')]));
 const locationQuery = { level: t.Optional(level), unitId: t.Optional(uuid) };
 const monthInput = t.String({ pattern: '^[1-9][0-9]{3}-(0[1-9]|1[0-2])$' });
 const reportQuery = { ...locationQuery, month: monthInput };
@@ -91,19 +92,22 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 	const conflict = () => status(409, { error: 'iofn_revision_changed' });
 
 	async function readReport(db: Db, auth: AuthorizationContext & { roleCode: string }, month: string,
-		filters: NonNullable<ReturnType<typeof reportFilters>>, selectedGroup?: IofnGroup) {
+		filters: NonNullable<ReturnType<typeof reportFilters>>, selectedGroup?: IofnGroup, selectedWhfView?: IofnWhfView) {
 		return readSnapshot(db, async (tx) => {
 			const location = filters.location ? await readIofnLocation(tx, auth, filters.location) : null;
 			if (filters.location && !location) return missing();
 			const input = await readInputs(tx, month);
 			if (!input) return unavailable();
-			const rows = await readIofnCnopCounts(tx, auth, filters, input.rules.rules);
-			const whf = !selectedGroup || selectedGroup === 'WHF' ? (await readWhfWithinBudget(tx, auth, filters))(null) : undefined;
+			const pis: readonly number[] | undefined = selectedWhfView ? iofnWhfViews[selectedWhfView].pis : undefined;
+			const rows = selectedWhfView ? [] : await readIofnCnopCounts(tx, auth, filters, input.rules.rules);
+			const whf = (!selectedGroup || selectedGroup === 'WHF') && selectedWhfView !== 'availability'
+				? (await readWhfWithinBudget(tx, auth, { ...filters, pis }))(null) : undefined;
 			return {
 				month, asOf: filters.asOf.toISOString(), ticketRevision: input.stats.ticketRevision, policyVersion: mttrCnopVersion,
 				ruleRevision: input.rules.revision, targetRevision: input.target.revision, targets: input.target.targets, location,
 				...(whf ? { whfPolicyVersion: iofnWhfVersion } : {}),
 				indicators: iofnMeasures(input.target.targets, rows, auth.roleCode === 'superadmin', undefined, whf)
+					.filter(({ pi }) => !pis || pis.includes(pi))
 			} satisfies IofnReport;
 		});
 	}
@@ -119,8 +123,9 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 			if (!authorization.permissions.has('tickets.read')) return forbidden();
 			if (!db) return unavailable();
 			const filters = reportFilters(query, new Date());
-			return filters ? readReport(db, authorization, query.month, filters, query.group) : invalid();
-		}, { ...readPermission, query: t.Object({ ...reportQuery, group: t.Optional(group) }) })
+			if (!filters || (query.whfView && query.group !== 'WHF')) return invalid();
+			return readReport(db, authorization, query.month, filters, query.group, query.whfView);
+		}, { ...readPermission, query: t.Object({ ...reportQuery, group: t.Optional(group), whfView }) })
 		.get(`${base}/organization`, async ({ authorization, query }) => {
 			if (!enabled) return missing();
 			if (!authorization.permissions.has('tickets.read')) return forbidden();
@@ -139,6 +144,8 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 			const filters = reportFilters(query, new Date());
 			const metric = query.pi === undefined ? undefined : iofnCatalog.find(({ pi, group }) => pi === query.pi && group === params.group);
 			if (!filters || (query.pi !== undefined && !metric)) return invalid();
+			if (query.whfView && (params.group !== 'WHF' || metric)) return invalid();
+			const pis: readonly number[] | undefined = query.whfView ? iofnWhfViews[query.whfView].pis : metric ? [metric.pi] : undefined;
 			if (query.groupBy && filters.location && iofnLevels.indexOf(query.groupBy) <= iofnLevels.indexOf(filters.location.level)) return invalid();
 			return readSnapshot(db, async (tx) => {
 				if (filters.location && !await readIofnLocation(tx, authorization, filters.location)) return missing();
@@ -153,9 +160,9 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 				const counts = unitLevel && rules ? await readIofnCnopCounts(tx, authorization, {
 					...filters, level: unitLevel, unitIds: units.items.map(({ id }) => id), reportMetric: metric?.metric
 				}, rules.rules) : [];
-				const whf = unitLevel && params.group === 'WHF' && metric?.pi !== 2
+				const whf = unitLevel && params.group === 'WHF' && metric?.pi !== 2 && query.whfView !== 'availability'
 					? await readWhfWithinBudget(tx, authorization, { ...filters, level: unitLevel,
-						unitIds: units.items.map(({ id }) => id), pi: metric?.pi }) : undefined;
+						unitIds: units.items.map(({ id }) => id), pis }) : undefined;
 				const byUnit = new Map<string, (typeof counts)[number][]>();
 				for (const row of counts) {
 					if (!row.unitId) continue;
@@ -163,14 +170,14 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 					if (unitCounts) unitCounts.push(row);
 					else byUnit.set(row.unitId, [row]);
 				}
-				const ids = new Set(iofnCatalog.filter(({ group, pi }) => group === params.group && (!metric || pi === metric.pi)).map(({ pi }) => pi));
+				const ids = new Set(iofnCatalog.filter(({ group, pi }) => group === params.group && (!pis || pis.includes(pi))).map(({ pi }) => pi));
 				return { nextCursor: units.nextCursor, targetRevision: config.revision,
 					...(versions ? { snapshot: { ...versions, asOf: filters.asOf.toISOString() } } : {}), items: units.items.map((unit) => ({
 					...unit, indicators: iofnMeasures(config.targets, byUnit.get(unit.id) ?? [], authorization.roleCode === 'superadmin', metric?.metric, whf?.(unit.id))
 						.filter(({ pi }) => ids.has(pi))
 				})) };
 			});
-		}, { ...readPermission, params: t.Object({ group }), query: t.Object({ ...reportQuery, after: t.Optional(uuid), groupBy: t.Optional(level),
+		}, { ...readPermission, params: t.Object({ group }), query: t.Object({ ...reportQuery, after: t.Optional(uuid), groupBy: t.Optional(level), whfView,
 			pi: t.Optional(t.Numeric({ minimum: 1, maximum: 24, multipleOf: 1 })) }) })
 		.get(`${base}/metrics/:pi/details`, ({ authorization, params, query }) => {
 			if (!enabled) return missing();

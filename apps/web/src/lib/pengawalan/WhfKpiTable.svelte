@@ -1,15 +1,15 @@
 <script lang="ts">
-	import { whfSegments, type IofnMeasure, type IofnTarget, type WhfSegment } from '@dompis/contracts';
+	import { iofnWhfViews, whfSegments, type IofnMeasure, type IofnTarget, type IofnWhfView, type WhfSegment } from '@dompis/contracts';
 	import { iofnPercent, iofnStatusLabels, iofnTargetLabel } from './iofn-client';
 	import './kpi-table.css';
 
 	type Row = { id: string; name: string; indicators: readonly IofnMeasure[]; href?: string; scopeLabel?: string };
 	type Column = { id: 'assurance' | WhfSegment; pi: number; label: string; hours?: number };
-	let { rows, summary, targets, pi, table = $bindable(), mobileMetric = $bindable() }: {
+	let { rows, summary, targets, view, table = $bindable(), mobileMetric = $bindable() }: {
 		rows: readonly Row[];
 		summary: readonly IofnMeasure[];
 		targets: readonly IofnTarget[];
-		pi?: number | undefined;
+		view: Exclude<IofnWhfView, 'availability'>;
 		table?: HTMLTableElement;
 		mobileMetric?: Column['id'];
 	} = $props();
@@ -18,20 +18,19 @@
 	const counts = (value: number | undefined) => value === undefined ? '—' : number.format(value);
 	const measures = $derived([...summary, ...rows.flatMap(({ indicators }) => indicators)]);
 	const activeSegments = $derived(new Set(measures.flatMap(({ segments }) => segments?.map(({ segment }) => segment) ?? [])));
-	const columns = $derived.by(() => {
+	const columns = $derived.by<Column[]>(() => {
+		if (view === 'assurance') return [{ id: 'assurance', pi: 1, label: iofnWhfViews.assurance.label }];
 		const result: Column[] = [];
-		if (pi === undefined || pi === 1) result.push({ id: 'assurance', pi: 1, label: 'Assurance Guarantee' });
 		for (const id of Object.keys(whfSegments) as WhfSegment[]) {
 			const rule = whfSegments[id];
-			if (activeSegments.has(id) && (pi === undefined || pi === rule.pi)) result.push({
+			if (activeSegments.has(id)) result.push({
 				id, pi: rule.pi, label: `TTR ${rule.label}`, hours: rule.hours
 			});
 		}
 		return result;
 	});
 	const visibleMetric = $derived(columns.some(({ id }) => id === mobileMetric) ? mobileMetric : columns[0]?.id);
-	const ttrLimited = $derived(measures.some((entry) => entry.pi >= 3 && entry.pi <= 5 &&
-		(pi === undefined || entry.pi === pi) && entry.status === 'calculation_limited'));
+	const ttrLimited = $derived(measures.some((entry) => entry.pi >= 3 && entry.pi <= 5 && entry.status === 'calculation_limited'));
 </script>
 
 {#if !columns.length}
@@ -46,7 +45,7 @@
 		{/if}
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
 		<div class="summary" style:--metric-columns={columns.length * 4} style:--kpi-min-width={`${128 + columns.length * 218}px`}
-			role="region" aria-label="Tabel KPI Fixed broadband" tabindex="0">
+			role="region" aria-label={`Tabel ${iofnWhfViews[view].label} WHF`} tabindex="0">
 			<table bind:this={table}>
 				<colgroup><col class="unit-column" /></colgroup>
 				{#each columns as column (column.id)}

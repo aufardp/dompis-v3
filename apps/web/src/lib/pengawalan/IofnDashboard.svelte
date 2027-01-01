@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { iofnCatalog, iofnGroups, iofnLevelLabels, iofnLevels, jakartaDate, mttrCnopMonthBounds, mttrCnopMetrics,
+	import { iofnCatalog, iofnGroups, iofnLevelLabels, iofnLevels, iofnWhfViews, jakartaDate, mttrCnopMonthBounds, mttrCnopMetrics,
 		mttrCnopReportMetrics, ttrRatesAtTarget, type IofnGroup, type IofnLocation, type IofnReport, type IofnUnit,
-		type MttrCnopDetailResult, type MttrCnopMetric, type WhfSegment } from '@dompis/contracts';
+		type IofnWhfView, type MttrCnopDetailResult, type MttrCnopMetric, type WhfSegment } from '@dompis/contracts';
 	import TableCapture from '#lib/components/TableCapture.svelte';
 	import { pengawalanRequest } from './client.js';
 	import { iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp, type IofnGroupRows,
@@ -14,11 +14,14 @@
 	import WhfKpiTable from './WhfKpiTable.svelte';
 
 	const groups = Object.keys(iofnGroups) as IofnGroup[];
+	const whfViews = Object.keys(iofnWhfViews) as IofnWhfView[];
 	const currentMonth = jakartaDate().slice(0, 7);
 	const root = '/api/pengawalan/iofn';
 	const month = $derived(page.url.searchParams.get('month') ?? currentMonth);
 	const tab = $derived(groups.find((key) => key === page.url.searchParams.get('group')));
 	const filterPi = $derived(iofnCatalog.find((entry) => entry.group === tab && String(entry.pi) === page.url.searchParams.get('pi'))?.pi);
+	const whfView = $derived(tab === 'WHF' ? whfViews.find((key) => key === page.url.searchParams.get('whfView')) ??
+		(filterPi === 1 ? 'assurance' : filterPi === 2 ? 'availability' : 'ttr') : undefined);
 	const level = $derived(iofnLevels.find((key) => key === page.url.searchParams.get('level')));
 	const unitId = $derived(page.url.searchParams.get('unitId'));
 	const validLocation = $derived((level && unitId) || (!page.url.searchParams.has('level') && !page.url.searchParams.has('unitId')));
@@ -109,14 +112,15 @@
 	}
 
 	async function loadBreakdown(config: IofnReport, group: IofnGroup, groupBy: typeof iofnLevels[number],
-		pi: number | undefined, signal: AbortSignal, after?: string) {
+		pi: number | undefined, view: IofnWhfView | undefined, signal: AbortSignal, after?: string) {
 		unitsLoading = true;
 		groupError = '';
 		try {
 			const params = reportParams(config.month, config.location);
 			params.set('groupBy', groupBy);
 			if (after) params.set('after', after);
-			if (pi) params.set('pi', String(pi));
+			if (view) params.set('whfView', view);
+			else if (pi) params.set('pi', String(pi));
 			const result = await pengawalanRequest<IofnGroupRows>(`${root}/groups/${group}?${params}`, { signal });
 			if (signal.aborted) return;
 			if (config.targetRevision !== result.targetRevision) {
@@ -145,6 +149,7 @@
 		refreshed;
 		const params = reportParams(month, level && unitId ? { level, id: unitId } : null);
 		if (tab) params.set('group', tab);
+		if (whfView) params.set('whfView', whfView);
 		const abort = new AbortController();
 		report = null;
 		error = '';
@@ -160,6 +165,7 @@
 		const group = tab ?? 'WHM';
 		const groupBy = breakdownLevel;
 		const pi = filterPi;
+		const view = whfView;
 		const data = report;
 		const abort = new AbortController();
 		pending = abort;
@@ -168,7 +174,7 @@
 		unitsLoading = false;
 		next = null;
 		detail = null;
-		if (data && groupBy && !(group === 'WHF' && pi === 2)) void loadBreakdown(data, group, groupBy, pi, abort.signal);
+		if (data && groupBy && view !== 'availability') void loadBreakdown(data, group, groupBy, pi, view, abort.signal);
 		return () => abort.abort();
 	});
 </script>
@@ -185,18 +191,25 @@
 	</div>
 
 	<nav class="iofn-nav" aria-label="Kelompok indikator">
-		<a href={href({ group: null, pi: null })} aria-current={!tab ? 'page' : undefined} data-sveltekit-noscroll>Ringkasan</a>
+		<a href={href({ group: null, pi: null, whfView: null })} aria-current={!tab ? 'page' : undefined} data-sveltekit-noscroll>Ringkasan</a>
 		{#each groups as group (group)}
-			<a href={href({ group, pi: null })} aria-current={tab === group ? 'page' : undefined} data-sveltekit-noscroll>{group}<span class="group-name"> · {iofnGroups[group]}</span></a>
+			<a href={href({ group, pi: null, whfView: group === 'WHF' ? whfView ?? 'ttr' : null })} aria-current={tab === group ? 'page' : undefined} data-sveltekit-noscroll>{group}<span class="group-name"> · {iofnGroups[group]}</span></a>
 		{/each}
 	</nav>
+	{#if whfView}
+		<nav class="whf-views" aria-label="Tampilan WHF">
+			{#each whfViews as view (view)}
+				<a href={href({ whfView: view, pi: null })} aria-current={whfView === view ? 'page' : undefined} data-sveltekit-noscroll>{iofnWhfViews[view].label}</a>
+			{/each}
+		</nav>
+	{/if}
 
 	<div class="report-filters">
 		<form class="iofn-form" onsubmit={(event) => { event.preventDefault(); void goto(href({ month: draftMonth }), { reset: false }); }}>
 			<label>Bulan laporan (WIB)<input type="month" max={currentMonth} bind:value={draftMonth} required /></label>
 			<button class="pg-button" type="submit">Terapkan</button>
 		</form>
-		{#if breakdownLevels.length}
+		{#if breakdownLevels.length && whfView !== 'availability'}
 			<label>Tampilkan per
 				<select value={breakdownLevel ?? 'summary'} onchange={(event) => void goto(href({ groupBy: event.currentTarget.value }), { reset: false })}>
 					{#if !tab}<option value="summary">Ringkasan saja</option>{/if}
@@ -206,7 +219,7 @@
 				</select>
 			</label>
 		{/if}
-		{#if tab}
+		{#if tab && !whfView}
 			<label>Indikator
 				<select value={filterPi ?? ''} onchange={(event) => void goto(href({ pi: event.currentTarget.value || null }), { reset: false })}>
 					<option value="">Semua PI {tab}</option>
@@ -215,7 +228,7 @@
 					{/each}
 				</select>
 			</label>
-		{:else}
+		{:else if !tab}
 			<label>Status capaian
 				<select bind:value={summaryFilter}>
 					<option value="all">Semua status</option>
@@ -243,7 +256,7 @@
 					</div>
 				</div>
 			{/if}
-			{#if useWhfKpi && filterPi === 2}
+			{#if whfView === 'availability'}
 				<p class="pg-muted">Service Availability · Belum tersedia</p>
 			{:else if breakdownLevel && (showBreakdownFirst || useKpiMatrix)}
 				{@render wilayah(breakdownLevel)}
@@ -281,8 +294,8 @@
 					{/if}
 				</table>
 			</div>
-			{:else if !filterPi}
-				<p class="pg-muted">{useWhfKpi ? 'Service Availability' : 'Transport Service Availability Access*'} · Belum tersedia</p>
+			{:else if useWhmKpi && !filterPi}
+				<p class="pg-muted">Transport Service Availability Access* · Belum tersedia</p>
 			{/if}
 		</section>
 
@@ -298,17 +311,18 @@
 </section>
 
 {#snippet kpiMatrix(units: readonly BreakdownUnit[], grouped: boolean)}
+	{@const title = whfView ? iofnWhfViews[whfView].label : 'KPI TTR'}
 	<div class="pg-panel pg-stack kpi-panel">
 		<div class="pg-head">
-			<h2>{grouped && breakdownLevel ? `Rincian per ${iofnLevelLabels[breakdownLevel]}` : useWhfKpi ? 'KPI WHF' : 'KPI TTR'}</h2>
+			<h2>{grouped && breakdownLevel ? `${whfView ? title : 'Rincian'} per ${iofnLevelLabels[breakdownLevel]}` : title}</h2>
 			{#if !useWhfKpi || whfTable}
-				<TableCapture table={useWhfKpi ? whfTable : whmTable} filename={`iofn-${useWhfKpi ? 'whf' : 'whm'}-${month}-${breakdownLevel ?? level ?? 'wilayah'}`} />
+				<TableCapture table={useWhfKpi ? whfTable : whmTable} filename={`iofn-${whfView ? `whf-${whfView}` : 'whm'}-${month}-${breakdownLevel ?? level ?? 'wilayah'}`} />
 			{/if}
 		</div>
-		{#if useWhfKpi && report}
+		{#if whfView && whfView !== 'availability' && report}
 			<WhfKpiTable rows={units.map((unit) => ({ ...unit, ...(grouped ? { href: locationHref(unit, true) } : {}) }))}
-				summary={report.indicators} targets={report.targets} pi={filterPi} bind:table={whfTable} bind:mobileMetric={whfMobileMetric} />
-		{:else}
+				summary={report.indicators} targets={report.targets} view={whfView} bind:table={whfTable} bind:mobileMetric={whfMobileMetric} />
+		{:else if useWhmKpi}
 			<TtrKpiTable columns={whmColumns} rows={whmRows(units, grouped)} bind:table={whmTable} bind:mobileMetric={whmMobileMetric}
 				ratesFor={whmRates} onCount={(unitId, metric, result) => openWhmCount(units.find(({ id }) => id === unitId), metric, result)} />
 		{/if}
@@ -351,12 +365,16 @@
 			</div>
 		{:else if !groupError}<p class="pg-muted">Tidak ada {iofnLevelLabels[groupBy]} dalam cakupan ini.</p>{/if}
 		{#if next}<div><button class="pg-button" disabled={unitsLoading} onclick={() => {
-			if (report && next && pending) void loadBreakdown(report, tab ?? 'WHM', groupBy, filterPi, pending.signal, next);
+			if (report && next && pending) void loadBreakdown(report, tab ?? 'WHM', groupBy, filterPi, whfView, pending.signal, next);
 		}}>Muat wilayah lainnya</button></div>{/if}
 	</section>
 {/snippet}
 
 <style>
+	.whf-views { display: flex; flex-wrap: wrap; gap: 6px; }
+	.whf-views a { padding: 7px 11px; color: var(--muted); text-decoration: none; border: 1px solid transparent; border-radius: var(--radius-surface); }
+	.whf-views a:hover { color: var(--text); }
+	.whf-views a[aria-current="page"] { color: var(--text); background: var(--raised); border-color: var(--line); font-weight: 650; }
 	.report-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 18px; }
 	.scope-links { display: flex; flex-wrap: wrap; gap: 8px; }
 	.metric-limit { display: block; font-weight: normal; }

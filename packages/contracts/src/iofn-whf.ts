@@ -2,6 +2,13 @@ import type { IofnMeasure, IofnTarget } from './iofn';
 
 export const iofnWhfVersion = 'whf-stage1-repeat-v1';
 
+export const iofnWhfViews = {
+	ttr: { label: 'TTR Comply', pis: [3, 4, 5] },
+	assurance: { label: 'Assurance Guarantee', pis: [1] },
+	availability: { label: 'Service Availability', pis: [2] }
+} as const satisfies Record<string, { label: string; pis: readonly number[] }>;
+export type IofnWhfView = keyof typeof iofnWhfViews;
+
 export const whfSegments = {
 	regular: { pi: 3, label: 'Reguler', ticketType: 'REG', hours: 24, aliases: ['REGULER', 'REGULAR'] },
 	silver: { pi: 3, label: 'Silver', ticketType: 'REG', hours: 24, aliases: ['SILVER', 'HVC_SILVER'] },

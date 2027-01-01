@@ -156,6 +156,11 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 			{ segment: 'diamond', real: 100, comply: 1 }, { segment: 'vvip', real: null, waiting: 1, status: 'waiting_assessment' }
 		] });
 		expect(scoped.indicators[4]).toMatchObject({ pi: 5, real: null, segments: [{ segment: 'platinum', invalidDates: 1 }] });
+		const whfTtr = await readSummary('&group=WHF&whfView=ttr');
+		expect(whfTtr.indicators).toEqual(scoped.indicators.slice(2, 5));
+		expect((await readSummary('&group=WHF&whfView=assurance')).indicators).toEqual(scoped.indicators.slice(0, 1));
+		expect((await readSummary('&group=WHF&whfView=availability')).indicators).toEqual(scoped.indicators.slice(1, 2));
+		expect((await fetchRoute(`${base}/summary?${rootFilter}&group=WHM&whfView=ttr`, operatorToken)).status).toBe(400);
 		expect(await (await fetchRoute(`${base}/summary?${rootFilter}`)).json()).toMatchObject({ indicators: expect.arrayContaining([
 			{ ...scoped.indicators[0], real: expect.any(Number), repeat: expect.objectContaining({ gaulServices: 4 }) }
 		]) });
@@ -165,6 +170,13 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		expect(whfRows.find(({ id }) => id === ids.visible)?.indicators[0]).toEqual(scoped.indicators[0]);
 		expect(whfRows.find(({ id }) => id === ids.empty)?.indicators[0]).toMatchObject({ pi: 1, real: null, status: 'waiting_data' });
 		expect(JSON.stringify(whfRows)).not.toContain(`${prefix}-SERVICE`);
+		const ttrUrl = `${base}/groups/WHF?${rootFilter}&groupBy=workzone&whfView=ttr`;
+		const ttrGroups = await fetchRoute(ttrUrl, operatorToken);
+		expect(ttrGroups.status).toBe(200);
+		const ttrRows = (await ttrGroups.json() as { items: typeof whfRows }).items;
+		expect(ttrRows.find(({ id }) => id === ids.visible)?.indicators).toEqual(whfTtr.indicators);
+		expect(ttrRows.some(({ id }) => id === ids.hidden)).toBe(false);
+		expect((await fetchRoute(ttrUrl + '&pi=3', operatorToken)).status).toBe(400);
 		expect(scoped.indicators[11]).toMatchObject({ comply: 52, notComply: 1, unassessable: 1, status: 'achieved' });
 		expect(scoped.indicators[11]).not.toHaveProperty('excluded');
 		expect(scoped.indicators[15]).toMatchObject({ comply: 0, notComply: 1, real: 0 });
