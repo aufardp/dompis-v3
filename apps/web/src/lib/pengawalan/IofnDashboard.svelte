@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { iofnCatalog, iofnGroups, iofnLevelLabels, iofnLevels, jakartaDate, mttrCnopMonthBounds, mttrCnopMetrics,
 		mttrCnopReportMetrics, ttrRatesAtTarget, type IofnGroup, type IofnLocation, type IofnReport, type IofnUnit,
-		type MttrCnopDetailResult, type MttrCnopMetric } from '@dompis/contracts';
+		type MttrCnopDetailResult, type MttrCnopMetric, type WhfSegment } from '@dompis/contracts';
 	import TableCapture from '#lib/components/TableCapture.svelte';
 	import { pengawalanRequest } from './client.js';
 	import { iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp, type IofnGroupRows,
@@ -11,6 +11,7 @@
 	import IofnDetails from './IofnDetails.svelte';
 	import IofnWhfDetail from './IofnWhfDetail.svelte';
 	import TtrKpiTable from './TtrKpiTable.svelte';
+	import WhfKpiTable from './WhfKpiTable.svelte';
 
 	const groups = Object.keys(iofnGroups) as IofnGroup[];
 	const currentMonth = jakartaDate().slice(0, 7);
@@ -35,6 +36,8 @@
 	const whmColumns = $derived(mttrCnopReportMetrics.filter((metric) => !filterPi ||
 		whmCatalog.get(metric)?.pi === filterPi));
 	const useWhmKpi = $derived(tab === 'WHM' && whmColumns.length > 0);
+	const useWhfKpi = $derived(tab === 'WHF');
+	const useKpiMatrix = $derived(useWhmKpi || useWhfKpi);
 	let draftMonth = $state(currentMonth);
 	$effect(() => { draftMonth = month; });
 
@@ -50,6 +53,8 @@
 	let detail = $state<{ report: IofnReport; pi: number; result?: MttrCnopDetailResult } | null>(null);
 	let whmTable = $state<HTMLTableElement>();
 	let whmMobileMetric = $state<MttrCnopMetric>();
+	let whfTable = $state<HTMLTableElement>();
+	let whfMobileMetric = $state<'assurance' | WhfSegment>();
 	let refreshed = $state(0);
 	let pending: AbortController | undefined;
 	const shown = $derived(iofnCatalog.filter(({ group, pi }) => (!tab || group === tab) && (!filterPi || pi === filterPi)));
@@ -163,7 +168,7 @@
 		unitsLoading = false;
 		next = null;
 		detail = null;
-		if (data && groupBy) void loadBreakdown(data, group, groupBy, pi, abort.signal);
+		if (data && groupBy && !(group === 'WHF' && pi === 2)) void loadBreakdown(data, group, groupBy, pi, abort.signal);
 		return () => abort.abort();
 	});
 </script>
@@ -238,11 +243,14 @@
 					</div>
 				</div>
 			{/if}
-			{#if breakdownLevel && (showBreakdownFirst || useWhmKpi)}{@render wilayah(breakdownLevel)}{/if}
-			{#if useWhmKpi && !breakdownLevel && report.location}
-				{@render whmKpi([{ ...report.location, indicators: report.indicators }], false)}
+			{#if useWhfKpi && filterPi === 2}
+				<p class="pg-muted">Service Availability · Belum tersedia</p>
+			{:else if breakdownLevel && (showBreakdownFirst || useKpiMatrix)}
+				{@render wilayah(breakdownLevel)}
+			{:else if useKpiMatrix && report.location}
+				{@render kpiMatrix([{ ...report.location, indicators: report.indicators }], false)}
 			{/if}
-			{#if !useWhmKpi}
+			{#if !useKpiMatrix}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
 			<div class="pg-panel pg-scroll" tabindex="0" role="region" aria-label="Tabel hasil indikator IOFN">
 				<table class="iofn-table">
@@ -274,11 +282,11 @@
 				</table>
 			</div>
 			{:else if !filterPi}
-				<p class="pg-muted">Transport Service Availability Access* · Belum tersedia</p>
+				<p class="pg-muted">{useWhfKpi ? 'Service Availability' : 'Transport Service Availability Access*'} · Belum tersedia</p>
 			{/if}
 		</section>
 
-		{#if breakdownLevel && !showBreakdownFirst && !useWhmKpi}{@render wilayah(breakdownLevel)}{/if}
+		{#if breakdownLevel && !showBreakdownFirst && !useKpiMatrix}{@render wilayah(breakdownLevel)}{/if}
 
 		{#if detail}
 			{#key detail}
@@ -289,23 +297,30 @@
 	{/if}
 </section>
 
-{#snippet whmKpi(units: readonly BreakdownUnit[], grouped: boolean)}
-	<div class="pg-panel pg-stack whm-kpi-panel">
+{#snippet kpiMatrix(units: readonly BreakdownUnit[], grouped: boolean)}
+	<div class="pg-panel pg-stack kpi-panel">
 		<div class="pg-head">
-			<h2>{grouped && breakdownLevel ? `Rincian per ${iofnLevelLabels[breakdownLevel]}` : 'KPI TTR'}</h2>
-			<TableCapture table={whmTable} filename={`iofn-whm-${month}-${breakdownLevel ?? level ?? 'wilayah'}`} />
+			<h2>{grouped && breakdownLevel ? `Rincian per ${iofnLevelLabels[breakdownLevel]}` : useWhfKpi ? 'KPI WHF' : 'KPI TTR'}</h2>
+			{#if !useWhfKpi || whfTable}
+				<TableCapture table={useWhfKpi ? whfTable : whmTable} filename={`iofn-${useWhfKpi ? 'whf' : 'whm'}-${month}-${breakdownLevel ?? level ?? 'wilayah'}`} />
+			{/if}
 		</div>
-		<TtrKpiTable columns={whmColumns} rows={whmRows(units, grouped)} bind:table={whmTable} bind:mobileMetric={whmMobileMetric}
-			ratesFor={whmRates} onCount={(unitId, metric, result) => openWhmCount(units.find(({ id }) => id === unitId), metric, result)} />
+		{#if useWhfKpi && report}
+			<WhfKpiTable rows={units.map((unit) => ({ ...unit, ...(grouped ? { href: locationHref(unit, true) } : {}) }))}
+				summary={report.indicators} targets={report.targets} pi={filterPi} bind:table={whfTable} bind:mobileMetric={whfMobileMetric} />
+		{:else}
+			<TtrKpiTable columns={whmColumns} rows={whmRows(units, grouped)} bind:table={whmTable} bind:mobileMetric={whmMobileMetric}
+				ratesFor={whmRates} onCount={(unitId, metric, result) => openWhmCount(units.find(({ id }) => id === unitId), metric, result)} />
+		{/if}
 	</div>
 {/snippet}
 
 {#snippet wilayah(groupBy: typeof iofnLevels[number])}
 	<section class="pg-stack iofn-separation" aria-label="Rincian per wilayah">
-		{#if !useWhmKpi || !groupRows.length}<h2>Rincian per {iofnLevelLabels[groupBy]}</h2>{/if}
+		{#if !useKpiMatrix || !groupRows.length}<h2>Rincian per {iofnLevelLabels[groupBy]}</h2>{/if}
 		{#if groupError}<p role="alert" class="pg-error">{groupError}</p>{/if}
 		{#if unitsLoading && !groupRows.length}<p role="status">Memuat wilayah…</p>
-		{:else if useWhmKpi && groupRows.length}{@render whmKpi(groupRows, true)}
+		{:else if useKpiMatrix && groupRows.length}{@render kpiMatrix(groupRows, true)}
 		{:else if groupRows.length}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
 			<div class="pg-panel pg-scroll" tabindex="0" role="region" aria-label="Tabel indikator per wilayah">
@@ -346,7 +361,7 @@
 	.scope-links { display: flex; flex-wrap: wrap; gap: 8px; }
 	.metric-limit { display: block; font-weight: normal; }
 	.detail-button { min-height: 32px; padding: 4px 10px; }
-	.whm-kpi-panel { min-width: 0; padding-inline: clamp(8px, 1vw, 12px); }
+	.kpi-panel { min-width: 0; padding-inline: clamp(8px, 1vw, 12px); }
 	.region-table td { min-width: 122px; }
 	.region-table :is(td, th) { vertical-align: top; }
 	.region-table :is(span, small) { display: block; }

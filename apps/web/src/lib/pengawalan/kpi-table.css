@@ -1,0 +1,70 @@
+.kpi-table { container: iofn-kpi / inline-size; min-width: 0; }
+.kpi-table .summary {
+	--unit-width: 128px;
+	min-width: 0;
+	overflow-x: auto;
+	border: 1px solid var(--line);
+	border-radius: var(--radius-surface);
+}
+.kpi-table .summary table {
+	width: 100%;
+	min-width: var(--kpi-min-width, 1040px);
+	table-layout: fixed;
+	font-size: 12px;
+	line-height: 1.3;
+	border-collapse: separate;
+	border-spacing: 0;
+}
+.kpi-table .unit-column { width: var(--unit-width); }
+.kpi-table .metric-column { width: calc((100% - var(--unit-width)) / var(--metric-columns)); }
+.kpi-table .summary :is(th, td) { overflow-wrap: anywhere; padding: 5px 4px; text-align: center; vertical-align: middle; }
+.kpi-table .summary .unit {
+	text-align: left;
+	padding-inline: 8px;
+	white-space: normal;
+	position: sticky;
+	inset-inline-start: 0;
+	background: var(--surface);
+	border-inline-end: 1px solid var(--line);
+	z-index: 1;
+}
+.kpi-table .unit-link { color: inherit; text-decoration: none; }
+.kpi-table .unit-link:hover { text-decoration: underline; }
+.kpi-table .summary thead .unit { background: var(--raised); }
+.kpi-table .summary [data-metric] {
+	--metric-tint: 8%;
+	background: color-mix(in srgb, var(--metric-color) var(--metric-tint), var(--surface));
+	border-inline-start: 1px solid var(--line);
+	font-variant-numeric: tabular-nums;
+}
+.kpi-table .summary thead [data-metric] {
+	--metric-tint: 15%;
+	text-align: center;
+	white-space: normal;
+	font-size: 11px;
+}
+.kpi-table .summary thead .metric-heading { --metric-tint: 27%; }
+.kpi-table .summary thead .metric-label { overflow-wrap: normal; padding-inline: 2px; }
+.kpi-table .summary .metric-start { border-inline-start: 2px solid color-mix(in srgb, var(--metric-color) 65%, var(--line)); }
+.kpi-table .summary tbody tr:hover [data-metric] { --metric-tint: 15%; }
+.kpi-table .summary tbody tr:hover .unit { background: var(--raised); }
+.kpi-table .summary tbody tr:last-child > * { border-block-end: 0; }
+.kpi-table .summary td.rate { padding-inline: 3px; font-size: 11px; }
+.kpi-table .summary td.below-target { background: color-mix(in srgb, var(--danger-text) 15%, var(--surface)); color: var(--danger-text); }
+.kpi-table .summary .rate span { white-space: nowrap; }
+.kpi-table .mobile-picker { display: none; }
+@container iofn-kpi (width < 1320px) {
+	.kpi-table .summary [data-metric] { padding-inline: 3px; }
+	.kpi-table .summary thead .metric-label { font-size: 10px; }
+	.kpi-table .summary td.rate { padding-inline: 2px; font-size: 9.5px; }
+}
+@container iofn-kpi (1320px <= width < 1440px) {
+	.kpi-table .summary td.rate { font-size: 10px; }
+}
+@media (max-width: 760px) {
+	.kpi-table .mobile-picker { display: grid; max-width: 18rem; }
+	.kpi-table .summary { --unit-width: min(128px, 32%); }
+	.kpi-table .summary table { min-width: 0; }
+	.kpi-table .summary .metric-column { width: calc((100% - var(--unit-width)) / 4); }
+	.kpi-table .hidden-mobile { display: none; }
+}

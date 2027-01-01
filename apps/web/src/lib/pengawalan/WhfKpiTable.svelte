@@ -1,0 +1,119 @@
+<script lang="ts">
+	import { whfSegments, type IofnMeasure, type IofnTarget, type WhfSegment } from '@dompis/contracts';
+	import { iofnPercent, iofnStatusLabels, iofnTargetLabel } from './iofn-client';
+	import './kpi-table.css';
+
+	type Row = { id: string; name: string; indicators: readonly IofnMeasure[]; href?: string; scopeLabel?: string };
+	type Column = { id: 'assurance' | WhfSegment; pi: number; label: string; hours?: number };
+	let { rows, summary, targets, pi, table = $bindable(), mobileMetric = $bindable() }: {
+		rows: readonly Row[];
+		summary: readonly IofnMeasure[];
+		targets: readonly IofnTarget[];
+		pi?: number | undefined;
+		table?: HTMLTableElement;
+		mobileMetric?: Column['id'];
+	} = $props();
+
+	const number = new Intl.NumberFormat('id-ID');
+	const counts = (value: number | undefined) => value === undefined ? '—' : number.format(value);
+	const measures = $derived([...summary, ...rows.flatMap(({ indicators }) => indicators)]);
+	const activeSegments = $derived(new Set(measures.flatMap(({ segments }) => segments?.map(({ segment }) => segment) ?? [])));
+	const columns = $derived.by(() => {
+		const result: Column[] = [];
+		if (pi === undefined || pi === 1) result.push({ id: 'assurance', pi: 1, label: 'Assurance Guarantee' });
+		for (const id of Object.keys(whfSegments) as WhfSegment[]) {
+			const rule = whfSegments[id];
+			if (activeSegments.has(id) && (pi === undefined || pi === rule.pi)) result.push({
+				id, pi: rule.pi, label: `TTR ${rule.label}`, hours: rule.hours
+			});
+		}
+		return result;
+	});
+	const visibleMetric = $derived(columns.some(({ id }) => id === mobileMetric) ? mobileMetric : columns[0]?.id);
+	const ttrLimited = $derived(measures.some((entry) => entry.pi >= 3 && entry.pi <= 5 &&
+		(pi === undefined || entry.pi === pi) && entry.status === 'calculation_limited'));
+</script>
+
+{#if !columns.length}
+	<p class="pg-muted">{ttrLimited ? 'Perhitungan dibatasi. Pilih wilayah yang lebih kecil atau muat ulang.' : 'Tidak ada tiket untuk indikator ini pada periode yang dipilih.'}</p>
+{:else}
+	<div class="pg-stack kpi-table whf-table">
+		{#if columns.length > 1}
+			<label class="mobile-picker">Indikator <select value={visibleMetric} onchange={(event) => {
+				const selected = event.currentTarget.value;
+				mobileMetric = columns.find(({ id }) => id === selected)?.id;
+			}}>{#each columns as column (column.id)}<option value={column.id}>{column.label}</option>{/each}</select></label>
+		{/if}
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
+		<div class="summary" style:--metric-columns={columns.length * 4} style:--kpi-min-width={`${128 + columns.length * 218}px`}
+			role="region" aria-label="Tabel KPI Fixed broadband" tabindex="0">
+			<table bind:this={table}>
+				<colgroup><col class="unit-column" /></colgroup>
+				{#each columns as column (column.id)}
+					<colgroup class:hidden-mobile={column.id !== visibleMetric}><col span="4" class="metric-column" /></colgroup>
+				{/each}
+				<thead>
+					<tr><th rowspan="2" class="unit" scope="col">Wilayah</th>
+						{#each columns as column (column.id)}
+							<th class="metric-heading metric-start" data-metric={column.id} class:hidden-mobile={column.id !== visibleMetric} colspan="4" scope="colgroup">
+								{column.hours ? `${column.label} · ${column.hours} jam` : column.label}
+								<small class="target">Target {iofnTargetLabel(targets[column.pi - 1])}</small>
+							</th>
+						{/each}
+					</tr>
+					<tr>
+						{#each columns as column (column.id)}
+							{#each (column.id === 'assurance' ? ['GAUL', 'Closed', 'Real', 'Status'] : ['Comply', 'Not Comply', 'Real', 'Status']) as label, index (label)}
+								<th class="metric-label" data-metric={column.id} class:metric-start={index === 0} class:hidden-mobile={column.id !== visibleMetric} scope="col">{label}</th>
+							{/each}
+						{/each}
+					</tr>
+				</thead>
+				<tbody>
+					{#each rows as row (row.id)}
+						<tr><th class="unit" scope="row">{#if row.href}<a class="unit-link" href={row.href} title={row.scopeLabel} data-sveltekit-noscroll>{row.name}</a>{:else}{row.name}{/if}</th>
+							{#each columns as column (column.id)}
+								{@const measure = row.indicators.find((entry) => entry.pi === column.pi)}
+								{@const repeat = column.id === 'assurance' ? measure?.repeat : undefined}
+								{@const segment = measure?.segments?.find((entry) => entry.segment === column.id)}
+								{@const result = column.id === 'assurance' ? measure : segment}
+								{@const resultStatus = result?.status ?? (measure?.status === 'calculation_limited' ? measure.status : undefined)}
+								<td data-metric={column.id} class="metric-start" class:hidden-mobile={column.id !== visibleMetric}>
+									{counts(repeat?.gaulServices ?? segment?.comply)}
+									{#if repeat?.lapulServices}<small>{number.format(repeat.lapulServices)} LAPUL</small>{/if}
+								</td>
+								<td data-metric={column.id} class:hidden-mobile={column.id !== visibleMetric}>
+									{counts(repeat?.closedTickets ?? segment?.notComply)}
+									{#if repeat?.missingServiceNo}<small>{number.format(repeat.missingServiceNo)} tanpa Service No</small>{/if}
+									{#if repeat?.missingClosure}<small>{number.format(repeat.missingClosure)} tanpa bukti tutup</small>{/if}
+								</td>
+								<td data-metric={column.id} class="rate" class:hidden-mobile={column.id !== visibleMetric}><span>{iofnPercent(result?.real ?? null)}</span></td>
+								<td data-metric={column.id} class="status-cell" class:below-target={resultStatus === 'below_target'} class:hidden-mobile={column.id !== visibleMetric}>
+									<span class="iofn-status" data-state={resultStatus}>{resultStatus ? iofnStatusLabels[resultStatus] : '—'}</span>
+									{#if segment?.waiting}<small>{number.format(segment.waiting)} {resultStatus === 'waiting_assessment' ? 'tiket' : 'menunggu'}</small>{/if}
+									{#if segment?.invalidDates}<small>{number.format(segment.invalidDates)} tanggal tidak valid</small>{/if}
+								</td>
+							{/each}
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
+	</div>
+{/if}
+
+<style>
+	[data-metric="assurance"] { --metric-color: #367ea5; }
+	[data-metric="regular"] { --metric-color: #23836b; }
+	[data-metric="silver"] { --metric-color: #687889; }
+	[data-metric="gold"] { --metric-color: #b28128; }
+	[data-metric="diamond"] { --metric-color: #5a6aba; }
+	[data-metric="vvip"] { --metric-color: #b54862; }
+	[data-metric="platinum"] { --metric-color: #bb6537; }
+	.target { display: block; font-weight: 500; margin-top: 2px; }
+	td small { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
+	.status-cell .iofn-status { white-space: normal; font-size: 10px; }
+	@media (max-width: 420px) {
+		.whf-table .summary table { min-width: 320px; }
+	}
+</style>

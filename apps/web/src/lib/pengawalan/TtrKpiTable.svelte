@@ -1,4 +1,5 @@
 <script lang="ts">
+	import './kpi-table.css';
 	import { mttrCnopMetrics, type MttrCnopMetric, type ttrRatesAtTarget } from '@dompis/contracts';
 
 	type Counts = { comply: number; not_comply: number };
@@ -69,84 +70,13 @@
 </div>
 
 <style>
-	.kpi-table { container: cnop-kpi / inline-size; min-width: 0; }
-	.summary {
-		--unit-width: 128px;
-		min-width: 0;
-		overflow-x: auto;
-		border: 1px solid var(--line);
-		border-radius: var(--radius-surface);
-	}
-	.summary table {
-		width: 100%;
-		min-width: 1040px;
-		table-layout: fixed;
-		font-size: 12px;
-		line-height: 1.3;
-		border-collapse: separate;
-		border-spacing: 0;
-	}
-	.summary .unit-column { width: var(--unit-width); }
-	.summary .metric-column { width: calc((100% - var(--unit-width)) / var(--metric-columns)); }
-	.summary th, .summary td { overflow-wrap: anywhere; padding: 5px 4px; text-align: center; vertical-align: middle; }
-	.summary .unit {
-		text-align: left;
-		padding-inline: 8px;
-		white-space: normal;
-		overflow-wrap: anywhere;
-		position: sticky;
-		inset-inline-start: 0;
-		background: var(--surface);
-		border-inline-end: 1px solid var(--line);
-		z-index: 1;
-	}
-	.unit-link { color: inherit; text-decoration: none; }
-	.unit-link:hover { text-decoration: underline; }
-	.summary thead .unit { background: var(--raised); }
 	.summary [data-metric="low"] { --metric-color: #23836b; }
 	.summary [data-metric="minor"] { --metric-color: #b28128; }
 	.summary [data-metric="major"] { --metric-color: #bb6537; }
 	.summary [data-metric="critical"] { --metric-color: #b54862; }
 	.summary [data-metric="premium"] { --metric-color: #5a6aba; }
-	.summary [data-metric] {
-		--metric-tint: 8%;
-		background: color-mix(in srgb, var(--metric-color) var(--metric-tint), var(--surface));
-		border-inline-start: 1px solid var(--line);
-		font-variant-numeric: tabular-nums;
-	}
-	.summary thead [data-metric] {
-		--metric-tint: 15%;
-		text-align: center;
-		white-space: normal;
-		font-size: 11px;
-	}
-	.summary thead .metric-heading { --metric-tint: 27%; }
-	.summary thead .metric-label { overflow-wrap: normal; padding-inline: 2px; }
-	.summary .metric-start { border-inline-start: 2px solid color-mix(in srgb, var(--metric-color) 65%, var(--line)); }
-	.summary tbody tr:hover [data-metric] { --metric-tint: 15%; }
-	.summary tbody tr:hover .unit { background: var(--raised); }
-	.summary tbody tr:last-child > * { border-block-end: 0; }
-	.summary td.rate { padding-inline: 3px; font-size: 11px; }
-	.summary td.below-target { background: color-mix(in srgb, var(--danger-text) 15%, var(--surface)); color: var(--danger-text); }
 	.summary .forecast { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); }
 	.summary .below-target .forecast { color: inherit; }
-	.summary .rate span { white-space: nowrap; }
 	.summary .count { max-width: 100%; padding: 2px 0; overflow-wrap: anywhere; }
 	.count { color: inherit; background: transparent; border: 0; padding: 3px; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
-	.mobile-picker { display: none; }
-	@container cnop-kpi (width < 1320px) {
-		.summary [data-metric] { padding-inline: 3px; }
-		.summary thead .metric-label { font-size: 10px; }
-		.summary td.rate { padding-inline: 2px; font-size: 9.5px; }
-	}
-	@container cnop-kpi (1320px <= width < 1440px) {
-		.summary td.rate { font-size: 10px; }
-	}
-	@media (max-width: 760px) {
-		.mobile-picker { display: grid; max-width: 18rem; }
-		.summary { --unit-width: min(128px, 32%); }
-		.summary table { min-width: 0; }
-		.summary .metric-column { width: calc((100% - var(--unit-width)) / 4); }
-		.hidden-mobile { display: none; }
-	}
 </style>
