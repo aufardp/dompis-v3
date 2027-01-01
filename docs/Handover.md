@@ -8211,3 +8211,14 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Sidebar desktop dan drawer mobile menempatkan IOFN dan Event di bawah Pengawalan. Pengawalan membuka IOFN saat tersedia untuk akun, dengan Event sebagai halaman bawaan saat fitur nonaktif atau akun belum punya izin baca tiket. Pemenangan Balnus dan topik lama menandai Event sebagai bagian aktif.
 - Pemeriksaan flag IOFN mengikuti respons sesi `/auth/me` agar sidebar dan halaman memakai keputusan yang sama. Tab navigasi antarhalaman di konten dihapus. Pengecekan izin API tetap melalui pengaman izin dan scope masing-masing route.
 - Typecheck API dan web, build, serta tes integrasi dengan flag aktif dan nonaktif lulus. Chromium menguji navigasi desktop dan drawer lebar 390 piksel, serta memverifikasi Event sebagai submenu bawaan untuk flag nonaktif dan akun tanpa izin baca tiket.
+
+## 2027-01-01 — Pemilihan tingkat wilayah IOFN
+
+- Filter **Tampilkan per** menyediakan Area, Region, Branch, Service Area, dan Workzone langsung dari cakupan awal. Ringkasan memuat rincian PI 12–16 saat operator memilih tingkat. Tab kelompok menampilkan hasil sesuai indikator tab dan pilihan tingkat.
+- API kelompok mengelompokkan tingkat yang dipilih di bawah cakupan akun atau wilayah yang dibuka. Pemilihan wilayah mengikuti hierarki. Agregasi dibatasi halaman berisi maksimal 50 wilayah, dengan nama induk untuk membantu membedakan unit yang bernama sama.
+- Build API dan web, typecheck, serta tes integrasi PostgreSQL disposable lulus. Tes meliputi lima tingkat, penyempitan scope, cursor dari luar wilayah, dan halaman lanjutan Workzone. Chromium desktop dan 390 piksel memverifikasi semua pilihan tingkat serta buka rincian Workzone. Peluncuran memakai build API dan web terbaru.
+
+## 2027-01-01 — Tampilan awal IOFN per Branch
+
+- IOFN membuka rincian Branch pada cakupan awal dan saat memilih **Semua wilayah**. Tingkat pilihan di URL tetap dipakai. Pilihan **Ringkasan saja** masih dapat dipilih di tab Ringkasan.
+- Typecheck dan build web lulus. Chromium desktop dan 390 piksel memverifikasi pilihan awal Branch, pergantian tingkat, Ringkasan saja, dan pengembalian cakupan.

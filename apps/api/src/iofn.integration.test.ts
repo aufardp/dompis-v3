@@ -49,7 +49,7 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 	}
 
 	let fixtureIds: { area: string; region: string; branch: string; service: string; visible: string; hidden: string;
-		empty: string; root: string; operator: string; role: string } | undefined;
+		empty: string; outside: string; root: string; operator: string; role: string } | undefined;
 	try {
 		fixtureIds = await client.begin(async (tx) => {
 			const [role] = await tx`INSERT INTO roles (code, name) VALUES (${'iofn-view-' + key}, 'Viewer sintetis') RETURNING id`;
@@ -66,9 +66,16 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 			const [region] = await tx`INSERT INTO regions(area_id,code,name) VALUES(${area!.id},'REG','Region sintetis') RETURNING id`;
 			const [branch] = await tx`INSERT INTO branches(region_id,code,name) VALUES(${region!.id},'BR','Branch sintetis') RETURNING id`;
 			const [service] = await tx`INSERT INTO service_areas(branch_id,code,name) VALUES(${branch!.id},'SA','Service Area sintetis') RETURNING id`;
+			const [otherService] = await tx`INSERT INTO service_areas(branch_id,code,name)
+				VALUES(${branch!.id},'SA-OTHER','Service Area lain') RETURNING id`;
 			const [visible, hidden, empty] = await tx`INSERT INTO workzones(service_area_id,code,name)
 				VALUES(${service!.id},'V','Terlihat'),(${service!.id},'H','Tersembunyi'),(${service!.id},'E','Kosong') RETURNING id`;
-			await tx`INSERT INTO user_scopes(user_id,workzone_id) VALUES (${operator!.id},${visible!.id}),(${operator!.id},${empty!.id})`;
+			const [outside] = await tx`INSERT INTO workzones(service_area_id,code,name)
+				VALUES(${otherService!.id},'OTHER','Workzone di Service Area lain') RETURNING id`;
+			await tx`INSERT INTO workzones(service_area_id,code,name)
+				SELECT ${service!.id}, 'PAGE-' || n, 'Workzone ' || lpad(n::text, 2, '0') FROM generate_series(1,50) n`;
+			await tx`INSERT INTO user_scopes(user_id,workzone_id)
+				VALUES (${operator!.id},${visible!.id}),(${operator!.id},${empty!.id}),(${operator!.id},${outside!.id})`;
 			await tx`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,reported_at,resolved_at,
 				jenis_tiket_1,jenis_tiket_2,operational_bucket,kpi_seg,rule_version,source_payload)
 				SELECT ${prefix} || '-' || n, CASE WHEN n=56 THEN ${hidden!.id}::uuid ELSE ${visible!.id}::uuid END,
@@ -80,7 +87,7 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 					CASE WHEN n=55 THEN '{"INCIDENT_DOMAIN":"POWER"}'::jsonb ELSE null END
 				FROM generate_series(1,58) n`;
 			return { area: area!.id, region: region!.id, branch: branch!.id, service: service!.id, visible: visible!.id,
-				hidden: hidden!.id, empty: empty!.id, root: root!.id, operator: operator!.id, role: role!.id };
+				hidden: hidden!.id, empty: empty!.id, outside: outside!.id, root: root!.id, operator: operator!.id, role: role!.id };
 		});
 		const ids = fixtureIds;
 		const base = '/api/pengawalan/iofn';
@@ -115,6 +122,35 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 			expect(items.find(({ id }) => id === child)?.indicators[0]?.pi).toBe(12);
 			expect(items.some(({ id }) => id === ids.hidden)).toBe(false);
 		}
+
+		type UnitPage = { items: { id: string; level: string; scopeLabel?: string; indicators: IofnReport['indicators'] }[]; nextCursor: string | null };
+		const byLevel = `${base}/groups/WHM?${rootFilter}&pi=12`;
+		for (const [level, expected] of [['region', ids.region], ['branch', ids.branch], ['service_area', ids.service], ['workzone', ids.visible]]) {
+			const direct = await fetchRoute(`${byLevel}&groupBy=${level}`, operatorToken);
+			expect(direct.status).toBe(200);
+			const { items } = await direct.json() as UnitPage;
+			expect(items.find(({ id }) => id === expected)).toMatchObject({ level, indicators: [{ pi: 12, comply: 52 }] });
+			expect(items.some(({ id }) => id === ids.hidden)).toBe(false);
+		}
+		const areaWorkzones = await fetchRoute(`${byLevel}&groupBy=workzone&level=area&unitId=${ids.area}`, operatorToken);
+		expect(await areaWorkzones.json()).toMatchObject({ items: expect.arrayContaining([
+			{ id: ids.visible, level: 'workzone', parentId: ids.service, name: 'Terlihat', scopeLabel: 'Region sintetis / Branch sintetis / Service Area sintetis',
+				indicators: [{ pi: 12, real: 52 * 100 / 53, status: 'achieved', comply: 52, notComply: 1, unassessable: 1 }] }
+		]) });
+		const serviceWorkzones = `${byLevel}&groupBy=workzone&level=service_area&unitId=${ids.service}`;
+		const withinService = await (await fetchRoute(serviceWorkzones, operatorToken)).json() as UnitPage;
+		expect(withinService.items.map(({ id }) => id).sort()).toEqual([ids.empty, ids.visible].sort());
+		expect(await (await fetchRoute(`${serviceWorkzones}&after=${ids.outside}`, operatorToken)).json()).toEqual({
+			targetRevision: 1, items: [], nextCursor: null
+		});
+		expect((await fetchRoute(`${byLevel}&groupBy=region&level=branch&unitId=${ids.branch}`, operatorToken)).status).toBe(400);
+		const workzonePage = await (await fetchRoute(`${byLevel}&groupBy=workzone`)).json() as UnitPage;
+		expect(workzonePage.items).toHaveLength(50);
+		expect(workzonePage.nextCursor).toBeTruthy();
+		const remainder = await (await fetchRoute(`${byLevel}&groupBy=workzone&after=${workzonePage.nextCursor}`)).json() as UnitPage;
+		expect(remainder.items).toHaveLength(4);
+		expect(remainder.nextCursor).toBeNull();
+		expect(new Set([...workzonePage.items, ...remainder.items].map(({ id }) => id)).size).toBe(54);
 
 		const detailQuery = new URLSearchParams({
 			month: reportMonth, asOf: scoped.asOf, ruleRevision: String(scoped.ruleRevision), targetRevision: String(scoped.targetRevision),
@@ -182,8 +218,8 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 			await tx`DELETE FROM users WHERE id IN (${ids.root},${ids.operator})`;
 			await tx`DELETE FROM role_permissions WHERE role_id=${ids.role}`;
 			await tx`DELETE FROM roles WHERE id=${ids.role}`;
-			await tx`DELETE FROM workzones WHERE service_area_id=${ids.service}`;
-			await tx`DELETE FROM service_areas WHERE id=${ids.service}`;
+			await tx`DELETE FROM workzones WHERE service_area_id IN (SELECT id FROM service_areas WHERE branch_id=${ids.branch})`;
+			await tx`DELETE FROM service_areas WHERE branch_id=${ids.branch}`;
 			await tx`DELETE FROM branches WHERE id=${ids.branch}`;
 			await tx`DELETE FROM regions WHERE id=${ids.region}`;
 			await tx`DELETE FROM areas WHERE id=${ids.area}`;

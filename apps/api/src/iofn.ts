@@ -116,11 +116,12 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 			const filters = reportFilters(query, new Date());
 			const metric = query.pi === undefined ? undefined : iofnCatalog.find(({ pi, group }) => pi === query.pi && group === params.group);
 			if (!filters || (query.pi !== undefined && !metric)) return invalid();
+			if (query.groupBy && filters.location && iofnLevels.indexOf(query.groupBy) <= iofnLevels.indexOf(filters.location.level)) return invalid();
 			return readSnapshot(db, async (tx) => {
 				if (filters.location && !await readIofnLocation(tx, authorization, filters.location)) return missing();
 				const config = await readIofnTargets(tx, { month: query.month });
 				if (!config) return unavailable();
-				const units = await readIofnUnits(tx, authorization, filters.location, query.after);
+				const units = await readIofnUnits(tx, authorization, filters.location, query.after, query.groupBy);
 				const unitLevel = units.items[0]?.level;
 				const needsCounts = unitLevel && params.group === 'WHM' && (!metric || metric.metric);
 				const rules = needsCounts ? await readCnopExclusionRules(tx) : null;
@@ -141,7 +142,7 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 						.filter(({ pi }) => ids.has(pi))
 				})) };
 			});
-		}, { ...readPermission, params: t.Object({ group }), query: t.Object({ ...reportQuery, after: t.Optional(uuid),
+		}, { ...readPermission, params: t.Object({ group }), query: t.Object({ ...reportQuery, after: t.Optional(uuid), groupBy: t.Optional(level),
 			pi: t.Optional(t.Numeric({ minimum: 1, maximum: 24, multipleOf: 1 })) }) })
 		.get(`${base}/metrics/:pi/details`, ({ authorization, params, query }) => {
 			if (!enabled) return missing();

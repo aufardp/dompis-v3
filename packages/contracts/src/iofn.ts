@@ -68,7 +68,7 @@ export function assessIofn(comply: number, notComply: number, lower: number) {
 	return { real, status } as const;
 }
 
-export type IofnUnit = { id: string; name: string; level: IofnLevel; parentId: string | null };
+export type IofnUnit = { id: string; name: string; level: IofnLevel; parentId: string | null; scopeLabel?: string };
 export type IofnLocation = Pick<IofnUnit, 'id' | 'level'>;
 export type IofnMeasure = {
 	pi: number; real: number | null; status: 'achieved' | 'below_target' | 'unavailable';
