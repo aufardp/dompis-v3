@@ -1,4 +1,5 @@
 import type { MttrCnopReportMetric } from './mttr-cnop';
+import type { WhfRepeatCounts, WhfSegmentMeasure } from './iofn-whf';
 
 export const iofnGroups = { WHF: 'Fixed broadband', ENT: 'Enterprise', WHM: 'Mobile broadband', ONM: 'Pemeliharaan' } as const;
 export type IofnGroup = keyof typeof iofnGroups;
@@ -71,11 +72,14 @@ export function assessIofn(comply: number, notComply: number, lower: number) {
 export type IofnUnit = { id: string; name: string; level: IofnLevel; parentId: string | null; scopeLabel?: string };
 export type IofnLocation = Pick<IofnUnit, 'id' | 'level'>;
 export type IofnMeasure = {
-	pi: number; real: number | null; status: 'achieved' | 'below_target' | 'unavailable';
-	comply?: number; notComply?: number; unassessable?: number; excluded?: number
+	pi: number; real: number | null;
+	status: 'achieved' | 'below_target' | 'unavailable' | 'waiting_data' | 'waiting_assessment' | 'by_segment' | 'calculation_limited';
+	comply?: number; notComply?: number; unassessable?: number; excluded?: number;
+	repeat?: WhfRepeatCounts; segments?: WhfSegmentMeasure[];
 };
 export type IofnReport = {
 	month: string; asOf: string; ticketRevision: number; ruleRevision: number; policyVersion: string;
+	whfPolicyVersion?: string;
 	targetRevision: number; targets: IofnTarget[]; location: IofnUnit | null; indicators: IofnMeasure[]
 };
 export type IofnTargetRevision = { revision: number; effectiveMonth: string | null; createdAt: string; targets: IofnTarget[] };

@@ -173,3 +173,4 @@ export * from './nossa-incident-csv';
 export { readDurationMatrix, readDurationTickets } from './monitoring-duration';
 export * from './iofn-targets';
 export * from './iofn-report';
+export * from './iofn-whf';

@@ -109,3 +109,4 @@ export * from './nossa-full-open-recovery';
 export * from './nossa-incident-csv';
 export * from './monitoring-duration';
 export * from './iofn';
+export * from './iofn-whf';

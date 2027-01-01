@@ -9,6 +9,7 @@
 	import { iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp, type IofnGroupRows,
 		type IofnGroupUnit, type IofnTicketSnapshot } from './iofn-client';
 	import IofnDetails from './IofnDetails.svelte';
+	import IofnWhfDetail from './IofnWhfDetail.svelte';
 	import TtrKpiTable from './TtrKpiTable.svelte';
 
 	const groups = Object.keys(iofnGroups) as IofnGroup[];
@@ -138,6 +139,7 @@
 	$effect(() => {
 		refreshed;
 		const params = reportParams(month, level && unitId ? { level, id: unitId } : null);
+		if (tab) params.set('group', tab);
 		const abort = new AbortController();
 		report = null;
 		error = '';
@@ -258,7 +260,9 @@
 										<td class="iofn-number">{iofnPercent(measure?.real ?? null)}</td>
 										<td class="iofn-number">{iofnTargetLabel(report.targets[indicator.pi - 1])}</td>
 										<td><span class="iofn-status" data-state={measure?.status ?? 'unavailable'}>{iofnStatusLabels[measure?.status ?? 'unavailable']}</span></td>
-										<td>{#if indicator.metric && measure}<button class="pg-button detail-button" aria-label={`Rincian ${indicator.label}`} onclick={() => { if (report) detail = { report, pi: indicator.pi }; }}>Lihat</button>{:else}—{/if}</td>
+										<td>{#if indicator.metric && measure}<button class="pg-button detail-button" aria-label={`Rincian ${indicator.label}`} onclick={() => { if (report) detail = { report, pi: indicator.pi }; }}>Lihat</button>
+										{:else if measure && (measure.repeat || measure.segments)}<IofnWhfDetail {measure} />
+										{:else}—{/if}</td>
 									</tr>
 								{/each}
 							</tbody>
@@ -317,10 +321,11 @@
 								{#each breakdownIndicators as indicator (indicator.pi)}
 									{@const result = unit.indicators.find(({ pi }) => pi === indicator.pi)}
 									<td>
-										{#if result && result.real !== null}
-											<strong>{iofnPercent(result.real)}</strong>
+										{#if result}
+											{#if result.status !== 'unavailable' && result.status !== 'by_segment'}<strong>{iofnPercent(result.real)}</strong>{/if}
 											<span class="iofn-status" data-state={result.status}>{iofnStatusLabels[result.status]}</span>
-											<small class="pg-muted">{result.comply ?? 0} Comply · {result.notComply ?? 0} Not Comply</small>
+											{#if result.repeat || result.segments}<IofnWhfDetail measure={result} />
+											{:else if result.comply !== undefined}<small class="pg-muted">{result.comply} Comply · {result.notComply ?? 0} Not Comply</small>{/if}
 										{:else}<span class="iofn-status" data-state="unavailable">{iofnStatusLabels.unavailable}</span>{/if}
 									</td>
 								{/each}

@@ -44,11 +44,11 @@ Frontend mengikuti AppShell, filter wilayah, tabel padat, dan drawer yang sudah 
 
 | PI | Kelompok | Indikator | Target | Dasar yang ditemukan dan hal yang perlu dipastikan |
 | --- | --- | --- | --- | --- |
-| 1 | WHF | Assurance Guarantee | 91,71% | Ada `guarantee_status`, Booking Date, dan flag MANJA pada tiket. Definisi KPI, tiket eligible, pembilang, penyebut, serta jam awal belum terkonfirmasi. |
-| 2 | WHF | Service Availability | 98,52% | Belum ada sumber availability WHF yang terverifikasi. Perlu unit yang dipantau, total waktu monitoring, downtime, dan pengecualian maintenance. |
-| 3 | WHF | TTR Comply 36 jam (non-HVC) | 98,50%–99,60% | Reported Date, Resolve Date, dan tipe pelanggan tersedia. Batas Reguler pada compliance B2C saat ini 24 jam. PI ini memakai 36 jam sesuai definisi yang diberikan, dengan himpunan non-HVC dan jam hitung yang masih perlu disetujui. |
-| 4 | WHF | TTR Comply 3 jam (D,V) | 95,25% | Diamond 3 jam ada di aturan B2C. Perlu definisi `V`, kode kedua tipe pelanggan, serta populasi dan pengecualian IOFN. |
-| 5 | WHF | TTR Comply 6 jam (P) | 95% | Platinum 6 jam ada di aturan B2C. Perlu memastikan `P` dan syarat tiket yang masuk IOFN. |
+| 1 | WHF | Assurance Guarantee | 91,71% | GAUL dihitung saat incident baru untuk Service No yang sama dibuat dalam 30 hari sejak Reported Date tiket awal, setelah tiket awal ditutup. Bulan laporan mengikuti Reported Date incident kedua dalam WIB. Tiket eligible berikutnya setelah jendela habis memulai jendela baru. LAPUL dihitung terpisah. Tiket anak GAMAS masuk cakupan. Jumlah GAUL langsung tampil. Real tampil — dengan status Menunggu data jika tiket closed belum ada atau jumlahnya masih lebih kecil daripada jumlah Service No dengan GAUL. |
+| 2 | WHF | Service Availability | 98,52% | Ditunda sampai sumber data dan rumus tersedia. |
+| 3 | WHF | TTR Comply 36 jam (non-HVC) | 98,50%–99,60% | Stage 1 memakai 24 jam untuk Reguler dan Silver jika tersedia, serta 12 jam untuk Gold. Hasil ditampilkan per Customer Type yang memiliki tiket eligible. Real dihitung dari Comply dan Not Comply. Jika semua tiket masih menunggu, Real tampil — dengan status Menunggu Dinilai. |
+| 4 | WHF | TTR Comply 3 jam (D,V) | 95,25% | Tahap awal memakai Stage 1 selama 3 jam untuk Diamond dan VVIP. Ambang Stage 2 yang dicatat adalah 48 jam. |
+| 5 | WHF | TTR Comply 6 jam (P) | 95% | Tahap awal memakai Stage 1 selama 6 jam untuk Platinum. Ambang Stage 2 yang dicatat adalah 48 jam. |
 | 6 | ENT | Assurance Guarantee DATIN | 91% | Field keluarga DATIN dan Guarantee tersedia. Definisi persentase, kondisi eligible, dan jam awal belum terkonfirmasi. |
 | 7 | ENT | TTR Indibiz Reguler 24 jam | 95% | Batas INDIBIZ 24 jam ada. Perlu memastikan kondisi untuk Reguler dan kode yang membedakan tipe lain. |
 | 8 | ENT | TTR K1 DATIN 43 menit | 90% | Aplikasi memakai fallback DATIN 90 menit. PI ini membutuhkan batas 43 menit dan pemetaan kode K1 yang resmi. |
@@ -68,6 +68,10 @@ Frontend mengikuti AppShell, filter wilayah, tabel padat, dan drawer yang sudah 
 | 22 | ONM | MTTRq RAN to Core Critical* | 88,30%–91,30% | Perlu sumber event dari RAN ke Core, sumber severity Critical, jam awal/akhir, definisi persen, dan arti `*`. |
 | 23 | ONM | MTTRq RAN to Core Major* | 88,30%–91,30% | Perlu definisi MTTRq dan pemetaan severity Major dari sumber resminya. |
 | 24 | ONM | MTTRq RAN to Core Minor* | 93,50%–94,90% | Perlu definisi MTTRq dan pemetaan severity Minor dari sumber resminya. |
+
+Metodologi WHF, target kuartalan sumber, serta pemetaan kandidat INSERA/NOSSA tercatat di [Fixed Broadband (WHF)](../../fixed-broadband-whf.md). Kolom target pada tabel katalog di atas menunjukkan konfigurasi IOFN.
+
+WHF PI 1 dan PI 3–5 tersedia di ringkasan, kelompok wilayah, serta pratinjau target. Bagian WHF menyajikan angka pendukung agregat dan hasil per Customer Type. Detail tiket individual yang berhalaman pada pilot tetap tersedia untuk PI 12–16. Bila perhitungan WHF mencapai batas waktu, kapasitas baris, atau dua kueri WHF bersamaan per proses API, respons menampilkan **Perhitungan dibatasi** pada indikator yang terdampak. Batas waktu WHF empat detik berlaku di dalam snapshot baca dan kegagalannya dipulihkan dengan savepoint agar hasil WHM tetap tersedia.
 
 Untuk PI 12–16, gunakan `Real = Comply ÷ (Comply + Not Comply) × 100`, setelah pengecualian Incident Domain aktif dan validasi Resolve Date terhadap Reported Date serta waktu laporan. Periode memakai Reported Date dalam bulan laporan WIB. Pada tingkat induk, gabungkan hitungan tiket dalam scope lalu hitung ulang rasionya. Terapkan aturan Real 100% jika kueri berhasil dan penyebut nol. Rumus availability dan indikator eksternal mengikuti definisi sumber yang disetujui, termasuk bobot agregasinya.
 

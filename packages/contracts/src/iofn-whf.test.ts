@@ -1,0 +1,34 @@
+import { expect, test } from 'bun:test';
+import { defaultIofnTargets } from './iofn';
+import { assessIofnWhf, type WhfCounts } from './iofn-whf';
+
+const counts: WhfCounts = {
+	repeat: { gaulServices: 2, lapulServices: 1, closedTickets: 1, missingServiceNo: 0, missingClosure: 0 },
+	segments: [], repeatLimited: false, limited: false
+};
+
+test('Assurance Guarantee menunggu penyebut dan menampilkan rasio setelah tersedia', () => {
+	const target = defaultIofnTargets[0]!;
+	for (const closedTickets of [0, 1]) {
+		expect(assessIofnWhf(target, { ...counts, repeat: { ...counts.repeat, closedTickets } })).toMatchObject({
+			real: null, status: 'waiting_data', repeat: { gaulServices: 2, closedTickets }
+		});
+	}
+	expect(assessIofnWhf(target, { ...counts, repeat: { ...counts.repeat, closedTickets: 2 } }).real).toBe(0);
+	expect(assessIofnWhf(target, { ...counts, repeat: { ...counts.repeat, closedTickets: 4 } }).real).toBe(50);
+	expect(assessIofnWhf(target, { ...counts, repeatLimited: true })).toEqual({ pi: 1, real: null, status: 'calculation_limited' });
+});
+
+test('TTR WHF menghitung per tipe, menunda tiket Open, dan memakai batas bawah target', () => {
+	const target = defaultIofnTargets[2]!;
+	const regular = { segment: 'regular', comply: 197, notComply: 3, waiting: 50, invalidDates: 2 } as const;
+	const gold = { segment: 'gold', comply: 0, notComply: 0, waiting: 3, invalidDates: 0 } as const;
+	const result = assessIofnWhf(target, { ...counts, segments: [regular, gold] });
+	expect(result).toMatchObject({ real: null, status: 'by_segment', segments: [
+		{ segment: 'regular', real: 98.5, status: 'achieved', waiting: 50 },
+		{ segment: 'gold', real: null, status: 'waiting_assessment' }
+	] });
+	expect(assessIofnWhf(target, { ...counts, segments: [{ ...regular, comply: 200, notComply: 0 }] }))
+		.toMatchObject({ real: 100, status: 'achieved' });
+	expect(assessIofnWhf(target, counts)).toMatchObject({ real: 100, status: 'achieved', segments: [] });
+});

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { iofnCatalog, iofnGroups, iofnLevelLabels, jakartaDate, normalizeIofnTargets, parseIofnPercent,
+	import { iofnCatalog, iofnGroups, iofnLevelLabels, jakartaDate, normalizeIofnTargets, parseIofnPercent, whfSegments,
 		type IofnLocation, type IofnMeasure, type IofnTarget, type IofnTargetRevision, type IofnUnit } from '@dompis/contracts';
 	import { pengawalanRequest } from '#lib/pengawalan/client.js';
 	import { iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp } from '#lib/pengawalan/iofn-client.js';
@@ -42,7 +42,8 @@
 		return normalizeIofnTargets(converted);
 	});
 	const displayedPreview = $derived(preview && payload ? preview.after.filter((result) =>
-		result.real !== null || iofnTargetLabel(preview?.previous[result.pi - 1]) !== iofnTargetLabel(payload?.[result.pi - 1])) : []);
+		result.real !== null || result.segments?.length || result.repeat ||
+		iofnTargetLabel(preview?.previous[result.pi - 1]) !== iofnTargetLabel(payload?.[result.pi - 1])) : []);
 	const messageOf = (cause: unknown) => cause instanceof Error ? cause.message : 'Target IOFN belum dapat dimuat.';
 
 	function copy(values: IofnTarget[]) {
@@ -247,15 +248,26 @@
 							<thead><tr><th scope="col">Indikator</th><th scope="col">Real sampel</th><th scope="col">Target sebelumnya</th><th scope="col">Target draf</th><th scope="col">Status sebelumnya</th><th scope="col">Status draf</th></tr></thead>
 							<tbody>
 								{#each displayedPreview as result (result.pi)}
-									<tr><th scope="row">{iofnCatalog[result.pi - 1]?.label}</th><td>{iofnPercent(result.real)}</td>
-										<td>{iofnTargetLabel(preview.previous[result.pi - 1])}</td>
-										<td>{iofnTargetLabel(payload?.[result.pi - 1])}</td>
-										<td>{iofnStatusLabels[preview.before[result.pi - 1]?.status ?? 'unavailable']}</td>
-										<td class="iofn-status" data-state={result.status}>{iofnStatusLabels[result.status]}</td></tr>
+									{@const previous = preview.before[result.pi - 1]}
+									{#if result.segments?.length}
+										{#each result.segments as segment (segment.segment)}
+											{@render previewRow(result.pi, `${iofnCatalog[result.pi - 1]?.label} · ${whfSegments[segment.segment].label}`,
+												segment, previous?.segments?.find((entry) => entry.segment === segment.segment)?.status)}
+										{/each}
+									{:else}
+										{@render previewRow(result.pi, iofnCatalog[result.pi - 1]?.label ?? `PI ${result.pi}`, result, previous?.status)}
+									{/if}
 								{/each}
 							</tbody>
 						</table>
 					</div>
+					{#snippet previewRow(pi: number, label: string, result: Pick<IofnMeasure, 'real' | 'status'>, before?: IofnMeasure['status'])}
+						<tr><th scope="row">{label}</th><td>{iofnPercent(result.real)}</td>
+							<td>{iofnTargetLabel(preview?.previous[pi - 1])}</td>
+							<td>{iofnTargetLabel(payload?.[pi - 1])}</td>
+							<td>{iofnStatusLabels[before ?? 'unavailable']}</td>
+							<td class="iofn-status" data-state={result.status}>{iofnStatusLabels[result.status]}</td></tr>
+					{/snippet}
 				{/if}
 			</section>
 

@@ -2,7 +2,10 @@ import type { IofnMeasure, IofnReport, IofnTarget, IofnUnit } from '@dompis/cont
 
 const percentFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 export const iofnTimestamp = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
-export const iofnStatusLabels = { achieved: 'Tercapai', below_target: 'Belum tercapai', unavailable: 'Belum tersedia' } as const;
+export const iofnStatusLabels = {
+	achieved: 'Tercapai', below_target: 'Belum tercapai', unavailable: 'Belum tersedia', waiting_data: 'Menunggu data',
+	waiting_assessment: 'Menunggu dinilai', by_segment: 'Per tipe pelanggan', calculation_limited: 'Perhitungan dibatasi'
+} as const satisfies Record<IofnMeasure['status'], string>;
 export const iofnPercent = (real: number | null) => real === null ? '—' : `${percentFormat.format(real)}%`;
 export function iofnTargetLabel(target: IofnTarget | undefined) {
 	if (!target) return '—';

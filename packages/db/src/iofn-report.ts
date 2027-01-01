@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, or, sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import { assessIofn, iofnCatalog, iofnLevels, type IofnLevel, type IofnLocation, type IofnMeasure, type IofnTarget, type IofnUnit } from '../../contracts/src/iofn';
+import { assessIofnWhf, type WhfCounts } from '../../contracts/src/iofn-whf';
 import type { MttrCnopReportMetric } from '../../contracts/src/mttr-cnop';
 import { joinedTicketAccessPredicate, type AuthorizationContext } from './authorization';
 import { cnopGeography } from './pengawalan-mttr-cnop';
@@ -56,9 +57,10 @@ export async function readIofnUnits(db: Reader, auth: AuthorizationContext, loca
 
 type CountRow = Awaited<ReturnType<typeof readIofnCnopCounts>>[number];
 export function iofnMeasures(targets: readonly IofnTarget[], counts: readonly CountRow[], seeExcluded: boolean,
-	only?: MttrCnopReportMetric): IofnMeasure[] {
+	only?: MttrCnopReportMetric, whf?: WhfCounts): IofnMeasure[] {
 	return iofnCatalog.filter(({ metric }) => !only || metric === only).map(({ pi, metric }) => {
 		const target = targets[pi - 1];
+		if (whf && target && (pi === 1 || (pi >= 3 && pi <= 5))) return assessIofnWhf(target, whf);
 		if (!metric || !target) return { pi, real: null, status: 'unavailable' };
 		const sums = { comply: 0, not_comply: 0, unassessable: 0, excluded: 0 };
 		for (const row of counts) {

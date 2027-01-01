@@ -1,14 +1,16 @@
-import { iofnCatalog, iofnGroups, iofnLevels, jakartaDate, mttrCnopMonthBounds, mttrCnopVersion, normalizeIofnTargets,
+import { iofnCatalog, iofnGroups, iofnLevels, iofnWhfVersion, jakartaDate, mttrCnopMonthBounds, mttrCnopVersion, normalizeIofnTargets,
 	type IofnGroup, type IofnLevel, type IofnLocation, type IofnReport } from '@dompis/contracts';
-import { database, iofnMeasures, isPengawalanManager, listIofnTargetRevisions, publishIofnTargets, readCnopExclusionRules,
-	readCnopReportRevisions, readIofnCnopCounts, readIofnCnopTickets, readIofnLocation, readIofnTargets, readIofnUnits,
+import { database, iofnMeasures, isPengawalanManager, limitedWhfCounts, listIofnTargetRevisions, publishIofnTargets, readCnopExclusionRules,
+	readCnopReportRevisions, readIofnCnopCounts, readIofnCnopTickets, readIofnLocation, readIofnTargets, readIofnUnits, readIofnWhfCounts,
 	type AuthorizationContext } from '@dompis/db';
 import { sql } from 'drizzle-orm';
 import { Elysia, status, t } from 'elysia';
 import { validateMutationSecurity } from './auth';
+import { safePostgresCode } from './nossa-full-open-recovery';
 import { createPermissionGuard } from './permission-guard';
 
 type Db = NonNullable<typeof database>;
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const base = '/pengawalan/iofn';
 const admin = '/admin/pengawalan/iofn-targets';
 const uuid = t.String({ format: 'uuid' });
@@ -30,6 +32,8 @@ const unavailable = () => status(503, { error: 'iofn_unavailable' });
 const invalid = () => status(400, { error: 'invalid_iofn_filters' });
 const missing = () => status(404, { error: 'not_found' });
 const forbidden = () => status(403, { error: 'forbidden' });
+const whfQueryConcurrency = 2;
+let activeWhfQueries = 0;
 
 function locationOf(query: { level?: IofnLevel; unitId?: string }): IofnLocation | undefined | null {
 	if (!query.level && !query.unitId) return undefined;
@@ -42,11 +46,27 @@ function reportFilters(query: { month: string; level?: IofnLevel; unitId?: strin
 	return !bounds || bounds.from > asOf || location === null ? null : { ...bounds, location, asOf };
 }
 
-function readSnapshot<T>(db: Db, run: (tx: Parameters<Parameters<Db['transaction']>[0]>[0]) => Promise<T>) {
+function readSnapshot<T>(db: Db, run: (tx: Tx) => Promise<T>) {
 	return db.transaction(async (tx) => {
 		await tx.execute(sql`SET LOCAL statement_timeout = '6s'`);
 		return run(tx);
 	}, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+}
+
+async function readWhfWithinBudget(tx: Tx, auth: AuthorizationContext, filters: Parameters<typeof readIofnWhfCounts>[2]) {
+	if (activeWhfQueries >= whfQueryConcurrency) return () => limitedWhfCounts;
+	activeWhfQueries++;
+	try {
+		return await tx.transaction(async (savepoint) => {
+			await savepoint.execute(sql`SET LOCAL statement_timeout = '4s'`);
+			return readIofnWhfCounts(savepoint, auth, filters);
+		});
+	} catch (error) {
+		if (safePostgresCode(error) === '57014') return () => limitedWhfCounts;
+		throw error;
+	} finally {
+		activeWhfQueries--;
+	}
 }
 
 async function readInputs(db: Pick<Db, 'select'>, month: string) {
@@ -70,17 +90,20 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 	const busy = () => status(429, { error: 'iofn_busy' });
 	const conflict = () => status(409, { error: 'iofn_revision_changed' });
 
-	async function readReport(db: Db, auth: AuthorizationContext & { roleCode: string }, month: string, filters: NonNullable<ReturnType<typeof reportFilters>>) {
+	async function readReport(db: Db, auth: AuthorizationContext & { roleCode: string }, month: string,
+		filters: NonNullable<ReturnType<typeof reportFilters>>, selectedGroup?: IofnGroup) {
 		return readSnapshot(db, async (tx) => {
 			const location = filters.location ? await readIofnLocation(tx, auth, filters.location) : null;
 			if (filters.location && !location) return missing();
 			const input = await readInputs(tx, month);
 			if (!input) return unavailable();
 			const rows = await readIofnCnopCounts(tx, auth, filters, input.rules.rules);
+			const whf = !selectedGroup || selectedGroup === 'WHF' ? (await readWhfWithinBudget(tx, auth, filters))(null) : undefined;
 			return {
 				month, asOf: filters.asOf.toISOString(), ticketRevision: input.stats.ticketRevision, policyVersion: mttrCnopVersion,
 				ruleRevision: input.rules.revision, targetRevision: input.target.revision, targets: input.target.targets, location,
-				indicators: iofnMeasures(input.target.targets, rows, auth.roleCode === 'superadmin')
+				...(whf ? { whfPolicyVersion: iofnWhfVersion } : {}),
+				indicators: iofnMeasures(input.target.targets, rows, auth.roleCode === 'superadmin', undefined, whf)
 			} satisfies IofnReport;
 		});
 	}
@@ -96,8 +119,8 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 			if (!authorization.permissions.has('tickets.read')) return forbidden();
 			if (!db) return unavailable();
 			const filters = reportFilters(query, new Date());
-			return filters ? readReport(db, authorization, query.month, filters) : invalid();
-		}, { ...readPermission, query: t.Object(reportQuery) })
+			return filters ? readReport(db, authorization, query.month, filters, query.group) : invalid();
+		}, { ...readPermission, query: t.Object({ ...reportQuery, group: t.Optional(group) }) })
 		.get(`${base}/organization`, async ({ authorization, query }) => {
 			if (!enabled) return missing();
 			if (!authorization.permissions.has('tickets.read')) return forbidden();
@@ -130,6 +153,9 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 				const counts = unitLevel && rules ? await readIofnCnopCounts(tx, authorization, {
 					...filters, level: unitLevel, unitIds: units.items.map(({ id }) => id), reportMetric: metric?.metric
 				}, rules.rules) : [];
+				const whf = unitLevel && params.group === 'WHF' && metric?.pi !== 2
+					? await readWhfWithinBudget(tx, authorization, { ...filters, level: unitLevel,
+						unitIds: units.items.map(({ id }) => id), pi: metric?.pi }) : undefined;
 				const byUnit = new Map<string, (typeof counts)[number][]>();
 				for (const row of counts) {
 					if (!row.unitId) continue;
@@ -140,7 +166,7 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 				const ids = new Set(iofnCatalog.filter(({ group, pi }) => group === params.group && (!metric || pi === metric.pi)).map(({ pi }) => pi));
 				return { nextCursor: units.nextCursor, targetRevision: config.revision,
 					...(versions ? { snapshot: { ...versions, asOf: filters.asOf.toISOString() } } : {}), items: units.items.map((unit) => ({
-					...unit, indicators: iofnMeasures(config.targets, byUnit.get(unit.id) ?? [], authorization.roleCode === 'superadmin', metric?.metric)
+					...unit, indicators: iofnMeasures(config.targets, byUnit.get(unit.id) ?? [], authorization.roleCode === 'superadmin', metric?.metric, whf?.(unit.id))
 						.filter(({ pi }) => ids.has(pi))
 				})) };
 			});
@@ -203,8 +229,9 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 					if (latest.revision !== body.expectedRevision) return conflict();
 					if (filters.location && !await readIofnLocation(tx, authorization, filters.location)) return missing();
 					const counts = await readIofnCnopCounts(tx, authorization, filters, rules.rules);
-					return { previous: previous.targets, before: iofnMeasures(previous.targets, counts, true),
-						after: iofnMeasures(draft, counts, true), month: body.month };
+					const whf = (await readWhfWithinBudget(tx, authorization, filters))(null);
+					return { previous: previous.targets, before: iofnMeasures(previous.targets, counts, true, undefined, whf),
+						after: iofnMeasures(draft, counts, true, undefined, whf), month: body.month };
 				});
 			} finally { previewBusy = false; }
 		}, { ...managePermission, cookie: cookies, body: t.Object({ ...reportQuery, effectiveMonth: monthInput, expectedRevision: revision, targets }) })

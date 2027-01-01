@@ -8232,3 +8232,61 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 ## 2027-01-02 — Ringkasan dan rincian IOFN
 
 - Menghapus deskripsi cakupan bawaan dari dashboard dan dialog IOFN. Nama wilayah tampil ketika wilayah tertentu dipilih. Dialog tetap menampilkan bulan laporan.
+
+## 2027-01-02 — Metodologi Fixed Broadband WHF
+
+- Menyusun [metodologi WHF](fixed-broadband-whf.md) dari uraian pemilik untuk lima gambar sumber. Dokumen mencatat Repeat Faults, empat kelompok Two Stage Achievement (Silver/Reguler, Gold, Diamond/VVIP, Platinum), target kuartalan Gold dan Platinum, serta penundaan Service Availability.
+- Menautkan metodologi dari spesifikasi IOFN. Definisi yang belum disahkan meliputi ambang yang kosong, kunci pelanggan dan jendela Repeat Faults, pemetaan open/closed, agregasi PI 3, serta hubungan target Capital/Non-Capital dengan konfigurasi IOFN.
+- Memverifikasi 32 nilai kuartalan Gold/Platinum, contoh aritmetika, tautan, serta `git diff --check`. Template SQL menggunakan kontrak staging konseptual. Tahap ini hanya dokumentasi.
+
+## 2027-01-02 — Konfirmasi aturan awal WHF
+
+- Pemilik menetapkan Repeat Faults berdasarkan Service No selama 30 hari. Tiket anak GAMAS per pelanggan masuk cakupan, sementara tiket induk keluar dari hitungan.
+- Waktu TTR WHF memakai Reported Date hingga Resolved Date, dengan bulan laporan berdasarkan Reported Date WIB. Bucket Customer dan pasangan Jenis Tiket 2/Customer Type menentukan populasi. Stage 1 memakai 25 jam untuk Reguler/Silver, 12 jam untuk Gold, 3 jam untuk Diamond/VVIP, dan 6 jam untuk Platinum. Stage 2 selama 48 jam dicatat untuk tahap lanjutan. Capaian awal memakai Stage 1 dan target IOFN yang tersedia.
+- Format awal PI 3 gabungan, pemicu jendela repeat berikutnya, dan perlakuan tiket open yang masih dalam ambang tercatat sebagai butir konfirmasi. Aturan didokumentasikan di [Fixed Broadband WHF](fixed-broadband-whf.md#keputusan-whf-untuk-iofn) dan ditautkan dari spesifikasi IOFN. Pemeriksaan konfigurasi di dokumen dan `git diff --check` lulus.
+
+## 2027-01-02 — Koreksi Stage 1 dan penyajian WHF
+
+- Reguler dan Silver memakai ambang Stage 1 24 jam. PI 3 ditampilkan per Customer Type, dengan bagian hanya untuk tipe yang memiliki tiket eligible dalam periode dan cakupan laporan.
+- Repeat Faults lintas bulan masuk ke bulan Reported Date tiket yang memulai pengamatan 30 hari. Untuk perhitungan awal TTR WHF, tiket Open dihitung Not Comply meski tenggat Stage 1 masih tersisa.
+- Memperbarui [dokumen metodologi](fixed-broadband-whf.md#keputusan-whf-untuk-iofn) serta desain IOFN. Pemeriksaan angka, atribusi bulan, dan `git diff --check` lulus.
+
+## 2027-01-02 — Koreksi status tiket Open pada WHF
+
+- Tiket Open pada TTR WHF ditampilkan sebagai Menunggu Dinilai sampai tersedia hasil penyelesaian dengan Resolved Date yang sah. Bulan penilaian mengikuti Reported Date.
+- Dokumentasi membedakan status Menunggu Dinilai dari keputusan penyebut Real Stage 1. Usulan pembagi Comply + Not Comply menunggu konfirmasi pemilik. Rumus asli pada metodologi sumber tetap tercatat.
+
+## 2027-01-02 — Konfirmasi penyebut Real WHF
+
+- Pemilik mengonfirmasi Real Stage 1 dihitung dari Comply dibagi jumlah Comply dan Not Comply. Tiket Menunggu Dinilai dihitung terpisah sampai mendapat salah satu hasil tersebut.
+- Dokumen mencatat tampilan ketika semua tiket masih menunggu dan detail pembentukan jendela repeat selanjutnya sebagai keputusan yang masih perlu dipastikan. Validasi rumus dan `git diff --check` lulus.
+
+## 2027-01-02 — Jendela Repeat Faults dan laporan berulang WHF
+
+- Konfirmasi pemilik menetapkan Real — dan status Menunggu Dinilai apabila semua tiket TTR WHF masih Open. Jika sudah ada tiket dinilai, persentase memakai hasil Comply dan Not Comply yang tersedia.
+- Tiket eligible setelah jendela 30 hari habis memulai jendela baru untuk Service No yang sama. Laporan ulang pada incident yang sama atau terkait tiket yang masih Open dicatat sebagai LAPUL. Hanya GAUL yang masuk pembilang Repeat Faults.
+- Memperbarui dokumen WHF, rancangan IOFN, dan contoh agregasi GAUL. Klasifikasi incident kedua yang kemudian selesai masih perlu konfirmasi. Pemeriksaan aturan di dokumen dan `git diff --check` lulus.
+
+## 2027-01-02 — Waktu penghitungan GAUL pada WHF
+
+- Pemilik mengonfirmasi bahwa gangguan baru dengan incident berbeda untuk Service No yang sama dihitung sebagai GAUL sejak Reported Date incident kedua, jika tiket awal sudah ditutup dan incident kedua muncul dalam jendela 30 hari. Hasil masuk ke bulan Reported Date tiket awal.
+- Menyelaraskan [metodologi WHF](fixed-broadband-whf.md) dan [rancangan IOFN](superpowers/specs/2027-01-01-iofn-dashboard-design.md). Verifikasi dokumentasi memakai `git diff --check`. Perubahan terbatas pada dokumentasi.
+
+## 2027-01-02 — Koreksi bulan laporan GAUL
+
+- Berdasarkan ralat pemilik, bulan laporan mengikuti Reported Date incident kedua dalam WIB. Contoh tiket awal pada 25 Januari dengan GAUL pada 2 Februari masuk laporan Februari. Jendela 30 hari dihitung dari Reported Date tiket awal.
+- Memperbarui metodologi, rancangan IOFN, dan contoh agregasi. Pemeriksaan statis memastikan filter periode GAUL memakai tanggal incident kedua. Validasi `git diff --check` lulus. Perubahan terbatas pada dokumentasi.
+
+## 2027-01-02 — Tampilan Real Assurance Guarantee WHF
+
+- Pemilik menyetujui jumlah Service No dengan GAUL langsung ditampilkan. Real tampil kosong dengan status Menunggu data ketika tiket closed belum ada atau jumlahnya masih lebih kecil daripada jumlah Service No dengan GAUL.
+- Memperbarui metodologi WHF, rancangan IOFN, dan contoh agregasi. Memeriksa batas aturan dengan data sintetis dan menjalankan `git diff --check`. Perubahan terbatas pada dokumentasi.
+
+## 2027-01-02 — Implementasi WHF di Pengawalan IOFN
+
+- PI 1, 3, 4, dan 5 tersedia pada ringkasan, rincian per wilayah, dan pratinjau target. PI 2 tetap menunggu sumber data. Ambang Stage 1 memakai 24 jam untuk Reguler/Silver, 12 jam untuk Gold, 3 jam untuk Diamond/VVIP, dan 6 jam untuk Platinum. Tiket Open ditampilkan terpisah dari penyebut Real. Target memakai revisi efektif IOFN.
+- Query GAUL membentuk jendela 30 hari dari histori tiket scoped untuk Service No yang muncul di bulan laporan. Bulan dan wilayah GAUL mengikuti incident kedua. Tiket anak GAMAS ikut dihitung dan induknya dikeluarkan. Tiket impor memakai `closed_at`. Tiket NOSSA memakai waktu efektif status eksplisit `CLOSED` yang valid. Kolom `closed_at` dan writer sinkronisasi tidak diubah. Riwayat tiap kontak untuk incident yang sama masih diperlukan agar LAPUL pada incident yang sama dapat dihitung. API mengembalikan angka agregat tanpa Service No, payload sumber, atau teks pelanggan.
+- Agregasi baca memakai indeks tanggal dan Service No yang sudah ada. Batasnya 250 ribu kandidat bulanan, 500 ribu baris riwayat, 256 baris per Service No, dan empat detik per query. Maksimal dua query WHF bersamaan per proses API. Batas atau timeout menampilkan status Perhitungan dibatasi pada PI yang terdampak. Savepoint menjaga hasil indikator lain saat query WHF timeout.
+- Verifikasi aktual: sembilan unit test kontrak IOFN, WHF, dan CNOP lulus. Integrasi IOFN pada PostgreSQL 18 disposable lulus, mencakup GAUL lintas bulan, tiket NOSSA `CLOSED` tanpa `closed_at`, GAP jendela 30 hari, GAMAS, scope, target preview, timeout, dan regresi WHM. `bun run typecheck`, `bun run build`, dan `git diff --check` lulus. Peringatan CSS `.caption-rule` pada halaman awal sudah ada sebelumnya.
+- Tiga pengukuran read-only Desember 2026 di `dompis_v3` lokal, role `dompis_api`, menghasilkan 1.696,4 ms, 203,1 ms, dan 179,4 ms tanpa penulisan blok temporer. Scope global lokal menghasilkan 12 Gold menunggu, delapan tanggal penyelesaian tidak valid, dan belum ada penutupan yang memenuhi bukti periode PI 1. Skenario GAUL positif diverifikasi melalui fixture sintetis. Hasil ini mengukur eksekusi query lokal, tanpa simulasi beban production atau verifikasi UI browser.
+- File utama: kontrak `iofn-whf.ts`, query `packages/db/src/iofn-whf.ts`, API `apps/api/src/iofn.ts`, tampilan `IofnDashboard.svelte` dan `IofnWhfDetail.svelte`, serta pratinjau `IofnTargets.svelte`. Tidak ada migrasi, indeks, variabel lingkungan baru, atau perubahan konfigurasi production. Gunakan konfigurasi IOFN yang sudah tersedia dan deploy API serta web ketika sudah disetujui. Rollback dapat memakai versi aplikasi sebelumnya tanpa perubahan data.

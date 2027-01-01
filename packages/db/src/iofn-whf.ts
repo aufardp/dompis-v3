@@ -1,0 +1,156 @@
+import { sql } from 'drizzle-orm';
+import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
+import type { IofnLevel, IofnLocation } from '../../contracts/src/iofn';
+import { whfSegments, type WhfCounts, type WhfRepeatCounts, type WhfSegmentCounts } from '../../contracts/src/iofn-whf';
+import { gamasTicketTypes } from '../../contracts/src/operational-bucket';
+import { joinedTicketAccessPredicate, type AuthorizationContext } from './authorization';
+import { validGamasParentReferenceSql } from './gamas-relation-sql';
+import { cnopGeography } from './pengawalan-mttr-cnop';
+import * as schema from './schema';
+import { technicalTicketSql } from './technical-ticket-sql';
+
+type Reader = Pick<BunSQLDatabase<typeof schema>, 'execute'>;
+type Filters = {
+	from: Date; until: Date; asOf: Date; location?: IofnLocation | undefined;
+	level?: IofnLevel; unitIds?: readonly string[]; pi?: number | undefined;
+};
+type Report = {
+	limited: boolean; repeatLimited: boolean;
+	repeats: ({ unitId: string | null } & WhfRepeatCounts)[];
+	segments: ({ unitId: string | null } & WhfSegmentCounts)[];
+};
+const { areas, regions, branches, serviceAreas, workzones, tickets } = schema;
+const monthLimit = 250_000;
+const historyLimit = 500_000;
+const perServiceLimit = 256;
+const period = sql`interval '720 hours'`;
+const emptyRepeat = { gaulServices: 0, lapulServices: 0, closedTickets: 0, missingServiceNo: 0, missingClosure: 0 };
+
+export const limitedWhfCounts: WhfCounts = { limited: true, repeatLimited: true, repeat: emptyRepeat, segments: [] };
+
+export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters) {
+	const unit = filters.level ? sql`${cnopGeography[filters.level].id}` : sql`NULL::uuid`;
+	const location = filters.location ? sql`AND ${cnopGeography[filters.location.level].id} = ${filters.location.id}::uuid` : sql.empty();
+	const units = filters.level && filters.unitIds ? sql`AND ${unit} IN (${sql.join(filters.unitIds.map((id) => sql`${id}::uuid`), sql`, `)})` : sql.empty();
+	const customerType = sql`regexp_replace(upper(btrim(${tickets.customerType})), '[[:space:]-]+', '_', 'g')`;
+	const segmentCases = Object.entries(whfSegments).filter(([, rule]) => filters.pi === undefined || filters.pi === rule.pi)
+		.map(([segment, rule]) => sql`WHEN upper(btrim(${tickets.jenisTiket2})) = ${rule.ticketType}
+			AND ${customerType} IN (${sql.join(rule.aliases.map((alias) => sql`${alias}`), sql`, `)}) THEN ${segment}::text`);
+	const segment = segmentCases.length ? sql`CASE WHEN ${tickets.operationalBucket} = 'kpi_customer' THEN
+		CASE ${sql.join(segmentCases, sql` `)} END END` : sql`NULL::text`;
+	const hours = sql`CASE segment ${sql.join(Object.entries(whfSegments).map(([key, rule]) =>
+		sql`WHEN ${key} THEN ${rule.hours}::integer`), sql` `)} END`;
+	const parent = validGamasParentReferenceSql(tickets.incident, tickets.gamasIncident);
+	const gamasType = sql`(${tickets.operationalBucket} = 'gamas' OR upper(btrim(${tickets.jenisTiket1})) = 'GAMAS'
+		OR upper(btrim(${tickets.jenisTiket2})) IN (${sql.join(gamasTicketTypes.map((kind) => sql`${kind}`), sql`, `)})) IS TRUE`;
+	const customerFault = sql`(${parent} OR (${tickets.operationalBucket} = 'kpi_customer' AND NOT (${gamasType})))`;
+	const repeatEligible = filters.pi === undefined || filters.pi === 1 ? customerFault : sql`FALSE`;
+	const technical = technicalTicketSql(tickets.classificationFlag, tickets.operationalBucket);
+	const from = filters.from.toISOString();
+	const before = filters.until.toISOString();
+	const asOf = filters.asOf.toISOString();
+	// The live writer leaves closed_at unset. An explicit CLOSED observation carries its own effective status time.
+	const closed = sql`CASE WHEN ${tickets.lifecycle} = 'closed' THEN CASE
+		WHEN ${tickets.dataOrigin} = 'legacy' AND ${tickets.closedAt} BETWEEN ${tickets.reportedAt} AND ${asOf}::timestamptz
+			THEN ${tickets.closedAt}
+		WHEN ${tickets.dataOrigin} IN ('nossa', 'nossa_closed') AND ${tickets.status} = 'CLOSED'
+			AND ${tickets.statusAt} BETWEEN ${tickets.reportedAt} AND ${asOf}::timestamptz THEN ${tickets.statusAt}
+	END END`;
+
+	return sql`
+		WITH scoped_zones AS MATERIALIZED (
+			SELECT ${workzones.id} AS id, ${unit} AS unit_id, (TRUE ${location} ${units}) AS selected
+			FROM ${workzones}
+			JOIN ${serviceAreas} ON ${serviceAreas.id} = ${workzones.serviceAreaId}
+			JOIN ${branches} ON ${branches.id} = ${serviceAreas.branchId}
+			JOIN ${regions} ON ${regions.id} = ${branches.regionId}
+			JOIN ${areas} ON ${areas.id} = ${regions.areaId}
+			WHERE ${joinedTicketAccessPredicate(auth, 'tickets.read')}
+		), monthly AS MATERIALIZED (
+			SELECT ${tickets.id} AS id, z.unit_id, ${tickets.reportedAt} AS reported_at, ${tickets.lifecycle} AS lifecycle,
+				${tickets.resolvedAt} AS resolved_at, ${closed} AS closed_at,
+				CASE WHEN btrim(${tickets.serviceNo}) <> '' THEN ${tickets.serviceNo} END AS service_no,
+				${segment} AS segment, ${repeatEligible} AS repeat_eligible
+			FROM ${tickets} JOIN scoped_zones z ON z.id = ${tickets.workzoneId} AND z.selected
+			WHERE ${tickets.reportedAt} >= ${from}::timestamptz AND ${tickets.reportedAt} < ${before}::timestamptz
+				AND ${tickets.reportedAt} <= ${asOf}::timestamptz AND ${technical}
+				AND (${repeatEligible} OR (${segment}) IS NOT NULL)
+			LIMIT ${monthLimit + 1}
+		), month_budget AS (
+			SELECT count(*) > ${monthLimit} AS limited FROM monthly
+		), keys AS (
+			SELECT DISTINCT service_no FROM monthly
+			WHERE repeat_eligible AND service_no IS NOT NULL AND NOT (SELECT limited FROM month_budget)
+		), history AS MATERIALIZED (
+			SELECT ${tickets.id} AS id, ${tickets.serviceNo} AS service_no, ${tickets.reportedAt} AS reported_at,
+				${closed} AS closed_at, ${tickets.lifecycle} = 'open' AS is_open
+			FROM keys JOIN ${tickets} ON ${tickets.serviceNo} = keys.service_no
+			JOIN scoped_zones z ON z.id = ${tickets.workzoneId}
+			WHERE ${tickets.reportedAt} > '-infinity'::timestamptz AND ${tickets.reportedAt} < ${before}::timestamptz
+				AND ${tickets.reportedAt} <= ${asOf}::timestamptz AND ${technical} AND ${customerFault}
+				AND ${tickets.lifecycle} IN ('open', 'closed')
+			LIMIT ${historyLimit + 1}
+		), history_sizes AS MATERIALIZED (
+			SELECT service_no, count(*) AS size FROM history GROUP BY service_no
+		), history_budget AS MATERIALIZED (
+			SELECT coalesce(sum(size) > ${historyLimit} OR max(size) > ${perServiceLimit}, false) AS limited
+			FROM history_sizes
+		), chains AS (
+			SELECT h.service_no, array_agg(h.id ORDER BY h.reported_at, h.id) AS ids,
+				array_agg(h.reported_at ORDER BY h.reported_at, h.id) AS starts,
+				array_agg(h.closed_at ORDER BY h.reported_at, h.id) AS ends,
+				array_agg(h.is_open ORDER BY h.reported_at, h.id) AS open_flags
+			FROM history h JOIN history_sizes s USING (service_no)
+			WHERE s.size > 1 AND NOT (SELECT limited FROM history_budget)
+			GROUP BY h.service_no
+		), events AS (
+			SELECT c.ids[e.position] AS id,
+				c.ends[e.anchor] <= c.starts[e.position] AS gaul,
+				(c.open_flags[e.anchor] OR c.ends[e.anchor] > c.starts[e.position]) AS lapul
+			FROM chains c CROSS JOIN LATERAL (
+				WITH RECURSIVE episode(position, anchor) AS (
+					SELECT 1, 1 UNION ALL
+					SELECT position + 1, CASE WHEN c.starts[position + 1] >= c.starts[anchor] + ${period}
+						THEN position + 1 ELSE anchor END
+					FROM episode WHERE position < cardinality(c.ids)
+				)
+				SELECT position, anchor FROM episode
+				WHERE c.starts[position] >= ${from}::timestamptz AND c.starts[position] > c.starts[anchor]
+			) e
+		), repeats AS (
+			SELECT m.unit_id AS "unitId", count(DISTINCT m.service_no) FILTER (WHERE e.gaul)::int AS "gaulServices",
+				count(DISTINCT m.service_no) FILTER (WHERE e.lapul)::int AS "lapulServices",
+				count(*) FILTER (WHERE m.closed_at IS NOT NULL)::int AS "closedTickets",
+				count(*) FILTER (WHERE m.service_no IS NULL AND m.closed_at IS NOT NULL)::int AS "missingServiceNo",
+				count(*) FILTER (WHERE m.lifecycle = 'closed' AND m.closed_at IS NULL)::int AS "missingClosure"
+			FROM monthly m LEFT JOIN events e USING (id)
+			WHERE m.repeat_eligible AND NOT (SELECT limited FROM month_budget) GROUP BY m.unit_id
+		), ttr AS (
+			SELECT m.*, (lifecycle = 'closed' AND resolved_at >= reported_at AND resolved_at <= ${asOf}::timestamptz) IS TRUE AS valid,
+				resolved_at <= reported_at + ${hours} * interval '1 hour' AS within_deadline
+			FROM monthly m WHERE segment IS NOT NULL AND NOT (SELECT limited FROM month_budget)
+		), segments AS (
+			SELECT unit_id AS "unitId", segment, count(*) FILTER (WHERE valid AND within_deadline)::int AS comply,
+				count(*) FILTER (WHERE valid AND NOT within_deadline)::int AS "notComply",
+				count(*) FILTER (WHERE lifecycle = 'open')::int AS waiting,
+				count(*) FILTER (WHERE lifecycle IS DISTINCT FROM 'open' AND NOT valid)::int AS "invalidDates"
+			FROM ttr GROUP BY unit_id, segment
+		)
+		SELECT (SELECT limited FROM month_budget) AS limited, (SELECT limited FROM history_budget) AS "repeatLimited",
+			coalesce((SELECT jsonb_agg(repeats) FROM repeats), '[]'::jsonb) AS repeats,
+			coalesce((SELECT jsonb_agg(segments) FROM segments), '[]'::jsonb) AS segments`;
+}
+
+export async function readIofnWhfCounts(db: Reader, auth: AuthorizationContext, filters: Filters) {
+	const [row] = await db.execute<Report>(iofnWhfCountsQuery(auth, filters));
+	if (!row) throw new Error('iofn_whf_counts_missing');
+	const report = row as Report;
+	const repeats = new Map(report.repeats.map(({ unitId, ...counts }) => [unitId, counts]));
+	return (id: string | null): WhfCounts => ({
+		limited: report.limited,
+		repeatLimited: report.repeatLimited,
+		repeat: repeats.get(id) ?? emptyRepeat,
+		segments: (Object.keys(whfSegments) as WhfSegmentCounts['segment'][]).flatMap((key) =>
+			report.segments.filter(({ unitId, segment }) => unitId === id && segment === key).map(({ unitId: _, ...counts }) => counts))
+	});
+}

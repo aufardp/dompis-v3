@@ -13,7 +13,8 @@
 .iofn-status { white-space: nowrap; font-size: .85rem; }
 .iofn-status[data-state="achieved"] { color: var(--success-text); }
 .iofn-status[data-state="below_target"] { color: var(--danger-text); font-weight: 650; }
-.iofn-status[data-state="unavailable"] { color: var(--muted); }
+.iofn-status:is([data-state="unavailable"], [data-state="waiting_assessment"], [data-state="waiting_data"],
+  [data-state="by_segment"], [data-state="calculation_limited"]) { color: var(--muted); }
 .iofn-link { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .iofn-empty { color: var(--muted); }
 .iofn-separation { border-top: 1px solid var(--line); padding-top: 14px; }
