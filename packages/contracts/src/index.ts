@@ -80,6 +80,7 @@ export type { TicketTtrComplianceProjection, TicketTtrComplianceProjectionFacts 
 export { resolveTicketPriorityCountdown } from './ticket-priority-countdown';
 export * from './ticket-priority-queue';
 export * from './ticket-service-history';
+export * from './ticket-analytics';
 export type {
 	TicketPriorityCountdownBucket,
 	TicketPriorityCountdownDeadlineSource,

@@ -2,12 +2,14 @@
 	import { ticketAgeMilliseconds } from '#lib/ticket-age.js';
 	import { isTodayInJakarta } from '#lib/jakarta-day.js';
 	import { onMount } from 'svelte';
+	import { replaceState } from '$app/navigation';
+	import TicketAnalyticsPanel from '#lib/components/ticket-management/TicketAnalyticsPanel.svelte';
 	import { durationBands, durationBuckets, type DurationBucket, type DurationRow, type DurationScopeLevel, type DurationTicket } from '@dompis/contracts';
 	import { SvelteSet } from 'svelte/reactivity';
 
 	type Counts = { regular: number; gamas: number };
 	type Group = { id: string; name: string; level?: DurationScopeLevel; counts: Counts[]; children: Map<string, Group> };
-	type Snapshot = { asOf: string; rows: DurationRow[] };
+	type Snapshot = { asOf: string; rows: DurationRow[]; statusDurationEnabled?: boolean };
 	type Cell = { name: string; level?: DurationScopeLevel; id: string; count: number; band?: number; relation?: 'regular' | 'gamas' };
 	const labels: Record<DurationBucket, string> = { kpi_customer: 'Customer', kpi_proactive: 'Proactive', non_kpi_unspec: 'Unspec', gamas: 'Gamas' };
 	const scopeLabels: Record<DurationScopeLevel, string> = {
@@ -17,6 +19,7 @@
 	const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
 	const expanded = new SvelteSet<string>();
 	let bucket = $state<DurationBucket>('kpi_customer');
+	let view = $state<'age' | 'status-duration'>('age');
 	let snapshot = $state<Snapshot | null>(null);
 	let loading = $state(false);
 	let error = $state('');
@@ -162,9 +165,14 @@
 	}
 
 	onMount(() => {
+		if (new URLSearchParams(location.search).get('view') === 'status-duration') view = 'status-duration';
 		void load();
 		return () => { request?.abort(); detailRequest?.abort(); };
 	});
+	function selectView(next: typeof view) {
+		view = next;
+		replaceState(next === 'age' ? '/monitoring-durasi' : '/monitoring-durasi?view=status-duration', {});
+	}
 </script>
 
 <svelte:head><title>Monitoring Durasi · DOMPIS</title></svelte:head>
@@ -190,9 +198,23 @@
 
 <main class="duration-page">
 	<header>
-		<div><h1>Monitoring Durasi</h1><p>Tiket aktif berdasarkan usia sejak Reported Date.</p></div>
-		<button class="secondary" onclick={() => void load()} disabled={loading}>Muat ulang</button>
+		<div><h1>Monitoring Durasi</h1><p>{view === 'age' ? 'Tiket aktif berdasarkan usia sejak Reported Date.' : 'Durasi yang tercatat pada tiap status tiket.'}</p></div>
+		{#if view === 'age'}<button class="secondary" onclick={() => void load()} disabled={loading}>Muat ulang</button>{/if}
 	</header>
+	{#if snapshot?.statusDurationEnabled || view === 'status-duration'}
+		<nav class="tabs" aria-label="Tampilan Monitoring Durasi">
+			<button class:active={view === 'age'} aria-pressed={view === 'age'} onclick={() => selectView('age')}>Usia tiket</button>
+			<button class:active={view === 'status-duration'} aria-pressed={view === 'status-duration'} onclick={() => selectView('status-duration')}>Waktu per Status</button>
+		</nav>
+	{/if}
+	{#if view === 'status-duration'}
+		<div class="status-view">
+			{#if snapshot?.statusDurationEnabled}<TicketAnalyticsPanel kind="duration" />
+			{:else if loading}<p role="status">Memeriksa akses laporan…</p>
+			{:else if error}<p class="error" role="alert">{error}</p>
+			{:else}<p role="status">Waktu per Status belum aktif.</p>{/if}
+		</div>
+	{:else}
 	<nav class="tabs" aria-label="Bucket tiket">
 		{#each durationBuckets as key (key)}
 			<button class:active={bucket === key} aria-pressed={bucket === key} onclick={() => void load(key)}>{labels[key]}</button>
@@ -241,6 +263,7 @@
 		</section>
 		<p class="legend">{bucket === 'gamas' ? 'I = tanpa referensi induk yang valid' : 'R = reguler'} · G = terdampak GAMAS berdasarkan referensi induk yang valid · Σ = total tiket</p>
 	{:else if loading}<p role="status">Memuat data Monitoring Durasi…</p>{/if}
+	{/if}
 
 	<dialog bind:this={dialog} onclose={closeDetail} aria-labelledby="duration-detail-heading">
 		{#if selected}
@@ -297,6 +320,7 @@
 
 <style>
 	.duration-page { max-width: 1500px; margin: 0 auto; padding: clamp(16px, 3vw, 40px); }
+	.status-view { margin-top: 16px; }
 	header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 	h1 { margin: 0; font-size: clamp(24px, 3vw, 34px); }
 	h2 { margin: 0; font-size: 18px; }

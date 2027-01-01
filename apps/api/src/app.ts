@@ -4,6 +4,7 @@ import { closeDatabase, database, hasRequiredApiSchema } from '@dompis/db';
 import type { ReadinessState } from '@dompis/contracts';
 import { createAuthRoutes } from './auth';
 import { createTicketRoutes } from './tickets';
+import { createTicketAnalyticsRoutes } from './ticket-analytics';
 import { createTicketRevisionEventRoutes } from './ticket-revision-events';
 import { createUserRoutes } from './users';
 import { createOrganizationImpactRoutes } from './organization-impact';
@@ -103,7 +104,7 @@ export function createApp() {
 			}
 
 			try {
-				if (!await hasRequiredApiSchema(database)) {
+				if (!await hasRequiredApiSchema(database, Bun.env.TICKET_STATUS_DURATION_ENABLED === 'true')) {
 					set.status = 503;
 					return { status: 'not_ready', reason: 'database_schema_unavailable' };
 				}
@@ -121,6 +122,7 @@ export function createApp() {
 		})
 		.use(createAuthRoutes(database, appOrigin))
 		.use(createTicketRoutes(database, ticketCursorSecret))
+		.use(createTicketAnalyticsRoutes(database, ticketCursorSecret))
 		.use(createReportRoutes(database, ticketCursorSecret))
 		.use(createGamasRoutes(database))
 		.use(createPengawalanRoutes(database, appOrigin, (Bun.env.PENGAWALAN_EXTERNAL_URLS ?? '').split(',').map((url) => url.trim()).filter(Boolean)))

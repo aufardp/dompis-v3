@@ -432,7 +432,8 @@ export function createReportRoutes(database: ReportDatabase | undefined, cursorS
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }
 			const asOf = new Date();
 			set.headers['cache-control'] = 'private, no-store';
-			return { asOf: asOf.toISOString(), rows: await readDurationMatrix(database, authorization, query.bucket, asOf, getJakartaDayBounds(asOf)) };
+			return { asOf: asOf.toISOString(), rows: await readDurationMatrix(database, authorization, query.bucket, asOf, getJakartaDayBounds(asOf)),
+				...(Bun.env.TICKET_STATUS_DURATION_ENABLED === 'true' ? { statusDurationEnabled: true } : {}) };
 		}, { requirePermission: 'tickets.read', query: t.Object({ bucket: monitoringDurationBucket }) })
 		.get('/reports/monitoring-durasi/tickets', async ({ authorization, query, set }) => {
 			if (!database) { set.status = 503; return { error: 'ticket_data_unavailable' as const }; }

@@ -3,6 +3,7 @@ import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import type { TicketServiceHistoryDays, TicketServiceHistoryItem } from '../../contracts/src/ticket-service-history';
 import { preselectedTicketAccessPredicate, ticketAccessPredicate, type AuthorizationContext } from './authorization';
 import { gamasParentReferenceSql, validGamasParentReferenceSql } from './gamas-relation-sql';
+import { technicalTicketSql } from './technical-ticket-sql';
 import * as schema from './schema';
 
 type HistoryReader = Pick<BunSQLDatabase<typeof schema>, 'select' | 'execute'>;
@@ -41,8 +42,7 @@ export function ticketServiceHistoryQuery(auth: AuthorizationContext, filters: {
 			WHERE ${tickets.serviceNo} = ${filters.serviceNo}
 				AND ${tickets.reportedAt} >= ${filters.from}::timestamptz AND ${tickets.reportedAt} < ${filters.before}::timestamptz
 				AND upper(btrim(${tickets.serviceType})) = ${filters.serviceType}
-				AND upper(btrim(${tickets.classificationFlag})) = 'TECHNICAL'
-				AND ${tickets.operationalBucket} IN ('kpi_customer', 'kpi_proactive', 'non_kpi_unspec', 'gamas')
+				AND ${technicalTicketSql(tickets.classificationFlag, tickets.operationalBucket)}
 				AND ${tickets.lifecycle} IN ('open', 'closed')
 				AND ${preselectedTicketAccessPredicate(auth, 'tickets.read')}
 			ORDER BY ${tickets.reportedAt} DESC, ${tickets.id} DESC

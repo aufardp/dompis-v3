@@ -17,11 +17,13 @@ export async function pingDatabase(db: BunSQLDatabase<typeof schema>): Promise<v
 	await db.execute(sql`SELECT 1`);
 }
 
-export async function hasRequiredApiSchema(db: Pick<BunSQLDatabase<typeof schema>, 'execute'>): Promise<boolean> {
+export async function hasRequiredApiSchema(db: Pick<BunSQLDatabase<typeof schema>, 'execute'>, statusDurationEnabled = false): Promise<boolean> {
 	// Ticket detail and reconciliation query these objects even with the pilot flags disabled.
 	const [row] = await db.execute(sql`SELECT
 		coalesce(has_table_privilege(to_regclass('public.nossa_cnop_ticket_facts'), 'SELECT'), false)
-		AND coalesce(has_table_privilege(to_regclass('public.nossa_recovery_retries'), 'SELECT'), false) AS ready`);
+		AND coalesce(has_table_privilege(to_regclass('public.nossa_recovery_retries'), 'SELECT'), false)
+		${statusDurationEnabled ? sql`AND (SELECT bool_and(coalesce(has_column_privilege(to_regclass('public.ticket_status_events'), column_name, 'SELECT'), false))
+			FROM unnest(ARRAY['id','ticket_id','ticket_version','from_status','to_status','from_lifecycle','to_lifecycle','effective_at','observed_at']) columns(column_name))` : sql.empty()} AS ready`);
 	return row?.ready === true;
 }
 
@@ -37,7 +39,7 @@ export function listenForTicketChanges(
 	return client.listen('tickets_changed', onPayload, onReconnect);
 }
 
-export { hasUserScopeGrant, loadAuthorizationContext, loadActiveUserAuthorizationContext, ticketAccessPredicate, type AuthorizationContext, type ActiveUserAuthorizationContext, type TicketAuthorizationContext } from './authorization';
+export { hasUserScopeGrant, loadAuthorizationContext, loadActiveUserAuthorizationContext, selectAuthorizedWorkzoneIds, ticketAccessPredicate, type AuthorizationContext, type ActiveUserAuthorizationContext, type TicketAuthorizationContext } from './authorization';
 export { writeNossaRejections, type NossaRejection, type NossaRejectionReason } from './nossa-rejection-writer';
 export { writeNossaTicketBatch, type NossaSyncStream, type NossaTicketWriteBatchInput, type NossaTicketWriteBatchResult, type NossaTicketWriteObservation } from './nossa-ticket-writer';
 export { appendAuditEvent, type AuditEventInput } from './audit';
@@ -57,6 +59,8 @@ export type { IncidentActiveBatchSummary, IncidentBatchItemView, IncidentBatchVi
 export { findTicketDetail, getTicketOverview, countTicketsForFilters, getTicketSyncHealth, listTickets, buildTicketPredicates, type TicketListFilters, type TicketListPosition } from './tickets';
 export { listTicketPriorityWorkzones, readTicketPriorityQueue, ticketPriorityQueueCandidateCap } from './ticket-priority-queue';
 export { findTicketServiceHistoryAnchor, readTicketServiceHistory, ticketServiceHistoryLimit, ticketServiceHistoryPageSize } from './ticket-service-history';
+export { analyticsPageSize, readStatusDuration, readStatusDurationTickets, statusDurationCandidateCap } from './status-duration';
+export { readIncidentSpike, readIncidentSpikeTickets } from './incident-spikes';
 export { getSemestaTrends, getWorkorderMatrix, getWorkorderHourlyClose, getSemestaFilterValues, listScopedSemestaOrganizationOptions, listSemestaExportRows, listSemestaSourceExportRows, type SemestaOrganizationLevel } from './reports';
 export { createSemestaExportJob, getSemestaExportJobForCreator, listSemestaExportJobsForCreator, listUnexpiredSemestaExportArtifactKeys, claimSemestaExportJob, reportSemestaExportProgress, completeSemestaExportJob, failSemestaExportJob, expireSemestaExportJobs, SemestaExportLimitError, type SemestaExportFormat, type SemestaExportJobView, type SemestaExportStatus } from './semesta-export-jobs';
 export {

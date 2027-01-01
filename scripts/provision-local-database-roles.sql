@@ -101,6 +101,8 @@ GRANT SELECT ON roles, permissions, role_permissions, users, user_scopes, sessio
     areas, regions, branches, service_areas, workzones, audit_events TO dompis_api;
 -- SSE sends only compact revision invalidations; the API does not need ticket rows here.
 GRANT SELECT (singleton, revision) ON sync_revision TO dompis_api;
+GRANT SELECT (id, ticket_id, ticket_version, from_status, to_status, from_lifecycle, to_lifecycle, effective_at, observed_at)
+    ON ticket_status_events TO dompis_api;
 GRANT UPDATE (revision, updated_at) ON sync_revision TO dompis_api;
 -- Keep the retained NOSSA source snapshot unreadable to the API database role.
 REVOKE SELECT ON tickets FROM dompis_api;

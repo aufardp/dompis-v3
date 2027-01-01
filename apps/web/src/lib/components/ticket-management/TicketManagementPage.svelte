@@ -7,6 +7,7 @@
 	import { ticketManagementBuckets, type TicketBucket } from '#lib/ticket-management-buckets.js';
 	import type { CountdownState, TicketDetail, TicketDetailTab, TicketListItem } from './ticket-detail-model';
 	import TicketDetailDrawer from './TicketDetailDrawer.svelte';
+	import TicketAnalyticsPanel from './TicketAnalyticsPanel.svelte';
 	import TicketPriorityQueue from './TicketPriorityQueue.svelte';
 	import { formatTicketAge } from './ticket-age';
 	import { ticketWorkzoneServiceAreaLabel } from './ticket-workzone-label';
@@ -17,7 +18,8 @@
 		type TicketManagementView
 	} from './ticket-management-view';
 
-	let { routeBucket = '', priorityView = false }: { routeBucket?: TicketBucket | ''; priorityView?: boolean } = $props();
+	let { routeBucket = '', priorityView = false, spikeView = false }: { routeBucket?: TicketBucket | ''; priorityView?: boolean; spikeView?: boolean } = $props();
+	const specialView = $derived(priorityView || spikeView);
 
 	type TicketPopulation = 'open' | 'closed_today';
 	type TicketKpiSegmentFilter = 'b2c' | 'b2b' | '';
@@ -40,6 +42,7 @@
 	type TicketSyncHealth = {
 		resources: { nossa: SyncResourceHealth; nossa_closed: SyncResourceHealth };
 		priorityQueueEnabled?: boolean;
+		incidentSpikesEnabled?: boolean;
 	};
 	type SessionResponse = { displayName?: unknown; globalScope?: unknown; permissions?: unknown };
 	type SqmUpdateDialog = { incident: string; action: 'mark' | 'clear' };
@@ -53,7 +56,7 @@
 		{ value: 'b2b', label: 'B2B' }
 	];
 	const pagePath = $derived(routeBucket ? `/ticket-management/${routeBucket}` : '/ticket-management');
-	const pageTitle = $derived(priorityView ? 'Perlu Ditangani' : routeBucket ? bucketLabel(routeBucket) : 'Ticket Management');
+	const pageTitle = $derived(priorityView ? 'Perlu Ditangani' : spikeView ? 'Lonjakan Gangguan' : routeBucket ? bucketLabel(routeBucket) : 'Ticket Management');
 	const pageSize = 50;
 
 	let search = $state('');
@@ -185,13 +188,13 @@
 			readFiltersFromUrl();
 			const detailIncident = new URLSearchParams(window.location.search).get('detail');
 			if (detailIncident && /^[A-Z0-9_-]{1,100}$/.test(detailIncident)) showTicket(detailIncident);
-			if (!priorityView) {
+			if (!specialView) {
 				await loadSelectedScopeOptions();
 				await loadTickets(undefined);
 			}
 			await loadTicketSyncHealth();
 			syncHealthRefreshInterval = window.setInterval(() => void loadTicketSyncHealth(), 30_000);
-			connectTicketRevisionFeed();
+			if (!spikeView) connectTicketRevisionFeed();
 		} catch {
 			errorMessage = 'Layanan ticket belum dapat dijangkau. Periksa API dan database lokal.';
 		} finally {
@@ -964,7 +967,7 @@
 
 	<main id="ticket-content" class="main-content">
 		<header class="topbar">
-			<div class="breadcrumb"><a href="/ticket-management">Ticket Management</a>{#if routeBucket || priorityView}<span aria-hidden="true">/</span><strong>{pageTitle}</strong>{/if}</div>
+			<div class="breadcrumb"><a href="/ticket-management">Ticket Management</a>{#if routeBucket || specialView}<span aria-hidden="true">/</span><strong>{pageTitle}</strong>{/if}</div>
 			<div class="topbar-actions">
 				<span class="local-status"><span></span> Data lokal</span>
 			</div>
@@ -975,18 +978,20 @@
 				<p class="eyebrow">{routeBucket ? 'BUCKET TICKET' : 'PEMANTAUAN TICKET'}</p>
 				<h1>{pageTitle}</h1>
 				<p class="page-description">{priorityView ? 'Prioritas tiket Open lintas tanggal dalam Workzone yang dipilih.'
+					: spikeView ? 'Bandingkan jumlah laporan per jam dengan hari dan jam yang sama pada minggu sebelumnya.'
 					: routeBucket ? `Daftar ${pageTitle} dalam cakupan Anda.` : 'Pantau ticket aktif dan perubahan terbaru dalam cakupan Anda.'}</p>
 			</div>
-			{#if !priorityView}<div class="page-summary">
+			{#if !specialView}<div class="page-summary">
 				<strong>{tickets.length.toString().padStart(2, '0')}</strong>
 				<span>baris pada halaman ini</span>
 			</div>{/if}
 		</section>
 
-		{#if !routeBucket && (priorityView || syncHealth?.priorityQueueEnabled)}
+		{#if !routeBucket && (specialView || syncHealth?.priorityQueueEnabled || syncHealth?.incidentSpikesEnabled)}
 			<nav class="priority-tabs" aria-label="Tampilan Ticket Management">
-				<a href="/ticket-management" aria-current={priorityView ? undefined : 'page'}>Daftar tiket</a>
-				<a href="/ticket-management/perlu-ditangani" aria-current={priorityView ? 'page' : undefined}>Perlu Ditangani</a>
+				<a href="/ticket-management" aria-current={specialView ? undefined : 'page'}>Daftar tiket</a>
+				{#if priorityView || syncHealth?.priorityQueueEnabled}<a href="/ticket-management/perlu-ditangani" aria-current={priorityView ? 'page' : undefined}>Perlu Ditangani</a>{/if}
+				{#if spikeView || syncHealth?.incidentSpikesEnabled}<a href="/ticket-management/lonjakan-gangguan" aria-current={spikeView ? 'page' : undefined}>Lonjakan Gangguan</a>{/if}
 			</nav>
 		{/if}
 		{#if priorityView}
@@ -997,6 +1002,12 @@
 					freshness={syncHealthError ? 'unknown' : syncHealth.resources.nossa.freshness ?? 'unknown'} onOpen={showTicket} />
 			{:else if syncHealthError}<p role="alert">Status antrean belum tersedia. Muat ulang halaman untuk mencoba lagi.</p>
 			{:else}<p role="status">Antrean Perlu Ditangani belum aktif.</p>{/if}
+		{:else if spikeView}
+			{#if loading}<p role="status">Memuat akses Lonjakan Gangguan…</p>
+			{:else if errorMessage}<p role="alert">{errorMessage}</p>
+			{:else if syncHealth?.incidentSpikesEnabled}<TicketAnalyticsPanel kind="spike" />
+			{:else if syncHealthError}<p role="alert">Status fitur belum dapat dimuat. Muat ulang halaman.</p>
+			{:else}<p role="status">Lonjakan Gangguan belum aktif.</p>{/if}
 		{:else}
 		<section class="filter-panel" aria-label="Filter ticket">
 			<form class="filter-form" class:bucket-filter-form={Boolean(routeBucket)} onsubmit={applyFilters}>

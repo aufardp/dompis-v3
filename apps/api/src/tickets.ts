@@ -160,6 +160,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 			return {
 				...health,
 				...(priorityQueueEnabled ? { priorityQueueEnabled: true } : {}),
+				...(env.TICKET_INCIDENT_SPIKES_ENABLED === 'true' ? { incidentSpikesEnabled: true } : {}),
 				resources: { nossa: addFreshness('nossa'), nossa_closed: addFreshness('nossa_closed') },
 				asOf: asOf.toISOString()
 			};
@@ -173,6 +174,7 @@ export function createTicketRoutes(database: TicketDatabase | undefined, cursorS
 					}),
 					quarantinePending: t.Nullable(t.Number()),
 					priorityQueueEnabled: t.Optional(t.Boolean()),
+					incidentSpikesEnabled: t.Optional(t.Boolean()),
 					asOf: t.String()
 				}),
 				401: t.Object({ error: t.Literal('unauthenticated') }),
