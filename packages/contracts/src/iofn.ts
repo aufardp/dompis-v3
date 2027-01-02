@@ -80,6 +80,36 @@ export type IofnMeasure = {
 export type IofnReport = {
 	month: string; asOf: string; ticketRevision: number; ruleRevision: number; policyVersion: string;
 	whfPolicyVersion?: string;
-	targetRevision: number; targets: IofnTarget[]; location: IofnUnit | null; indicators: IofnMeasure[]
+	targetRevision: number; targets: IofnTarget[]; location: IofnUnit | null; indicators: IofnMeasure[];
+	trends?: Record<string, IofnTrend>;
 };
 export type IofnTargetRevision = { revision: number; effectiveMonth: string | null; createdAt: string; targets: IofnTarget[] };
+
+export function summarizeIofnPi3(measure: IofnMeasure | undefined, lower: number): IofnMeasure | undefined {
+	if (measure?.pi !== 3 || !measure.segments?.length) return measure;
+	const { comply, notComply } = measure.segments.reduce((total, segment) => ({
+		comply: total.comply + segment.comply,
+		notComply: total.notComply + segment.notComply
+	}), { comply: 0, notComply: 0 });
+	if (comply + notComply > 0) return { ...measure, comply, notComply, ...assessIofn(comply, notComply, lower) };
+	return { ...measure, comply, notComply, real: null,
+		status: measure.segments.some(({ waiting }) => waiting > 0) ? 'waiting_assessment' : 'waiting_data' };
+}
+
+// Only assessed values are comparable. Empty-scope defaults have no observations.
+export function iofnComparableReal(measure: IofnMeasure): [string, number][] {
+	if (measure.segments?.length) {
+		const values = measure.segments.flatMap((item): [string, number][] =>
+			item.real !== null && item.comply + item.notComply > 0 ? [[`${measure.pi}:${item.segment}`, item.real]] : []);
+		if (measure.pi === 3) {
+			const real = summarizeIofnPi3(measure, 0)?.real;
+			if (real != null) values.push(['3', real]);
+		}
+		return values;
+	}
+	if (measure.real === null) return [];
+	const assessed = measure.repeat?.closedTickets ?? (measure.comply ?? 0) + (measure.notComply ?? 0);
+	return assessed > 0 ? [[String(measure.pi), measure.real]] : [];
+}
+
+export type IofnTrend = 'up' | 'down' | 'same';

@@ -25,12 +25,17 @@ Pengawalan  [IOFN]  [Event]                             [Bulan laporan]
 Ringkasan   WHF   ENT   WHM   ONM
 Wilayah  Area / Region / Branch / Service Area / Workzone
 
-Branch        WHF (PI 1–5)   ENT (PI 6–11)   WHM (PI 12–17)   ONM (PI 18–24)
-              PI 1 ... PI 5  PI 6 ... PI 11  PI 12 ... PI 17  PI 18 ... PI 24
-Branch A      Real · Ach     Real · Ach      Real · Ach       Belum tersedia
+PI                       Branch A             Branch B
+                         Real | Ach | Tren     Real | Ach | Tren
+WHF
+PI 1 Assurance Guarantee 96%    100%  ↑        95%    100%  =
 ```
 
-Ringkasan memakai satu matriks dengan Branch sebagai tingkat awal. Setiap wilayah menempati satu baris, dan PI 1–24 menempati kolom berurutan dalam empat kelompok warna. Kolom wilayah tetap terlihat saat tabel digeser. Header memuat target efektif dan sel menampilkan Real serta Ach. Jika satu PI WHF memiliki beberapa tipe pelanggan, sel menampilkan Real dan Ach masing-masing tipe. Sel di bawah target beraksen merah. Klik sel untuk membuka dialog status, hasil per tipe pelanggan, dan daftar Comply atau Not Comply jika tersedia. Rincian memakai snapshot baris yang dipilih. Pengguna dapat mengganti tingkat wilayah, membuka wilayah di bawahnya, dan memakai Capture tabel.
+Ringkasan memakai satu matriks dengan Branch sebagai tingkat awal. Kolom No. dan Performance Indicator tersusun di kiri dalam empat kelompok warna dan tetap terlihat saat tabel digeser. Header wilayah menaungi Real, Ach, dan Tren. Target efektif tampil di bawah nama indikator. PI 3 tampil sebagai satu baris dengan Real gabungan dari jumlah Comply dibagi jumlah tiket dinilai seluruh segmen PI 3. Tiket menunggu dan tanggal tidak valid tidak masuk penyebut. Rincian tetap menyediakan pemilihan tipe pelanggan. Tipe pelanggan WHF untuk PI lain tetap tampil sebagai subbaris jika tersedia. Sel di bawah target beraksen merah. Klik nama wilayah untuk turun tingkat.
+
+Worker mengambil snapshot pada menit terakhir hari dalam WIB untuk bulan berjalan dan bulan sebelumnya. Tren membandingkan Real pada presisi tampilan dengan snapshot kemarin untuk bulan, wilayah, PI, dan segmen yang sama. Nilai tanpa tiket yang dinilai tidak memiliki pembanding. Akun dengan cakupan wilayah parsial melihat tanda —. Repeat Faults hanya dibandingkan untuk akun dengan cakupan histori global, dan WHM memerlukan revisi pengecualian yang sama. Jika jadwal terlewat atau kueri dibatasi, hasil yang tidak tersedia tetap tampil —.
+
+Tren PI 3 menggunakan Real gabungan dari snapshot. Snapshot lama yang hanya memiliki nilai per segmen tidak menyediakan pembanding gabungan.
 
 Di tab kelompok, operator memilih satu PI atau semua PI dalam kelompok tersebut untuk melihat tabel per wilayah. Baris dapat dibuka satu tingkat pada hierarki **Area → Region → Branch → Service Area → Workzone**. Tab WHM menampilkan `Comply`, `Not Comply`, `Real`, dan status pada setiap wilayah. Target bersama tersedia di tabel indikator di atasnya. Pada layar sempit, tampilan satu PI tetap tersedia dan status dapat dibaca dari teks. Daftar rincian mempertahankan filter dan fokus saat pengguna kembali.
 

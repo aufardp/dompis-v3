@@ -908,6 +908,22 @@ export const iofnTargets = pgTable('iofn_targets', {
 		OR (${table.pi} NOT IN (3, 17, 22, 23, 24) AND ${table.upper} IS NULL))`)
 ]);
 
+export const iofnDailySnapshots = pgTable('iofn_daily_snapshots', {
+	reportMonth: date('report_month', { mode: 'string' }).notNull(),
+	level: text('level').notNull(),
+	slot: smallint('slot').notNull(),
+	unitId: uuid('unit_id').notNull(),
+	day: date('day', { mode: 'string' }).notNull(),
+	capturedAt: timestamptz('captured_at').notNull(),
+	ruleRevision: integer('rule_revision').notNull(),
+	values: jsonb('values').$type<Record<string, number>>().notNull()
+}, (table) => [
+	primaryKey({ columns: [table.reportMonth, table.level, table.slot, table.unitId] }),
+	check('iofn_snapshot_slot', sql`${table.slot} IN (0, 1)`),
+	check('iofn_snapshot_level', sql`${table.level} IN ('area', 'region', 'branch', 'service_area', 'workzone')`),
+	check('iofn_snapshot_values', sql`jsonb_typeof(${table.values}) = 'object'`)
+]);
+
 export const pengawalanTopics = pgTable('pengawalan_topics', {
 	id: id(),
 	slug: varchar('slug', { length: 100 }).notNull().unique(),

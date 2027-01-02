@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { defaultIofnTargets } from './iofn';
+import { defaultIofnTargets, iofnComparableReal, summarizeIofnPi3 } from './iofn';
 import { assessIofnWhf, emptyWhfSegment, type WhfCounts } from './iofn-whf';
 
 const counts: WhfCounts = {
@@ -55,4 +55,20 @@ test('TTR WHF menghitung per tipe, menunda tiket Open, dan memakai batas bawah t
 	expect(emptyWhfSegment(result, 'gold')).toBe(false);
 	expect(emptyWhfSegment(result, 'silver')).toBe(true);
 	expect(emptyWhfSegment(assessIofnWhf(target, { ...counts, limited: true }), 'silver')).toBe(false);
+});
+
+test('Ringkasan PI 3 dan pembanding tren memakai total tiket yang sudah dinilai', () => {
+	const target = defaultIofnTargets[2]!;
+	const regular = { segment: 'regular', comply: 90, notComply: 10, waiting: 12, invalidDates: 1 } as const;
+	const gold = { segment: 'gold', comply: 5, notComply: 5, waiting: 3, invalidDates: 0 } as const;
+	const measure = assessIofnWhf(target, { ...counts, segments: [regular, gold] });
+	const real = 95 * 100 / 110;
+	expect(summarizeIofnPi3(measure, target.lower)).toMatchObject({ real, status: 'below_target', comply: 95, notComply: 15 });
+	expect(iofnComparableReal(measure)).toEqual([['3:regular', 90], ['3:gold', 50], ['3', real]]);
+	const pending = assessIofnWhf(target, { ...counts, segments: [{ ...gold, comply: 0, notComply: 0 }] });
+	expect(summarizeIofnPi3(pending, target.lower)).toMatchObject({ real: null, status: 'waiting_assessment' });
+	expect(iofnComparableReal(pending)).toEqual([]);
+	const empty = assessIofnWhf(target, counts);
+	expect(summarizeIofnPi3(empty, target.lower)).toMatchObject({ real: 100, status: 'achieved' });
+	expect(iofnComparableReal(empty)).toEqual([]);
 });

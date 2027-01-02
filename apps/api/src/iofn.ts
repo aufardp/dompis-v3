@@ -2,6 +2,7 @@ import { iofnCatalog, iofnGroups, iofnLevels, iofnWhfVersion, iofnWhfViews, jaka
 	type IofnGroup, type IofnLevel, type IofnLocation, type IofnReport, type IofnWhfView } from '@dompis/contracts';
 import { database, iofnMeasures, isPengawalanManager, limitedWhfCounts, listIofnTargetRevisions, publishIofnTargets, readCnopExclusionRules,
 	readCnopReportRevisions, readIofnCnopCounts, readIofnCnopTickets, readIofnLocation, readIofnTargets, readIofnUnits, readIofnWhfCounts, readIofnEntCounts, readIofnFixedTickets,
+	readPreviousIofnReal, compareIofnReal,
 	type AuthorizationContext } from '@dompis/db';
 import { sql } from 'drizzle-orm';
 import { Elysia, status, t } from 'elysia';
@@ -120,12 +121,15 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 				? (await readWhfWithinBudget(tx, auth, { ...filters, pis }))(null) : undefined;
 			const ent = !selectedGroup || selectedGroup === 'ENT'
 				? (await readFixedWithinBudget(tx, auth, filters, readIofnEntCounts))(null) : undefined;
+			const indicators = iofnMeasures(input.target.targets, rows, auth.roleCode === 'superadmin', undefined, whf, ent)
+				.filter(({ pi }) => !pis || pis.includes(pi));
+			const prior = !selectedGroup && location
+				? (await readPreviousIofnReal(tx, auth, month, location.level, [location.id], filters.asOf)).get(location.id) : undefined;
 			return {
 				month, asOf: filters.asOf.toISOString(), ticketRevision: input.stats.ticketRevision, policyVersion: mttrCnopVersion,
 				ruleRevision: input.rules.revision, targetRevision: input.target.revision, targets: input.target.targets, location,
 				...(whf ? { whfPolicyVersion: iofnWhfVersion } : {}),
-				indicators: iofnMeasures(input.target.targets, rows, auth.roleCode === 'superadmin', undefined, whf, ent)
-					.filter(({ pi }) => !pis || pis.includes(pi))
+				indicators, ...(prior ? { trends: compareIofnReal(indicators, prior.values, prior.ruleRevision === input.rules.revision, auth.globalScope) } : {})
 			} satisfies IofnReport;
 		});
 	}
@@ -199,13 +203,19 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 				}
 				const ids = new Set(iofnCatalog.filter(({ group, pi }) => (all || group === params.group) && (!pis || pis.includes(pi))).map(({ pi }) => pi));
 				const asOf = filters.asOf.toISOString();
+				const prior = all && unitLevel
+					? await readPreviousIofnReal(tx, authorization, query.month, unitLevel, units.items.map(({ id }) => id), filters.asOf) : undefined;
 				return { nextCursor: units.nextCursor, targetRevision: config.revision,
 					...(all ? { overview: { month: query.month, location, targets: config.targets,
 						policyVersion: mttrCnopVersion, whfPolicyVersion: iofnWhfVersion } } : {}),
-					...(versions ? { snapshot: { ...versions, asOf } } : {}), items: units.items.map((unit) => ({
-					...unit, indicators: iofnMeasures(config.targets, byUnit.get(unit.id) ?? [], authorization.roleCode === 'superadmin', metric?.metric, whf?.(unit.id), ent?.(unit.id))
-						.filter(({ pi }) => ids.has(pi))
-				})) };
+					...(versions ? { snapshot: { ...versions, asOf } } : {}), items: units.items.map((unit) => {
+						const indicators = iofnMeasures(config.targets, byUnit.get(unit.id) ?? [], authorization.roleCode === 'superadmin', metric?.metric, whf?.(unit.id), ent?.(unit.id))
+							.filter(({ pi }) => ids.has(pi));
+						const baseline = prior?.get(unit.id);
+						return { ...unit, indicators, ...(baseline ? {
+							trends: compareIofnReal(indicators, baseline.values, baseline.ruleRevision === versions?.ruleRevision, authorization.globalScope)
+						} : {}) };
+					}) };
 			});
 		}, { ...readPermission, params: t.Object({ group: breakdownGroup }), query: t.Object({ ...reportQuery, after: t.Optional(uuid), groupBy: t.Optional(level), whfView,
 			pi: t.Optional(t.Numeric({ minimum: 1, maximum: 24, multipleOf: 1 })) }) })

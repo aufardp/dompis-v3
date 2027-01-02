@@ -98,7 +98,9 @@ Hasil job CSV disimpan terpisah dari antrean manual. File mentah tidak disimpan.
 
 ## Pilot Pengawalan IOFN
 
-IOFN tersedia setelah migrasi `0062_iofn_targets` diterapkan dengan akun migrasi dan API memuat `PENGAWALAN_IOFN_ENABLED=true`. Build web lalu jalankan API dan web sesuai cara kerja lingkungan tersebut. Worker tidak memerlukan konfigurasi IOFN. Jika role API dibuat sesudah migrasi, terapkan grant IOFN dari skrip provisioning role yang sesuai dengan lingkungan.
+IOFN menggunakan migrasi `0062_iofn_targets` dan `0063_iofn_daily_snapshots`. Terapkan migrasi dengan akun migrasi sebelum memperbarui API, web, dan worker. API memuat `PENGAWALAN_IOFN_ENABLED=true`. Untuk mengaktifkan snapshot tren, setel flag yang sama pada worker NOSSA yang berjalan memakai role `dompis_worker`. Mulai ulang melalui pengelola layanan yang sedang dipakai.
+
+Worker mengambil pembanding pada menit terakhir WIB untuk bulan berjalan dan bulan sebelumnya. Tren mulai tersedia setelah snapshot pertama dan pergantian tanggal WIB. Bulan lain, hari yang terlewat, dan perbandingan tanpa tiket yang dinilai tetap tampil —. Jika role dibuat sesudah migrasi, terapkan grant IOFN dari provisioning yang sesuai dengan lingkungan. Database menyimpan dua slot berputar per bulan laporan dan wilayah untuk membatasi ruang penyimpanan snapshot.
 
 Buka **Pengawalan → IOFN** untuk melihat rincian PI 12–16 per Branch. Pilihan **Tampilkan per** dapat beralih ke Area, Region, Service Area, Workzone, atau **Ringkasan saja**. Klik nama wilayah untuk mempersempit laporan dan pilih **Semua wilayah** untuk kembali ke rincian Branch dalam cakupan akun. Topik yang diterbitkan tersedia di **Pengawalan → Event**. Akun Superadmin dengan scope global dapat membuka **Kelola Pengawalan → Target PI IOFN** untuk mengatur bulan efektif dan menerbitkan revisi. Panel riwayat menyediakan sumber untuk menyalin target lama ke draf.
 

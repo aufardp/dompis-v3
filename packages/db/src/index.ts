@@ -24,7 +24,8 @@ export async function hasRequiredApiSchema(db: Pick<BunSQLDatabase<typeof schema
 		coalesce(has_table_privilege(to_regclass('public.nossa_cnop_ticket_facts'), 'SELECT'), false)
 		AND coalesce(has_table_privilege(to_regclass('public.nossa_recovery_retries'), 'SELECT'), false)
 		${iofnEnabled ? sql`AND coalesce(has_table_privilege(to_regclass('public.iofn_target_revisions'), 'SELECT'), false)
-			AND coalesce(has_table_privilege(to_regclass('public.iofn_targets'), 'SELECT'), false)` : sql.empty()}
+			AND coalesce(has_table_privilege(to_regclass('public.iofn_targets'), 'SELECT'), false)
+			AND coalesce(has_table_privilege(to_regclass('public.iofn_daily_snapshots'), 'SELECT'), false)` : sql.empty()}
 		${statusDurationEnabled ? sql`AND (SELECT bool_and(coalesce(has_column_privilege(to_regclass('public.ticket_status_events'), column_name, 'SELECT'), false))
 			FROM unnest(ARRAY['id','ticket_id','ticket_version','from_status','to_status','from_lifecycle','to_lifecycle','effective_at','observed_at']) columns(column_name))` : sql.empty()} AS ready`);
 	return row?.ready === true;
@@ -174,3 +175,4 @@ export { readDurationMatrix, readDurationTickets } from './monitoring-duration';
 export * from './iofn-targets';
 export * from './iofn-report';
 export * from './iofn-whf';
+export * from './iofn-daily-snapshot';

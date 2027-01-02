@@ -7,10 +7,12 @@ import { evaluateNossaWorkerReadiness } from './nossa-worker-startup';
 import { readNossaSyncControl, writeNossaSyncHeartbeat } from './nossa-sync-control';
 import { superviseWorkerTasks, type WorkerTask } from './worker-task-supervisor';
 import { runSemestaExportWorker } from './semesta-export-worker';
+import { runIofnDailySnapshots } from './iofn-daily-snapshot';
 
 async function main(): Promise<void> {
 	const syncConfig = readNossaRuntimeConfig(Bun.env);
 	const exportEnabled = Boolean(Bun.env.SEMESTA_EXPORT_DIR?.trim());
+	const iofnEnabled = Bun.env.PENGAWALAN_IOFN_ENABLED === 'true';
 	if (!exportEnabled && (!syncConfig.ok || !syncConfig.enabled)) {
 		console.info({ event: syncConfig.ok ? 'sync_worker_disabled' : 'sync_worker_configuration_invalid' });
 		if (!syncConfig.ok) process.exitCode = 1;
@@ -33,6 +35,7 @@ async function main(): Promise<void> {
 			console.error({ event: readiness.reason === 'worker_database_unavailable' ? 'sync_worker_database_unavailable' : 'sync_worker_database_role_unsafe' });
 			abortController.abort(); await database.close(); process.exitCode = 1; return;
 		}
+		if (iofnEnabled) tasks.push({ name: 'iofn_daily_snapshot', run: () => runIofnDailySnapshots(database, abortController.signal) });
 		const workerId = randomUUID();
 		let heartbeatInProgress = false;
 		const publishHeartbeat = async () => {

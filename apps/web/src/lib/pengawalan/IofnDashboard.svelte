@@ -214,7 +214,7 @@
 	});
 </script>
 
-<section class="pg-stack" aria-label="Dashboard IOFN">
+<section class="pg-stack iofn-dashboard" aria-label="Dashboard IOFN">
 	<div class="pg-head">
 		<div>
 			<h2>Dashboard IOFN</h2>
@@ -302,7 +302,7 @@
 				{@render kpiMatrix([{
 					id: report.location?.id ?? 'overview', name: report.location?.name ?? 'Semua wilayah',
 					level: report.location?.level ?? 'area', parentId: report.location?.parentId ?? null,
-					indicators: report.indicators
+					indicators: report.indicators, ...(report.trends ? { trends: report.trends } : {})
 				}], false)}
 			{/if}
 			{#if !useKpiMatrix}
@@ -364,7 +364,7 @@
 		{#if !tab && report}
 			<IofnOverviewTable rows={units.map((unit) => ({ ...unit, ...(grouped ? { href: locationHref(unit, true) } : {}) }))}
 				targets={report.targets} regionLabel={grouped && breakdownLevel ? iofnLevelLabels[breakdownLevel] : 'Wilayah'}
-				bind:table={overviewTable} onDetail={(id, pi) => openCount(units, grouped, id, pi)} />
+				bind:table={overviewTable} onDetail={(id, pi, segment) => openCount(units, grouped, id, pi, undefined, segment)} />
 		{:else if fixedView && fixedView !== 'availability' && report}
 			<WhfKpiTable rows={units.map((unit) => ({ ...unit, ...(grouped ? { href: locationHref(unit, true) } : {}) }))}
 				summary={report.indicators} targets={report.targets} view={fixedView} pi={filterPi}
@@ -419,6 +419,7 @@
 {/snippet}
 
 <style>
+	.iofn-dashboard, .iofn-dashboard .pg-stack { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 	.whf-views { display: flex; flex-wrap: wrap; gap: 6px; }
 	.whf-views a { padding: 7px 11px; color: var(--muted); text-decoration: none; border: 1px solid transparent; border-radius: var(--radius-surface); }
 	.whf-views a:hover { color: var(--text); }

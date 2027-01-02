@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { SQL } from 'bun';
 import { randomBytes } from 'node:crypto';
 import { defaultIofnTargets, jakartaDate, type IofnReport } from '@dompis/contracts';
-import { closeDatabase, database } from '@dompis/db';
+import { closeDatabase, createIofnSnapshotWriter, database } from '@dompis/db';
 import { getVerifiedTestDatabaseUrl } from '../../../packages/db/src/test-database-guard';
 import { createAuthRoutes, hashSessionToken } from './auth';
 import { createIofnRoutes } from './iofn';
@@ -226,6 +226,25 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		const branchReport = await readSummary(`&level=branch&unitId=${ids.branch}`);
 		expect(overview.items[0]?.indicators.map(({ pi }) => pi)).toEqual(defaultIofnTargets.map(({ pi }) => pi));
 		expect(overview.items[0]?.indicators).toEqual(branchReport.indicators);
+		const snapshotWorker = new SQL(owner.href, { max: 1 });
+		try {
+			await snapshotWorker`SET ROLE dompis_worker`;
+			const capture = createIofnSnapshotWriter(snapshotWorker);
+			const yesterday = new Date(Date.now() - 86_400_000);
+			await capture(reportMonth, 'branch', yesterday);
+			await capture(reportMonth, 'workzone', yesterday);
+			await capture(reportMonth, 'branch', yesterday);
+		} finally { await snapshotWorker.close(); }
+		const captured = await fetchRoute(`${base}/groups/all?${rootFilter}`);
+		expect(captured.status).toBe(200);
+		expect(await captured.json()).toMatchObject({ items: expect.arrayContaining([
+			expect.objectContaining({ id: ids.branch, trends: expect.objectContaining({ '3:regular': 'same', '12': 'same' }) })
+		]) });
+		const partial = await fetchRoute(`${base}/groups/all?${rootFilter}`, operatorToken);
+		expect((await partial.json() as { items: { trends?: object }[] }).items[0]?.trends).toBeUndefined();
+		const completeWorkzone = await readSummary(`&level=workzone&unitId=${ids.visible}`);
+		expect(completeWorkzone.trends).toMatchObject({ '3:regular': 'same' });
+		expect(completeWorkzone.trends?.['1']).toBeUndefined();
 		const overviewWorkzones = await fetchRoute(`${base}/groups/all?${rootFilter}&groupBy=workzone`, operatorToken);
 		expect(overviewWorkzones.status).toBe(200);
 		const workzones = await overviewWorkzones.json() as { items: typeof overview.items };
@@ -434,6 +453,8 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		const ids = fixtureIds;
 		if (ids) await client.begin(async (tx) => {
 			await tx`DELETE FROM audit_events WHERE actor_id=${ids.root}`;
+			await tx`DELETE FROM iofn_daily_snapshots WHERE unit_id=${ids.branch} OR unit_id IN (
+				SELECT w.id FROM workzones w JOIN service_areas s ON s.id=w.service_area_id WHERE s.branch_id=${ids.branch})`;
 			await tx`DELETE FROM iofn_targets WHERE revision_id IN (SELECT id FROM iofn_target_revisions WHERE created_by=${ids.root})`;
 			await tx`DELETE FROM iofn_target_revisions WHERE created_by=${ids.root}`;
 			await tx`DELETE FROM pengawalan_topics WHERE area_id=${ids.area}`;

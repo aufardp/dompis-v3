@@ -1,4 +1,4 @@
-import { achievementAtTarget, type IofnMeasure, type IofnReport, type IofnTarget, type IofnUnit } from '@dompis/contracts';
+import { achievementAtTarget, type IofnMeasure, type IofnReport, type IofnTarget, type IofnTrend, type IofnUnit } from '@dompis/contracts';
 
 const percentFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 export const iofnTimestamp = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
@@ -18,7 +18,7 @@ export function iofnTargetLabel(target: IofnTarget | undefined) {
 	return target.upper === null ? lower : `${lower}–${iofnPercent(target.upper / 100)}`;
 }
 export type IofnTicketSnapshot = Pick<IofnReport, 'asOf' | 'ruleRevision' | 'ticketRevision'>;
-export type IofnGroupUnit = IofnUnit & { indicators: IofnMeasure[] };
+export type IofnGroupUnit = IofnUnit & { indicators: IofnMeasure[]; trends?: Record<string, IofnTrend> };
 export type IofnGroupRows = {
 	items: IofnGroupUnit[];
 	nextCursor: string | null;

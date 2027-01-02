@@ -264,4 +264,12 @@ BEGIN
         GRANT SELECT, INSERT (revision, effective_month, created_by) ON public.iofn_target_revisions TO dompis_api;
         GRANT SELECT, INSERT (revision_id, pi, lower_bp, upper_bp) ON public.iofn_targets TO dompis_api;
     END IF;
+    IF to_regclass('public.iofn_daily_snapshots') IS NOT NULL THEN
+        GRANT SELECT ON public.iofn_daily_snapshots TO dompis_api;
+        GRANT SELECT, INSERT ON public.iofn_daily_snapshots TO dompis_worker;
+        GRANT UPDATE (day, captured_at, rule_revision, "values") ON public.iofn_daily_snapshots TO dompis_worker;
+        GRANT SELECT ON public.iofn_target_revisions, public.iofn_targets,
+            public.cnop_exclusion_rule_revisions, public.nossa_cnop_ticket_facts TO dompis_worker;
+        GRANT SELECT (name) ON public.areas TO dompis_worker;
+    END IF;
 END $$;
