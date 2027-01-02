@@ -8347,3 +8347,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Pada Januari 2027, agregat ENT memakai role `dompis_api` di database lokal dengan sekitar 1,2 juta tiket dan mencapai timeout empat detik. API menampilkan Perhitungan dibatasi, sehingga tabel tidak memperoleh nilai untuk periode tersebut.
 - Query ENT memeriksa rentang Reported Date dan Resolved Date sebelum menormalisasi jenis tiket dan mengklasifikasikan DATIN. Pengukuran ulang read-only di database lokal selesai sekitar 735 ms dan mengembalikan cakupan kosong. Aturan 100% hanya diterapkan pada hasil kosong yang berhasil dibaca.
 - Integrasi PostgreSQL disposable dengan role `dompis_api` lulus (112 asersi), termasuk Workzone kosong dengan Real 100% dan status Tercapai pada PI 6–11. Typecheck dan build API lulus. Perbaikan query memerlukan deploy API tanpa migrasi atau indeks baru.
+
+## Matriks Ringkasan IOFN PI 1–24
+
+- Ringkasan menampilkan satu tabel berisi seluruh PI. Baris awal memakai Branch dan kolom PI dikelompokkan menurut warna WHF, ENT, WHM, dan ONM. Target tampil di header, sedangkan sel menampilkan Real, Ach, status, atau hasil per tipe pelanggan. Kolom wilayah tetap terlihat saat digeser. Tabel mendukung drilldown, Capture, dan rincian tiket WHM.
+- Endpoint `GET /api/pengawalan/iofn/groups/all` menggabungkan agregasi yang sudah ada per halaman wilayah dalam snapshot baca dan mengirim target efektif bersama hasil. Rute kelompok yang sudah ada tetap dapat dipakai. Deploy membutuhkan API dan web versi baru, tanpa migrasi.
+- Typecheck, build, dan uji integrasi PostgreSQL disposable dengan role `dompis_api` lulus (123 asersi). Uji browser dengan respons sintetis memeriksa satu tabel, 24 kolom, default Branch, empat warna, kolom wilayah tetap, scroll pada ponsel, dan navigasi ke wilayah berikutnya.

@@ -210,6 +210,25 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		expect(emptyEnt.indicators.slice(5, 11)).toMatchObject(
 			[6, 7, 8, 9, 10, 11].map((pi) => ({ pi, real: 100, status: 'achieved' }))
 		);
+		const overviewResponse = await fetchRoute(`${base}/groups/all?${rootFilter}`, operatorToken);
+		expect(overviewResponse.status).toBe(200);
+		const overview = await overviewResponse.json() as {
+			overview: { targets: IofnReport['targets']; month: string };
+			snapshot: { asOf: string };
+			items: { id: string; level: string; indicators: IofnReport['indicators'] }[];
+		};
+		expect(overview.overview).toMatchObject({ month: reportMonth, targets: defaultIofnTargets });
+		expect(overview.snapshot.asOf).toBeString();
+		expect(overview.items.map(({ id, level }) => ({ id, level }))).toEqual([{ id: ids.branch, level: 'branch' }]);
+		const branchReport = await readSummary(`&level=branch&unitId=${ids.branch}`);
+		expect(overview.items[0]?.indicators.map(({ pi }) => pi)).toEqual(defaultIofnTargets.map(({ pi }) => pi));
+		expect(overview.items[0]?.indicators).toEqual(branchReport.indicators);
+		const overviewWorkzones = await fetchRoute(`${base}/groups/all?${rootFilter}&groupBy=workzone`, operatorToken);
+		expect(overviewWorkzones.status).toBe(200);
+		const workzones = await overviewWorkzones.json() as { items: typeof overview.items };
+		expect(workzones.items.some(({ id }) => id === ids.hidden)).toBe(false);
+		expect(workzones.items.find(({ id }) => id === ids.empty)?.indicators.slice(5, 11)).toEqual(emptyEnt.indicators.slice(5, 11));
+		expect((await fetchRoute(`${base}/groups/all?${rootFilter}&pi=9`, operatorToken)).status).toBe(400);
 		expect(whfTtr.indicators).toEqual(scoped.indicators.slice(2, 5));
 		expect((await readSummary('&group=WHF&whfView=assurance')).indicators).toEqual(scoped.indicators.slice(0, 1));
 		expect((await readSummary('&group=WHF&whfView=availability')).indicators).toEqual(scoped.indicators.slice(1, 2));

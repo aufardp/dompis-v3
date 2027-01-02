@@ -25,14 +25,12 @@ Pengawalan  [IOFN]  [Event]                             [Bulan laporan]
 Ringkasan   WHF   ENT   WHM   ONM
 Wilayah  Area / Region / Branch / Service Area / Workzone
 
-PI   Indikator                 Real     Target     Status      Rincian
-     Mobile Broadband (WHM)
-12   MTTRi Critical              71%        73%     Belum       Lihat
-13   MTTRi Low                   94%        91%     Tercapai    Lihat
-17   Transport Availability        —   99,70–99,96% Belum tersedia
+Branch        WHF (PI 1–5)   ENT (PI 6–11)   WHM (PI 12–17)   ONM (PI 18–24)
+              PI 1 ... PI 5  PI 6 ... PI 11  PI 12 ... PI 17  PI 18 ... PI 24
+Branch A      Real · Ach     Real · Ach      Real · Ach       Belum tersedia
 ```
 
-Angka di sketsa adalah ilustrasi tampilan. Ringkasan mengurutkan PI sesuai nomor dan mengelompokkan baris sesuai kelompok. Filter, bulan, dan wilayah tetap ketika berpindah tab. Klik status atau tombol **Lihat** membuka rincian yang menunjukkan sumber, batas penilaian, pembilang, penyebut, dan data yang dikecualikan jika akun boleh melihatnya. Pengguna dapat memfilter **Belum tercapai** untuk memprioritaskan tindak lanjut.
+Ringkasan memakai satu matriks dengan Branch sebagai tingkat awal. Setiap wilayah menempati satu baris, dan PI 1–24 menempati kolom berurutan dalam empat kelompok warna. Kolom wilayah tetap terlihat saat tabel digeser. Header memuat target efektif. Sel memuat Real, Ach, dan status atau hasil per tipe pelanggan. Tombol Rincian pada PI 12–16 memakai snapshot baris yang dipilih. Pengguna dapat mengganti tingkat wilayah, membuka wilayah di bawahnya, dan memakai Capture tabel.
 
 Di tab kelompok, operator memilih satu PI atau semua PI dalam kelompok tersebut untuk melihat tabel per wilayah. Baris dapat dibuka satu tingkat pada hierarki **Area → Region → Branch → Service Area → Workzone**. Tab WHM menampilkan `Comply`, `Not Comply`, `Real`, dan status pada setiap wilayah. Target bersama tersedia di tabel indikator di atasnya. Pada layar sempit, tampilan satu PI tetap tersedia dan status dapat dibaca dari teks. Daftar rincian mempertahankan filter dan fokus saat pengguna kembali.
 
@@ -94,6 +92,7 @@ Skema usulan terdiri dari `iofn_target_revisions` dan `iofn_targets`. Setiap PI 
 | --- | --- |
 | `GET /api/pengawalan/iofn/summary` | Mengembalikan 24 PI untuk bulan dan wilayah yang dipilih, termasuk status data dan target efektif. |
 | `GET /api/pengawalan/iofn/groups/:group` | Membaca PI di kelompok tertentu dan anak wilayah pada tingkat berikutnya. |
+| `GET /api/pengawalan/iofn/groups/all` | Membaca seluruh PI per wilayah dalam satu snapshot berhalaman. Default Branch untuk cakupan tanpa lokasi. Respons juga memuat target efektif dan metadata lingkup laporan. |
 | `GET /api/pengawalan/iofn/organization` | Menampilkan pilihan hierarki wilayah dalam scope pengguna. |
 | `GET /api/pengawalan/iofn/metrics/:pi/details` | Rincian berhalaman untuk PI, hasil, bulan, dan wilayah yang sama dengan ringkasan. |
 | `GET /api/admin/pengawalan/iofn-targets` dan `/history` | Membaca target terbaru, target menurut bulan atau revisi, serta riwayat berhalaman. |
@@ -104,7 +103,7 @@ Elysia memeriksa akses halaman IOFN, `pengawalan.read`, `tickets.read` untuk dat
 
 Backend membaca konfigurasi efektif sekali per permintaan. PI 12–16 berbagi predikat TSEL, pengecualian, waktu resolve, dan kelompok hitung CNOP dalam satu agregasi berbasis himpunan. Server mengembalikan `asOf`, revisi data, versi definisi, versi target, nilai aktual, target, hitungan pendukung, dan status. Filter yang sama mengikat ringkasan dan cursor rincian. Penyegaran diminta bila revisi atau cakupan berubah. Perbandingan target memakai nilai sebelum pembulatan tampilan.
 
-Ringkasan memuat 24 baris tanpa satu kueri per PI. Turun tingkat memuat wilayah yang dibuka saja. Daftar tiket berhalaman dan mengikuti scope yang sama. Performa diuji pada satu bulan dan cakupan yang representatif sebelum mempertimbangkan indeks atau proyeksi baru. KPI tanpa sumber terverifikasi tetap terlihat dengan status datanya dan tidak membuka query ke upstream.
+Ringkasan memuat 24 kolom PI tanpa satu kueri per PI. Tampilan per wilayah membaca satu halaman unit melalui endpoint gabungan dan memakai agregasi WHF, ENT, serta CNOP dalam snapshot yang sama. Turun tingkat memuat wilayah yang dibuka saja. Daftar tiket berhalaman dan mengikuti scope yang sama. KPI tanpa sumber terverifikasi tetap terlihat dengan status datanya.
 
 ## Tahapan dan kriteria penerimaan
 

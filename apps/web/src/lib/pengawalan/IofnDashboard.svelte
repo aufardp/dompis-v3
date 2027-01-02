@@ -9,6 +9,7 @@
 	import { iofnAchPercent, iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp, type IofnGroupRows,
 		type IofnGroupUnit, type IofnTicketSnapshot } from './iofn-client';
 	import IofnDetails from './IofnDetails.svelte';
+	import IofnOverviewTable from './IofnOverviewTable.svelte';
 	import IofnWhfDetail from './IofnWhfDetail.svelte';
 	import TtrKpiTable from './TtrKpiTable.svelte';
 	import WhfKpiTable from './WhfKpiTable.svelte';
@@ -40,7 +41,7 @@
 		whmCatalog.get(metric)?.pi === filterPi));
 	const useWhmKpi = $derived(tab === 'WHM' && whmColumns.length > 0);
 	const fixedView = $derived(tab === 'ENT' ? 'ent' : whfView);
-	const useKpiMatrix = $derived(useWhmKpi || fixedView !== undefined);
+	const useKpiMatrix = $derived(!tab || useWhmKpi || fixedView !== undefined);
 	let draftMonth = $state(currentMonth);
 	$effect(() => { draftMonth = month; });
 
@@ -48,7 +49,6 @@
 	type BreakdownUnit = IofnGroupUnit & { snapshot?: IofnTicketSnapshot };
 	let groupRows = $state<BreakdownUnit[]>([]);
 	let next = $state<string | null>(null);
-	let summaryFilter = $state('all');
 	let loading = $state(true);
 	let unitsLoading = $state(false);
 	let error = $state('');
@@ -58,10 +58,11 @@
 	let whmMobileMetric = $state<MttrCnopMetric>();
 	let fixedTable = $state<HTMLTableElement>();
 	let fixedMobileMetric = $state<string>();
+	let overviewTable = $state<HTMLTableElement>();
 	let refreshed = $state(0);
 	let pending: AbortController | undefined;
 	const shown = $derived(iofnCatalog.filter(({ group, pi }) => (!tab || group === tab) && (!filterPi || pi === filterPi)));
-	const breakdownIndicators = $derived(tab ? shown : iofnCatalog.filter(({ metric }) => metric));
+	const breakdownIndicators = $derived(shown);
 	const parentLocation = $derived.by(() => {
 		const location = report?.location;
 		const parentLevel = location ? iofnLevels[iofnLevels.indexOf(location.level) - 1] : undefined;
@@ -111,7 +112,7 @@
 		detail = { pi: indicator.pi, result, report: { ...report, ...unit.snapshot, location: unit, indicators: unit.indicators } };
 	}
 
-	async function loadBreakdown(config: IofnReport, group: IofnGroup, groupBy: typeof iofnLevels[number],
+	async function loadBreakdown(config: IofnReport, group: IofnGroup | 'all', groupBy: typeof iofnLevels[number],
 		pi: number | undefined, view: IofnWhfView | undefined, signal: AbortSignal, after?: string) {
 		unitsLoading = true;
 		groupError = '';
@@ -145,6 +146,22 @@
 		}
 	}
 
+	async function loadOverview(params: URLSearchParams, groupBy: typeof iofnLevels[number], signal: AbortSignal) {
+		params.set('groupBy', groupBy);
+		try {
+			const result = await pengawalanRequest<IofnGroupRows>(`${root}/groups/all?${params}`, { signal });
+			if (signal.aborted) return;
+			const { overview, snapshot } = result;
+			if (!overview || !snapshot) throw new Error('Ringkasan IOFN belum dapat dimuat.');
+			report = { ...overview, ...snapshot, targetRevision: result.targetRevision, indicators: [] };
+			groupRows = result.items.map((row) => ({ ...row, snapshot }));
+			next = result.nextCursor;
+			loading = false;
+		} catch (cause) {
+			if (!signal.aborted) { error = errorMessage(cause); loading = false; }
+		}
+	}
+
 	$effect(() => {
 		refreshed;
 		const params = reportParams(month, level && unitId ? { level, id: unitId } : null);
@@ -154,15 +171,25 @@
 		report = null;
 		error = '';
 		loading = true;
+		if (!tab) {
+			pending = abort;
+			groupRows = [];
+			groupError = '';
+			unitsLoading = false;
+			next = null;
+			detail = null;
+		}
 		if (!validLocation || !mttrCnopMonthBounds(month) || month > currentMonth) {
 			error = 'Bulan laporan atau wilayah tidak valid.';
 			loading = false;
-		} else void loadSummary(params, abort.signal);
+		} else if (!tab && breakdownLevel) void loadOverview(params, breakdownLevel, abort.signal);
+		else void loadSummary(params, abort.signal);
 		return () => abort.abort();
 	});
 
 	$effect(() => {
-		const group = tab ?? 'WHM';
+		const group = tab;
+		if (!group) return;
 		const groupBy = breakdownLevel;
 		const pi = filterPi;
 		const view = whfView;
@@ -228,13 +255,6 @@
 					{/each}
 				</select>
 			</label>
-		{:else if !tab}
-			<label>Status capaian
-				<select bind:value={summaryFilter}>
-					<option value="all">Semua status</option>
-					{#each Object.entries(iofnStatusLabels) as [key, label] (key)}<option value={key}>{label}</option>{/each}
-				</select>
-			</label>
 		{/if}
 	</div>
 
@@ -270,8 +290,12 @@
 				</div>
 			{:else if breakdownLevel && (showBreakdownFirst || useKpiMatrix)}
 				{@render wilayah(breakdownLevel)}
-			{:else if useKpiMatrix && report.location}
-				{@render kpiMatrix([{ ...report.location, indicators: report.indicators }], false)}
+			{:else if useKpiMatrix && (!tab || report.location)}
+				{@render kpiMatrix([{
+					id: report.location?.id ?? 'overview', name: report.location?.name ?? 'Semua wilayah',
+					level: report.location?.level ?? 'area', parentId: report.location?.parentId ?? null,
+					indicators: report.indicators
+				}], false)}
 			{/if}
 			{#if !useKpiMatrix}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
@@ -279,7 +303,7 @@
 				<table class="iofn-table">
 					<thead><tr><th scope="col">PI</th><th scope="col">Indikator</th><th scope="col" class="iofn-number">Real</th><th scope="col" class="iofn-number">Target</th><th scope="col">Status</th><th scope="col">Rincian</th></tr></thead>
 					{#each (tab ? [tab] : groups) as group (group)}
-						{@const indicators = shown.filter((pi) => pi.group === group && (summaryFilter === 'all' || tab || report?.indicators.find((entry) => entry.pi === pi.pi)?.status === summaryFilter))}
+						{@const indicators = shown.filter((pi) => pi.group === group)}
 						{#if indicators.length}
 							<tbody>
 								{#if !tab}<tr class="iofn-group"><th scope="rowgroup" colspan="6">{iofnGroups[group]} ({group})</th></tr>{/if}
@@ -300,9 +324,6 @@
 							</tbody>
 						{/if}
 					{/each}
-					{#if !tab && summaryFilter !== 'all' && !report.indicators.some((pi) => pi.status === summaryFilter)}
-						<tbody><tr><td colspan="6">Tidak ada indikator yang cocok dengan status ini.</td></tr></tbody>
-					{/if}
 				</table>
 			</div>
 			{:else if useWhmKpi && !filterPi}
@@ -322,15 +343,25 @@
 </section>
 
 {#snippet kpiMatrix(units: readonly BreakdownUnit[], grouped: boolean)}
-	{@const title = whfView ? iofnWhfViews[whfView].label : fixedView === 'ent' ? 'KPI ENT' : 'KPI TTR'}
+	{@const title = !tab ? 'Ringkasan PI IOFN' : whfView ? iofnWhfViews[whfView].label : fixedView === 'ent' ? 'KPI ENT' : 'KPI TTR'}
 	<div class="pg-panel pg-stack kpi-panel">
 		<div class="pg-head">
-			<h2>{grouped && breakdownLevel ? `${fixedView ? title : 'Rincian'} per ${iofnLevelLabels[breakdownLevel]}` : title}</h2>
-			{#if !fixedView || fixedTable}
+			<h2>{grouped && breakdownLevel ? `${!tab || fixedView ? title : 'Rincian'} per ${iofnLevelLabels[breakdownLevel]}` : title}</h2>
+			{#if !tab && overviewTable}
+				<TableCapture table={overviewTable} filename={`iofn-ringkasan-${month}-${breakdownLevel ?? level ?? 'wilayah'}`} />
+			{:else if tab && (!fixedView || fixedTable)}
 				<TableCapture table={fixedView ? fixedTable : whmTable} filename={`iofn-${whfView ? `whf-${whfView}` : fixedView ?? 'whm'}-${month}-${breakdownLevel ?? level ?? 'wilayah'}`} />
 			{/if}
 		</div>
-		{#if fixedView && fixedView !== 'availability' && report}
+		{#if !tab && report}
+			<IofnOverviewTable rows={units.map((unit) => ({ ...unit, ...(grouped ? { href: locationHref(unit, true) } : {}) }))}
+				targets={report.targets} regionLabel={grouped && breakdownLevel ? iofnLevelLabels[breakdownLevel] : 'Wilayah'}
+				bind:table={overviewTable} onDetail={(id, pi) => {
+					const unit = units.find((row) => row.id === id);
+					if (report && unit) detail = { pi, report: { ...report, ...unit.snapshot,
+						location: grouped ? unit : report.location, indicators: unit.indicators } };
+				}} />
+		{:else if fixedView && fixedView !== 'availability' && report}
 			<WhfKpiTable rows={units.map((unit) => ({ ...unit, ...(grouped ? { href: locationHref(unit, true) } : {}) }))}
 				summary={report.indicators} targets={report.targets} view={fixedView} pi={filterPi}
 				bind:table={fixedTable} bind:mobileMetric={fixedMobileMetric} />
@@ -343,10 +374,10 @@
 
 {#snippet wilayah(groupBy: typeof iofnLevels[number])}
 	<section class="pg-stack iofn-separation" aria-label="Rincian per wilayah">
-		{#if !useKpiMatrix || !groupRows.length}<h2>Rincian per {iofnLevelLabels[groupBy]}</h2>{/if}
+		{#if tab && (!useKpiMatrix || !groupRows.length)}<h2>Rincian per {iofnLevelLabels[groupBy]}</h2>{/if}
 		{#if groupError}<p role="alert" class="pg-error">{groupError}</p>{/if}
 		{#if unitsLoading && !groupRows.length}<p role="status">Memuat wilayah…</p>
-		{:else if useKpiMatrix && groupRows.length}{@render kpiMatrix(groupRows, true)}
+		{:else if useKpiMatrix && (groupRows.length || (!tab && !groupError))}{@render kpiMatrix(groupRows, true)}
 		{:else if groupRows.length}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
 			<div class="pg-panel pg-scroll" tabindex="0" role="region" aria-label="Tabel indikator per wilayah">
@@ -377,7 +408,7 @@
 			</div>
 		{:else if !groupError}<p class="pg-muted">Tidak ada {iofnLevelLabels[groupBy]} dalam cakupan ini.</p>{/if}
 		{#if next}<div><button class="pg-button" disabled={unitsLoading} onclick={() => {
-			if (report && next && pending) void loadBreakdown(report, tab ?? 'WHM', groupBy, filterPi, whfView, pending.signal, next);
+			if (report && next && pending) void loadBreakdown(report, tab ?? 'all', groupBy, filterPi, whfView, pending.signal, next);
 		}}>Muat wilayah lainnya</button></div>{/if}
 	</section>
 {/snippet}

@@ -14,7 +14,7 @@
 
 <svelte:head><title>{showIofn ? 'IOFN' : section === 'event' ? 'Event' : 'Pengawalan'} | DOMPIS</title></svelte:head>
 
-<main class="pengawalan pg-stack iofn-shell" class:wide-iofn-shell={showIofn && (group === 'WHM' || group === 'WHF' || group === 'ENT')}>
+<main class="pengawalan pg-stack iofn-shell" class:wide-iofn-shell={showIofn && (!group || group === 'WHM' || group === 'WHF' || group === 'ENT')}>
 	<header class="pg-head"><h1>Pengawalan</h1></header>
 	{#if showIofn}
 		<IofnDashboard />

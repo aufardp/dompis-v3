@@ -15,7 +15,9 @@ const base = '/pengawalan/iofn';
 const admin = '/admin/pengawalan/iofn-targets';
 const uuid = t.String({ format: 'uuid' });
 const level = t.Union(iofnLevels.map((value) => t.Literal(value)));
-const group = t.Union((Object.keys(iofnGroups) as IofnGroup[]).map((value) => t.Literal(value)));
+const groupLiterals = (Object.keys(iofnGroups) as IofnGroup[]).map((value) => t.Literal(value));
+const group = t.Union(groupLiterals);
+const breakdownGroup = t.Union([...groupLiterals, t.Literal('all')]);
 const whfView = t.Optional(t.Union([t.Literal('ttr'), t.Literal('assurance'), t.Literal('availability')]));
 const locationQuery = { level: t.Optional(level), unitId: t.Optional(uuid) };
 const monthInput = t.String({ pattern: '^[1-9][0-9]{3}-(0[1-9]|1[0-2])$' });
@@ -145,28 +147,31 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 			if (!authorization.permissions.has('tickets.read')) return forbidden();
 			if (!db) return unavailable();
 			const filters = reportFilters(query, new Date());
+			const all = params.group === 'all';
 			const metric = query.pi === undefined ? undefined : iofnCatalog.find(({ pi, group }) => pi === query.pi && group === params.group);
 			if (!filters || (query.pi !== undefined && !metric)) return invalid();
 			if (query.whfView && (params.group !== 'WHF' || metric)) return invalid();
 			const pis: readonly number[] | undefined = query.whfView ? iofnWhfViews[query.whfView].pis : metric ? [metric.pi] : undefined;
 			if (query.groupBy && filters.location && iofnLevels.indexOf(query.groupBy) <= iofnLevels.indexOf(filters.location.level)) return invalid();
 			return readSnapshot(db, async (tx) => {
-				if (filters.location && !await readIofnLocation(tx, authorization, filters.location)) return missing();
+				const location = filters.location ? await readIofnLocation(tx, authorization, filters.location) : null;
+				if (filters.location && !location) return missing();
 				const config = await readIofnTargets(tx, { month: query.month });
 				if (!config) return unavailable();
-				const units = await readIofnUnits(tx, authorization, filters.location, query.after, query.groupBy);
+				const groupBy = query.groupBy ?? (all && !filters.location ? 'branch' : undefined);
+				const units = await readIofnUnits(tx, authorization, filters.location, query.after, groupBy);
 				const unitLevel = units.items[0]?.level;
-				const needsCounts = unitLevel && params.group === 'WHM' && (!metric || metric.metric);
+				const needsCounts = unitLevel && (all || params.group === 'WHM') && (!metric || metric.metric);
 				const rules = needsCounts ? await readCnopExclusionRules(tx) : null;
-				const versions = rules ? await readCnopReportRevisions(tx) : null;
-				if (needsCounts && (!rules || !versions)) return unavailable();
+				const versions = rules || all ? await readCnopReportRevisions(tx) : null;
+				if ((needsCounts && !rules) || ((needsCounts || all) && !versions)) return unavailable();
 				const counts = unitLevel && rules ? await readIofnCnopCounts(tx, authorization, {
 					...filters, level: unitLevel, unitIds: units.items.map(({ id }) => id), reportMetric: metric?.metric
 				}, rules.rules) : [];
-				const whf = unitLevel && params.group === 'WHF' && metric?.pi !== 2 && query.whfView !== 'availability'
+				const whf = unitLevel && (all || params.group === 'WHF') && metric?.pi !== 2 && query.whfView !== 'availability'
 					? await readFixedWithinBudget(tx, authorization, { ...filters, level: unitLevel,
 						unitIds: units.items.map(({ id }) => id), pis }, readIofnWhfCounts) : undefined;
-				const ent = unitLevel && params.group === 'ENT'
+				const ent = unitLevel && (all || params.group === 'ENT')
 					? await readFixedWithinBudget(tx, authorization, { ...filters, level: unitLevel,
 						unitIds: units.items.map(({ id }) => id), pis }, readIofnEntCounts) : undefined;
 				const byUnit = new Map<string, (typeof counts)[number][]>();
@@ -176,14 +181,17 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 					if (unitCounts) unitCounts.push(row);
 					else byUnit.set(row.unitId, [row]);
 				}
-				const ids = new Set(iofnCatalog.filter(({ group, pi }) => group === params.group && (!pis || pis.includes(pi))).map(({ pi }) => pi));
+				const ids = new Set(iofnCatalog.filter(({ group, pi }) => (all || group === params.group) && (!pis || pis.includes(pi))).map(({ pi }) => pi));
+				const asOf = filters.asOf.toISOString();
 				return { nextCursor: units.nextCursor, targetRevision: config.revision,
-					...(versions ? { snapshot: { ...versions, asOf: filters.asOf.toISOString() } } : {}), items: units.items.map((unit) => ({
+					...(all ? { overview: { month: query.month, location, targets: config.targets,
+						policyVersion: mttrCnopVersion, whfPolicyVersion: iofnWhfVersion } } : {}),
+					...(versions ? { snapshot: { ...versions, asOf } } : {}), items: units.items.map((unit) => ({
 					...unit, indicators: iofnMeasures(config.targets, byUnit.get(unit.id) ?? [], authorization.roleCode === 'superadmin', metric?.metric, whf?.(unit.id), ent?.(unit.id))
 						.filter(({ pi }) => ids.has(pi))
 				})) };
 			});
-		}, { ...readPermission, params: t.Object({ group }), query: t.Object({ ...reportQuery, after: t.Optional(uuid), groupBy: t.Optional(level), whfView,
+		}, { ...readPermission, params: t.Object({ group: breakdownGroup }), query: t.Object({ ...reportQuery, after: t.Optional(uuid), groupBy: t.Optional(level), whfView,
 			pi: t.Optional(t.Numeric({ minimum: 1, maximum: 24, multipleOf: 1 })) }) })
 		.get(`${base}/metrics/:pi/details`, ({ authorization, params, query }) => {
 			if (!enabled) return missing();

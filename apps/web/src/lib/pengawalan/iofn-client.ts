@@ -19,4 +19,10 @@ export function iofnTargetLabel(target: IofnTarget | undefined) {
 }
 export type IofnTicketSnapshot = Pick<IofnReport, 'asOf' | 'ruleRevision' | 'ticketRevision'>;
 export type IofnGroupUnit = IofnUnit & { indicators: IofnMeasure[] };
-export type IofnGroupRows = { items: IofnGroupUnit[]; nextCursor: string | null; targetRevision: number; snapshot?: IofnTicketSnapshot };
+export type IofnGroupRows = {
+	items: IofnGroupUnit[];
+	nextCursor: string | null;
+	targetRevision: number;
+	snapshot?: IofnTicketSnapshot;
+	overview?: Pick<IofnReport, 'month' | 'location' | 'targets' | 'policyVersion' | 'whfPolicyVersion'>;
+};
