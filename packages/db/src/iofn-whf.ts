@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm';
 import type { BunSQLDatabase } from 'drizzle-orm/bun-sql';
 import type { IofnLevel, IofnLocation } from '../../contracts/src/iofn';
+import { entSegments, type EntCounts } from '../../contracts/src/iofn-ent';
+import { datinFamilyTicketTypes } from '../../contracts/src/ticket-b2b-ttr-compliance';
 import { whfSegments, type WhfCounts, type WhfRepeatCounts, type WhfSegmentCounts } from '../../contracts/src/iofn-whf';
 import { gamasTicketTypes } from '../../contracts/src/operational-bucket';
 import { joinedTicketAccessPredicate, type AuthorizationContext } from './authorization';
@@ -14,10 +16,11 @@ type Filters = {
 	from: Date; until: Date; asOf: Date; location?: IofnLocation | undefined;
 	level?: IofnLevel; unitIds?: readonly string[]; pis?: readonly number[] | undefined;
 };
-type Report = {
+type TicketCounts = Omit<WhfSegmentCounts, 'segment'>;
+type Report<Segment extends string> = {
 	limited: boolean; repeatLimited: boolean;
 	repeats: ({ unitId: string | null } & WhfRepeatCounts)[];
-	segments: ({ unitId: string | null } & WhfSegmentCounts)[];
+	segments: ({ unitId: string | null; segment: Segment } & TicketCounts)[];
 };
 const { areas, regions, branches, serviceAreas, workzones, tickets } = schema;
 const monthLimit = 250_000;
@@ -26,27 +29,55 @@ const perServiceLimit = 256;
 const period = sql`interval '720 hours'`;
 const emptyRepeat = { eligibleTickets: 0, gaulServices: 0, lapulServices: 0, closedTickets: 0, missingServiceNo: 0, missingClosure: 0 };
 
-export const limitedWhfCounts: WhfCounts = { limited: true, repeatLimited: true, repeat: emptyRepeat, segments: [] };
+export const limitedWhfCounts = { limited: true, repeatLimited: true, repeat: emptyRepeat, segments: [] as never[] };
 
-export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters) {
+function normalizedEntType(value: ReturnType<typeof sql>) {
+	return sql`regexp_replace(upper(btrim(${value})), '[[:space:]_-]+', ' ', 'g')`;
+}
+
+export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters, group: 'WHF' | 'ENT' = 'WHF') {
 	const unit = filters.level ? sql`${cnopGeography[filters.level].id}` : sql`NULL::uuid`;
 	const location = filters.location ? sql`AND ${cnopGeography[filters.location.level].id} = ${filters.location.id}::uuid` : sql.empty();
 	const units = filters.level && filters.unitIds ? sql`AND ${unit} IN (${sql.join(filters.unitIds.map((id) => sql`${id}::uuid`), sql`, `)})` : sql.empty();
 	const customerType = sql`regexp_replace(upper(btrim(${tickets.customerType})), '[[:space:]-]+', '_', 'g')`;
-	const segmentCases = Object.entries(whfSegments).filter(([, rule]) => !filters.pis || filters.pis.includes(rule.pi))
+	const enabled = (pi: number) => !filters.pis || filters.pis.includes(pi);
+	const segmentCases = Object.entries(whfSegments).filter(([, rule]) => enabled(rule.pi))
 		.map(([segment, rule]) => sql`WHEN upper(btrim(${tickets.jenisTiket2})) = ${rule.ticketType}
 			AND ${customerType} IN (${sql.join(rule.aliases.map((alias) => sql`${alias}`), sql`, `)}) THEN ${segment}::text`);
-	const segment = segmentCases.length ? sql`CASE WHEN ${tickets.operationalBucket} = 'kpi_customer' THEN
-		CASE ${sql.join(segmentCases, sql` `)} END END` : sql`NULL::text`;
-	const hours = sql`CASE segment ${sql.join(Object.entries(whfSegments).map(([key, rule]) =>
-		sql`WHEN ${key} THEN ${rule.hours}::integer`), sql` `)} END`;
 	const parent = validGamasParentReferenceSql(tickets.incident, tickets.gamasIncident);
 	const gamasType = sql`(${tickets.operationalBucket} = 'gamas' OR upper(btrim(${tickets.jenisTiket1})) = 'GAMAS'
 		OR upper(btrim(${tickets.jenisTiket2})) IN (${sql.join(gamasTicketTypes.map((kind) => sql`${kind}`), sql`, `)})) IS TRUE`;
-	const customerFault = sql`(${parent} OR (${tickets.operationalBucket} = 'kpi_customer' AND NOT (${gamasType})))`;
-	const includesRepeat = !filters.pis || filters.pis.includes(1);
+	const customer = sql`${tickets.operationalBucket} = 'kpi_customer'`;
+	const typeOne = normalizedEntType(sql`${tickets.jenisTiket1}`);
+	const typeTwo = normalizedEntType(sql`${tickets.jenisTiket2}`);
+	const datinBase = sql`regexp_replace(${typeTwo}, ' K[123]( .*)?$', '')`;
+	const datin = sql`(${typeOne} ~ '^DATIN( K[123]( .*)?)?$' OR ${datinBase} IN (
+		${sql.join([...datinFamilyTicketTypes].map((type) => sql`${type}`), sql`, `)}))`;
+	const tier = sql`coalesce(
+		substring(${typeTwo} from '(?:^| )(K[123])(?: |$)'),
+		substring(${typeOne} from '(?:^| )(K[123])(?: |$)'),
+		CASE
+		WHEN ${normalizedEntType(sql`${tickets.cDescriptionServiceId}`)} IN ('K1', 'DATIN K1') THEN 'K1'
+		END)`;
+	const entCases = [
+		(enabled(8) || enabled(9)) ? sql`WHEN ${datin} AND (${tier}) = 'K1' THEN 'k1'` : null,
+		enabled(9) ? sql`WHEN ${datin} AND (${tier}) = 'K2' THEN 'k2'` : null,
+		enabled(10) ? sql`WHEN ${datin} AND (${tier}) = 'K3' THEN 'k3'` : null,
+		enabled(7) ? sql`WHEN ${typeOne} ~ '(^| )INDIBIZ( |$)' OR ${typeTwo} ~ '(^| )INDIBIZ( |$)' THEN 'indibiz'` : null,
+		enabled(11) ? sql`WHEN ${typeOne} = 'WIFI ID' OR ${typeTwo} = 'WIFI ID' THEN 'wifi'` : null
+	].filter((clause) => clause !== null);
+	const cases = group === 'ENT' ? entCases : segmentCases;
+	const segment = cases.length ? sql`CASE WHEN ${customer} THEN CASE ${sql.join(cases, sql` `)} END END` : sql`NULL::text`;
+	const minutesBySegment = group === 'ENT'
+		? Object.entries(entSegments).map(([key, rule]) => sql`WHEN ${key} THEN ${rule.minutes}::integer`)
+		: Object.entries(whfSegments).map(([key, rule]) => sql`WHEN ${key} THEN ${rule.hours * 60}::integer`);
+	const minutes = sql`CASE segment ${sql.join(minutesBySegment, sql` `)} END`;
+	const customerFault = group === 'ENT' ? sql`(${datin})` : sql`(${parent} OR (${customer} AND NOT (${gamasType})))`;
+	const includesRepeat = enabled(group === 'ENT' ? 6 : 1);
 	const repeatEligible = includesRepeat ? customerFault : sql`FALSE`;
-	const technical = technicalTicketSql(tickets.classificationFlag, tickets.operationalBucket);
+	const eligible = group === 'ENT'
+		? sql`${customer} AND (NOT (${gamasType}) OR (${parent}))`
+		: technicalTicketSql(tickets.classificationFlag, tickets.operationalBucket);
 	const from = filters.from.toISOString();
 	const before = filters.until.toISOString();
 	const asOf = filters.asOf.toISOString();
@@ -58,6 +89,12 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters)
 		AND ${tickets.resolvedAt} < ${before}::timestamptz`;
 	// Assessed TTR follows Resolved Date. Open and invalid-resolution rows stay visible in their Reported Date month.
 	const ttrInMonth = sql`((${resolvedInMonth}) OR ((${reportedInMonth}) AND (${validResolution}) IS NOT TRUE))`;
+	const includedInReport = sql`((${repeatEligible} AND ${reportedInMonth}) OR ((${segment}) IS NOT NULL AND ${ttrInMonth}))`;
+	// Guard ENT's text classification so rows outside both date windows never reach it.
+	const monthlyEligible = group === 'ENT'
+		? sql`${customer} AND CASE WHEN (${reportedInMonth}) OR (${resolvedInMonth})
+			THEN (${eligible}) AND ${includedInReport} ELSE FALSE END`
+		: sql`${eligible} AND ${includedInReport}`;
 	// The live writer leaves closed_at unset. An explicit CLOSED observation carries its own effective status time.
 	const closed = includesRepeat ? sql`CASE WHEN ${tickets.lifecycle} = 'closed' THEN CASE
 		WHEN ${tickets.dataOrigin} = 'legacy' AND ${tickets.closedAt} BETWEEN ${tickets.reportedAt} AND ${asOf}::timestamptz
@@ -82,8 +119,7 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters)
 				CASE WHEN ${ttrInMonth} THEN ${segment} END AS segment,
 				(${repeatEligible} AND ${reportedInMonth}) AS repeat_eligible
 			FROM ${tickets} JOIN scoped_zones z ON z.id = ${tickets.workzoneId} AND z.selected
-			WHERE ${technical}
-				AND ((${repeatEligible} AND ${reportedInMonth}) OR ((${segment}) IS NOT NULL AND ${ttrInMonth}))
+			WHERE ${monthlyEligible}
 			LIMIT ${monthLimit + 1}
 		), month_budget AS (
 			SELECT count(*) > ${monthLimit} AS limited FROM monthly
@@ -97,7 +133,7 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters)
 			JOIN scoped_zones z ON z.id = ${tickets.workzoneId}
 			WHERE ${includesRepeat ? sql`TRUE` : sql`FALSE`}
 				AND ${tickets.reportedAt} > '-infinity'::timestamptz AND ${tickets.reportedAt} < ${before}::timestamptz
-				AND ${tickets.reportedAt} <= ${asOf}::timestamptz AND ${technical} AND ${customerFault}
+				AND ${tickets.reportedAt} <= ${asOf}::timestamptz AND ${eligible} AND ${customerFault}
 				AND ${tickets.lifecycle} IN ('open', 'closed')
 			LIMIT ${historyLimit + 1}
 		), history_sizes AS MATERIALIZED (
@@ -138,7 +174,7 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters)
 			WHERE m.repeat_eligible AND NOT (SELECT limited FROM month_budget) GROUP BY m.unit_id
 		), ttr AS (
 			SELECT m.*, (lifecycle = 'closed' AND resolved_at >= reported_at AND resolved_at <= ${asOf}::timestamptz) IS TRUE AS valid,
-				resolved_at <= reported_at + ${hours} * interval '1 hour' AS within_deadline
+				resolved_at <= reported_at + ${minutes} * interval '1 minute' AS within_deadline
 			FROM monthly m WHERE segment IS NOT NULL AND NOT (SELECT limited FROM month_budget)
 		), segments AS (
 			SELECT unit_id AS "unitId", segment, count(*) FILTER (WHERE valid AND within_deadline)::int AS comply,
@@ -152,16 +188,31 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters)
 			coalesce((SELECT jsonb_agg(segments) FROM segments), '[]'::jsonb) AS segments`;
 }
 
-export async function readIofnWhfCounts(db: Reader, auth: AuthorizationContext, filters: Filters) {
-	const [row] = await db.execute<Report>(iofnWhfCountsQuery(auth, filters));
+export function readIofnWhfCounts(db: Reader, auth: AuthorizationContext, filters: Filters) {
+	return readFixedCounts<WhfCounts['segments'][number]['segment']>(db, auth, filters, 'WHF');
+}
+
+export function readIofnEntCounts(db: Reader, auth: AuthorizationContext, filters: Filters) {
+	return readFixedCounts<EntCounts['segments'][number]['segment']>(db, auth, filters, 'ENT');
+}
+
+async function readFixedCounts<Segment extends string>(db: Reader, auth: AuthorizationContext, filters: Filters, group: 'WHF' | 'ENT') {
+	const [row] = await db.execute<Report<Segment>>(iofnWhfCountsQuery(auth, filters, group));
 	if (!row) throw new Error('iofn_whf_counts_missing');
-	const report = row as Report;
+	const report = row as Report<Segment>;
 	const repeats = new Map(report.repeats.map(({ unitId, ...counts }) => [unitId, counts]));
-	return (id: string | null): WhfCounts => ({
+	const byUnit = new Map<string | null, (TicketCounts & { segment: Segment })[]>();
+	for (const { unitId, ...counts } of report.segments) {
+		const segments = byUnit.get(unitId);
+		if (segments) segments.push(counts);
+		else byUnit.set(unitId, [counts]);
+	}
+	const order = Object.keys(group === 'ENT' ? entSegments : whfSegments);
+	for (const segments of byUnit.values()) segments.sort((a, b) => order.indexOf(a.segment) - order.indexOf(b.segment));
+	return (id: string | null) => ({
 		limited: report.limited,
 		repeatLimited: report.repeatLimited,
 		repeat: repeats.get(id) ?? emptyRepeat,
-		segments: (Object.keys(whfSegments) as WhfSegmentCounts['segment'][]).flatMap((key) =>
-			report.segments.filter(({ unitId, segment }) => unitId === id && segment === key).map(({ unitId: _, ...counts }) => counts))
+		segments: byUnit.get(id) ?? []
 	});
 }

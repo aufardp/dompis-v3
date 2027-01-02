@@ -8323,3 +8323,27 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Mengoreksi periode PI 3–5 WHF. Durasi tetap dihitung dari Reported Date ke Resolved Date, tetapi tiket selesai dengan Resolved Date valid masuk ke bulan Resolved Date dalam WIB. Tiket Open dan tiket closed dengan Resolved Date tidak valid tetap terlihat pada bulan Reported Date sebagai menunggu atau perlu pemeriksaan.
 - Memisahkan kohort TTR dari kohort Assurance Guarantee supaya perubahan bulan TTR tidak mengubah GAUL. Menambah fixture integrasi lintas bulan yang memastikan tiket dilaporkan akhir bulan dan selesai bulan berikutnya hanya dinilai pada bulan penyelesaiannya.
 - Berkas diubah `packages/db/src/iofn-whf.ts`, `apps/api/src/iofn.integration.test.ts`, `docs/fixed-broadband-whf.md`, dan spesifikasi desain IOFN. Belum ada migrasi atau perubahan worker. Jalankan typecheck dan test kontrak; integrasi database perlu dijalankan pada PostgreSQL disposable sebelum rollout.
+
+## Keputusan awal indikator ENT
+
+- Mendokumentasikan PI 6–11 di [Enterprise (ENT)](enterprise-ent.md) dan memperbarui katalog pada spesifikasi IOFN. Periode TTR mengikuti Resolved Date dalam WIB. Catatan memakai batas 3,6 jam untuk PI 9 dan 7,2 jam untuk PI 10.
+- Penilaian PI 8 dan bagian K1 Repair dari PI 9 ditunda sampai penanda jumlah jalur yang mati tersedia. PI 9 dapat dimulai dengan K2. Perubahan terbatas pada dokumentasi.
+- Pemilik mengonfirmasi cakupan ENT hanya bucket Customer. PI TTR yang aktif mengikuti WHF untuk Real dan Ach saat cakupan kosong atau belum ada tiket yang bisa dinilai.
+- Pemilik menetapkan Real dan Ach 100% untuk PI 8 dan PI 9 jika tidak ada DATIN K1 dalam cakupan laporan. Untuk PI 9, nilai 100% juga berlaku jika ada K2 tanpa K1.
+
+## Implementasi ENT fase awal
+
+- Menghubungkan PI 6–11 ke ringkasan, tab ENT, rincian wilayah, dan pratinjau target IOFN. PI 6 memakai histori Repeat Faults untuk DATIN. TTR memakai bucket Customer, durasi Reported Date hingga Resolved Date, dan periode Resolved Date dalam WIB. Identifikasi K1 memakai jenis tiket terlebih dahulu dan kolom proyeksi `c_description_serviceid` sebagai cadangan.
+- PI 8 dan PI 9 mendapat 100% jika cakupan tidak memiliki K1. Jika ada K1, PI 8 menunggu data kondisi jalur. PI 9 memakai K2 yang dapat dinilai. Jika tidak ada hasil K2, PI 9 menunggu data. Perhitungan K1 Repair menunggu penanda kondisi satu jalur.
+- Uji integrasi PostgreSQL disposable menggunakan role `dompis_api` dan tiga tes kontrak WHF lulus (123 asersi). Fixture memeriksa batas menit, scope, anak GAMAS, klasifikasi K1/K2, dan pratinjau target. Deploy memerlukan API dan web versi baru. Skema, grant runtime, dan konfigurasi IOFN yang ada mencukupi. Performa pada volume produksi belum diukur.
+
+## Matriks berwarna untuk tab ENT
+
+- Tab ENT memakai komponen matriks WHF, termasuk kolom wilayah tetap, pemilih indikator di layar kecil, dan Capture tabel. PI 6–11 punya enam warna pembeda. PI 6 memakai kolom GAUL dan Closed, sementara PI 7–11 memakai Comply dan Not Comply. Semua indikator menampilkan Real dan Ach.
+- Typecheck dan build web lulus dengan peringatan CSS lama pada halaman awal. Tampilan belum diperiksa langsung di browser.
+
+## Perbaikan perhitungan ENT saat periode kosong
+
+- Pada Januari 2027, agregat ENT memakai role `dompis_api` di database lokal dengan sekitar 1,2 juta tiket dan mencapai timeout empat detik. API menampilkan Perhitungan dibatasi, sehingga tabel tidak memperoleh nilai untuk periode tersebut.
+- Query ENT memeriksa rentang Reported Date dan Resolved Date sebelum menormalisasi jenis tiket dan mengklasifikasikan DATIN. Pengukuran ulang read-only di database lokal selesai sekitar 735 ms dan mengembalikan cakupan kosong. Aturan 100% hanya diterapkan pada hasil kosong yang berhasil dibaca.
+- Integrasi PostgreSQL disposable dengan role `dompis_api` lulus (112 asersi), termasuk Workzone kosong dengan Real 100% dan status Tercapai pada PI 6–11. Typecheck dan build API lulus. Perbaikan query memerlukan deploy API tanpa migrasi atau indeks baru.

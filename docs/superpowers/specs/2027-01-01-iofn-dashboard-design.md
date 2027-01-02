@@ -50,12 +50,12 @@ Frontend mengikuti AppShell, filter wilayah, tabel padat, dan drawer yang sudah 
 | 4 | WHF | TTR Comply 3 jam (D,V) | 95,25% | Tahap awal memakai Stage 1 selama 3 jam untuk Diamond dan VVIP. Ambang Stage 2 yang dicatat adalah 48 jam. |
 | 5 | WHF | TTR Comply 6 jam (P) | 95% | Tahap awal memakai Stage 1 selama 6 jam untuk Platinum. Ambang Stage 2 yang dicatat adalah 48 jam. |
 
-| 6 | ENT | Assurance Guarantee DATIN | 91% | Field keluarga DATIN dan Guarantee tersedia. Definisi persentase, kondisi eligible, dan jam awal belum terkonfirmasi. |
-| 7 | ENT | TTR Indibiz Reguler 24 jam | 95% | Batas INDIBIZ 24 jam ada. Perlu memastikan kondisi untuk Reguler dan kode yang membedakan tipe lain. |
-| 8 | ENT | TTR K1 DATIN 43 menit | 90% | Aplikasi memakai fallback DATIN 90 menit. PI ini membutuhkan batas 43 menit dan pemetaan kode K1 yang resmi. |
-| 9 | ENT | TTR K2/K1 Repair DATIN 3,6 jam | 96% | DATIN K2 memiliki batas 3,6 jam. Perlu field atau kode yang membedakan K1 Repair dari K1 biasa. |
-| 10 | ENT | TTR K3 DATIN 7,2 jam | 92% | DATIN K3 memiliki batas 7,2 jam. Perlu memastikan populasi, tanggal laporan, serta pengecualian sama dengan IOFN. |
-| 11 | ENT | TTR Compliance WiFi | 95% | Aplikasi punya aturan WiFi-ID 24 jam. Perlu memastikan cakupan layanan WiFi dan ambang waktu pada PI ini. |
+| 6 | ENT | Assurance Guarantee DATIN | 91% | Ikuti Repeat Faults WHF untuk cakupan DATIN. Gunakan Service No dan jendela 30 hari. Anak GAMAS masuk cakupan. |
+| 7 | ENT | TTR Indibiz Reguler 24 jam | 95% | Semua jenis tiket Indibiz masuk cakupan. |
+| 8 | ENT | TTR K1 DATIN 43 menit | 90% | Real dan Ach 100% jika tidak ada DATIN K1. Penilaian tiket K1 menunggu penanda kedua jalur mati. |
+| 9 | ENT | TTR K2/K1 Repair DATIN 3,6 jam | 96% | Real dan Ach 100% jika tidak ada DATIN K1, termasuk jika ada K2. Jika ada K1, fase awal menilai K2 sampai K1 Repair dapat dikenali. |
+| 10 | ENT | TTR K3 DATIN 7,2 jam | 92% | Berlaku untuk semua DATIN K3. |
+| 11 | ENT | TTR Compliance WiFi | 95% | Ikuti aturan DOMPIS untuk `WIFI-ID` dengan batas 24 jam. |
 | 12 | WHM | MTTRi Critical | 73% | Pakai penilaian CNOP Critical, 4 jam. |
 | 13 | WHM | MTTRi Low | 91% | Pakai penilaian CNOP Low, 24 jam. |
 | 14 | WHM | MTTRi Major | 82% | Pakai penilaian CNOP Major, 8 jam. |
@@ -73,6 +73,8 @@ Frontend mengikuti AppShell, filter wilayah, tabel padat, dan drawer yang sudah 
 Untuk PI 3–5 WHF, durasi tetap `Resolved Date − Reported Date`. Tiket selesai dengan Resolved Date valid masuk ke bulan Resolved Date dalam WIB. Tiket Open atau yang tanggal resolusinya belum valid tetap tampil di bulan Reported Date sebagai Menunggu Dinilai atau perlu pemeriksaan.
 
 Metodologi WHF, target kuartalan sumber, serta pemetaan kandidat INSERA/NOSSA tercatat di [Fixed Broadband (WHF)](../../fixed-broadband-whf.md). Kolom target pada tabel katalog di atas menunjukkan konfigurasi IOFN.
+
+ENT hanya menghitung tiket dari bucket Customer. PI TTR yang aktif mengikuti WHF untuk nilai Real dan Ach saat cakupan kosong atau belum ada tiket yang bisa dinilai. Rincian waktu penilaian dan pemetaan K1 tercatat di [Enterprise (ENT)](../../enterprise-ent.md).
 
 WHF PI 1 dan PI 3–5 tersedia di ringkasan, kelompok wilayah, serta pratinjau target. Tab WHF dibuka pada tampilan **TTR Comply** dengan PI 3–5 dalam satu tabel per wilayah. Setiap Customer Type memakai ambang dan target PI masing-masing. **Assurance Guarantee** dan **Service Availability** memiliki tampilan tersendiri. Detail tiket individual yang berhalaman pada pilot tetap tersedia untuk PI 12–16. Bila perhitungan WHF mencapai batas waktu, kapasitas baris, atau dua kueri WHF bersamaan per proses API, respons menampilkan **Perhitungan dibatasi** pada indikator yang terdampak. Batas waktu WHF empat detik berlaku di dalam snapshot baca dan kegagalannya dipulihkan dengan savepoint agar hasil WHM tetap tersedia.
 

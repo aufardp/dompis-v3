@@ -39,8 +39,8 @@
 	const whmColumns = $derived(mttrCnopReportMetrics.filter((metric) => !filterPi ||
 		whmCatalog.get(metric)?.pi === filterPi));
 	const useWhmKpi = $derived(tab === 'WHM' && whmColumns.length > 0);
-	const useWhfKpi = $derived(tab === 'WHF');
-	const useKpiMatrix = $derived(useWhmKpi || useWhfKpi);
+	const fixedView = $derived(tab === 'ENT' ? 'ent' : whfView);
+	const useKpiMatrix = $derived(useWhmKpi || fixedView !== undefined);
 	let draftMonth = $state(currentMonth);
 	$effect(() => { draftMonth = month; });
 
@@ -56,8 +56,8 @@
 	let detail = $state<{ report: IofnReport; pi: number; result?: MttrCnopDetailResult } | null>(null);
 	let whmTable = $state<HTMLTableElement>();
 	let whmMobileMetric = $state<MttrCnopMetric>();
-	let whfTable = $state<HTMLTableElement>();
-	let whfMobileMetric = $state<string>();
+	let fixedTable = $state<HTMLTableElement>();
+	let fixedMobileMetric = $state<string>();
 	let refreshed = $state(0);
 	let pending: AbortController | undefined;
 	const shown = $derived(iofnCatalog.filter(({ group, pi }) => (!tab || group === tab) && (!filterPi || pi === filterPi)));
@@ -293,6 +293,7 @@
 										<td><span class="iofn-status" data-state={measure?.status ?? 'unavailable'}>{iofnStatusLabels[measure?.status ?? 'unavailable']}</span></td>
 										<td>{#if indicator.metric && measure}<button class="pg-button detail-button" aria-label={`Rincian ${indicator.label}`} onclick={() => { if (report) detail = { report, pi: indicator.pi }; }}>Lihat</button>
 										{:else if measure && (measure.repeat || measure.segments)}<IofnWhfDetail {measure} />
+										{:else if measure?.comply !== undefined}{measure.comply} Comply · {measure.notComply ?? 0} Not Comply
 										{:else}—{/if}</td>
 									</tr>
 								{/each}
@@ -321,17 +322,18 @@
 </section>
 
 {#snippet kpiMatrix(units: readonly BreakdownUnit[], grouped: boolean)}
-	{@const title = whfView ? iofnWhfViews[whfView].label : 'KPI TTR'}
+	{@const title = whfView ? iofnWhfViews[whfView].label : fixedView === 'ent' ? 'KPI ENT' : 'KPI TTR'}
 	<div class="pg-panel pg-stack kpi-panel">
 		<div class="pg-head">
-			<h2>{grouped && breakdownLevel ? `${whfView ? title : 'Rincian'} per ${iofnLevelLabels[breakdownLevel]}` : title}</h2>
-			{#if !useWhfKpi || whfTable}
-				<TableCapture table={useWhfKpi ? whfTable : whmTable} filename={`iofn-${whfView ? `whf-${whfView}` : 'whm'}-${month}-${breakdownLevel ?? level ?? 'wilayah'}`} />
+			<h2>{grouped && breakdownLevel ? `${fixedView ? title : 'Rincian'} per ${iofnLevelLabels[breakdownLevel]}` : title}</h2>
+			{#if !fixedView || fixedTable}
+				<TableCapture table={fixedView ? fixedTable : whmTable} filename={`iofn-${whfView ? `whf-${whfView}` : fixedView ?? 'whm'}-${month}-${breakdownLevel ?? level ?? 'wilayah'}`} />
 			{/if}
 		</div>
-		{#if whfView && whfView !== 'availability' && report}
+		{#if fixedView && fixedView !== 'availability' && report}
 			<WhfKpiTable rows={units.map((unit) => ({ ...unit, ...(grouped ? { href: locationHref(unit, true) } : {}) }))}
-				summary={report.indicators} targets={report.targets} view={whfView} bind:table={whfTable} bind:mobileMetric={whfMobileMetric} />
+				summary={report.indicators} targets={report.targets} view={fixedView} pi={filterPi}
+				bind:table={fixedTable} bind:mobileMetric={fixedMobileMetric} />
 		{:else if useWhmKpi}
 			<TtrKpiTable columns={whmColumns} rows={whmRows(units, grouped)} bind:table={whmTable} bind:mobileMetric={whmMobileMetric}
 				ratesFor={whmRates} onCount={(unitId, metric, result) => openWhmCount(units.find(({ id }) => id === unitId), metric, result)} />

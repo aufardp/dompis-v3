@@ -43,17 +43,21 @@ function achievement(numerator: number, denominator: number, target: IofnTarget)
 	} as const;
 }
 
+export function assessIofnRepeat(target: IofnTarget, counts: Omit<WhfCounts, 'segments'>): IofnMeasure {
+	const { pi } = target;
+	if (counts.limited || counts.repeatLimited) return { pi, real: null, status: 'calculation_limited' };
+	if (counts.repeat.eligibleTickets === 0) return { pi, real: 100, status: 'achieved', repeat: counts.repeat };
+	const { closedTickets, gaulServices } = counts.repeat;
+	const result = closedTickets === 0 || gaulServices > closedTickets
+		? { real: null, status: 'waiting_data' } as const
+		: achievement(closedTickets - gaulServices, closedTickets, target);
+	return { pi, ...result, repeat: counts.repeat };
+}
+
 export function assessIofnWhf(target: IofnTarget, counts: WhfCounts): IofnMeasure {
 	const { pi } = target;
-	if (counts.limited || (pi === 1 && counts.repeatLimited)) return { pi, real: null, status: 'calculation_limited' };
-	if (pi === 1) {
-		if (counts.repeat.eligibleTickets === 0) return { pi, real: 100, status: 'achieved', repeat: counts.repeat };
-		const { closedTickets, gaulServices } = counts.repeat;
-		const result = closedTickets === 0 || gaulServices > closedTickets
-			? { real: null, status: 'waiting_data' } as const
-			: achievement(closedTickets - gaulServices, closedTickets, target);
-		return { pi, ...result, repeat: counts.repeat };
-	}
+	if (pi === 1) return assessIofnRepeat(target, counts);
+	if (counts.limited) return { pi, real: null, status: 'calculation_limited' };
 	const segments = counts.segments.filter(({ segment }) => whfSegments[segment].pi === pi).map((row): WhfSegmentMeasure => {
 		const assessed = row.comply + row.notComply;
 		return { ...row, ...(assessed === 0 ? {

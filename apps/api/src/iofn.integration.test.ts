@@ -126,11 +126,29 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 					('LAPUL-B',  2, NULL, 'REG', 'kpi_customer', NULL, 'J', false),
 					('LATE',    27, 30, 'REG', 'kpi_customer', 'REGULAR', 'K', false)
 				) v(label, day_offset, hours, kind, bucket, customer_type, service_no, child)
-				CROSS JOIN LATERAL (SELECT ${reported}::timestamptz + CASE WHEN label = 'LATE'
-					THEN interval '1 month' - interval '1 hour' ELSE day_offset * interval '24 hours' END AS reported) dates`;
+				CROSS JOIN LATERAL (SELECT CASE WHEN label = 'LATE'
+					THEN ${resolutionMonth + '-01T00:00:00+07:00'}::timestamptz - interval '1 hour'
+					ELSE ${reported}::timestamptz + day_offset * interval '24 hours' END AS reported) dates`;
 			await tx`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,reported_at,
 				operational_bucket,kpi_seg,rule_version,classification_flag)
 				VALUES (${prefix + '-OPENONLY'},${outside!.id},'OPEN','open','legacy',now(),${reported},'kpi_customer','b2c','fixture','TECHNICAL')`;
+			await tx`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,reported_at,resolved_at,
+				closed_at,operational_bucket,kpi_seg,rule_version,jenis_tiket_1,jenis_tiket_2,c_description_serviceid,service_no,gamas_incident)
+				SELECT ${prefix} || '-' || label,
+					CASE WHEN label = 'ENT-K2-ONLY' THEN ${outside!.id}::uuid ELSE ${visible!.id}::uuid END,
+					'CLOSED','closed','legacy',now(),opened,opened + minutes * interval '1 minute',
+					opened + minutes * interval '1 minute',bucket,'b2b','fixture',kind,subtype,description,${prefix} || '-' || service,
+					CASE WHEN label = 'ENT-K3-CHILD' THEN ${prefix + '-PARENT'} END
+				FROM (VALUES
+					('ENT-K1', 0, 35, 'DATIN','ASTINET','DATIN K1','kpi_customer','DATIN-A'),
+					('ENT-K2', 1, 216, 'DATIN','ASTINET K2','K1','kpi_customer','DATIN-A'),
+					('ENT-K3-CHILD', 2, 433, 'DATIN','ASTINET K3',null,'kpi_customer','DATIN-B'),
+					('ENT-K2-ONLY', 5, 217, 'DATIN','ASTINET K2',null,'kpi_customer','DATIN-C'),
+					('ENT-INDIBIZ', 3, 1440, 'NON DATIN','INDIBIZ',null,'kpi_customer','INDI'),
+					('ENT-WIFI', 4, 1441, 'NON DATIN','WIFI-ID',null,'kpi_customer','WIFI'),
+					('ENT-WIFI-EXCLUDED', 4, 60, 'NON DATIN','WIFI-ID',null,'kpi_proactive','EXCLUDED')
+				) v(label,day_offset,minutes,kind,subtype,description,bucket,service)
+				CROSS JOIN LATERAL (SELECT ${reported}::timestamptz + day_offset * interval '24 hours' AS opened) dates`;
 			return { area: area!.id, region: region!.id, branch: branch!.id, service: service!.id, visible: visible!.id,
 				hidden: hidden!.id, empty: empty!.id, outside: outside!.id, root: root!.id, operator: operator!.id, role: role!.id };
 		});
@@ -171,6 +189,27 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		] });
 		expect(scoped.indicators[4]).toMatchObject({ pi: 5, real: null, segments: [{ segment: 'platinum', invalidDates: 1 }] });
 		const whfTtr = await readSummary('&group=WHF&whfView=ttr');
+		const ent = await readSummary(`&group=ENT&level=workzone&unitId=${ids.visible}`);
+		expect(ent.indicators.slice(5, 11)).toMatchObject([
+			{ pi: 6, repeat: { eligibleTickets: 3, gaulServices: 1, closedTickets: 3 } },
+			{ pi: 7, real: 100, comply: 1, notComply: 0 },
+			{ pi: 8, real: null, status: 'waiting_data' },
+			{ pi: 9, real: 100, comply: 1, notComply: 0 },
+			{ pi: 10, real: 0, comply: 0, notComply: 1 },
+			{ pi: 11, real: 0, comply: 0, notComply: 1 }
+		]);
+		const entGroups = await fetchRoute(`${base}/groups/ENT?${rootFilter}&groupBy=workzone&pi=9`, operatorToken);
+		expect(entGroups.status).toBe(200);
+		const entUnits = (await entGroups.json() as { items: { id: string; indicators: IofnReport['indicators'] }[] }).items;
+		expect(entUnits.find(({ id }) => id === ids.visible)?.indicators).toEqual(ent.indicators.slice(8, 9));
+		const entWithoutK1 = await readSummary(`&group=ENT&level=workzone&unitId=${ids.outside}`);
+		expect(entWithoutK1.indicators.slice(7, 9)).toEqual([
+			{ pi: 8, real: 100, status: 'achieved' }, { pi: 9, real: 100, status: 'achieved' }
+		]);
+		const emptyEnt = await readSummary(`&group=ENT&level=workzone&unitId=${ids.empty}`);
+		expect(emptyEnt.indicators.slice(5, 11)).toMatchObject(
+			[6, 7, 8, 9, 10, 11].map((pi) => ({ pi, real: 100, status: 'achieved' }))
+		);
 		expect(whfTtr.indicators).toEqual(scoped.indicators.slice(2, 5));
 		expect((await readSummary('&group=WHF&whfView=assurance')).indicators).toEqual(scoped.indicators.slice(0, 1));
 		expect((await readSummary('&group=WHF&whfView=availability')).indicators).toEqual(scoped.indicators.slice(1, 2));
@@ -283,7 +322,7 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		}] });
 
 		const targets = defaultIofnTargets.map((target) => target.pi === 12 ? { ...target, lower: 10000 } :
-			target.pi === 3 ? { ...target, lower: 5000 } : target);
+			target.pi === 3 ? { ...target, lower: 5000 } : target.pi === 11 ? { ...target, lower: 0 } : target);
 		const payload = { currentPassword: password, effectiveMonth: scheduledMonth, expectedRevision: 1, targets };
 		expect((await fetchRoute(admin, operatorToken, payload)).status).toBe(403);
 		expect((await fetchRoute(admin, adminToken, payload, false)).status).toBe(403);
@@ -296,8 +335,10 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		const compared = await preview.json() as { before: IofnReport['indicators']; after: IofnReport['indicators'] };
 		expect(compared.after[11]).toMatchObject({ pi: 12, real: expect.any(Number),
 			status: 'below_target', comply: 52, notComply: 2, excluded: 1, unassessable: 1 });
-		expect(compared.before[2]?.segments?.[0]).toMatchObject({ segment: 'regular', real: 50, status: 'below_target' });
-		expect(compared.after[2]?.segments?.[0]).toMatchObject({ segment: 'regular', real: 50, status: 'achieved' });
+		expect(compared.before[2]?.segments?.[0]).toMatchObject({ segment: 'regular', real: 100, status: 'achieved' });
+		expect(compared.after[2]?.segments?.[0]).toMatchObject({ segment: 'regular', real: 100, status: 'achieved' });
+		expect(compared.before[10]).toMatchObject({ pi: 11, real: 0, status: 'below_target' });
+		expect(compared.after[10]).toMatchObject({ pi: 11, real: 0, status: 'achieved' });
 		const submissions = await Promise.all([fetchRoute(admin, adminToken, payload), fetchRoute(admin, adminToken, payload)]);
 		expect(submissions.map(({ status }) => status).sort()).toEqual([200, 409]);
 		expect(await (await fetchRoute(`${admin}?month=${scheduledMonth}`)).json()).toMatchObject({ config: { revision: 2, targets } });

@@ -4,12 +4,13 @@
 	import './kpi-table.css';
 
 	type Row = { id: string; name: string; indicators: readonly IofnMeasure[]; href?: string; scopeLabel?: string };
-	type Column = { id: string; pi: number; label: string; segment?: WhfSegment; hours?: number };
-	let { rows, summary, targets, view, table = $bindable(), mobileMetric = $bindable() }: {
+	type Column = { id: string; pi: number; label: string; repeat?: boolean; segment?: WhfSegment; hours?: number };
+	let { rows, summary, targets, view, pi, table = $bindable(), mobileMetric = $bindable() }: {
 		rows: readonly Row[];
 		summary: readonly IofnMeasure[];
 		targets: readonly IofnTarget[];
-		view: Exclude<IofnWhfView, 'availability'>;
+		view: Exclude<IofnWhfView, 'availability'> | 'ent';
+		pi?: number | undefined;
 		table?: HTMLTableElement;
 		mobileMetric?: string;
 	} = $props();
@@ -22,7 +23,10 @@
 	const ttrLimited = $derived(measures.some((entry) => ttrPis.includes(entry.pi) && entry.status === 'calculation_limited'));
 	const ttrEmpty = $derived(ttrPis.every((pi) => summary.find((entry) => entry.pi === pi)?.segments?.length === 0));
 	const columns = $derived.by<Column[]>(() => {
-		if (view === 'assurance') return [{ id: 'assurance', pi: 1, label: iofnWhfViews.assurance.label }];
+		if (view === 'ent') return iofnCatalog
+			.filter((indicator) => indicator.group === 'ENT' && (pi === undefined || indicator.pi === pi))
+			.map(({ pi, label }) => ({ id: `ent-${pi}`, pi, label, repeat: pi === 6 }));
+		if (view === 'assurance') return [{ id: 'assurance', pi: 1, label: iofnWhfViews.assurance.label, repeat: true }];
 		if (!activeSegments.size && ttrEmpty && !ttrLimited) return iofnCatalog
 			.filter(({ pi }) => ttrPis.includes(pi))
 			.map(({ pi, label }) => ({ id: `pi-${pi}`, pi, label }));
@@ -54,7 +58,7 @@
 		{/if}
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
 		<div class="summary" style:--metric-columns={columns.length * 4} style:--kpi-min-width={`${128 + columns.length * 218}px`}
-			role="region" aria-label={`Tabel ${iofnWhfViews[view].label} WHF`} tabindex="0">
+			role="region" aria-label={view === 'ent' ? 'Tabel KPI ENT' : `Tabel ${iofnWhfViews[view].label} WHF`} tabindex="0">
 			<table bind:this={table}>
 				<colgroup><col class="unit-column" /></colgroup>
 				{#each columns as column (column.id)}
@@ -71,7 +75,7 @@
 					</tr>
 					<tr>
 						{#each columns as column (column.id)}
-							{#each (column.id === 'assurance' ? ['GAUL', 'Closed', 'Real', 'Ach (%)'] : ['Comply', 'Not Comply', 'Real', 'Ach (%)']) as label, index (label)}
+							{#each (column.repeat ? ['GAUL', 'Closed', 'Real', 'Ach (%)'] : ['Comply', 'Not Comply', 'Real', 'Ach (%)']) as label, index (label)}
 								<th class="metric-label" data-metric={column.id} class:metric-start={index === 0} class:hidden-mobile={column.id !== visibleMetric} scope="col">{label}</th>
 							{/each}
 						{/each}
@@ -82,19 +86,19 @@
 						<tr><th class="unit" scope="row">{#if row.href}<a class="unit-link" href={row.href} title={row.scopeLabel} data-sveltekit-noscroll>{row.name}</a>{:else}{row.name}{/if}</th>
 							{#each columns as column (column.id)}
 								{@const measure = row.indicators.find((entry) => entry.pi === column.pi)}
-								{@const repeat = column.id === 'assurance' ? measure?.repeat : undefined}
+								{@const repeat = column.repeat ? measure?.repeat : undefined}
 								{@const segment = column.segment ? measure?.segments?.find((entry) => entry.segment === column.segment) : undefined}
-								{@const result = column.id === 'assurance' ? measure : segment}
+								{@const result = view === 'ent' || column.repeat ? measure : segment}
 								{@const empty = column.segment ? emptyWhfSegment(measure, column.segment) : measure?.segments?.length === 0}
 								{@const real = empty ? 100 : result?.real ?? null}
 								{@const resultStatus = empty ? 'achieved' : result?.status ??
 									(measure?.status === 'calculation_limited' ? measure.status : undefined)}
 								<td data-metric={column.id} class="metric-start" class:hidden-mobile={column.id !== visibleMetric}>
-									{counts(empty ? 0 : repeat?.gaulServices ?? segment?.comply)}
+									{counts(empty ? 0 : repeat?.gaulServices ?? segment?.comply ?? (view === 'ent' ? measure?.comply : undefined))}
 									{#if repeat?.lapulServices}<small>{number.format(repeat.lapulServices)} LAPUL</small>{/if}
 								</td>
 								<td data-metric={column.id} class:hidden-mobile={column.id !== visibleMetric}>
-									{counts(empty ? 0 : repeat?.closedTickets ?? segment?.notComply)}
+									{counts(empty ? 0 : repeat?.closedTickets ?? segment?.notComply ?? (view === 'ent' ? measure?.notComply : undefined))}
 									{#if repeat?.missingServiceNo}<small>{number.format(repeat.missingServiceNo)} tanpa Service No</small>{/if}
 									{#if repeat?.missingClosure}<small>{number.format(repeat.missingClosure)} tanpa bukti tutup</small>{/if}
 								</td>
@@ -122,6 +126,12 @@
 	[data-metric="diamond"], [data-metric="pi-4"] { --metric-color: #5a6aba; }
 	[data-metric="vvip"] { --metric-color: #b54862; }
 	[data-metric="platinum"], [data-metric="pi-5"] { --metric-color: #bb6537; }
+	[data-metric="ent-6"] { --metric-color: #367ea5; }
+	[data-metric="ent-7"] { --metric-color: #23836b; }
+	[data-metric="ent-8"] { --metric-color: #5a6aba; }
+	[data-metric="ent-9"] { --metric-color: #b28128; }
+	[data-metric="ent-10"] { --metric-color: #b54862; }
+	[data-metric="ent-11"] { --metric-color: #bb6537; }
 	.target { display: block; font-weight: 500; margin-top: 2px; }
 	td small { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
 	.status-cell .iofn-status { white-space: normal; font-size: 10px; }
