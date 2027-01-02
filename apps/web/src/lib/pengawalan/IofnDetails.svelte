@@ -2,17 +2,24 @@
 	import { onMount } from 'svelte';
 	import { iofnCatalog, mttrCnopMetrics, whfSegments, type IofnReport, type MttrCnopDetailResult, type WhfSegment } from '@dompis/contracts';
 	import { pengawalanRequest } from './client.js';
-	import { iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp } from './iofn-client';
+	import { iofnAchPercent, iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp } from './iofn-client';
+	import IofnWhfDetail from './IofnWhfDetail.svelte';
 
 	type Ticket = { id: string; incident: string; branch: string; ticketType: string; reportedAt: string; resolvedAt: string | null;
 		duration: number | null; exclusionReasons: string[] | null };
-	let { report, pi, initialResult, segment, close, reload }: {
+	let { report, pi, initialResult, segment, overview = false, close, reload }: {
 		report: IofnReport; pi: number; initialResult?: MttrCnopDetailResult | undefined; segment?: WhfSegment | undefined;
-		close: () => void; reload: () => void;
+		overview?: boolean; close: () => void; reload: () => void;
 	} = $props();
 	const indicator = $derived(iofnCatalog.find((item) => item.pi === pi));
 	const measure = $derived(report.indicators.find((item) => item.pi === pi));
-	const scores = $derived(segment ? measure?.segments?.find((entry) => entry.segment === segment) : measure);
+	let selectedSegment = $state<WhfSegment>();
+	const scores = $derived(selectedSegment ? measure?.segments?.find((entry) => entry.segment === selectedSegment) : measure);
+	const target = $derived(report.targets[pi - 1]);
+	const supportsTickets = $derived(Boolean(indicator?.metric) || scores?.comply !== undefined);
+	const hasNoK1 = $derived((pi === 8 || pi === 9) && measure?.status === 'achieved' && measure.comply === undefined);
+	const emptyScope = $derived(measure?.repeat?.eligibleTickets === 0 || measure?.segments?.length === 0 ||
+		(indicator?.group === 'ENT' && (scores?.comply ?? -1) === 0 && scores?.notComply === 0));
 	const tabs = $derived([
 		{ id: 'comply' as const, label: 'Comply', count: scores?.comply ?? 0 },
 		{ id: 'not_comply' as const, label: 'Not Comply', count: scores?.notComply ?? 0 },
@@ -20,13 +27,25 @@
 		...(measure?.excluded === undefined ? [] : [{ id: 'excluded' as const, label: 'Dikecualikan', count: measure.excluded }])
 	]);
 	let dialog: HTMLDialogElement;
-	let result = $state<MttrCnopDetailResult>('comply');
+	let result = $state<MttrCnopDetailResult>();
 	let items = $state<Ticket[]>([]);
 	let next = $state<string | null>(null);
 	let error = $state('');
 	let loading = $state(false);
 	let request: AbortController | undefined;
 	const number = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
+
+	function selectSegment(value: string) {
+		const nextSegment = measure?.segments?.find((item) => item.segment === value)?.segment;
+		if (!nextSegment || nextSegment === selectedSegment) return;
+		request?.abort();
+		selectedSegment = nextSegment;
+		result = undefined;
+		items = [];
+		next = null;
+		error = '';
+		loading = false;
+	}
 
 	async function load(key: MttrCnopDetailResult, after?: string) {
 		request?.abort();
@@ -42,7 +61,7 @@
 			ticketRevision: String(report.ticketRevision), result: key
 		});
 		if (after) params.set('after', after);
-		if (segment) params.set('segment', segment);
+		if (selectedSegment) params.set('segment', selectedSegment);
 		if (report.location) { params.set('level', report.location.level); params.set('unitId', report.location.id); }
 		try {
 			const data = await pengawalanRequest<{ items: Ticket[]; nextCursor: string | null }>(
@@ -59,8 +78,11 @@
 	}
 
 	onMount(() => {
+		selectedSegment = segment ?? measure?.segments?.[0]?.segment;
 		dialog.showModal();
-		void load(initialResult ?? tabs.find(({ count }) => count > 0)?.id ?? 'comply');
+		if (supportsTickets && (!overview || initialResult)) {
+			void load(initialResult ?? tabs.find(({ count }) => count > 0)?.id ?? 'comply');
+		}
 		return () => { request?.abort(); };
 	});
 </script>
@@ -69,32 +91,58 @@
 	<div class="pg-stack">
 		<header class="pg-head">
 			<div>
-				<h2 id="iofn-detail-title">{indicator?.label ?? 'Rincian IOFN'}{#if segment} · {whfSegments[segment].label}{/if}</h2>
+				<h2 id="iofn-detail-title">{indicator?.label ?? 'Rincian IOFN'}{#if selectedSegment && !overview} · {whfSegments[selectedSegment].label}{/if}</h2>
 				<p class="pg-muted">{#if report.location}{report.location.name} · {/if}{report.month}</p>
 			</div>
 			<button class="pg-button" onclick={() => dialog.close()}>Tutup</button>
 		</header>
-		{#if indicator?.metric && measure}
-			<dl class="detail-stats">
-				<div><dt>Real</dt><dd>{iofnPercent(measure.real)}</dd></div>
-				<div><dt>Target</dt><dd>{iofnTargetLabel(report.targets[pi - 1])}</dd></div>
-				<div><dt>Status</dt><dd class="iofn-status" data-state={measure.status}>{iofnStatusLabels[measure.status]}</dd></div>
-				<div><dt>Tiket dinilai</dt><dd>{number.format((measure.comply ?? 0) + (measure.notComply ?? 0))}</dd></div>
-			</dl>
-			<p class="pg-muted">Sumber tiket NOSSA. Batas {mttrCnopMetrics[indicator.metric].hours} jam dihitung dari Reported Date hingga Resolved Date. Jika jumlah tiket yang dapat dinilai nol, Real tampil 100%.</p>
+		{#if overview && measure?.segments?.length}
+			<label class="segment-picker">Tipe pelanggan
+				<select value={selectedSegment} onchange={(event) => selectSegment(event.currentTarget.value)}>
+					{#each measure.segments as item (item.segment)}
+						<option value={item.segment}>{whfSegments[item.segment].label}</option>
+					{/each}
+				</select>
+			</label>
 		{/if}
-		<div class="detail-options" role="group" aria-label="Hasil penilaian">
-			{#each tabs as option (option.id)}
-				<button class="pg-button" aria-pressed={result === option.id} onclick={() => void load(option.id)}>{option.label} ({number.format(option.count)})</button>
-			{/each}
-		</div>
+		{#if scores}
+			<dl class="detail-stats">
+				<div><dt>Real</dt><dd>{iofnPercent(scores.real)}</dd></div>
+				<div><dt>Ach</dt><dd>{iofnAchPercent(scores.real, target)}</dd></div>
+				<div><dt>Target</dt><dd>{iofnTargetLabel(target)}</dd></div>
+				<div><dt>Status</dt><dd class="iofn-status" data-state={scores.status}>{iofnStatusLabels[scores.status]}</dd></div>
+				{#if scores.comply !== undefined}
+					<div><dt>Tiket dinilai</dt><dd>{number.format(scores.comply + (scores.notComply ?? 0))}</dd></div>
+				{/if}
+			</dl>
+		{/if}
+		{#if hasNoK1}
+			<p class="pg-muted">Tanpa tiket DATIN K1 dalam cakupan.</p>
+		{:else if emptyScope}
+			<p class="pg-muted">Tanpa tiket dalam cakupan indikator.</p>
+		{:else if indicator?.metric && scores?.comply === 0 && scores.notComply === 0}
+			<p class="pg-muted">Belum ada tiket yang dinilai untuk indikator ini.</p>
+		{/if}
+		{#if measure?.repeat}
+			<IofnWhfDetail {measure} />
+		{:else if indicator?.metric}
+			<p class="pg-muted">Ambang {mttrCnopMetrics[indicator.metric].hours} jam dihitung dari Reported Date hingga Resolved Date.</p>
+		{/if}
+		{#if supportsTickets}
+			<div class="detail-options" role="group" aria-label="Hasil penilaian">
+				{#each tabs as option (option.id)}
+					<button class="pg-button" aria-pressed={result === option.id} disabled={option.count === 0}
+						onclick={() => void load(option.id)}>{option.label} ({number.format(option.count)})</button>
+				{/each}
+			</div>
+		{/if}
 		{#if error}
 			<div class="pg-head"><p role="alert" class="pg-error">{error}</p><button class="pg-button" onclick={reload}>Muat ulang laporan</button></div>
 		{:else if loading && !items.length}
 			<p role="status">Memuat tiket…</p>
-		{:else if !items.length}
+		{:else if result && !items.length}
 			<p class="pg-muted">Tidak ada tiket pada hasil penilaian ini.</p>
-		{:else}
+		{:else if result}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
 			<div class="pg-scroll" role="region" aria-label="Daftar tiket IOFN" tabindex="0">
 				<table class="iofn-table detail-table">
@@ -111,7 +159,7 @@
 					</tbody>
 				</table>
 			</div>
-			{#if next}<div><button class="pg-button" disabled={loading} onclick={() => { if (next) void load(result, next); }}>Muat tiket lainnya</button></div>{/if}
+			{#if next}<div><button class="pg-button" disabled={loading} onclick={() => { if (next && result) void load(result, next); }}>Muat tiket lainnya</button></div>{/if}
 		{/if}
 	</div>
 </dialog>
@@ -125,6 +173,7 @@
 	.detail-stats dt { font-size: .8rem; color: var(--muted); }
 	.detail-stats dd { margin: 3px 0 0; font-weight: 650; }
 	.detail-options { display: flex; gap: 6px; flex-wrap: wrap; }
+	.segment-picker { justify-self: start; }
 	.detail-options [aria-pressed="true"] { border-color: var(--primary); }
 	.detail-table :is(td, th) { white-space: nowrap; }
 </style>

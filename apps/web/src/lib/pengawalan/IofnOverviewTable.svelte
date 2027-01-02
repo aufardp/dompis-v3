@@ -1,14 +1,13 @@
 <script lang="ts">
-	import { iofnCatalog, iofnGroups, whfSegments, type IofnGroup, type IofnTarget, type WhfSegment } from '@dompis/contracts';
+	import { iofnCatalog, iofnGroups, whfSegments, type IofnGroup, type IofnTarget } from '@dompis/contracts';
 	import { iofnAchPercent, iofnPercent, iofnStatusLabels, iofnTargetLabel, type IofnGroupUnit } from './iofn-client';
-	import IofnCount from './IofnCount.svelte';
 
 	type Row = IofnGroupUnit & { href?: string };
 	let { rows, targets, regionLabel, onDetail, table = $bindable() }: {
 		rows: readonly Row[];
 		targets: readonly IofnTarget[];
 		regionLabel: string;
-		onDetail: (id: string, pi: number, result?: 'comply' | 'not_comply', segment?: WhfSegment) => void;
+		onDetail: (id: string, pi: number) => void;
 		table?: HTMLTableElement;
 	} = $props();
 
@@ -17,15 +16,6 @@
 		indicators: iofnCatalog.filter(({ group }) => group === id)
 	}));
 </script>
-
-{#snippet counts(row: Row, pi: number, label: string, values: { comply?: number; notComply?: number }, segment?: WhfSegment)}
-	<small>
-		<IofnCount count={values.comply} result="comply" context={`${row.name}, ${label}`}
-			open={() => onDetail(row.id, pi, 'comply', segment)} /> Comply ·
-		<IofnCount count={values.notComply} result="not_comply" context={`${row.name}, ${label}`}
-			open={() => onDetail(row.id, pi, 'not_comply', segment)} /> Not Comply
-	</small>
-{/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
 <div class="overview-scroll" role="region" aria-label="Ringkasan 24 indikator IOFN" tabindex="0">
@@ -68,27 +58,27 @@
 							{@const status = measure?.status ?? 'unavailable'}
 							{@const real = measure?.real ?? null}
 							{@const target = targets[indicator.pi - 1]}
-							<td data-group={group.id} class:group-start={index === 0} class:below-target={status === 'below_target'}>
-								{#if measure?.segments?.length}
-									{#each measure.segments as segment (segment.segment)}
-										<div class="segment">
-											<strong>{whfSegments[segment.segment].label} · {iofnPercent(segment.real)}</strong>
-											<small class="iofn-status" data-state={segment.status}>
-												{segment.real === null ? iofnStatusLabels[segment.status] : `Ach ${iofnAchPercent(segment.real, target)}`}
-											</small>
-											{@render counts(row, indicator.pi, whfSegments[segment.segment].label, segment, segment.segment)}
-										</div>
-									{/each}
-								{:else}
-									<strong>{iofnPercent(real)}</strong>
-									{#if real !== null}<small>Ach {iofnAchPercent(real, target)}</small>{/if}
-									<small class="iofn-status" data-state={status}>{iofnStatusLabels[status]}</small>
-									{#if measure?.comply !== undefined}{@render counts(row, indicator.pi, indicator.label, measure)}{/if}
-								{/if}
-								{#if indicator.metric && measure?.comply !== undefined}
-									<button class="detail-link" type="button" aria-label={`Rincian ${indicator.label}, ${row.name}`}
-										onclick={() => onDetail(row.id, indicator.pi)}>Rincian</button>
-								{/if}
+							{@const segments = status === 'by_segment' ? measure?.segments : undefined}
+							{@const below = status === 'below_target' || measure?.segments?.some((segment) => segment.status === 'below_target')}
+							<td data-group={group.id} class:group-start={index === 0} class:below-target={below}>
+								<button class="metric-cell" type="button" aria-haspopup="dialog"
+									aria-label={`PI ${indicator.pi}, ${row.name}, ${segments?.length
+										? segments.map((item) => `${whfSegments[item.segment].label}, Real ${iofnPercent(item.real)}, Ach ${iofnAchPercent(item.real, target)}`).join('. ')
+										: `Real ${iofnPercent(real)}, Ach ${iofnAchPercent(real, target)}, ${iofnStatusLabels[status]}`}. Buka rincian`}
+									onclick={() => onDetail(row.id, indicator.pi)}>
+									{#if segments?.length}
+										{#each segments as item (item.segment)}
+											<span class="segment-result">
+												<span class="segment-label">{whfSegments[item.segment].label}</span>
+												<strong>{iofnPercent(item.real)}</strong>
+												<small>Ach {iofnAchPercent(item.real, target)}</small>
+											</span>
+										{/each}
+									{:else}
+										<strong>{iofnPercent(real)}</strong>
+										<small>Ach {iofnAchPercent(real, target)}</small>
+									{/if}
+								</button>
 							</td>
 						{/each}
 					{/each}
@@ -102,9 +92,9 @@
 
 <style>
 	.overview-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-surface); }
-	.overview-table { min-width: 3280px; width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+	.overview-table { min-width: 3040px; width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
 	.region-width { width: 160px; }
-	.pi-width { width: 130px; }
+	.pi-width { width: 120px; }
 	th, td { padding: 7px 8px; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 	thead th { text-align: center; background: color-mix(in srgb, var(--group-color, var(--primary)) 10%, var(--raised)); }
 	thead th span, small { display: block; }
@@ -114,11 +104,14 @@
 	.group-start { border-inline-start: 2px solid color-mix(in srgb, var(--group-color) 55%, var(--line)); }
 	.pi { font-size: .72rem; margin-bottom: 3px; }
 	.region { position: sticky; left: 0; z-index: 1; background: var(--raised); text-align: left; border-inline-end: 1px solid var(--line); }
-	td { text-align: center; font-variant-numeric: tabular-nums; }
+	td { padding: 0; text-align: center; font-variant-numeric: tabular-nums; }
 	td.below-target { background: color-mix(in srgb, var(--danger-text) 9%, var(--raised)); }
-	.iofn-status { white-space: normal; }
-	.segment + .segment { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
-	.detail-link { border: 0; background: none; color: var(--text); padding: 3px 0 0; font: inherit; font-size: .72rem; text-decoration: underline; cursor: pointer; }
+	.metric-cell { width: 100%; min-height: 48px; padding: 5px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+	.metric-cell:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 1px var(--primary); }
+	.metric-cell small { line-height: 1.3; }
+	.segment-result { display: block; padding: 2px 0; }
+	.segment-result + .segment-result { border-top: 1px solid var(--line); }
+	.segment-label { font-size: .7rem; color: var(--muted); margin-inline-end: 2px; }
 	[data-group="WHF"] { --group-color: #367ea5; }
 	[data-group="ENT"] { --group-color: #23836b; }
 	[data-group="WHM"] { --group-color: #7261b4; }

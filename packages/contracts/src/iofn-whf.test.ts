@@ -27,6 +27,19 @@ test('Assurance Guarantee mencapai 100% hanya ketika populasi kosong', () => {
 		.toMatchObject({ real: null, status: 'waiting_data' });
 });
 
+test('Batas Repeat Faults dan TTR hanya memengaruhi indikator masing-masing', () => {
+	const repeatTarget = defaultIofnTargets[0]!;
+	const ttrTarget = defaultIofnTargets[2]!;
+	const sample: WhfCounts = {
+		...counts, repeat: { ...counts.repeat, closedTickets: 4 },
+		segments: [{ segment: 'regular', comply: 3, notComply: 1, waiting: 0, invalidDates: 0 }]
+	};
+	expect(assessIofnWhf(repeatTarget, { ...sample, repeatLimited: true }).status).toBe('calculation_limited');
+	expect(assessIofnWhf(ttrTarget, { ...sample, repeatLimited: true }).real).toBe(75);
+	expect(assessIofnWhf(repeatTarget, { ...sample, ttrLimited: true }).real).toBe(50);
+	expect(assessIofnWhf(ttrTarget, { ...sample, ttrLimited: true }).status).toBe('calculation_limited');
+});
+
 test('TTR WHF menghitung per tipe, menunda tiket Open, dan memakai batas bawah target', () => {
 	const target = defaultIofnTargets[2]!;
 	const regular = { segment: 'regular', comply: 197, notComply: 3, waiting: 50, invalidDates: 2 } as const;

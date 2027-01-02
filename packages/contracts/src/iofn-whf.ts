@@ -30,6 +30,7 @@ export type WhfCounts = {
 	segments: WhfSegmentCounts[];
 	repeatLimited: boolean;
 	limited: boolean;
+	ttrLimited?: boolean;
 };
 
 export function emptyWhfSegment(measure: IofnMeasure | undefined, segment: WhfSegment) {
@@ -57,7 +58,7 @@ export function assessIofnRepeat(target: IofnTarget, counts: Omit<WhfCounts, 'se
 export function assessIofnWhf(target: IofnTarget, counts: WhfCounts): IofnMeasure {
 	const { pi } = target;
 	if (pi === 1) return assessIofnRepeat(target, counts);
-	if (counts.limited) return { pi, real: null, status: 'calculation_limited' };
+	if (counts.limited || counts.ttrLimited) return { pi, real: null, status: 'calculation_limited' };
 	const segments = counts.segments.filter(({ segment }) => whfSegments[segment].pi === pi).map((row): WhfSegmentMeasure => {
 		const assessed = row.comply + row.notComply;
 		return { ...row, ...(assessed === 0 ? {

@@ -8382,3 +8382,21 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Reproduksi HTTP native Bun menunjukkan Elysia gagal sebelum handler dijalankan ketika skema `t.Numeric` mencoba mendefinisikan ulang parameter rute `:pi` yang tidak dapat dikonfigurasi. Jalur tes `app.handle()` tidak mereproduksi masalah tersebut.
 - Validasi `:pi` sekarang memakai string dengan pola PI 1–24 dan konversi eksplisit setelah validasi. Kedua URL yang dilaporkan mencapai pemeriksaan sesi di server lokal dan merespons 401 saat dipanggil tanpa sesi. Perubahan hanya membutuhkan versi API terbaru dan tidak mengubah skema database.
 - Integrasi native HTTP dengan sesi sintetis dan role `dompis_api` memverifikasi respons 200 serta tiket yang tepat untuk Comply dan Not Comply (137 asersi total). Typecheck dan build API lulus.
+
+## Ringkasan IOFN dengan Real dan Ach
+
+- Tabel ringkasan per Branch memuat PI 1–24 dengan dua angka per sel, Real dan Ach. Target tetap tampil di header, aksen merah menandai capaian di bawah target, dan tombol kelompok menggeser tabel ke WHF, ENT, WHM, atau ONM.
+- Klik sel membuka dialog status, penjelasan cakupan kosong jika tersedia, serta tipe pelanggan dan jumlah tiket. Daftar tiket dimuat saat hasil Comply atau Not Comply dipilih dari dialog. Memakai API dan snapshot laporan yang sudah tersedia.
+- Typecheck, build web, dan pemeriksaan Chrome dengan fixture sintetis lulus. Pemeriksaan mencakup 24 sel per Branch, pindah ke ONM, lebar layar ponsel, rincian daftar Not Comply per segmen pada PI 3, dan status PI yang belum tersedia.
+
+## Real dan Ach per tipe pelanggan di ringkasan WHF
+
+- Saat API mengirim status `by_segment`, sel Ringkasan menampilkan Real dan Ach per tipe pelanggan. Tipe yang menunggu penilaian tetap menampilkan tanda —. Tautan dialog dan perhitungan indikator memakai data laporan yang sama.
+- Typecheck, build web, dan pemeriksaan Chrome dengan data sintetis lulus. Fixture memverifikasi PI 3 menampilkan Reguler 85% dengan Ach 94,44% dan Gold dengan tanda —, serta daftar tiket Reguler yang dapat dibuka.
+
+## Ringkasan WHF saat kueri Repeat Faults dibatasi
+
+- Mereproduksi payload Desember 2026 dengan role API di database lokal. Kueri WHF gabungan dan PI 1 mencapai timeout 4 detik, sehingga kueri gabungan mengembalikan `calculation_limited` untuk PI 1 dan PI 3–5. TTR mandiri sudah mengembalikan 23.018 tiket yang dapat dinilai.
+- Memisahkan TTR dan Repeat Faults dalam snapshot Ringkasan, laporan WHF gabungan, dan pratinjau target. Hasil masing-masing indikator mengikuti batas kuerinya sendiri. Pencarian riwayat per Service No memakai indeks yang tersedia dan berhenti saat melampaui batas per layanan. Tanggal diperiksa sebelum klasifikasi. Pengukuran ulang pada 16 Branch lokal menghasilkan TTR sekitar 252 ms dan Repeat Faults sekitar 1,18 detik, keduanya tanpa status terbatas. Pengukuran ini bukan benchmark production.
+- Menghapus tombol lompat WHF, ENT, WHM, dan ONM yang menduplikasi header tabel serta navigasi tab. Perbaikan membutuhkan versi API dan web baru, tanpa migrasi.
+- Typecheck, build, uji integrasi PostgreSQL disposable, dan tes kontrak lulus (154 asersi). Tes kontrak memastikan batas Repeat Faults tidak mengosongkan TTR dan sebaliknya.

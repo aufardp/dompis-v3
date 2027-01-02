@@ -73,6 +73,19 @@ async function readFixedWithinBudget<T>(tx: Tx, auth: AuthorizationContext, filt
 	}
 }
 
+async function readWhfWithinBudget(tx: Tx, auth: AuthorizationContext, filters: Parameters<typeof readIofnWhfCounts>[2]) {
+	if (filters.pis) return readFixedWithinBudget(tx, auth, filters, readIofnWhfCounts);
+	const ttr = await readFixedWithinBudget(tx, auth, { ...filters, pis: iofnWhfViews.ttr.pis }, readIofnWhfCounts);
+	const assurance = await readFixedWithinBudget(tx, auth, { ...filters, pis: iofnWhfViews.assurance.pis }, readIofnWhfCounts);
+	return (id: string | null) => {
+		const ttrCounts = ttr(id);
+		const repeatCounts = assurance(id);
+		return { limited: false, ttrLimited: ttrCounts.limited,
+			repeatLimited: repeatCounts.limited || repeatCounts.repeatLimited,
+			repeat: repeatCounts.repeat, segments: ttrCounts.segments };
+	};
+}
+
 async function readInputs(db: Pick<Db, 'select'>, month: string) {
 	const rules = await readCnopExclusionRules(db);
 	const stats = await readCnopReportRevisions(db);
@@ -104,7 +117,7 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 			const pis: readonly number[] | undefined = selectedWhfView ? iofnWhfViews[selectedWhfView].pis : undefined;
 			const rows = selectedWhfView || selectedGroup === 'ENT' ? [] : await readIofnCnopCounts(tx, auth, filters, input.rules.rules);
 			const whf = (!selectedGroup || selectedGroup === 'WHF') && selectedWhfView !== 'availability'
-				? (await readFixedWithinBudget(tx, auth, { ...filters, pis }, readIofnWhfCounts))(null) : undefined;
+				? (await readWhfWithinBudget(tx, auth, { ...filters, pis }))(null) : undefined;
 			const ent = !selectedGroup || selectedGroup === 'ENT'
 				? (await readFixedWithinBudget(tx, auth, filters, readIofnEntCounts))(null) : undefined;
 			return {
@@ -172,8 +185,8 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 					...filters, level: unitLevel, unitIds: units.items.map(({ id }) => id), reportMetric: metric?.metric
 				}, rules.rules) : [];
 				const whf = needsWhf
-					? await readFixedWithinBudget(tx, authorization, { ...filters, level: unitLevel,
-						unitIds: units.items.map(({ id }) => id), pis }, readIofnWhfCounts) : undefined;
+					? await readWhfWithinBudget(tx, authorization, { ...filters, level: unitLevel,
+						unitIds: units.items.map(({ id }) => id), pis }) : undefined;
 				const ent = needsEnt
 					? await readFixedWithinBudget(tx, authorization, { ...filters, level: unitLevel,
 						unitIds: units.items.map(({ id }) => id), pis }, readIofnEntCounts) : undefined;
@@ -290,7 +303,7 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 					if (latest.revision !== body.expectedRevision) return conflict();
 					if (filters.location && !await readIofnLocation(tx, authorization, filters.location)) return missing();
 					const counts = await readIofnCnopCounts(tx, authorization, filters, rules.rules);
-					const whf = (await readFixedWithinBudget(tx, authorization, filters, readIofnWhfCounts))(null);
+					const whf = (await readWhfWithinBudget(tx, authorization, filters))(null);
 					const ent = (await readFixedWithinBudget(tx, authorization, filters, readIofnEntCounts))(null);
 					return { previous: previous.targets, before: iofnMeasures(previous.targets, counts, true, undefined, whf, ent),
 						after: iofnMeasures(draft, counts, true, undefined, whf, ent), month: body.month };

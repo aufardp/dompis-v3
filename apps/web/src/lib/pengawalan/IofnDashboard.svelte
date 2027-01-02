@@ -343,7 +343,7 @@
 
 		{#if detail}
 			{#key detail}
-				<IofnDetails report={detail.report} pi={detail.pi} initialResult={detail.result} segment={detail.segment} close={() => { detail = null; }}
+				<IofnDetails report={detail.report} pi={detail.pi} initialResult={detail.result} segment={detail.segment} overview={!tab} close={() => { detail = null; }}
 					reload={() => { detail = null; refreshed++; }} />
 			{/key}
 		{/if}
@@ -364,7 +364,7 @@
 		{#if !tab && report}
 			<IofnOverviewTable rows={units.map((unit) => ({ ...unit, ...(grouped ? { href: locationHref(unit, true) } : {}) }))}
 				targets={report.targets} regionLabel={grouped && breakdownLevel ? iofnLevelLabels[breakdownLevel] : 'Wilayah'}
-				bind:table={overviewTable} onDetail={(id, pi, result, segment) => openCount(units, grouped, id, pi, result, segment)} />
+				bind:table={overviewTable} onDetail={(id, pi) => openCount(units, grouped, id, pi)} />
 		{:else if fixedView && fixedView !== 'availability' && report}
 			<WhfKpiTable rows={units.map((unit) => ({ ...unit, ...(grouped ? { href: locationHref(unit, true) } : {}) }))}
 				summary={report.indicators} targets={report.targets} view={fixedView} pi={filterPi}

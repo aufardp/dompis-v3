@@ -99,12 +99,10 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters,
 	// Assessed TTR follows Resolved Date. Open and invalid-resolution rows stay visible in their Reported Date month.
 	const ttrInMonth = sql`((${resolvedInMonth}) OR ((${reportedInMonth}) AND (${validResolution}) IS NOT TRUE))`;
 	const includedInReport = sql`((${repeatEligible} AND ${reportedInMonth}) OR ((${segment}) IS NOT NULL AND ${ttrInMonth}))`;
-	// Apply the date window before text classification. A Repeat Faults-only read uses Reported Date.
-	const monthlyEligible = cases.length
-		? sql`${group === 'ENT' || !includesRepeat ? sql`${customer} AND` : sql.empty()}
-			CASE WHEN (${reportedInMonth}) OR (${resolvedInMonth})
-			THEN (${eligible}) AND ${includedInReport} ELSE FALSE END`
-		: sql`(${reportedInMonth}) AND (${eligible}) AND ${repeatEligible}`;
+	// Evaluate dates before the text predicates, including in a Repeat Faults-only read.
+	const dateWindow = cases.length ? sql`(${reportedInMonth}) OR (${resolvedInMonth})` : reportedInMonth;
+	const monthlyEligible = sql`${group === 'ENT' || !includesRepeat ? sql`${customer} AND` : sql.empty()}
+		CASE WHEN ${dateWindow} THEN (${eligible}) AND ${includedInReport} ELSE FALSE END`;
 	// The live writer leaves closed_at unset. An explicit CLOSED observation carries its own effective status time.
 	const closed = includesRepeat ? sql`CASE WHEN ${tickets.lifecycle} = 'closed' THEN CASE
 		WHEN ${tickets.dataOrigin} = 'legacy' AND ${tickets.closedAt} BETWEEN ${tickets.reportedAt} AND ${asOf}::timestamptz
@@ -167,14 +165,19 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters,
 			SELECT DISTINCT service_no FROM monthly
 			WHERE repeat_eligible AND service_no IS NOT NULL AND NOT (SELECT limited FROM month_budget)
 		), history AS MATERIALIZED (
-			SELECT ${tickets.id} AS id, ${tickets.serviceNo} AS service_no, ${tickets.reportedAt} AS reported_at,
-				${closed} AS closed_at, ${tickets.lifecycle} = 'open' AS is_open
-			FROM keys JOIN ${tickets} ON ${tickets.serviceNo} = keys.service_no
-			JOIN scoped_zones z ON z.id = ${tickets.workzoneId}
+			SELECT h.*
+			FROM keys CROSS JOIN LATERAL (
+				SELECT ${tickets.id} AS id, ${tickets.serviceNo} AS service_no, ${tickets.reportedAt} AS reported_at,
+					${closed} AS closed_at, ${tickets.lifecycle} = 'open' AS is_open
+				FROM ${tickets}
+				WHERE ${tickets.serviceNo} = keys.service_no
+					AND ${tickets.workzoneId} = ANY (ARRAY(SELECT id FROM scoped_zones))
+					AND ${tickets.reportedAt} > '-infinity'::timestamptz AND ${tickets.reportedAt} < ${before}::timestamptz
+					AND ${tickets.reportedAt} <= ${asOf}::timestamptz AND ${eligible} AND ${customerFault}
+					AND ${tickets.lifecycle} IN ('open', 'closed')
+				LIMIT ${perServiceLimit + 1}
+			) h
 			WHERE ${includesRepeat ? sql`TRUE` : sql`FALSE`}
-				AND ${tickets.reportedAt} > '-infinity'::timestamptz AND ${tickets.reportedAt} < ${before}::timestamptz
-				AND ${tickets.reportedAt} <= ${asOf}::timestamptz AND ${eligible} AND ${customerFault}
-				AND ${tickets.lifecycle} IN ('open', 'closed')
 			LIMIT ${historyLimit + 1}
 		), history_sizes AS MATERIALIZED (
 			SELECT service_no, count(*) AS size FROM history GROUP BY service_no
