@@ -135,7 +135,7 @@ Nilai berikut disampaikan oleh pemilik aplikasi setelah membaca metodologi sumbe
 | 4 | VVIP | `HVC`, sesuai pembacaan kelompok PI 4 | ≤ 3 jam | ≤ 48 jam |
 | 5 | Platinum | `HVC` | ≤ 6 jam | ≤ 48 jam |
 
-Durasi dihitung dari **Reported Date** sampai **Resolved Date**. Tentukan bulan laporan dari Reported Date dalam WIB. Tiket yang dilaporkan 31 Januari dan selesai 1 Februari masuk laporan Januari. Penyelesaian lintas bulan memakai ambang jam yang sama. Untuk tiket yang selesai, tepat pada ambang Stage 1 dianggap **Comply**. Lewat ambang Stage 1 dianggap **Not Comply**, termasuk ketika akhirnya selesai dalam 48 jam. Selama tiket masih Open, tampilkan **Menunggu Dinilai**, termasuk jika batas Stage 1 sudah lewat. Setelah tiket selesai dan memiliki Resolved Date yang sah, tentukan hasil untuk bulan Reported Date-nya.
+Durasi dihitung dari **Reported Date** sampai **Resolved Date**. Untuk tiket yang selesai dengan Resolved Date sah, bulan laporan ditentukan oleh **Resolved Date dalam WIB**. Tiket yang dilaporkan 31 Januari dan selesai 1 Februari masuk laporan Februari. Untuk tiket yang masih Open atau memiliki Resolved Date tidak valid, gunakan bulan Reported Date agar status **Menunggu Dinilai** atau masalah tanggal tetap dapat ditelusuri. Penyelesaian lintas bulan memakai ambang jam yang sama. Untuk tiket yang selesai, tepat pada ambang Stage 1 dianggap **Comply**. Lewat ambang Stage 1 dianggap **Not Comply**, termasuk ketika akhirnya selesai dalam 48 jam. Setelah tiket selesai dan memiliki Resolved Date yang sah, tentukan hasil untuk bulan Resolved Date-nya.
 
 Tampilkan hasil PI 3 secara terpisah per Customer Type. Sajikan kolom per tipe yang memiliki tiket eligible pada periode serta cakupan pengguna. Silver tampil jika ada tiket dengan tipe yang valid dan masuk cakupan. Jika seluruh cakupan TTR Comply kosong, tabel wilayah tetap menampilkan PI 3–5 dengan Comply dan Not Comply nol, Real 100%, serta Ach 100%.
 
@@ -163,8 +163,8 @@ DOMPIS sudah memproyeksikan `service_no`, `reported_at`, dan `resolved_at`. Amba
 | Identitas pelanggan untuk Repeat Faults | `service_no` sebagai identitas layanan | Gunakan Service No dari ekspor. Catat kelengkapan nilai dan jaga nol di depan. |
 | Segmen Silver, Reguler, Gold, Diamond, VVIP, Platinum | `CUSTOMER_TYPE` dipetakan ke `customer_type` | Validasi kode serta alias dari ekspor, terutama Silver jika tersedia. |
 | Kelayakan TTR WHF | `operational_bucket`, `jenis_tiket_2`, dan `customer_type` | Terapkan bucket Customer dan pasangan tipe sesuai tabel keputusan. |
-| Waktu mulai dan bulan laporan | `Reported_Date` dipetakan ke `reported_at` | Pakai nilai ini sebagai awal durasi dan dasar bulan laporan WIB. |
-| Waktu akhir TTR | `C_RESOLVE_DATE` dipetakan ke `resolved_at` | Pakai nilai ini sebagai akhir durasi. Catat tiket yang belum memiliki waktu resolve sah saat cutoff. |
+| Waktu mulai TTR | `Reported_Date` dipetakan ke `reported_at` | Pakai nilai ini sebagai awal durasi. |
+| Waktu akhir TTR dan bulan laporan tiket selesai | `C_RESOLVE_DATE` dipetakan ke `resolved_at` | Pakai nilai ini sebagai akhir durasi dan dasar bulan laporan WIB jika valid. Catat tiket yang belum memiliki waktu resolve sah saat cutoff pada bulan Reported Date. |
 | Relasi GAMAS | `Induk_Gamas` dipetakan ke `gamas_incident` | Validasi cara membedakan induk dari tiket anak per Service No dalam data ekspor. |
 | Wilayah laporan | Hierarki Area → Region → Branch → Service Area → Workzone | Gunakan cakupan wilayah akun untuk ringkasan dan detail. |
 
@@ -174,7 +174,7 @@ Rujukan teknis berasal dari [proyeksi sumber NOSSA](../packages/contracts/src/no
 
 Kedua contoh memakai relasi konseptual `whf_ticket_facts`. Relasi tersebut mewakili hasil normalisasi ekspor, dengan satu baris per incident pada snapshot yang disetujui dan filter akses yang sudah diterapkan. Nama kolom template menggambarkan kontrak yang perlu dibentuk. Untuk penerapan awal, terapkan keputusan WHF di atas dan gunakan hasil Stage 1 untuk Real.
 
-Parameter `$1` dan `$2` adalah awal periode inklusif dan akhir periode eksklusif. `$3` adalah cutoff pengamatan. `cohort_at` untuk TTR WHF mengambil `reported_at`. `opened_at` dan penanda akhir durasi pada relasi normalisasi mengikuti Reported Date dan Resolved Date. Gunakan WIB sebagai zona tampilan IOFN dan simpan timestamp dengan zona waktu. `geo_key` adalah unit pada granularitas laporan yang sedang dihitung.
+Parameter `$1` dan `$2` adalah awal periode inklusif dan akhir periode eksklusif. `$3` adalah cutoff pengamatan. Untuk TTR WHF, tiket selesai dengan waktu valid memakai `resolved_at` sebagai bulan laporan. Tiket Open atau dengan waktu resolve tidak valid tetap tampil di bulan `reported_at` sebagai Menunggu Dinilai atau perlu pemeriksaan. `opened_at` dan penanda akhir durasi mengikuti Reported Date dan Resolved Date. Gunakan WIB sebagai zona tampilan IOFN dan simpan timestamp dengan zona waktu. `geo_key` adalah unit pada granularitas laporan yang sedang dihitung.
 
 #### Repeat Faults
 
@@ -292,7 +292,7 @@ Template metodologi sumber memakai seluruh tiket eligible sebagai penyebut. Untu
 | `COUNT(DISTINCT pelanggan)` dan `COUNT(tiket)` | Hitung Service No unik dengan kejadian GAUL pada pembilang Repeat Faults. Penyebut memakai jumlah tiket closed. Pada Two Stage Achievement, kedua sisi rasio berbasis tiket. |
 | Pelanggan berulang lintas Workzone | Untuk tingkat induk, bentuk ulang kelompok pelanggan dari tiket dasar dalam cakupan wilayah tersebut. Penjumlahan pelanggan unik antarwilayah anak dapat menghitung pelanggan yang sama lebih dari sekali dan melewatkan repeat lintas Workzone. |
 | GAMAS | Pada Repeat Faults, hitung tiket anak per Service No terdampak. Keluarkan tiket induk. Cakupan TTR WHF mengikuti kriteria bucket dan jenis tiket yang disahkan. |
-| Kohort open dan closed | Bulan laporan TTR WHF ditentukan oleh Reported Date. Gunakan cutoff yang sama pada perhitungan, ringkasan, drilldown, dan ekspor. Konfirmasi kapan periode terdahulu difinalisasi. |
+| Kohort open dan closed | Tiket selesai dengan Resolved Date valid masuk ke bulan Resolved Date. Tiket Open atau dengan tanggal resolve tidak valid tetap terlihat di bulan Reported Date. Gunakan cutoff yang sama pada perhitungan dan drilldown. |
 | Batas waktu dan kualitas jam | Hitung durasi terhadap timestamp sumber yang sudah dinormalisasi. Tepat pada ambang termasuk Comply. Tandai closed lebih awal daripada open, field kosong, waktu setelah cutoff, dan zona waktu ambigu. Sahkan aturan pending, maintenance, dan jeda SLA sebelum menerapkannya. |
 | Konfigurasi threshold dan target | Simpan ambang Stage 1/2 menurut segmen dan granularitas kebijakan yang disahkan, dengan tanggal efektif, satuan, dan versi. Simpan target kuartalan menurut segmen, kategori Capital/Non-Capital, tahun, dan kuartal. Konfirmasi aturan fallback ketika konfigurasi belum lengkap. |
 | Penyebut nol dan data belum tersedia | Rasio mentah tanpa penyebut menghasilkan `NULL`. Pada TTR WHF, kohort yang seluruh tiketnya Menunggu Dinilai menampilkan Real **—** dengan status **Menunggu Dinilai**. Jika tersedia hasil penilaian, hitung Real dari tiket berstatus Comply atau Not Comply. Sembunyikan Customer Type yang tidak memiliki tiket eligible. Status sumber, ambang, atau pemetaan yang belum tersedia dicatat tersendiri. |

@@ -33,6 +33,9 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 	const previousMonth = new Date(`${month}-01T12:00:00Z`);
 	previousMonth.setUTCMonth(previousMonth.getUTCMonth() - 2);
 	const reportMonth = previousMonth.toISOString().slice(0, 7);
+	const resolutionMonthDate = new Date(`${reportMonth}-01T12:00:00Z`);
+	resolutionMonthDate.setUTCMonth(resolutionMonthDate.getUTCMonth() + 1);
+	const resolutionMonth = resolutionMonthDate.toISOString().slice(0, 7);
 	const reported = `${reportMonth}-01T00:00:00+07:00`;
 	const nextMonth = new Date(`${month}-01T12:00:00Z`);
 	nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
@@ -153,7 +156,15 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		} });
 		expect(scoped.indicators[1]).toEqual({ pi: 2, status: 'unavailable', real: null });
 		expect(scoped.indicators[2]).toMatchObject({ pi: 3, status: 'by_segment', real: null, segments: [
-			{ segment: 'regular', comply: 1, notComply: 1, waiting: 1, real: 50 }, { segment: 'gold', real: 0, notComply: 1 }
+			{ segment: 'regular', comply: 1, notComply: 0, waiting: 1, real: 100 }, { segment: 'gold', real: 0, notComply: 1 }
+		] });
+		const resolvedMonthReport = await (async () => {
+			const response = await fetchRoute(`${base}/summary?month=${resolutionMonth}&group=WHF&whfView=ttr`, operatorToken);
+			expect(response.status).toBe(200);
+			return response.json() as Promise<IofnReport>;
+		})();
+		expect(resolvedMonthReport.indicators[0]).toMatchObject({ pi: 3, segments: [
+			{ segment: 'regular', comply: 0, notComply: 1, waiting: 0, real: 0 }
 		] });
 		expect(scoped.indicators[3]).toMatchObject({ pi: 4, status: 'by_segment', segments: [
 			{ segment: 'diamond', real: 100, comply: 1 }, { segment: 'vvip', real: null, waiting: 1, status: 'waiting_assessment' }

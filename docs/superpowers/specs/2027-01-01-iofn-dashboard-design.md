@@ -49,6 +49,7 @@ Frontend mengikuti AppShell, filter wilayah, tabel padat, dan drawer yang sudah 
 | 3 | WHF | TTR Comply 36 jam (non-HVC) | 98,50%–99,60% | Stage 1 memakai 24 jam untuk Reguler dan Silver jika tersedia, serta 12 jam untuk Gold. Hasil ditampilkan per Customer Type yang memiliki tiket eligible. Real dihitung dari Comply dan Not Comply. Jika semua tiket masih menunggu, Real tampil — dengan status Menunggu Dinilai. |
 | 4 | WHF | TTR Comply 3 jam (D,V) | 95,25% | Tahap awal memakai Stage 1 selama 3 jam untuk Diamond dan VVIP. Ambang Stage 2 yang dicatat adalah 48 jam. |
 | 5 | WHF | TTR Comply 6 jam (P) | 95% | Tahap awal memakai Stage 1 selama 6 jam untuk Platinum. Ambang Stage 2 yang dicatat adalah 48 jam. |
+
 | 6 | ENT | Assurance Guarantee DATIN | 91% | Field keluarga DATIN dan Guarantee tersedia. Definisi persentase, kondisi eligible, dan jam awal belum terkonfirmasi. |
 | 7 | ENT | TTR Indibiz Reguler 24 jam | 95% | Batas INDIBIZ 24 jam ada. Perlu memastikan kondisi untuk Reguler dan kode yang membedakan tipe lain. |
 | 8 | ENT | TTR K1 DATIN 43 menit | 90% | Aplikasi memakai fallback DATIN 90 menit. PI ini membutuhkan batas 43 menit dan pemetaan kode K1 yang resmi. |
@@ -68,6 +69,8 @@ Frontend mengikuti AppShell, filter wilayah, tabel padat, dan drawer yang sudah 
 | 22 | ONM | MTTRq RAN to Core Critical* | 88,30%–91,30% | Perlu sumber event dari RAN ke Core, sumber severity Critical, jam awal/akhir, definisi persen, dan arti `*`. |
 | 23 | ONM | MTTRq RAN to Core Major* | 88,30%–91,30% | Perlu definisi MTTRq dan pemetaan severity Major dari sumber resminya. |
 | 24 | ONM | MTTRq RAN to Core Minor* | 93,50%–94,90% | Perlu definisi MTTRq dan pemetaan severity Minor dari sumber resminya. |
+
+Untuk PI 3–5 WHF, durasi tetap `Resolved Date − Reported Date`. Tiket selesai dengan Resolved Date valid masuk ke bulan Resolved Date dalam WIB. Tiket Open atau yang tanggal resolusinya belum valid tetap tampil di bulan Reported Date sebagai Menunggu Dinilai atau perlu pemeriksaan.
 
 Metodologi WHF, target kuartalan sumber, serta pemetaan kandidat INSERA/NOSSA tercatat di [Fixed Broadband (WHF)](../../fixed-broadband-whf.md). Kolom target pada tabel katalog di atas menunjukkan konfigurasi IOFN.
 

@@ -8317,3 +8317,9 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 
 - Saat tidak ada tiket TTR, tabel tetap menampilkan tiap wilayah dalam cakupan dengan kolom PI 3–5. Comply dan Not Comply bernilai nol, sementara Real dan Ach bernilai 100% dengan status Tercapai. Kolom Customer Type ditampilkan jika tipe tersebut memiliki tiket dalam cakupan.
 - Typecheck web, build web, dan `git diff --check` lulus. Verifikasi Chrome headless dengan data sintetis mencakup tabel Branch dan Workzone kosong, tabel dengan tiket, dan navigasi wilayah. Perubahan terbatas pada frontend dan dokumentasi.
+
+## 2027-01-02 — Bulan penilaian TTR WHF memakai Resolved Date
+
+- Mengoreksi periode PI 3–5 WHF. Durasi tetap dihitung dari Reported Date ke Resolved Date, tetapi tiket selesai dengan Resolved Date valid masuk ke bulan Resolved Date dalam WIB. Tiket Open dan tiket closed dengan Resolved Date tidak valid tetap terlihat pada bulan Reported Date sebagai menunggu atau perlu pemeriksaan.
+- Memisahkan kohort TTR dari kohort Assurance Guarantee supaya perubahan bulan TTR tidak mengubah GAUL. Menambah fixture integrasi lintas bulan yang memastikan tiket dilaporkan akhir bulan dan selesai bulan berikutnya hanya dinilai pada bulan penyelesaiannya.
+- Berkas diubah `packages/db/src/iofn-whf.ts`, `apps/api/src/iofn.integration.test.ts`, `docs/fixed-broadband-whf.md`, dan spesifikasi desain IOFN. Belum ada migrasi atau perubahan worker. Jalankan typecheck dan test kontrak; integrasi database perlu dijalankan pada PostgreSQL disposable sebelum rollout.

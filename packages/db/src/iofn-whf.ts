@@ -50,6 +50,14 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters)
 	const from = filters.from.toISOString();
 	const before = filters.until.toISOString();
 	const asOf = filters.asOf.toISOString();
+	const reportedInMonth = sql`${tickets.reportedAt} >= ${from}::timestamptz AND ${tickets.reportedAt} < ${before}::timestamptz
+		AND ${tickets.reportedAt} <= ${asOf}::timestamptz`;
+	const validResolution = sql`${tickets.lifecycle} = 'closed' AND ${tickets.resolvedAt} >= ${tickets.reportedAt}
+		AND ${tickets.resolvedAt} <= ${asOf}::timestamptz`;
+	const resolvedInMonth = sql`(${validResolution}) AND ${tickets.resolvedAt} >= ${from}::timestamptz
+		AND ${tickets.resolvedAt} < ${before}::timestamptz`;
+	// Assessed TTR follows Resolved Date. Open and invalid-resolution rows stay visible in their Reported Date month.
+	const ttrInMonth = sql`((${resolvedInMonth}) OR ((${reportedInMonth}) AND (${validResolution}) IS NOT TRUE))`;
 	// The live writer leaves closed_at unset. An explicit CLOSED observation carries its own effective status time.
 	const closed = includesRepeat ? sql`CASE WHEN ${tickets.lifecycle} = 'closed' THEN CASE
 		WHEN ${tickets.dataOrigin} = 'legacy' AND ${tickets.closedAt} BETWEEN ${tickets.reportedAt} AND ${asOf}::timestamptz
@@ -71,11 +79,11 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters)
 			SELECT ${tickets.id} AS id, z.unit_id, ${tickets.reportedAt} AS reported_at, ${tickets.lifecycle} AS lifecycle,
 				${tickets.resolvedAt} AS resolved_at, ${closed} AS closed_at,
 				CASE WHEN btrim(${tickets.serviceNo}) <> '' THEN ${tickets.serviceNo} END AS service_no,
-				${segment} AS segment, ${repeatEligible} AS repeat_eligible
+				CASE WHEN ${ttrInMonth} THEN ${segment} END AS segment,
+				(${repeatEligible} AND ${reportedInMonth}) AS repeat_eligible
 			FROM ${tickets} JOIN scoped_zones z ON z.id = ${tickets.workzoneId} AND z.selected
-			WHERE ${tickets.reportedAt} >= ${from}::timestamptz AND ${tickets.reportedAt} < ${before}::timestamptz
-				AND ${tickets.reportedAt} <= ${asOf}::timestamptz AND ${technical}
-				AND (${repeatEligible} OR (${segment}) IS NOT NULL)
+			WHERE ${technical}
+				AND ((${repeatEligible} AND ${reportedInMonth}) OR ((${segment}) IS NOT NULL AND ${ttrInMonth}))
 			LIMIT ${monthLimit + 1}
 		), month_budget AS (
 			SELECT count(*) > ${monthLimit} AS limited FROM monthly
