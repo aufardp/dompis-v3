@@ -75,9 +75,13 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters,
 	const customerFault = group === 'ENT' ? sql`(${datin})` : sql`(${parent} OR (${customer} AND NOT (${gamasType})))`;
 	const includesRepeat = enabled(group === 'ENT' ? 6 : 1);
 	const repeatEligible = includesRepeat ? customerFault : sql`FALSE`;
+	// Match NOSSA classification precedence: explicit flag, then the category in Symptom.
+	const whitespace = ' \t\r\n\f\v';
+	const classification = sql`coalesce(nullif(btrim(${tickets.classificationFlag}, ${whitespace}), ''),
+		btrim(split_part(${tickets.symptom}, '|', 2), ${whitespace}))`;
 	const eligible = group === 'ENT'
 		? sql`${customer} AND (NOT (${gamasType}) OR (${parent}))`
-		: technicalTicketSql(tickets.classificationFlag, tickets.operationalBucket);
+		: technicalTicketSql(classification, tickets.operationalBucket);
 	const from = filters.from.toISOString();
 	const before = filters.until.toISOString();
 	const asOf = filters.asOf.toISOString();
@@ -90,11 +94,12 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters,
 	// Assessed TTR follows Resolved Date. Open and invalid-resolution rows stay visible in their Reported Date month.
 	const ttrInMonth = sql`((${resolvedInMonth}) OR ((${reportedInMonth}) AND (${validResolution}) IS NOT TRUE))`;
 	const includedInReport = sql`((${repeatEligible} AND ${reportedInMonth}) OR ((${segment}) IS NOT NULL AND ${ttrInMonth}))`;
-	// Guard ENT's text classification so rows outside both date windows never reach it.
-	const monthlyEligible = group === 'ENT'
-		? sql`${customer} AND CASE WHEN (${reportedInMonth}) OR (${resolvedInMonth})
+	// Apply the date window before text classification. A Repeat Faults-only read uses Reported Date.
+	const monthlyEligible = cases.length
+		? sql`${group === 'ENT' || !includesRepeat ? sql`${customer} AND` : sql.empty()}
+			CASE WHEN (${reportedInMonth}) OR (${resolvedInMonth})
 			THEN (${eligible}) AND ${includedInReport} ELSE FALSE END`
-		: sql`${eligible} AND ${includedInReport}`;
+		: sql`(${reportedInMonth}) AND (${eligible}) AND ${repeatEligible}`;
 	// The live writer leaves closed_at unset. An explicit CLOSED observation carries its own effective status time.
 	const closed = includesRepeat ? sql`CASE WHEN ${tickets.lifecycle} = 'closed' THEN CASE
 		WHEN ${tickets.dataOrigin} = 'legacy' AND ${tickets.closedAt} BETWEEN ${tickets.reportedAt} AND ${asOf}::timestamptz

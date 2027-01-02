@@ -8353,3 +8353,10 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Ringkasan menampilkan satu tabel berisi seluruh PI. Baris awal memakai Branch dan kolom PI dikelompokkan menurut warna WHF, ENT, WHM, dan ONM. Target tampil di header, sedangkan sel menampilkan Real, Ach, status, atau hasil per tipe pelanggan. Kolom wilayah tetap terlihat saat digeser. Tabel mendukung drilldown, Capture, dan rincian tiket WHM.
 - Endpoint `GET /api/pengawalan/iofn/groups/all` menggabungkan agregasi yang sudah ada per halaman wilayah dalam snapshot baca dan mengirim target efektif bersama hasil. Rute kelompok yang sudah ada tetap dapat dipakai. Deploy membutuhkan API dan web versi baru, tanpa migrasi.
 - Typecheck, build, dan uji integrasi PostgreSQL disposable dengan role `dompis_api` lulus (123 asersi). Uji browser dengan respons sintetis memeriksa satu tabel, 24 kolom, default Branch, empat warna, kolom wilayah tetap, scroll pada ponsel, dan navigasi ke wilayah berikutnya.
+
+## Klasifikasi tiket teknis pada WHF
+
+- Audit lokal Desember 2026 menemukan 28.039 tiket Customer REG/HVC dengan Resolved Date sah dan kategori teknis di Symptom, sementara `classification_flag` kosong. Kueri lama hanya membaca flag tersebut. Sebagian tiket tidak memiliki Workzone sehingga berada di luar hierarki laporan.
+- Query WHF mengikuti prioritas klasifikasi NOSSA. Flag terisi tetap menjadi acuan utama. Jika kosong, query membaca kategori eksplisit dari segmen kedua Symptom. Filter waktu diterapkan sebelum klasifikasi pada kueri TTR. Tidak diperlukan penulisan ulang tiket, migrasi, atau indeks baru.
+- Pengukuran agregat TTR WHF read-only dengan role API untuk Desember menghasilkan 23.018 tiket yang dapat dinilai di hierarki wilayah, dalam satu eksekusi sekitar 549 ms.
+- Typecheck, build API, dan integrasi PostgreSQL disposable lulus (123 asersi), termasuk fallback Symptom saat flag kosong, prioritas flag Nontechnical, serta ringkasan 24 PI.

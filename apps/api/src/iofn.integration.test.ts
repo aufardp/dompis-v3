@@ -91,7 +91,7 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 				FROM generate_series(1,58) n`;
 			await tx`INSERT INTO tickets(incident,workzone_id,status,lifecycle,data_origin,migrated_at,source_endpoint,source_hash,first_source_seen_at,
 				reported_at,resolved_at,closed_at,status_at,
-				jenis_tiket_1,jenis_tiket_2,operational_bucket,kpi_seg,rule_version,classification_flag,customer_type,service_no,gamas_incident)
+				jenis_tiket_1,jenis_tiket_2,operational_bucket,kpi_seg,rule_version,classification_flag,customer_type,service_no,gamas_incident,symptom)
 				SELECT ${prefix} || '-' || label, CASE WHEN label = 'HIDDEN' THEN ${hidden!.id}::uuid ELSE ${visible!.id}::uuid END,
 					CASE WHEN hours IS NULL THEN 'ANALYSIS' ELSE 'CLOSED' END, CASE WHEN hours IS NULL THEN 'open' ELSE 'closed' END,
 					CASE WHEN label IN ('OLD','CHILD','PLATINUM') THEN 'nossa_closed' ELSE 'legacy' END,
@@ -103,11 +103,14 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 					CASE WHEN hours IS NOT NULL AND label NOT IN ('OLD','CHILD','PLATINUM')
 						THEN dates.reported + greatest(hours,0) * interval '1 hour' + interval '1 second' END,
 					CASE WHEN label IN ('OLD','CHILD') THEN dates.reported + hours * interval '1 hour' END,
-					CASE WHEN bucket = 'gamas' THEN 'GAMAS' ELSE 'Reguler' END, kind, bucket, 'b2c', 'fixture', 'TECHNICAL',
-					customer_type, ${prefix} || '-SERVICE-' || service_no, CASE WHEN child THEN ${prefix} || '-PARENT' END
+					CASE WHEN bucket = 'gamas' THEN 'GAMAS' ELSE 'Reguler' END, kind, bucket, 'b2c', 'fixture',
+					CASE WHEN label = 'REG' THEN ' ' WHEN label = 'NONTECH' THEN 'NONTECHNICAL' ELSE 'TECHNICAL' END,
+					customer_type, ${prefix} || '-SERVICE-' || service_no, CASE WHEN child THEN ${prefix} || '-PARENT' END,
+					CASE WHEN label IN ('REG','NONTECH') THEN 'Gangguan | Technical | Sintetis' END
 				FROM (VALUES
 					('OLD',     -7,  1::numeric, 'REG', 'kpi_customer', 'REGULER', 'A', false),
 					('REG',      0, 24, 'REG', 'kpi_customer', 'REGULER', 'A', false),
+					('NONTECH',  0, 25, 'REG', 'kpi_customer', 'REGULER', 'NT', false),
 					('OPEN',     1, NULL, 'REG', 'kpi_customer', 'REGULER', 'A', false),
 					('GOLD',     2, 12.01, 'REG', 'kpi_customer', 'HVC_GOLD', 'B', false),
 					('DIAMOND',  3, 3, 'HVC', 'kpi_customer', 'HVC_DIAMOND', 'C', false),

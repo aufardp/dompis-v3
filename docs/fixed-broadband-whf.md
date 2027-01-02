@@ -126,6 +126,8 @@ Pada implementasi IOFN, penutupan tiket impor memakai `closed_at` yang sah. Tike
 
 Nilai berikut disampaikan oleh pemilik aplikasi setelah membaca metodologi sumber. Populasi TTR memakai **bucket Customer** dan pasangan Jenis Tiket 2 serta Customer Type yang sesuai.
 
+Untuk menentukan tiket teknis, laporan memakai `classification_flag` jika terisi. Jika kosong, gunakan kategori eksplisit pada bagian kedua `Symptom` yang dipisahkan dengan karakter `|`, sesuai aturan klasifikasi NOSSA. Contoh `Gangguan | TECHNICAL | Rincian` memenuhi syarat teknis. Aturan yang sama dipakai pada populasi dan histori Repeat Faults.
+
 | PI | Customer Type | Jenis Tiket 2 | Stage 1 | Stage 2, referensi |
 | --- | --- | --- | ---: | ---: |
 | 3 | Reguler | `REG` | ≤ 24 jam | ≤ 48 jam |
