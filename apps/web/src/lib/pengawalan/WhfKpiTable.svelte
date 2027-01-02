@@ -1,16 +1,18 @@
 <script lang="ts">
 	import { emptyWhfSegment, iofnCatalog, iofnWhfViews, whfSegments, type IofnMeasure, type IofnTarget, type IofnWhfView, type WhfSegment } from '@dompis/contracts';
 	import { iofnAchPercent, iofnPercent, iofnStatusLabels, iofnTargetLabel } from './iofn-client';
+	import IofnCount from './IofnCount.svelte';
 	import './kpi-table.css';
 
 	type Row = { id: string; name: string; indicators: readonly IofnMeasure[]; href?: string; scopeLabel?: string };
 	type Column = { id: string; pi: number; label: string; repeat?: boolean; segment?: WhfSegment; hours?: number };
-	let { rows, summary, targets, view, pi, table = $bindable(), mobileMetric = $bindable() }: {
+	let { rows, summary, targets, view, pi, onCount, table = $bindable(), mobileMetric = $bindable() }: {
 		rows: readonly Row[];
 		summary: readonly IofnMeasure[];
 		targets: readonly IofnTarget[];
 		view: Exclude<IofnWhfView, 'availability'> | 'ent';
 		pi?: number | undefined;
+		onCount: (id: string, pi: number, result: 'comply' | 'not_comply', segment?: WhfSegment) => void;
 		table?: HTMLTableElement;
 		mobileMetric?: string;
 	} = $props();
@@ -83,7 +85,7 @@
 				</thead>
 				<tbody>
 					{#each rows as row (row.id)}
-						<tr><th class="unit" scope="row">{#if row.href}<a class="unit-link" href={row.href} title={row.scopeLabel} data-sveltekit-noscroll>{row.name}</a>{:else}{row.name}{/if}</th>
+						<tr><th class="unit" scope="row">{#if row.href}<a class="unit-link" href={row.href} title={row.scopeLabel} data-sveltekit-reset="false">{row.name}</a>{:else}{row.name}{/if}</th>
 							{#each columns as column (column.id)}
 								{@const measure = row.indicators.find((entry) => entry.pi === column.pi)}
 								{@const repeat = column.repeat ? measure?.repeat : undefined}
@@ -94,11 +96,21 @@
 								{@const resultStatus = empty ? 'achieved' : result?.status ??
 									(measure?.status === 'calculation_limited' ? measure.status : undefined)}
 								<td data-metric={column.id} class="metric-start" class:hidden-mobile={column.id !== visibleMetric}>
-									{counts(empty ? 0 : repeat?.gaulServices ?? segment?.comply ?? (view === 'ent' ? measure?.comply : undefined))}
+									{#if column.repeat}{counts(repeat?.gaulServices)}
+									{:else}
+										<IofnCount count={empty ? 0 : segment?.comply ?? (view === 'ent' ? measure?.comply : undefined)}
+											result="comply" context={`${row.name}, ${column.label}`}
+											open={() => onCount(row.id, column.pi, 'comply', column.segment)} />
+									{/if}
 									{#if repeat?.lapulServices}<small>{number.format(repeat.lapulServices)} LAPUL</small>{/if}
 								</td>
 								<td data-metric={column.id} class:hidden-mobile={column.id !== visibleMetric}>
-									{counts(empty ? 0 : repeat?.closedTickets ?? segment?.notComply ?? (view === 'ent' ? measure?.notComply : undefined))}
+									{#if column.repeat}{counts(repeat?.closedTickets)}
+									{:else}
+										<IofnCount count={empty ? 0 : segment?.notComply ?? (view === 'ent' ? measure?.notComply : undefined)}
+											result="not_comply" context={`${row.name}, ${column.label}`}
+											open={() => onCount(row.id, column.pi, 'not_comply', column.segment)} />
+									{/if}
 									{#if repeat?.missingServiceNo}<small>{number.format(repeat.missingServiceNo)} tanpa Service No</small>{/if}
 									{#if repeat?.missingClosure}<small>{number.format(repeat.missingClosure)} tanpa bukti tutup</small>{/if}
 								</td>

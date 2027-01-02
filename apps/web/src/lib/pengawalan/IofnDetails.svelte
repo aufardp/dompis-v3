@@ -1,20 +1,22 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { iofnCatalog, mttrCnopMetrics, type IofnReport, type MttrCnopDetailResult } from '@dompis/contracts';
+	import { iofnCatalog, mttrCnopMetrics, whfSegments, type IofnReport, type MttrCnopDetailResult, type WhfSegment } from '@dompis/contracts';
 	import { pengawalanRequest } from './client.js';
 	import { iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp } from './iofn-client';
 
 	type Ticket = { id: string; incident: string; branch: string; ticketType: string; reportedAt: string; resolvedAt: string | null;
 		duration: number | null; exclusionReasons: string[] | null };
-	let { report, pi, initialResult, close, reload }: {
-		report: IofnReport; pi: number; initialResult?: MttrCnopDetailResult | undefined; close: () => void; reload: () => void;
+	let { report, pi, initialResult, segment, close, reload }: {
+		report: IofnReport; pi: number; initialResult?: MttrCnopDetailResult | undefined; segment?: WhfSegment | undefined;
+		close: () => void; reload: () => void;
 	} = $props();
 	const indicator = $derived(iofnCatalog.find((item) => item.pi === pi));
 	const measure = $derived(report.indicators.find((item) => item.pi === pi));
+	const scores = $derived(segment ? measure?.segments?.find((entry) => entry.segment === segment) : measure);
 	const tabs = $derived([
-		{ id: 'comply' as const, label: 'Comply', count: measure?.comply ?? 0 },
-		{ id: 'not_comply' as const, label: 'Not Comply', count: measure?.notComply ?? 0 },
-		{ id: 'unassessable' as const, label: 'Belum dapat dinilai', count: measure?.unassessable ?? 0 },
+		{ id: 'comply' as const, label: 'Comply', count: scores?.comply ?? 0 },
+		{ id: 'not_comply' as const, label: 'Not Comply', count: scores?.notComply ?? 0 },
+		...(indicator?.metric ? [{ id: 'unassessable' as const, label: 'Belum dapat dinilai', count: measure?.unassessable ?? 0 }] : []),
 		...(measure?.excluded === undefined ? [] : [{ id: 'excluded' as const, label: 'Dikecualikan', count: measure.excluded }])
 	]);
 	let dialog: HTMLDialogElement;
@@ -40,6 +42,7 @@
 			ticketRevision: String(report.ticketRevision), result: key
 		});
 		if (after) params.set('after', after);
+		if (segment) params.set('segment', segment);
 		if (report.location) { params.set('level', report.location.level); params.set('unitId', report.location.id); }
 		try {
 			const data = await pengawalanRequest<{ items: Ticket[]; nextCursor: string | null }>(
@@ -66,7 +69,7 @@
 	<div class="pg-stack">
 		<header class="pg-head">
 			<div>
-				<h2 id="iofn-detail-title">{indicator?.label ?? 'Rincian IOFN'}</h2>
+				<h2 id="iofn-detail-title">{indicator?.label ?? 'Rincian IOFN'}{#if segment} · {whfSegments[segment].label}{/if}</h2>
 				<p class="pg-muted">{#if report.location}{report.location.name} · {/if}{report.month}</p>
 			</div>
 			<button class="pg-button" onclick={() => dialog.close()}>Tutup</button>
@@ -95,7 +98,7 @@
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard access to the horizontally scrolling table.) -->
 			<div class="pg-scroll" role="region" aria-label="Daftar tiket IOFN" tabindex="0">
 				<table class="iofn-table detail-table">
-					<thead><tr><th scope="col">Incident</th><th scope="col">Branch</th><th scope="col">Jenis tiket</th><th scope="col">Reported Date</th><th scope="col">Resolved Date</th><th scope="col">Durasi</th>{#if result === 'excluded'}<th scope="col">Penanda</th>{/if}</tr></thead>
+						<thead><tr><th scope="col">Incident</th><th scope="col">Branch</th><th scope="col">Jenis tiket</th><th scope="col">Reported Date</th><th scope="col">Resolved Date</th><th scope="col">Durasi</th>{#if result === 'excluded'}<th scope="col">Penanda</th>{/if}</tr></thead>
 					<tbody>
 						{#each items as item (item.id)}
 							<tr><th scope="row">{item.incident}</th><td>{item.branch}</td><td>{item.ticketType}</td>

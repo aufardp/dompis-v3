@@ -8360,3 +8360,25 @@ Aturan bisnis, antrean pemulihan gap, retry saat circuit terbuka, kendali supera
 - Query WHF mengikuti prioritas klasifikasi NOSSA. Flag terisi tetap menjadi acuan utama. Jika kosong, query membaca kategori eksplisit dari segmen kedua Symptom. Filter waktu diterapkan sebelum klasifikasi pada kueri TTR. Tidak diperlukan penulisan ulang tiket, migrasi, atau indeks baru.
 - Pengukuran agregat TTR WHF read-only dengan role API untuk Desember menghasilkan 23.018 tiket yang dapat dinilai di hierarki wilayah, dalam satu eksekusi sekitar 549 ms.
 - Typecheck, build API, dan integrasi PostgreSQL disposable lulus (123 asersi), termasuk fallback Symptom saat flag kosong, prioritas flag Nontechnical, serta ringkasan 24 PI.
+
+## Rincian tiket dari angka Comply dan Not Comply
+
+- Angka dengan tiket pada PI 3–5, 7, dan 9–16 membuka dialog daftar tiket dari Ringkasan atau tab kelompok. WHF membawa tipe pelanggan dari sel. WHM memakai penilaian CNOP yang sudah ada. PI berbasis Repeat Faults, ketersediaan, atau sumber yang belum terhubung tidak mempunyai hitungan Comply dan Not Comply.
+- Daftar WHF dan ENT memakai himpunan penilaian yang sama dengan agregat serta berhalaman maksimal 50 tiket. Server memvalidasi akses wilayah, revisi data dan target, tipe pelanggan untuk WHF, dan aturan K1 pada PI 9.
+- Typecheck, build, integrasi PostgreSQL disposable dengan role `dompis_api` (131 asersi), dan pemeriksaan browser dengan respons sintetis lulus. Deploy membutuhkan API dan web versi baru tanpa migrasi.
+
+## Opsi navigasi SvelteKit di Pengawalan
+
+- Mengganti atribut tautan lama dengan `data-sveltekit-reset="false"` di dashboard, tabel wilayah, dan halaman admin Pengawalan. Typecheck dan build web lulus.
+- Mencoba mereproduksi laporan HTTP 500 dengan kueri read-only memakai role `dompis_api` untuk Branch terkait. Metadata, agregat per Service Area, serta rincian WHF dan ENT untuk Desember 2026 dan Januari 2027 berhasil. Request URL dan Response lengkap masih diperlukan untuk melacak HTTP 500 yang dilaporkan.
+
+## Diagnosis rincian PI 3 Reguler
+
+- Menjalankan parameter URL yang dilaporkan pada PostgreSQL lokal memakai koneksi runtime dan role `dompis_api`. Revisi yang dilaporkan cocok dengan database. Kueri berhasil menemukan 51 item, termasuk satu penanda halaman berikutnya. Dua proses API lokal mendengarkan port 3000. Penyebab HTTP 500 spesifik belum terverifikasi sampai log dengan Request ID yang sesuai tersedia.
+- Endpoint rincian mencatat tahap kegagalan dan SQLSTATE melalui `iofn_details_failed`. Pembatalan kueri PostgreSQL `57014` memetakan hasil ke 503 `iofn_unavailable`. Typecheck dan build API lulus. Uji PostgreSQL disposable memicu timeout melalui lock dan memeriksa respons 503 (133 asersi).
+
+## Perbaikan HTTP 500 pada rute rincian IOFN
+
+- Reproduksi HTTP native Bun menunjukkan Elysia gagal sebelum handler dijalankan ketika skema `t.Numeric` mencoba mendefinisikan ulang parameter rute `:pi` yang tidak dapat dikonfigurasi. Jalur tes `app.handle()` tidak mereproduksi masalah tersebut.
+- Validasi `:pi` sekarang memakai string dengan pola PI 1–24 dan konversi eksplisit setelah validasi. Kedua URL yang dilaporkan mencapai pemeriksaan sesi di server lokal dan merespons 401 saat dipanggil tanpa sesi. Perubahan hanya membutuhkan versi API terbaru dan tidak mengubah skema database.
+- Integrasi native HTTP dengan sesi sintetis dan role `dompis_api` memverifikasi respons 200 serta tiket yang tepat untuk Comply dan Not Comply (137 asersi total). Typecheck dan build API lulus.

@@ -94,7 +94,7 @@ Skema usulan terdiri dari `iofn_target_revisions` dan `iofn_targets`. Setiap PI 
 | `GET /api/pengawalan/iofn/groups/:group` | Membaca PI di kelompok tertentu dan anak wilayah pada tingkat berikutnya. |
 | `GET /api/pengawalan/iofn/groups/all` | Membaca seluruh PI per wilayah dalam satu snapshot berhalaman. Default Branch untuk cakupan tanpa lokasi. Respons juga memuat target efektif dan metadata lingkup laporan. |
 | `GET /api/pengawalan/iofn/organization` | Menampilkan pilihan hierarki wilayah dalam scope pengguna. |
-| `GET /api/pengawalan/iofn/metrics/:pi/details` | Rincian berhalaman untuk PI, hasil, bulan, dan wilayah yang sama dengan ringkasan. |
+| `GET /api/pengawalan/iofn/metrics/:pi/details` | Rincian berhalaman untuk Comply dan Not Comply pada PI 3–5, 7, dan 9–16. WHF memerlukan segmen pelanggan. WHM juga mendukung hasil belum dinilai dan pengecualian sesuai izin. |
 | `GET /api/admin/pengawalan/iofn-targets` dan `/history` | Membaca target terbaru, target menurut bulan atau revisi, serta riwayat berhalaman. |
 | `POST /api/admin/pengawalan/iofn-targets/preview` | Membandingkan draf dengan target yang berlaku pada bulan efektif memakai sampel tiket. |
 | `POST /api/admin/pengawalan/iofn-targets` | Menerbitkan perubahan dengan audit setelah verifikasi ulang kata sandi. |

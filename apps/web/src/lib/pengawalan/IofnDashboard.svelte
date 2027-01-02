@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { iofnCatalog, iofnGroups, iofnLevelLabels, iofnLevels, iofnWhfViews, jakartaDate, mttrCnopMonthBounds, mttrCnopMetrics,
 		mttrCnopReportMetrics, ttrRatesAtTarget, type IofnGroup, type IofnLocation, type IofnReport, type IofnUnit,
-		type IofnWhfView, type MttrCnopDetailResult, type MttrCnopMetric } from '@dompis/contracts';
+		type IofnWhfView, type MttrCnopDetailResult, type MttrCnopMetric, type WhfSegment } from '@dompis/contracts';
 	import TableCapture from '#lib/components/TableCapture.svelte';
 	import { pengawalanRequest } from './client.js';
 	import { iofnAchPercent, iofnPercent, iofnStatusLabels, iofnTargetLabel, iofnTimestamp, type IofnGroupRows,
@@ -53,7 +53,7 @@
 	let unitsLoading = $state(false);
 	let error = $state('');
 	let groupError = $state('');
-	let detail = $state<{ report: IofnReport; pi: number; result?: MttrCnopDetailResult } | null>(null);
+	let detail = $state<{ report: IofnReport; pi: number; result?: MttrCnopDetailResult | undefined; segment?: WhfSegment | undefined } | null>(null);
 	let whmTable = $state<HTMLTableElement>();
 	let whmMobileMetric = $state<MttrCnopMetric>();
 	let fixedTable = $state<HTMLTableElement>();
@@ -110,6 +110,14 @@
 		const indicator = whmCatalog.get(metric);
 		if (!unit || !report || !indicator) return;
 		detail = { pi: indicator.pi, result, report: { ...report, ...unit.snapshot, location: unit, indicators: unit.indicators } };
+	}
+
+	function openCount(units: readonly BreakdownUnit[], grouped: boolean, id: string, pi: number,
+		result?: MttrCnopDetailResult, segment?: WhfSegment) {
+		const unit = units.find((row) => row.id === id);
+		if (!report || !unit) return;
+		detail = { pi, result, segment, report: { ...report, ...unit.snapshot,
+			location: grouped ? unit : report.location, indicators: unit.indicators } };
 	}
 
 	async function loadBreakdown(config: IofnReport, group: IofnGroup | 'all', groupBy: typeof iofnLevels[number],
@@ -218,15 +226,15 @@
 	</div>
 
 	<nav class="iofn-nav" aria-label="Kelompok indikator">
-		<a href={href({ group: null, pi: null, whfView: null })} aria-current={!tab ? 'page' : undefined} data-sveltekit-noscroll>Ringkasan</a>
+		<a href={href({ group: null, pi: null, whfView: null })} aria-current={!tab ? 'page' : undefined} data-sveltekit-reset="false">Ringkasan</a>
 		{#each groups as group (group)}
-			<a href={href({ group, pi: null, whfView: group === 'WHF' ? whfView ?? 'ttr' : null })} aria-current={tab === group ? 'page' : undefined} data-sveltekit-noscroll>{group}<span class="group-name"> · {iofnGroups[group]}</span></a>
+			<a href={href({ group, pi: null, whfView: group === 'WHF' ? whfView ?? 'ttr' : null })} aria-current={tab === group ? 'page' : undefined} data-sveltekit-reset="false">{group}<span class="group-name"> · {iofnGroups[group]}</span></a>
 		{/each}
 	</nav>
 	{#if whfView}
 		<nav class="whf-views" aria-label="Tampilan WHF">
 			{#each whfViews as view (view)}
-				<a href={href({ whfView: view, pi: null })} aria-current={whfView === view ? 'page' : undefined} data-sveltekit-noscroll>{iofnWhfViews[view].label}</a>
+				<a href={href({ whfView: view, pi: null })} aria-current={whfView === view ? 'page' : undefined} data-sveltekit-reset="false">{iofnWhfViews[view].label}</a>
 			{/each}
 		</nav>
 	{/if}
@@ -271,8 +279,8 @@
 						<p class="pg-muted">{iofnLevelLabels[report.location.level]}</p>
 					</div>
 					<div class="scope-links">
-						<a class="pg-button" href={locationHref(parentLocation, true)} data-sveltekit-noscroll>Naik satu tingkat</a>
-						{#if parentLocation}<a class="pg-button" href={locationHref(null)} data-sveltekit-noscroll>Semua wilayah</a>{/if}
+						<a class="pg-button" href={locationHref(parentLocation, true)} data-sveltekit-reset="false">Naik satu tingkat</a>
+						{#if parentLocation}<a class="pg-button" href={locationHref(null)} data-sveltekit-reset="false">Semua wilayah</a>{/if}
 					</div>
 				</div>
 			{/if}
@@ -335,7 +343,7 @@
 
 		{#if detail}
 			{#key detail}
-				<IofnDetails report={detail.report} pi={detail.pi} initialResult={detail.result} close={() => { detail = null; }}
+				<IofnDetails report={detail.report} pi={detail.pi} initialResult={detail.result} segment={detail.segment} close={() => { detail = null; }}
 					reload={() => { detail = null; refreshed++; }} />
 			{/key}
 		{/if}
@@ -356,14 +364,11 @@
 		{#if !tab && report}
 			<IofnOverviewTable rows={units.map((unit) => ({ ...unit, ...(grouped ? { href: locationHref(unit, true) } : {}) }))}
 				targets={report.targets} regionLabel={grouped && breakdownLevel ? iofnLevelLabels[breakdownLevel] : 'Wilayah'}
-				bind:table={overviewTable} onDetail={(id, pi) => {
-					const unit = units.find((row) => row.id === id);
-					if (report && unit) detail = { pi, report: { ...report, ...unit.snapshot,
-						location: grouped ? unit : report.location, indicators: unit.indicators } };
-				}} />
+				bind:table={overviewTable} onDetail={(id, pi, result, segment) => openCount(units, grouped, id, pi, result, segment)} />
 		{:else if fixedView && fixedView !== 'availability' && report}
 			<WhfKpiTable rows={units.map((unit) => ({ ...unit, ...(grouped ? { href: locationHref(unit, true) } : {}) }))}
 				summary={report.indicators} targets={report.targets} view={fixedView} pi={filterPi}
+				onCount={(id, pi, result, segment) => openCount(units, grouped, id, pi, result, segment)}
 				bind:table={fixedTable} bind:mobileMetric={fixedMobileMetric} />
 		{:else if useWhmKpi}
 			<TtrKpiTable columns={whmColumns} rows={whmRows(units, grouped)} bind:table={whmTable} bind:mobileMetric={whmMobileMetric}
@@ -387,7 +392,7 @@
 						{#each groupRows as unit (unit.id)}
 							<tr>
 								<th scope="row">
-									<a class="iofn-link" href={locationHref(unit, true)} data-sveltekit-noscroll>{unit.name}</a>
+									<a class="iofn-link" href={locationHref(unit, true)} data-sveltekit-reset="false">{unit.name}</a>
 									{#if unit.scopeLabel}<small class="pg-muted">{unit.scopeLabel}</small>{/if}
 								</th>
 								{#each breakdownIndicators as indicator (indicator.pi)}

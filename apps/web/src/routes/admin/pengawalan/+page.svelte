@@ -117,9 +117,9 @@
 		<a class="back-link" href="/pengawalan"><span aria-hidden="true">←</span> Kembali ke Pengawalan</a>
 		{#if canManage}
 			<nav class="management-tabs" aria-label="Kelola Pengawalan">
-				<a href="/admin/pengawalan" aria-current={section === 'topics' ? 'page' : undefined} data-sveltekit-noscroll>Topik</a>
-				<a href="/admin/pengawalan?tab=cnop-rules" aria-current={section === 'cnop-rules' ? 'page' : undefined} data-sveltekit-noscroll>Aturan CNOP</a>
-				{#if canManageIofn}<a href="/admin/pengawalan?tab=iofn-targets" aria-current={section === 'iofn-targets' ? 'page' : undefined} data-sveltekit-noscroll>Target PI IOFN</a>{/if}
+				<a href="/admin/pengawalan" aria-current={section === 'topics' ? 'page' : undefined} data-sveltekit-reset="false">Topik</a>
+				<a href="/admin/pengawalan?tab=cnop-rules" aria-current={section === 'cnop-rules' ? 'page' : undefined} data-sveltekit-reset="false">Aturan CNOP</a>
+				{#if canManageIofn}<a href="/admin/pengawalan?tab=iofn-targets" aria-current={section === 'iofn-targets' ? 'page' : undefined} data-sveltekit-reset="false">Target PI IOFN</a>{/if}
 			</nav>
 		{/if}
 	</header>

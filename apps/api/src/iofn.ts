@@ -1,7 +1,7 @@
-import { iofnCatalog, iofnGroups, iofnLevels, iofnWhfVersion, iofnWhfViews, jakartaDate, mttrCnopMonthBounds, mttrCnopVersion, normalizeIofnTargets,
+import { iofnCatalog, iofnGroups, iofnLevels, iofnWhfVersion, iofnWhfViews, jakartaDate, mttrCnopMonthBounds, mttrCnopVersion, normalizeIofnTargets, whfSegments,
 	type IofnGroup, type IofnLevel, type IofnLocation, type IofnReport, type IofnWhfView } from '@dompis/contracts';
 import { database, iofnMeasures, isPengawalanManager, limitedWhfCounts, listIofnTargetRevisions, publishIofnTargets, readCnopExclusionRules,
-	readCnopReportRevisions, readIofnCnopCounts, readIofnCnopTickets, readIofnLocation, readIofnTargets, readIofnUnits, readIofnWhfCounts, readIofnEntCounts,
+	readCnopReportRevisions, readIofnCnopCounts, readIofnCnopTickets, readIofnLocation, readIofnTargets, readIofnUnits, readIofnWhfCounts, readIofnEntCounts, readIofnFixedTickets,
 	type AuthorizationContext } from '@dompis/db';
 import { sql } from 'drizzle-orm';
 import { Elysia, status, t } from 'elysia';
@@ -162,16 +162,19 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 				const units = await readIofnUnits(tx, authorization, filters.location, query.after, groupBy);
 				const unitLevel = units.items[0]?.level;
 				const needsCounts = unitLevel && (all || params.group === 'WHM') && (!metric || metric.metric);
+				const needsWhf = unitLevel && (all || params.group === 'WHF') && metric?.pi !== 2 && query.whfView !== 'availability';
+				const needsEnt = unitLevel && (all || params.group === 'ENT');
 				const rules = needsCounts ? await readCnopExclusionRules(tx) : null;
-				const versions = rules || all ? await readCnopReportRevisions(tx) : null;
-				if ((needsCounts && !rules) || ((needsCounts || all) && !versions)) return unavailable();
+				const needsSnapshot = needsCounts || needsWhf || needsEnt || all;
+				const versions = needsSnapshot ? await readCnopReportRevisions(tx) : null;
+				if ((needsCounts && !rules) || (needsSnapshot && !versions)) return unavailable();
 				const counts = unitLevel && rules ? await readIofnCnopCounts(tx, authorization, {
 					...filters, level: unitLevel, unitIds: units.items.map(({ id }) => id), reportMetric: metric?.metric
 				}, rules.rules) : [];
-				const whf = unitLevel && (all || params.group === 'WHF') && metric?.pi !== 2 && query.whfView !== 'availability'
+				const whf = needsWhf
 					? await readFixedWithinBudget(tx, authorization, { ...filters, level: unitLevel,
 						unitIds: units.items.map(({ id }) => id), pis }, readIofnWhfCounts) : undefined;
-				const ent = unitLevel && (all || params.group === 'ENT')
+				const ent = needsEnt
 					? await readFixedWithinBudget(tx, authorization, { ...filters, level: unitLevel,
 						unitIds: units.items.map(({ id }) => id), pis }, readIofnEntCounts) : undefined;
 				const byUnit = new Map<string, (typeof counts)[number][]>();
@@ -193,28 +196,65 @@ export function createIofnRoutes(db: typeof database, origin: string | undefined
 			});
 		}, { ...readPermission, params: t.Object({ group: breakdownGroup }), query: t.Object({ ...reportQuery, after: t.Optional(uuid), groupBy: t.Optional(level), whfView,
 			pi: t.Optional(t.Numeric({ minimum: 1, maximum: 24, multipleOf: 1 })) }) })
-		.get(`${base}/metrics/:pi/details`, ({ authorization, params, query }) => {
+		.get(`${base}/metrics/:pi/details`, async ({ authorization, params, query, set }) => {
 			if (!enabled) return missing();
 			if (!authorization.permissions.has('tickets.read') || (query.result === 'excluded' && authorization.roleCode !== 'superadmin')) return forbidden();
 			if (!db) return unavailable();
-			const metric = iofnCatalog.find(({ pi }) => pi === params.pi)?.metric;
-			if (!metric) return missing();
+			// Bun route params can be non-configurable; coerce only after string validation.
+			const pi = Number(params.pi);
+			const metric = iofnCatalog.find((indicator) => indicator.pi === pi)?.metric;
+			const fixedGroup = [3, 4, 5].includes(pi) ? 'WHF' : [7, 9, 10, 11].includes(pi) ? 'ENT' : null;
+			if (!metric && !fixedGroup) return missing();
+			const result = query.result;
+			const segment = query.segment;
+			const fixedResult = result === 'comply' || result === 'not_comply' ? result : null;
+			if (fixedGroup === 'WHF') {
+				if (!segment || !Object.hasOwn(whfSegments, segment) || whfSegments[segment as keyof typeof whfSegments].pi !== pi) return invalid();
+			} else if (segment) return invalid();
+			if (fixedGroup && !fixedResult) return invalid();
 			const asOf = new Date(query.asOf);
 			const filters = reportFilters(query, asOf);
 			if (!filters || !Number.isFinite(asOf.getTime()) || asOf > new Date()) return invalid();
-			return readSnapshot(db, async (tx) => {
-				if (filters.location && !await readIofnLocation(tx, authorization, filters.location)) return missing();
-				const input = await readInputs(tx, query.month);
-				if (!input) return unavailable();
-				if (query.ruleRevision !== input.rules.revision || query.ticketRevision !== input.stats.ticketRevision ||
-					query.targetRevision !== input.target.revision) return conflict();
-				const rows = await readIofnCnopTickets(tx, authorization, {
-					...filters, metric, result: query.result, ...(query.after ? { after: query.after } : {})
-				}, input.rules.rules);
-				return { items: rows.slice(0, 50), nextCursor: rows.length > 50 ? rows[49]?.id ?? null : null };
-			});
-		}, { ...readPermission, params: t.Object({ pi: t.Numeric({ minimum: 1, maximum: 24, multipleOf: 1 }) }),
+			let stage: 'snapshot' | 'scope' | 'revisions' | 'tickets' = 'snapshot';
+			try {
+				return await readSnapshot(db, async (tx) => {
+					stage = 'scope';
+					if (filters.location && !await readIofnLocation(tx, authorization, filters.location)) return missing();
+					stage = 'revisions';
+					const input = await readInputs(tx, query.month);
+					if (!input) return unavailable();
+					if (query.ruleRevision !== input.rules.revision || query.ticketRevision !== input.stats.ticketRevision ||
+						query.targetRevision !== input.target.revision) return conflict();
+					stage = 'tickets';
+					let rows;
+					if (fixedGroup && fixedResult) {
+						const detail = await readIofnFixedTickets(tx, authorization, filters, fixedGroup, {
+							pi, result: fixedResult, segment, after: query.after
+						});
+						if (detail.limited) return unavailable();
+						rows = detail.items;
+					} else if (metric) {
+						rows = await readIofnCnopTickets(tx, authorization, {
+							...filters, metric, result, ...(query.after ? { after: query.after } : {})
+						}, input.rules.rules);
+					} else return invalid();
+					return { items: rows.slice(0, 50), nextCursor: rows.length > 50 ? rows[49]?.id ?? null : null };
+				});
+			} catch (error) {
+				const postgresCode = safePostgresCode(error);
+				console.error({
+					event: 'iofn_details_failed',
+					requestId: set.headers['x-request-id'],
+					pi,
+					stage,
+					postgresCode
+				});
+				if (postgresCode === '57014') return unavailable();
+				throw error;
+			}
+		}, { ...readPermission, params: t.Object({ pi: t.String({ pattern: '^(?:[1-9]|1[0-9]|2[0-4])$' }) }),
 			query: t.Object({ ...reportQuery, asOf: t.String({ maxLength: 40 }), after: t.Optional(uuid), ruleRevision: revision,
+				segment: t.Optional(t.String({ pattern: '^[a-z]+$', maxLength: 16 })),
 				targetRevision: revision, ticketRevision: t.Numeric({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 }),
 				result: t.Union([t.Literal('comply'), t.Literal('not_comply'), t.Literal('unassessable'), t.Literal('excluded')]) }) })
 		.get(admin, async ({ authorization, query }) => {

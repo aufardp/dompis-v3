@@ -41,7 +41,7 @@
 			</tr></thead>
 			<tbody>
 				{#each rows as row (row.unitId)}
-					<tr><th class="unit" scope="row">{#if row.href}<a class="unit-link" href={row.href} title={row.scopeLabel} data-sveltekit-noscroll>{row.name}</a>{:else}{row.name}{/if}</th>
+					<tr><th class="unit" scope="row">{#if row.href}<a class="unit-link" href={row.href} title={row.scopeLabel} data-sveltekit-reset="false">{row.name}</a>{:else}{row.name}{/if}</th>
 						{#each columns as metric}
 							{@const group = row.metrics[metric] ?? emptyCounts}
 							{@const rates = ratesFor(group.comply, group.not_comply, metric)}

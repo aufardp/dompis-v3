@@ -22,6 +22,11 @@ type Report<Segment extends string> = {
 	repeats: ({ unitId: string | null } & WhfRepeatCounts)[];
 	segments: ({ unitId: string | null; segment: Segment } & TicketCounts)[];
 };
+type DetailFilters = { pi: number; result: 'comply' | 'not_comply'; segment?: string | undefined; after?: string | undefined };
+type FixedDetailRow = {
+	id: string; incident: string; ticketType: string; branch: string;
+	reportedAt: string; resolvedAt: string; duration: number; exclusionReasons: null;
+};
 const { areas, regions, branches, serviceAreas, workzones, tickets } = schema;
 const monthLimit = 250_000;
 const historyLimit = 500_000;
@@ -35,7 +40,7 @@ function normalizedEntType(value: ReturnType<typeof sql>) {
 	return sql`regexp_replace(upper(btrim(${value})), '[[:space:]_-]+', ' ', 'g')`;
 }
 
-export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters, group: 'WHF' | 'ENT' = 'WHF') {
+export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters, group: 'WHF' | 'ENT' = 'WHF', detail?: DetailFilters) {
 	const unit = filters.level ? sql`${cnopGeography[filters.level].id}` : sql`NULL::uuid`;
 	const location = filters.location ? sql`AND ${cnopGeography[filters.location.level].id} = ${filters.location.id}::uuid` : sql.empty();
 	const units = filters.level && filters.unitIds ? sql`AND ${unit} IN (${sql.join(filters.unitIds.map((id) => sql`${id}::uuid`), sql`, `)})` : sql.empty();
@@ -108,7 +113,7 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters,
 			AND ${tickets.statusAt} BETWEEN ${tickets.reportedAt} AND ${asOf}::timestamptz THEN ${tickets.statusAt}
 	END END` : sql`NULL::timestamptz`;
 
-	return sql`
+	const candidates = sql`
 		WITH scoped_zones AS MATERIALIZED (
 			SELECT ${workzones.id} AS id, ${unit} AS unit_id, (TRUE ${location} ${units}) AS selected
 			FROM ${workzones}
@@ -128,7 +133,37 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters,
 			LIMIT ${monthLimit + 1}
 		), month_budget AS (
 			SELECT count(*) > ${monthLimit} AS limited FROM monthly
-		), keys AS (
+		), ttr AS (
+			SELECT m.*, (lifecycle = 'closed' AND resolved_at >= reported_at AND resolved_at <= ${asOf}::timestamptz) IS TRUE AS valid,
+				resolved_at <= reported_at + ${minutes} * interval '1 minute' AS within_deadline
+			FROM monthly m WHERE segment IS NOT NULL AND NOT (SELECT limited FROM month_budget)
+		)`;
+
+	if (detail) {
+		const segment = detail.segment ?? Object.entries(entSegments).find(([, rule]) => rule.pi === detail.pi)?.[0];
+		const k2Scored = detail.pi === 9 ? sql`AND EXISTS (SELECT 1 FROM monthly WHERE segment = 'k1')` : sql.empty();
+		return sql`${candidates}, page AS (
+			SELECT id, reported_at, resolved_at
+			FROM ttr WHERE valid AND within_deadline IS ${detail.result === 'comply' ? sql`TRUE` : sql`FALSE`}
+				AND segment = ${segment ?? null} ${k2Scored}
+				${detail.after ? sql`AND id > ${detail.after}::uuid` : sql.empty()}
+			ORDER BY id LIMIT 51
+		), details AS (
+			SELECT page.id, ${tickets.incident} AS incident,
+				coalesce(nullif(btrim(${tickets.jenisTiket2}), ''), nullif(btrim(${tickets.jenisTiket1}), ''), '—') AS "ticketType",
+				${branches.name} AS branch, page.reported_at AS "reportedAt", page.resolved_at AS "resolvedAt",
+				(extract(epoch FROM page.resolved_at - page.reported_at) / 3600)::double precision AS duration,
+				NULL::text[] AS "exclusionReasons"
+			FROM page JOIN ${tickets} ON ${tickets.id} = page.id
+			JOIN ${workzones} ON ${workzones.id} = ${tickets.workzoneId}
+			JOIN ${serviceAreas} ON ${serviceAreas.id} = ${workzones.serviceAreaId}
+			JOIN ${branches} ON ${branches.id} = ${serviceAreas.branchId}
+		)
+		SELECT (SELECT limited FROM month_budget) AS limited,
+			coalesce((SELECT jsonb_agg(details ORDER BY id) FROM details), '[]'::jsonb) AS items`;
+	}
+
+	return sql`${candidates}, keys AS (
 			SELECT DISTINCT service_no FROM monthly
 			WHERE repeat_eligible AND service_no IS NOT NULL AND NOT (SELECT limited FROM month_budget)
 		), history AS MATERIALIZED (
@@ -177,10 +212,6 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters,
 				count(*) FILTER (WHERE m.lifecycle = 'closed' AND m.closed_at IS NULL)::int AS "missingClosure"
 			FROM monthly m LEFT JOIN events e USING (id)
 			WHERE m.repeat_eligible AND NOT (SELECT limited FROM month_budget) GROUP BY m.unit_id
-		), ttr AS (
-			SELECT m.*, (lifecycle = 'closed' AND resolved_at >= reported_at AND resolved_at <= ${asOf}::timestamptz) IS TRUE AS valid,
-				resolved_at <= reported_at + ${minutes} * interval '1 minute' AS within_deadline
-			FROM monthly m WHERE segment IS NOT NULL AND NOT (SELECT limited FROM month_budget)
 		), segments AS (
 			SELECT unit_id AS "unitId", segment, count(*) FILTER (WHERE valid AND within_deadline)::int AS comply,
 				count(*) FILTER (WHERE valid AND NOT within_deadline)::int AS "notComply",
@@ -191,6 +222,14 @@ export function iofnWhfCountsQuery(auth: AuthorizationContext, filters: Filters,
 		SELECT (SELECT limited FROM month_budget) AS limited, (SELECT limited FROM history_budget) AS "repeatLimited",
 			coalesce((SELECT jsonb_agg(repeats) FROM repeats), '[]'::jsonb) AS repeats,
 			coalesce((SELECT jsonb_agg(segments) FROM segments), '[]'::jsonb) AS segments`;
+}
+
+export async function readIofnFixedTickets(db: Reader, auth: AuthorizationContext, filters: Filters,
+	group: 'WHF' | 'ENT', detail: DetailFilters) {
+	const [row] = await db.execute<{ limited: boolean; items: FixedDetailRow[] }>(
+		iofnWhfCountsQuery(auth, { ...filters, pis: [detail.pi] }, group, detail));
+	if (!row) throw new Error('iofn_ticket_details_missing');
+	return row;
 }
 
 export function readIofnWhfCounts(db: Reader, auth: AuthorizationContext, filters: Filters) {

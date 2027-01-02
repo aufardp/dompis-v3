@@ -254,8 +254,51 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 		const ttrUrl = `${base}/groups/WHF?${rootFilter}&groupBy=workzone&whfView=ttr`;
 		const ttrGroups = await fetchRoute(ttrUrl, operatorToken);
 		expect(ttrGroups.status).toBe(200);
-		const ttrRows = (await ttrGroups.json() as { items: typeof whfRows }).items;
+		const { items: ttrRows, snapshot: fixedSnapshot } = (await ttrGroups.json() as {
+			items: typeof whfRows; snapshot: Pick<IofnReport, 'asOf' | 'ruleRevision' | 'ticketRevision'>
+		});
 		expect(ttrRows.find(({ id }) => id === ids.visible)?.indicators).toEqual(whfTtr.indicators);
+		const fixedDetails = new URLSearchParams({
+			month: reportMonth, level: 'workzone', unitId: ids.visible, asOf: fixedSnapshot.asOf,
+			ruleRevision: String(fixedSnapshot.ruleRevision), ticketRevision: String(fixedSnapshot.ticketRevision),
+			targetRevision: String(scoped.targetRevision), result: 'comply', segment: 'regular'
+		});
+		const readFixed = (pi: number) => fetchRoute(`${base}/metrics/${pi}/details?${fixedDetails}`, operatorToken);
+		const regularDetails = await readFixed(3);
+		expect(regularDetails.status).toBe(200);
+		expect(await regularDetails.json()).toMatchObject({ items: [{ incident: prefix + '-REG', duration: 24 }], nextCursor: null });
+		// Native HTTP in Bun supplies route params differently from app.handle().
+		api.listen({ hostname: '127.0.0.1', port: 0 });
+		try {
+			const url = `http://127.0.0.1:${api.server!.port}${base}/metrics/3/details`;
+			const headers = request(base, operatorToken).headers;
+			for (const [result, segment, expected] of [
+				['comply', 'regular', 'REG'], ['not_comply', 'gold', 'GOLD']
+			] as const) {
+				const params = new URLSearchParams(fixedDetails);
+				params.set('result', result);
+				params.set('segment', segment);
+				const response = await fetch(`${url}?${params}`, { headers });
+				expect(response.status).toBe(200);
+				expect(await response.json()).toMatchObject({ items: [{ incident: prefix + '-' + expected }] });
+			}
+		} finally {
+			api.server?.stop(true);
+		}
+		expect((await readFixed(4)).status).toBe(400);
+		fixedDetails.set('result', 'not_comply');
+		fixedDetails.set('segment', 'gold');
+		expect(await (await readFixed(3)).json()).toMatchObject({ items: [{ incident: prefix + '-GOLD' }], nextCursor: null });
+		fixedDetails.set('unitId', ids.hidden);
+		expect((await readFixed(3)).status).toBe(404);
+		fixedDetails.set('unitId', ids.visible);
+		fixedDetails.delete('segment');
+		fixedDetails.set('result', 'comply');
+		expect(await (await readFixed(9)).json()).toMatchObject({ items: [{ incident: prefix + '-ENT-K2', duration: 3.6 }], nextCursor: null });
+		fixedDetails.set('result', 'not_comply');
+		expect(await (await readFixed(10)).json()).toMatchObject({ items: [{ incident: prefix + '-ENT-K3-CHILD' }], nextCursor: null });
+		fixedDetails.set('unitId', ids.outside);
+		expect(await (await readFixed(9)).json()).toEqual({ items: [], nextCursor: null });
 		expect(ttrRows.some(({ id }) => id === ids.hidden)).toBe(false);
 		expect((await fetchRoute(ttrUrl + '&pi=3', operatorToken)).status).toBe(400);
 		expect(scoped.indicators[11]).toMatchObject({ comply: 52, notComply: 1, unassessable: 1, status: 'achieved' });
@@ -377,6 +420,12 @@ test('IOFN memakai scope, aturan CNOP, rincian terikat revisi, serta target efek
 			expect(delayed.status).toBe(200);
 			const body = await delayed.json() as { items: { indicators: IofnReport['indicators'] }[] };
 			expect(body.items[0]?.indicators[0]).toEqual({ pi: 1, real: null, status: 'calculation_limited' });
+			fixedDetails.set('unitId', ids.visible);
+			fixedDetails.set('segment', 'regular');
+			fixedDetails.set('result', 'comply');
+			const delayedDetails = await readFixed(3);
+			expect(delayedDetails.status).toBe(503);
+			expect(await delayedDetails.json()).toEqual({ error: 'iofn_unavailable' });
 		});
 		expect((await readSummary()).indicators[0]).toEqual(scoped.indicators[0]);
 		await client`DELETE FROM role_permissions WHERE role_id=${ids.role} AND permission_id IN (SELECT id FROM permissions WHERE code='pengawalan.read')`;
